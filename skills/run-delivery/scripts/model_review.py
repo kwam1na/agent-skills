@@ -119,7 +119,7 @@ def current(meta, stage, subject, n=None):
     return state
 
 
-def prepare(folder, stage, subject, meta, previous, lenses):
+def prepare(folder, stage, subject, meta, previous, lenses, *, delivery=None):
     """Keep a pre-adoption review inherited. Never repin an active review."""
     n = meta["round"]
     prior = previous or (policy.read_json(folder / f"round-{n-1}.meta.json", "prior preparation")
@@ -138,15 +138,22 @@ def prepare(folder, stage, subject, meta, previous, lenses):
     else:
         path = state_path(stage, subject)
         require(not os.path.lexists(path), "existing selected review: restore its preparation before continuing")
-        if policy.trusted()["mode"] != "select":
+        approval, spec = None, None
+        if delivery:
+            import admission
+            approval, spec = admission.review_policy(delivery, stage, subject)
+        if not approval and policy.trusted()["mode"] != "select":
             return
         work = uuid.uuid4().hex
-        pinned = policy.pin(work)
+        pinned = policy.pin(work, approved=spec, scope=approval and approval["revision"])
         require(pinned["mode"] == "select", "registration changed during preparation")
         state = dict(stage=stage, subject=subject, work=work, policyDigest=pinned["policyDigest"],
                      floors={}, reviewers={}, history=[])
+        if approval:
+            state["approval"] = approval
     meta["selection"] = dict(stage=stage, subject=subject, preparation=uuid.uuid4().hex,
-                             policyDigest=state["policyDigest"])
+                             policyDigest=(policy.digest([state["work"], state["policyDigest"]])
+                                           if state.get("approval") else state["policyDigest"]))
     state["shorts"] = {lens: lenses[lens][0] for lens in meta["lenses"]}
     state.update(identity=identity(meta), active={}, consumed=None, folder=str(folder.resolve()),
                  continuations=dict(state["reviewers"]))
@@ -183,7 +190,14 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def dispatch(state, lens, short, live, replace, resume):
+def dispatch(state, lens, short, live, replace, resume, *, receiver=None):
+    if state.get("approval"):
+        import admission
+        return admission.review_request(state, lens, short, live, replace, resume, receiver)
+    return prepare_attempt(state, lens, short, live, replace, resume)
+
+
+def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=None):
     previous = state["active"].get(lens)
     if previous:
         attempt(state, lens, replace)
@@ -193,7 +207,7 @@ def dispatch(state, lens, short, live, replace, resume):
     spec = policy.resume(state["work"], state["policyDigest"])
     policy.fields(live, "launch", "host surface fresh modelControl effortControl capabilities available",
                   "floor ceiling effort exact required pin inherited")
-    live["role"] = "adversarial" if lens == "lens.adversarial-testing" else "reviewer"
+    live = dict(live, role="adversarial" if lens == "lens.adversarial-testing" else "reviewer")
     if lens in state["floors"]:
         live["floor"] = max(state["floors"][lens], live.get("floor", "fast"), key=policy.CLASSES.index)
     if resume:
@@ -204,7 +218,13 @@ def dispatch(state, lens, short, live, replace, resume):
     if previous and previous["status"] == "refused":
         require(not previous.get("retry"), "refusal retry exhausted: hand off")
         live["exclude"] = previous["decision"]["selected"]["bindingDigest"]
+    if state.get("approval"):
+        require(authorized, "use the private delivery driver")
+        live, binding = authorized(live)
     decision = policy.resolve(spec, live)
+    if state.get("approval"):
+        require(decision["status"] == "selected" and decision["selected"]["bindingDigest"] == binding,
+                "The approved reviewer is unavailable. Hold this review for a fresh preview.")
     if decision["status"] != "selected":
         return decision
     active = dict(attempt=uuid.uuid4().hex, decision=decision, status="pending",
@@ -236,6 +256,9 @@ def binding(state, lens, active, raw):
 
 def qualify(state, lens, identifier, response, invalid=False):
     active = attempt(state, lens, identifier)
+    if state.get("approval"):
+        import admission
+        admission.confirmed(state["approval"], identifier)
     require(active["status"] in ("pending", "interrupted"), "attempt already closed")
     decision = active["decision"]
     require(isinstance(response, dict), "supply a final response object")

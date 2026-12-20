@@ -3980,6 +3980,75 @@ class SupervisorPassTests(unittest.TestCase):
     def given(self, fx: Fixture, key: str = "FX-3") -> list[dict]:
         return [entry for entry in kinds(fx, "lane.assigned") if entry["subject"] == key]
 
+    def test_queued_assignment_and_dispatch_both_observe_a_hold_and_a_changed_revision(self):
+        from tests.test_run_delivery import StrategyDelivery
+
+        def setup(fx):
+            path = supervised(fx)
+            value = json.loads(path.read_bytes())
+            value["stories"]["FX-2"]["inApp"] = "none"
+            path.write_text(json.dumps(value, indent=2) + "\n")
+            return path
+
+        example = StrategyDelivery(self, setup=setup)
+        fx = example.fx
+        example.accept()
+        example.go("lead-init")
+        (fx.tmp / "record").symlink_to(example.record, target_is_directory=True)
+        (fx.tmp / "flow-log").symlink_to(example.record.parent / "flow-log", target_is_directory=True)
+        queued = self.queue_after(fx)
+        hold = ["lead-hold", "FX-3"]
+        example.go(*hold, "--text", "Wait for the operator")
+        self.assertIn("waits", self.once(fx)["assignments"])
+        # A real commit on the local forge. The supervisor still checks that its tree actually landed.
+        wt = fx.lane("FX-2")
+        (wt / "src/one.txt").write_text("landed\n")
+        commit(wt, "FX-2: blocker")
+        landed = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=wt)
+        state_tool(fx, "journal", "--kind", "candidate.merged", "--subject", "FX-2",
+                   "--data", json.dumps({"head": landed}))
+        self.assertIn("paused", self.once(fx)["assignments"])
+        self.assertEqual(self.given(fx), [])
+        self.assertIn("FX-3", delivery_state.pending_assignments(record(fx)))
+        example.dispatch("FX-3", ok=False)
+        example.go(*hold, "--clear")
+        self.assertIn("consent", self.once(fx)["assignments"])
+        self.assertEqual(self.given(fx), [])
+        self.assertIn(landed, example.consent("FX-3"))
+        self.assertIn("assigned FX-3", self.once(fx)["assignments"])
+        [given] = self.given(fx)
+        self.assertEqual((given["answers"], given["data"]["base"]), ([queued["id"]], landed))
+        example.go(*hold, "--text", "Hold the first launch")
+        self.assertIn("paused", example.dispatch("FX-3", ok=False))
+        changed = ["lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", "--note", "New instructions"]
+        self.assertIn("paused", example.go(*changed, ok=False))
+        example.go(*hold, "--clear")
+        self.assertIn("consent", example.dispatch("FX-3", ok=False))
+        self.assertEqual(example.received(), [])
+        self.assertIn("New instructions", example.consent("FX-3"))
+        example.go(*changed)
+        receipt = example.dispatch("FX-3")
+        self.assertEqual(example.dispatch("FX-3"), receipt)
+        self.assertEqual([row["action"] for row in example.received()], ["start"])
+        more = [*changed[:-1], "One more"]
+        example.go(*hold, "--text", "Hold a continuation")
+        self.assertIn("paused", example.go(*more, ok=False))
+        example.go(*hold, "--clear")
+        example.dispatch("FX-3", ok=False)
+        self.assertIn("Continue", example.consent("FX-3"))
+        example.go(*more)
+        example.go(*hold, "--text", "Still waiting")
+        self.assertIn("paused", example.dispatch("FX-3", ok=False))
+        self.assertEqual(len(example.received()), 1)
+        example.go(*hold, "--clear")
+        self.assertIn("unconfirmed", example.dispatch("FX-3", lose=True, ok=False))
+        self.assertIn("unconfirmed", example.dispatch("FX-3", ok=False))
+        first, second = example.received()
+        self.assertEqual((second["action"], second["arguments"], second["session"]),
+                         ("message", {}, receipt["session"]))
+        self.assertNotEqual(first["operation"], second["operation"])
+
     def test_a_queued_assignment_is_given_once_its_blocker_merges_from_its_merge_commit(self) -> None:
         fx = self.fixture()
         m = fx.main

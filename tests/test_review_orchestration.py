@@ -5,6 +5,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -332,6 +333,74 @@ class StrategyDecisionTests(unittest.TestCase):
             self.assertEqual(decision["missing"], ["independent"])
         evidence["independent"] = proof
         self.assertTrue(self.proposal(assurance="thorough", autonomy="autonomous")["decisions"]["integration"]["eligible"])
+
+
+@unittest.skipIf(os.name == "nt", "Requires an interactive terminal.")
+class ApprovedReviewTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_current_review_uses_the_delivery_choice_and_resumes_only_its_confirmed_session(self):
+        from tests.test_run_delivery import CONTEXT_TODO, SelectedRound, StrategyDelivery, commit, sh
+
+        for host, intelligence, model, effort in (("codex", "quality", "sample-strong", "maximum"),
+                                                  ("claude-code", "economy", "sample-careful", "deep")):
+            with self.subTest(host=host):
+                example = StrategyDelivery(self, host, intelligence=intelligence, autonomy="guided")
+                example.accept()
+                example.go("lead-init")
+                fx = example.fx
+                example.dispatch("FX-2")
+                self.assertEqual(example.received()[0]["arguments"]["model"],
+                                 "sample-small" if intelligence == "economy" else "sample-strong")
+                wt = fx.lane("FX-2")
+                folder = wt / ".orchestration/review/FX-2"
+                (wt / "src/one.txt").write_text("one\n")
+                commit(wt, "FX-2: one")
+                prepare = ["review-prepare", "FX-2", "--round", "1"]
+                fx.flow(*prepare, cwd=wt)
+                context = folder / "context.md"
+                context.write_text(context.read_text().replace(next(line for line in context.read_text().splitlines()
+                                                                    if line.startswith(CONTEXT_TODO)), "- evidence"))
+                rc, out = fx.flow(*prepare, cwd=wt)
+                self.assertEqual(rc, 0, out)
+                self.assertIn("dispatch_review", out)
+                review = SelectedRound(fx, folder)
+                self.assertNotIn(model, json.dumps(review.data))
+                lens = review.data["lenses"][0]
+                live = example.snapshot["subjects"]["FX-2"]["live"][1].copy()
+                live.pop("role")
+                params = dict(meta=str(review.meta), preparation=review.marker["preparation"], lens=lens, live=live)
+                review.run("dispatch", lens, data=live, error="trusted host driver")
+                example.driver("dispatch_review", dict(params, live=dict(live, available=[])), ok=False)
+                self.assertEqual(len(example.received()), 1)
+                first = example.driver("dispatch_review", params)
+                received = example.received()[-1]
+                self.assertEqual((received["action"], received["host"], received["arguments"]),
+                                 ("start", host, dict(model=model, effort=effort)))
+                self.assertIn(received["result"], received["prompt"])
+                self.assertEqual(first["status"], "received")
+                Path(received["result"]).write_text(review.result(lens))
+                self.assertEqual(review.finish(lens, received, model=model, effort=effort), "qualified")
+                rc, out = fx.flow(*prepare, "--restart", cwd=wt)
+                self.assertEqual(rc, 0, out)
+                restarted = SelectedRound(fx, folder)
+                example.driver("dispatch_review", params, ok=False)
+                params.update(preparation=restarted.marker["preparation"])
+                example.driver("dispatch_review", params, ok=False)
+                params.update(resume=True)
+                sh("git", "commit", "--allow-empty", "-m", "FX-2: moved", cwd=wt)
+                example.driver("dispatch_review", params, ok=False)
+                self.assertEqual(len(example.received()), 2)
+                rc, out = fx.flow(*prepare, "--restart", cwd=wt)
+                self.assertEqual(rc, 0, out)
+                restarted = SelectedRound(fx, folder)
+                params.update(preparation=restarted.marker["preparation"])
+                example.driver("dispatch_review", params)
+                second = example.received()[-1]
+                self.assertEqual((second["action"], second["arguments"], second["session"], second["work"]),
+                                 ("message", {}, first["session"], received["work"]))
+                self.assertNotEqual(second["attempt"], received["attempt"])
+                restarted.finish(lens, received, model=model, effort=effort, error="stale")
 
 
 class ReviewAcquisitionTests(unittest.TestCase):

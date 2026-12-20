@@ -2480,6 +2480,9 @@ def observation_handoff(stage, subject, n, candidate, **context):
 
 def selection_retry(state, lenses):
     model_review.invalidate(state, lenses)
+    if state.get("approval"):
+        return ("Keep the failed attempts. The private host driver must use dispatch_review "
+                "with the same preparation and lens, naming the attempt to replace.")
     meta = Path(state["folder"]) / f"round-{state['identity']['round']}.meta.json"
     preparation = state["identity"]["selection"]["preparation"]
     lines = ["Keep the failed attempts. With fresh live evidence use the new prompt and path, then qualify again:"]
@@ -2494,6 +2497,16 @@ def selection_retry(state, lenses):
 def selection_handoff(meta_path, meta):
     if "selection" not in meta:
         return False
+    marker = meta["selection"]
+    if model_review.current(meta, marker["stage"], marker["subject"]).get("approval"):
+        print("Approved delivery. Use admission.dispatch_review in the original private host driver. "
+              "A missing driver holds the review. Resume the same reviewer on later rounds. "
+              "A receipt confirms delivery only. After the native final response, qualify the exact "
+              "attempt with its resultDigest, the SHA-256 of the checked result bytes.")
+        for lens in meta["lenses"]:
+            print(f"{flow_command()} review-model qualify --meta {shlex.quote(str(meta_path))} "
+                  f"--preparation {marker['preparation']} --lens {shlex.quote(lens)} --attempt ID")
+        return True
     print("Selected review. Before each launch, the actual dispatcher supplies live permissions, "
           "available pairs and isolation as JSON on stdin in the originating checkout. "
           "Use only the returned arguments and prompt. On continuation add --resume. "
@@ -2626,7 +2639,7 @@ def review_prepare(args) -> None:
                    "context.md's Evidence so far, so each round still has its own candidate")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
     linked_review.prepare(sys.modules[__name__], c, key, preparation)
-    selection = model_review.prepare(folder, "story", key, preparation, previous, c.lenses)
+    selection = model_review.prepare(folder, "story", key, preparation, previous, c.lenses, delivery=c.delivery)
     restarts = list(previous.get("restarts", [])) if previous else []
     attempts = previous.get("attempts", 0) if previous else 0
     if previous:
@@ -23057,7 +23070,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     if not scope:
         raise Stop(f"nothing to review: no commit from {start[:10]} to HEAD {candidate[:10]}")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
-    selection = model_review.prepare(folder, "integration", c.delivery, preparation, previous, c.lenses)
+    selection = model_review.prepare(folder, "integration", c.delivery, preparation, previous, c.lenses,
+                                     delivery=c.delivery)
     restarts = list(previous.get("restarts", [])) if previous else []
     attempts = previous.get("attempts", 0) if previous else 0
     if previous:

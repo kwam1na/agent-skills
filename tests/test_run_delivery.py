@@ -1573,6 +1573,11 @@ class StrategyDelivery:
         return json.loads((self.record / "state.json").read_bytes())
 
     def dispatch(self, key, *, waiting=False, lose=False, live=None, ok=True):
+        params = dict(delivery="FX-1", lane=self.story[key]["lane"], subjects=[] if waiting else [key],
+                      live=live or self.snapshot["subjects"][key]["live"][0], waiting=waiting)
+        return self.driver("dispatch_lane", params, lose=lose, ok=ok)
+
+    def driver(self, action, params, *, lose=False, ok=True, cwd=None):
         driver = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -1583,17 +1588,17 @@ def receive(request):
         print(json.dumps(request), file=log)
     if sys.argv[3] == 'lose':
         raise OSError('acknowledgement lost')
-    return dict(operation=request['operation'], session=request.get('session') or 'lane-session', status='received')
+    session = request.get('session') or request.get('lens') or (
+        'lane-session' if request.get('lane') == 'lane-1' else 'other-session')
+    return dict(operation=request['operation'], session=session, status='received')
 try:
-    print(json.dumps(admission.dispatch_lane(receiver=receive, **params)))
+    print(json.dumps(getattr(admission, sys.argv[4])(receiver=receive, **params)))
 except admission.Held as error:
     print(str(error))
     sys.exit(1)
 """
-        params = dict(delivery="FX-1", lane=self.story[key]["lane"], subjects=[] if waiting else [key],
-                      live=live or self.snapshot["subjects"][key]["live"][0], waiting=waiting)
-        done = sh(sys.executable, "-I", "-B", "-c", driver, self.scripts, self.calls, "lose" if lose else "reply",
-                  cwd=self.root, env=self.fx.env, input=json.dumps(params), check=False)
+        done = sh(sys.executable, "-I", "-B", "-c", driver, self.scripts, self.calls, "lose" if lose else "reply", action,
+                  cwd=cwd or self.root, env=self.fx.env, input=json.dumps(params), check=False)
         self.case.assertEqual(done.returncode, 0 if ok else 1, done)
         self.case.assertEqual(done.stderr, "")
         return json.loads(done.stdout) if ok else done.stdout

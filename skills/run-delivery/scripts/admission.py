@@ -272,7 +272,7 @@ def verified(data, *, before_init=False, lead=True):
                     and not state["meta"].get("collab"), UNAVAILABLE)
         except decisions.state.StateError as error:
             raise Held(UNAVAILABLE) from error
-        require(not state["meta"].get("hold") and not rehearse.flow.latest_close(journal), PAUSED)
+        require(not rehearse.flow.latest_close(journal), PAUSED)
     return dict(source=source, observed=observed, unknown=None, policy=policy, strategy=rules,
                 state=state, journal=journal, spec=spec)
 
@@ -285,8 +285,9 @@ def assess(data, context, key):
     require(facts and not missing)
     request = dict(version=1, delivery=context["source"]["delivery"], outcome=row["title"], **pin["edit"])
     result = strategy.resolve(request, facts, context["policy"], context["strategy"], context["source"]["policyCommit"])
-    require(result["status"] == "eligible" and result["revision"] == row["revision"]
+    require(result["status"] == "eligible" and result["revision"] == row["revision"] and not facts.get("retry")
             and result["scope"] == row["scope"] and "assign" in result["permissions"])
+    require(not context["state"].get("meta", {}).get("hold"), PAUSED)
     if context["journal"]:
         import decisions
         require(key not in decisions.state._holds(context["journal"]), PAUSED)
@@ -329,9 +330,11 @@ def consent_step(data, key, lane):
 
 
 def allowed(data, context, key, lane, **details):
-    facts = assess(data, context, key)
+    require(key in data["pin"]["rows"])
     row = data["pin"]["rows"][key]
+    # Even while paused, a proposed change supersedes the old revision. It grants no work by itself.
     condition = request(data, key, lane, **details)
+    facts = assess(data, context, key)
     require(condition["consent"] in (condition["revision"], "delegated"), consent_step(data, key, lane))
     require(condition["status"] != "pending", UNCERTAIN)
     available(data, lane)
@@ -484,8 +487,10 @@ def assigned(data, context, key, *, waiting=False):
     """A plan or a queued instruction alone never authorizes a host call."""
     name = "waiting:" + key if waiting else key
     row = data["requests"].get(name)
-    require(row and row["status"] == ("requested" if waiting else "assigned")
-            and row["consent"] in ("delegated", row["revision"]), CONSENT)
+    require(row, CONSENT)
+    require(row["status"] == ("requested" if waiting else "assigned")
+            and row["consent"] in ("delegated", row["revision"]),
+            CONSENT if waiting else consent_step(data, key, row["identity"]["lane"]))
     identity = row["identity"]
     lane = identity["lane"]
     state = context["state"]
@@ -529,6 +534,95 @@ def dispatch_lane(delivery, lane, subjects, live, receiver, *, waiting=False):
         require(decision["status"] == "selected" and decision["selected"]["bindingDigest"] == binding)
         envelope = reserve(data, lane, subjects, operation, decision, lane=lane, work=pin["work"])
     return deliver(envelope, receiver)
+
+
+def review_policy(delivery, stage, subject):
+    """A new review pins the approved policy. A later round keeps the original work identity."""
+    with locked(delivery) as data:
+        if not data:
+            return None, None
+        context = verified(data, lead=False)
+        pin = data["pin"]
+        keys = [subject] if stage == "story" else list(pin["rows"])
+        require(stage == "story" or stage == "integration" and subject == delivery)
+        scope = review_scope(data, context, stage, keys)
+        return dict(delivery=delivery, revision=pin["revision"], checkout=str(Path.cwd()),
+                    assignments=scope), context["spec"]
+
+
+def review_scope(data, context, stage, keys):
+    scope = {}
+    for key in keys:
+        if stage == "story":
+            row, _ = assigned(data, context, key)
+            require(any(op["status"] == "received" and key in op["subjects"]
+                        and op["slot"] == row["identity"]["lane"] for op in data["operations"].values()),
+                    "Confirm delivery of this assignment to the executor before launching a reviewer.")
+            scope[key] = row["revision"]
+        else:
+            assess(data, context, key)
+            scope[key] = data["pin"]["rows"][key]["revision"]
+    return scope
+
+
+def confirmed(approval, operation):
+    """No pending transport may be promoted to a host result."""
+    with locked(approval["delivery"]) as data:
+        require(data and data["pin"]["revision"] == approval["revision"]
+                and data["operations"].get(operation, {}).get("status") == "received", UNCERTAIN)
+
+
+def check_candidate(checkout, candidate, tree):
+    def git(*args):
+        return model.git("-C", checkout, *args).decode().strip()
+    require(git("rev-parse", "HEAD") == candidate and git("rev-parse", "HEAD^{tree}") == tree
+            and not git("status", "--porcelain", "--untracked-files=all"),
+            "The candidate changed. Prepare the current clean commit before dispatch.")
+
+
+def review_request(state, lens, short, live, replace, resume, receiver):
+    import model_review
+    require(callable(receiver), DRIVER)
+    approval = state["approval"]
+    with locked(approval["delivery"]) as data:
+        require(data and data["pin"]["revision"] == approval["revision"])
+        context = verified(data)
+        keys = list(approval["assignments"])
+        require(review_scope(data, context, state["stage"], keys) == approval["assignments"]
+                and model.digest(context["spec"]) == state["policyDigest"])
+        check_candidate(approval["checkout"], state["identity"]["candidate"], state["identity"]["tree"])
+        slot = "review:" + model.digest([state["work"], lens])
+        session = data["sessions"].get(slot)
+        require(bool(session) == resume, "Resume the same reviewer or return to the lead for a replan.")
+        available(data, slot)
+        require(not any(op["status"] == "pending" and op["slot"] == slot for op in data["operations"].values()),
+                UNCERTAIN)
+        attempt = model_review.prepare_attempt(
+            state, lens, short, live, replace, resume,
+            authorized=lambda launch: approved_launch(data["pin"], keys, launch, session))
+        operation = attempt["attempt"]
+        envelope = reserve(data, slot, keys, operation, attempt, work=state["work"], attempt=operation,
+                           lens=lens, prompt=attempt["prompt"], result=attempt["result"])
+    return dict(deliver(envelope, receiver), attempt=operation, result=attempt["result"])
+
+
+def dispatch_review(meta, preparation, lens, live, receiver, *, resume=False, replace=None):
+    """Use the original prepared lens, candidate and result destination in the trusted driver."""
+    import model_review
+    try:
+        with model_review.lock():
+            path = Path(meta)
+            value = model.read_json(path, "preparation")
+            marker = value["selection"]
+            state = model_review.current(value, marker["stage"], marker["subject"])
+            require(state and state.get("approval") and state["consumed"] is None
+                    and marker["preparation"] == preparation and lens in value["lenses"]
+                    and path.resolve() == Path(state["folder"]) / f"round-{value['round']}.meta.json")
+            return model_review.dispatch(state, lens, state["shorts"][lens], live, replace, resume, receiver=receiver)
+    except Held:
+        raise
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise Held("Check the current review preparation and its pending attempts in the original checkout.") from error
 
 
 def main(argv):
