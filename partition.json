@@ -1654,26 +1654,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 44
+        "seq": 52
       },
       "path": "laneRegions",
       "value": [
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 850,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/snapshot.py",
-          "start": 848,
-          "story": "V26-3702"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 1054,
-          "lane": "lane-3",
-          "path": "tests/test_delivery_views_snapshots.py",
-          "start": 732,
-          "story": "V26-3702"
-        },
         {
           "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
           "end": 17789,
@@ -3718,10 +3702,13 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 52
       },
       "path": "regionsSettled",
-      "value": 0
+      "value": {
+        "seat": "s-b99736ab18b3",
+        "seq": 51
+      }
     },
     {
       "origin": {
@@ -3813,5 +3800,5 @@
       "removed": true
     }
   ],
-  "through": 52
+  "through": 54
 }
