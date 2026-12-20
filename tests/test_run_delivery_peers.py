@@ -2136,6 +2136,11 @@ class AdoptionExamplesTests(unittest.TestCase):
     def test_limits_and_recovery_stay_near_the_examples(self):
         prose = " ".join(self.section.split())
         for phrase in ("Changing a preference grants no authority", "Only the trusted originating lead",
+                       "financial risk raises the minimum to `advanced`, so both strategies recommend `sample-careful`",
+                       "Guided requires strategy acceptance and integration approval",
+                       "Thorough adds independent review to the required tests",
+                       "`delivery-strategy/balance.json` under the private Git common directory "
+                       "(directories `0700`, files `0600`)",
                        "Never copy these sample grants into a live checkout", "unconfirmed-inheritance",
                        "Ten comments can yield eight routed `messages`", "a program name is self-declared",
                        "Find the matching `reply` permalink", "An ACK confirms timing only",
@@ -2149,6 +2154,8 @@ class AdoptionExamplesTests(unittest.TestCase):
         self.assertIn("](lead-coordination.md)", prose)
         self.assertTrue((installed_release().generation / "skills/run-delivery/references/lead-coordination.md").is_file())
         self.assertIn('{"codex": ".agents", "claude-code": ".claude"}', self.demo)
+        self.assertIn('Path(root, "skills/compound-delivery-kernel/scripts/delivery_strategy.py")', self.demo)
+        self.assertIn('print(role["host"]', self.demo)
         for command in (self.default, self.explicit, self.read):
             self.assertIn("python3 -B .agent-skills/current/skills/", command)
 
@@ -2232,7 +2239,7 @@ class AdoptionExamplesTests(unittest.TestCase):
         forge.add("Ordinary discussion", "sam")
         forge.add("CONFLICT red → blue · credit-1", "stranger")
         gh = self.folder / "bin/gh"
-        gh.write_text("#!" + sys.executable + "\n" + r'''
+        gh.write_text(r'''#!/usr/bin/env python3
 import json, sys
 from pathlib import Path
 base = Path(__file__).parent
@@ -2250,7 +2257,9 @@ print(json.dumps(json.loads((base / "responses").read_text())[sys.argv[-1]]))
         (self.repo / ".agents/run-delivery.json").write_text(json.dumps(
             {"forge": {"adapter": "github", "repository": "example/app"}}))
         before = self.snapshot()
-        reverse = self.read.replace("--lead blue=alex --peer red=sam", "--lead red=sam --peer blue=alex")
+        reverse_pair, = re.findall(r"`(--lead [^\s`]+ --peer [^\s`]+)`", self.section)
+        self.assertEqual(reverse_pair, "--lead red=sam --peer blue=alex")
+        reverse = self.read.replace("--lead blue=alex --peer red=sam", reverse_pair)
         self.assertNotEqual(reverse, self.read)
         for command, root in ((self.read, ".agent-skills/current"), (self.read, ".agents"), (reverse, ".claude")):
             result = self.example(command, root)

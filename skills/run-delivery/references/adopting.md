@@ -175,7 +175,7 @@ with tempfile.TemporaryDirectory() as folder:
         for choice in (request, dict(request, preferences=preferences)):
             p = json.loads(run(sys.executable, "-I", "-B", script, data=json.dumps(choice)))
             role = p["roles"][0]
-            print(host, p["mode"], p["execution"], p["choices"]["intelligence"]["value"],
+            print(role["host"], p["mode"], p["execution"], p["choices"]["intelligence"]["value"],
                   role["floor"], role["model"], "checks", [c["name"] for c in p["checks"]],
                   "needs", p["decisions"]["assignment"]["missing"], "unknown", p["unknown"])
 PY
