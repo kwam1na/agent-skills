@@ -1834,12 +1834,13 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 156
+        "seq": 345
       },
       "path": "laneOwnership",
       "value": {
         "lane-1": [
-          "tests/test_lead_assign_owns.py"
+          "tests/test_lead_assign_owns.py",
+          "tests/test_merge_check.py"
         ],
         "lane-2": [
           "skills/orchestrate-work/references/journal-kinds.json",
@@ -13205,5 +13206,5 @@
       "removed": true
     }
   ],
-  "through": 345
+  "through": 346
 }
