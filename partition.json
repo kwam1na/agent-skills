@@ -2147,19 +2147,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 113
+        "seq": 128
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4217 review round 2"
+      "value": "assigned V26-4190"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 113
+        "seq": 128
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T03:12:30.507433Z"
+      "value": "2026-12-20T03:44:48.517269Z"
     },
     {
       "origin": {
@@ -2168,7 +2168,7 @@
         "seq": 128
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T03:44:39.809735Z"
+      "value": "2026-12-20T03:44:44.694717Z"
     },
     {
       "origin": {
@@ -2177,16 +2177,16 @@
         "seq": 128
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 25
+        "seq": 128
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "Let a required PR reviewer post under any one of several accounts"
+      "value": "Record the integration branch lead-sync --to-integration makes in the delivery's resource ledger"
     },
     {
       "origin": {
@@ -2195,7 +2195,7 @@
         "seq": 128
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4217"
+      "value": null
     },
     {
       "origin": {
