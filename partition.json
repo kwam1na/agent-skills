@@ -2283,6 +2283,57 @@
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4326]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4326]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "lead-integrate merged",
+        "base-merge",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_merge_check.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4326]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4326]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4326]/title",
+      "value": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
         "seq": 1
       },
       "path": "queue[]",
@@ -2298,5 +2349,5 @@
       "value": 0
     }
   ],
-  "through": 10
+  "through": 11
 }
