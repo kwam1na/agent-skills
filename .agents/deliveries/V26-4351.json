@@ -1,0 +1,154 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4351",
+  "headline": "Learn from completed work",
+  "outcome": {
+    "summary": "Learn from completed work",
+    "text": "A retrospective explains what happened, what was measured and which conclusions are safe. An observation can become a draft without changing defaults."
+  },
+  "baseBranch": "integrate/operator-outcomes",
+  "integrationTarget": "main",
+  "plan": "docs/plans/operator-experience/outcomes.md",
+  "laneBrief": "docs/plans/operator-experience/outcomes.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/operator-experience/outcomes.lane-notes.md"
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/compound-delivery-kernel/*",
+        "skills/delivery-views/*",
+        "skills/run-delivery/*",
+        "tests/test_delivery_views_plan.py",
+        "tests/test_delivery_views_render.py",
+        "tests/test_program_view.py",
+        "tests/test_delivery_views_adopter.py",
+        "tests/test_run_delivery_plan_preview.py",
+        "tests/fixtures/model-selection/*",
+        "tests/test_documented_install_surface.py",
+        "tests/test_adoption.py",
+        "tests/test_orchestration_adopter.py",
+        "tests/test_lifecycle.py",
+        "tests/test_workflow_observation.py",
+        "tests/test_delivery_views_history.py",
+        "tests/test_delivery_views_page.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_registry.py",
+        "tests/test_release_integration.py",
+        "tests/test_core_boundary.py",
+        "tests/test_profile_inventory.py",
+        "tests/test_catalog.py",
+        "docs/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json",
+        "tests/delivery_views_page/*",
+        "hosted/delivery-viewer/*",
+        "tests/test_delivery_views_snapshots.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4352": {
+      "title": "Explain elapsed work, quality and measured costs privately",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4352-1",
+          "text": "Extend history with outcomes, delays, rework, consultations and metered coverage. Explain comparable cohorts, unknowns, verdicts and an optional draft strategy."
+        },
+        {
+          "id": "v26-4352-2",
+          "text": "Filtering or drafting changes no default. Missing, waived and confirmed evidence remain distinct. No private receipt escapes to a shared page or an expired record."
+        }
+      ]
+    },
+    "V26-4353": {
+      "title": "Document adoption, verification and rollback for operators",
+      "lane": "lane-1",
+      "after": [
+        "V26-4352"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4353-1",
+          "text": "Update onboarding, workflow guidance and recovery examples from installed adopter evidence. Explain limitations, notification coverage, upgrade, revocation, safe fallback and comparative evidence."
+        },
+        {
+          "id": "v26-4353-2",
+          "text": "The guide distinguishes merged, released, applied and independently verified behavior. Record failed or unavailable exercises accurately. An operator can restore inherited behavior without discarding pending decisions."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "See where time went, which checks passed and whether the evidence supports a change in strategy.",
+      "covers": {
+        "criteria": [
+          "v26-4352-1",
+          "v26-4352-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Reports distinguish facts from estimates"
+    },
+    {
+      "id": "finish-2",
+      "text": "Try the workflow in a clean installation and practice switching back without losing pending decisions.",
+      "covers": {
+        "criteria": [
+          "v26-4353-1",
+          "v26-4353-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Operators can switch back safely"
+    },
+    {
+      "id": "finish-3",
+      "text": "A retrospective explains what happened, what was measured and which conclusions are safe. An observation can become a draft without changing defaults. The lead confirms this on the installed product and records any unavailable paths.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Private history stays on the device"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized delivery at plan alignment",
+    "grantedOn": "2026-12-20"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/operator-outcomes, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Delivery lead under the operator approved independent program"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "No change to hardening ownership, mandatory approvals or inherited defaults. No paid pilot, release from a lane or remote administration."
+  ]
+}
