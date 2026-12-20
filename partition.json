@@ -1865,10 +1865,24 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 616
+        "seq": 650
       },
       "path": "knownFailures",
-      "value": []
+      "value": [
+        {
+          "baseHead": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 650
+          },
+          "reason": "Load-only live-view rows, redeclared at the moved base.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*LiveViewAddressTests\\.test_.*"
+          ]
+        }
+      ]
     },
     {
       "origin": {
@@ -21431,5 +21445,5 @@
       "removed": true
     }
   ],
-  "through": 649
+  "through": 650
 }
