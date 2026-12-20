@@ -30,7 +30,11 @@ names and that branch's tip, and refuses when no branch has that name or when se
 case, as a case-insensitive checkout would mix them. It writes four ways: it opens a pull request as a draft (a lane's open-pr), marks one ready (the lead's acceptance,
 under the delivery's readyPullRequests grant), moves an open one to another base (`retarget`, the lead's move of a
 running delivery onto its own integration base), and merges one (the binding's merge step), refusing a head that moved
-when --head is given. `retarget` refuses a pull request that is not open, and leaves one already on the destination as
+when --head is given. `merge` prints merged only once the pull request reads merged: it reads it again every 5
+seconds for at most FLOW_FORGE_MERGE_WAIT_SECONDS (default 120), and exits 75 when it is still open then, as the forge accepted
+the merge and hasn't finished it, or 1 when it reads declined or closed. A pull request already merged at --head (any
+head, without --head) prints merged without merging again, and so does a --source branch with no open pull request
+and one merged at --head. `retarget` refuses a pull request that is not open, and leaves one already on the destination as
 it is. `merge --source` merges the branch's one open pull request at exactly `--head`, so a binding's
 merge step, which knows the branch and the checked head but not the pull request, can call it; it refuses a branch
 with no open pull request or with more than one. With the optional `--destination`, which a binding serving several
@@ -141,6 +145,36 @@ def resolve_candidate(forge, branch, tips):
     return {"branch": branch, "head": tips[branch]}
 
 
+# How often a merge the forge accepted is read again, and how long by default (FLOW_FORGE_MERGE_WAIT_SECONDS).
+MERGE_POLL_SECONDS = 5.0
+MERGE_WAIT_SECONDS = 120.0
+
+
+def merge_wait(forge):
+    try:
+        return float(os.environ.get("FLOW_FORGE_MERGE_WAIT_SECONDS") or MERGE_WAIT_SECONDS)
+    except ValueError:
+        fail(f"{forge}: FLOW_FORGE_MERGE_WAIT_SECONDS must be a number of seconds, not "
+             f"{os.environ['FLOW_FORGE_MERGE_WAIT_SECONDS']!r}")
+
+
+def settled(forge, url, read, deadline, wait):
+    """Read the pull request until it reads merged, every MERGE_POLL_SECONDS until `deadline` (on the monotonic
+    clock): exit 75 when it is still open then, as the forge accepted the merge and hasn't finished it, and 1 when it
+    reads anything else."""
+    while True:
+        state = read()
+        if state == "MERGED":
+            return
+        if state != "OPEN":
+            fail(f"{forge}: {url} reads {str(state or 'no state').lower()} after the merge; not merged")
+        left = deadline - time.monotonic()
+        if left <= 0:
+            fail(f"{forge}: the forge accepted the merge of {url} and hasn't finished it within {wait:g}s; it is still "
+                 "open, so try again", TRANSIENT)
+        time.sleep(min(MERGE_POLL_SECONDS, left))
+
+
 def pull_request(url):
     if not re.fullmatch(rf"https://github\.com/{re.escape(REPO)}/pull/\d+/?", url):
         fail(f"github: {url!r} is not a pull request of {REPO}")
@@ -220,10 +254,24 @@ def main():
         url = args.url
         if args.destination is not None and not args.source:
             fail("github: merge --destination applies only with --source; not merged")
+        wait = merge_wait("github")
+
+        def state_of(url):
+            return json.loads(gh("pr", "view", pull_request(url), "--json", "state,headRefOid"))
+
         if args.source:
             if not args.head:
                 fail("github: merge --source needs --head, the head the merge is pinned to")
             found = json.loads(gh("pr", "list", "--head", args.source, "--state", "open", "--json", "url,baseRefName"))
+            if not found:
+                # Merged already at this head, say by a merge that exited 75 before it read merged: done, not refused.
+                merged = json.loads(gh("pr", "list", "--head", args.source, "--state", "merged", "--json",
+                                       "url,headRefOid,baseRefName"))
+                done = [entry for entry in merged if (entry.get("headRefOid") or "").startswith(args.head)
+                        and (args.destination is None or entry.get("baseRefName") == args.destination)]
+                if len(done) == 1:
+                    print(json.dumps({"url": done[0]["url"], "state": "merged"}))
+                    return
             if len(found) != 1:
                 fail(f"github: {args.source} has {'no' if not found else len(found)} open pull requests, not one; "
                      "not merged")
@@ -231,8 +279,17 @@ def main():
             if args.destination is not None and target != args.destination:
                 fail(f"github: {args.source}'s open pull request targets {target}, not {args.destination}; not merged")
             url = found[0]["url"]
+        else:
+            before = state_of(url)
+            if before.get("state") == "MERGED":
+                head = before.get("headRefOid") or ""
+                if args.head and not head.startswith(args.head):
+                    fail(f"github: {url} is merged at {head[:12]}, not {args.head[:12]}; not merged again")
+                print(json.dumps({"url": url, "state": "merged"}))
+                return
         guard = ["--match-head-commit", args.head] if args.head else []
         gh("pr", "merge", pull_request(url), f"--{args.strategy}", *guard)
+        settled("github", url, lambda: state_of(url).get("state"), time.monotonic() + wait, wait)
         print(json.dumps({"url": url, "state": "merged"}))
     else:
         pr = json.loads(gh("pr", "view", pull_request(args.url), "--json",
