@@ -606,6 +606,10 @@ a tenth is, so a merge goes first; waiting callers go by class, then by arrival.
 
 A budget it can't use, such as an unwritable machine directory, is said once, and the call goes ahead.
 
+Beside the budget, `forge/cache/` keeps the delivery views' forge snapshot answers for their `--cache-seconds` (60 by
+default, at most 600), per account and address, so the deliveries on one repository share each listing page within
+that age at the cost of one call. The adapters' own calls are never served from it.
+
 ### A PR reviewer's gate
 
 A reviewer in `review.pr.reviewers` may take `gate`, checked only on its current review; an absent optional reviewer's

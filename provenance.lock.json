@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "b91c6addcc60d2e2b24cd1011f5a0049a740d9f434a2adc0e7241e1b1913d4ec"
+          "sha256": "3e47a3b61cd0d8250442971bc3bfeb2c03f129415c3f5ab574d208b979e5d635"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -290,7 +290,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/snapshot.py",
-          "sha256": "cd1d16f86d1ffe3dd7a8f65ab492a51c3ca170093fa4f5f15470a036f332f3e3"
+          "sha256": "2afbc84b8d2bdf2f2f63f6457a771f55d3a61d87b584ff1d76c64c6b4fedb3a7"
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
@@ -586,7 +586,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/forge_budget.py",
-          "sha256": "e90aed0f46717bbefbc4f3de612a9c0cc9bcf3fafff86ddbd08484dcc54cd784"
+          "sha256": "edfdd32e6247615232d2f7dea75dfce63e7b8f412f3f33aca4606b16afeb2491"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -1175,7 +1175,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "9f13135e0bc46daa464f5ba3a63ed86d629bf57553b925ed9c65936fd719bcfb"
+          "sha256": "765afef0b8686ed8008972f7c4d9c96d84980827afe45fdfba9112d1e3c2817e"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
