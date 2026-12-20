@@ -2027,37 +2027,37 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 26
+        "seq": 82
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4217: started"
+      "value": "V26-4217: needs 16 region grants (one overlaps lane-1's config.md region)"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 26
+        "seq": 82
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T00:38:31.807083Z"
+      "value": "2026-12-20T01:32:27.060839Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 26
+        "seq": 82
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T00:38:31.799670Z"
+      "value": "2026-12-20T01:32:27.060491Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 26
+        "seq": 82
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -2072,10 +2072,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 25
+        "seq": 82
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 82
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
@@ -3887,15 +3896,6 @@
           "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
         }
       }
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 16
-      },
-      "path": "lanes[id=lane-3]/waitingBy",
-      "removed": true
     },
     {
       "origin": {
