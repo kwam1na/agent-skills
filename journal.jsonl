@@ -55,3 +55,5 @@
 {"at":"2026-12-20T01:01:05.851031Z","data":{"path":"profiles/core.json"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":55},"subject":null}
 {"at":"2026-12-20T01:01:16.672364Z","data":{"path":"profiles/delivery-views.json"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":56},"subject":null}
 {"at":"2026-12-20T01:01:27.593820Z","data":{"path":"profiles/jira.json"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":57},"subject":null}
+{"at":"2026-12-20T01:01:39.565209Z","data":{"path":"profiles/linear.json"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":58},"subject":null}
+{"at":"2026-12-20T01:01:51.736799Z","data":{"path":"profiles/run-delivery.json"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":59},"subject":null}
