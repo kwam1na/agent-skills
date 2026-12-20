@@ -2480,10 +2480,12 @@ class RunDeliveryTrackerCommandTests(unittest.TestCase):
         h.sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         code, out = fx.flow("lead-init", cwd=m)
         self.assertEqual(code, 0, out)
+        # lead-init seeds lane-1 with its first story; lane-2, with no story planned on it, journals nothing.
+        assigned = lambda: [(e["subject"], e["lane"]) for e in self.journal(fx) if e["kind"] == "lane.assigned"]
+        self.assertEqual(assigned(), [("FX-2", "lane-1")])
         code, out = fx.flow("lead-assign", "FX-2", "FX-3", "--lane", "lane-1", "--title", "Lane 1", cwd=m)
         self.assertEqual(code, 0, out)
-        assigned = [(e["subject"], e["lane"]) for e in self.journal(fx) if e["kind"] == "lane.assigned"]
-        self.assertEqual(assigned, [("FX-2", "lane-1"), ("FX-3", "lane-1")])
+        self.assertEqual(assigned(), [("FX-2", "lane-1"), ("FX-2", "lane-1"), ("FX-3", "lane-1")])
         before = len(self.journal(fx))
         code, out = fx.flow("lead-plan", "change", "--kind", "relaxed", "--subjects", "FX-2", "--criterion", "one-fails",
                             "--text", "Thing one says it failed", "--why", "The operator eased it.", cwd=m)
@@ -2555,8 +2557,9 @@ class LaneCommandTests(RunDeliveryTrackerCommandTests):
     def test_lead_setup_refuses_a_binding_naming_a_publisher_that_runs_nothing_and_drafts_nothing(self) -> None:
         pass  # The parent's case; not repeated here.
 
-    def lane(self, transitions: dict, review_pr: bool = False, **tracker):
-        """FX-3 (lane-2) assigned, with a contract-only tracker; in-app checks off, so a hand-off needs only rounds."""
+    def lane(self, transitions: dict, review_pr: bool = False, assign: bool = True, **tracker):
+        """FX-3 (lane-2) assigned, with a contract-only tracker; in-app checks off, so a hand-off needs only rounds.
+        Without `assign`, FX-3 is the story lead-init seeds on lane-2, and no lead-assign follows."""
         h = self.harness
         fx = self.fixture()
         m = fx.main
@@ -2580,9 +2583,10 @@ class LaneCommandTests(RunDeliveryTrackerCommandTests):
         fx.env.update({"RUN_DELIVERY_CONFIG": str(own), **backend.env()})
         code, out = fx.flow("lead-init", cwd=m)
         self.assertEqual(code, 0, out)
-        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
-        self.assertEqual(code, 0, out)
-        self.assertIn("lane-start FX-3 --base feature/FX-1", out)
+        if assign:
+            code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
+            self.assertEqual(code, 0, out)
+            self.assertIn("lane-start FX-3 --base feature/FX-1", out)
         return fx, backend
 
     def publish(self, fx) -> None:
@@ -2636,6 +2640,31 @@ class LaneCommandTests(RunDeliveryTrackerCommandTests):
         self.assertEqual(code, 0, out)
         self.assertIn("already started; nothing to do", out)
         self.assertEqual((starts.read_text(), (fx.tmp / "record/state.json").read_text()), before)
+
+    def test_a_story_lead_init_seeds_is_refined_then_started_once_its_lane_starts(self) -> None:
+        # Its refine move is taken as made (its target is the ticket's status), so the start move follows it.
+        fx, backend = self.lane({"refine": ["Groom"], "targets": {"Groom": "Backlog"}, "start": ["Start work"]},
+                                assign=False)
+        journal = self.journal(fx)
+        self.assertEqual([(e["kind"], e.get("subject"), e.get("lane"), e.get("data")) for e in journal
+                          if e["kind"] in ("story.approved", "lane.assigned")],
+                         [("story.approved", "FX-2", None, {"title": "Thing one", "plan": "docs/plan.md"}),
+                          ("story.approved", "FX-3", None, {"title": "Thing two", "plan": "docs/plan.md"}),
+                          ("lane.assigned", "FX-2", "lane-1", {"title": "Thing one", "seeded": True}),
+                          ("lane.assigned", "FX-3", "lane-2", {"title": "Thing two", "seeded": True})])
+        self.publish(fx)
+        self.assertEqual(backend.read()["issues"]["FX-3"]["status"], "Backlog", "nothing starts before lane-start")
+        self.started(fx)
+        self.publish(fx)
+        self.publish(fx)
+        ledger = [(line["kind"], line.get("move"), line["outcome"]) for line in tp.read_ledger(fx.tmp / "record")
+                  if line.get("ticket") == "FX-3" and line["outcome"] != "wait"]
+        self.assertEqual(ledger, [("story.approved", "refine", "skip"), ("story.approved", None, "comment"),
+                                  ("lane.assigned", "start", "transition"), ("lane.assigned", None, "comment")], ledger)
+        issue = backend.read()["issues"]["FX-3"]
+        self.assertEqual(issue["status"], "In Progress")
+        self.assertEqual(len([c for c in issue["comments"] if c["text"].startswith("Started")]), 1)
+        self.assertEqual(backend.read()["issues"]["FX-2"]["status"], "Backlog", "FX-2's lane hasn't started it")
 
     def test_lane_start_refuses_a_base_the_binding_doesnt_serve(self) -> None:
         fx, _ = self.lane({"start": ["Start work"]})
@@ -3017,7 +3046,8 @@ class LaneCommandTests(RunDeliveryTrackerCommandTests):
                     store["issues"]["FX-3"]["status"] = status
                 wt = self.started(fx)
                 record = self.record(fx)
-                [assigned] = [e for e in record["journal"] if e["kind"] == "lane.assigned"]
+                # FX-3's last assignment, lead-assign's, after the one lead-init journaled for each lane's story.
+                assigned = [e for e in record["journal"] if e["kind"] == "lane.assigned" and e["subject"] == "FX-3"][-1]
                 # The start's entry already carries a line, so the review move isn't held back for it.
                 with tp.ledger_lock(fx.tmp / "record", wait=True):
                     tp.append_ledger(fx.tmp / "record", {"journal": assigned["id"], "init": tp.init_id(record["journal"]),
@@ -3963,8 +3993,10 @@ class PlanApprovalJournalTests(unittest.TestCase):
         code, out = fx.flow("lead-init", cwd=fx.main)
         self.assertEqual(code, 0, out)
         journal = self.journal(fx)
-        self.assertEqual([(e["kind"], e["subject"]) for e in journal[:3]],
-                         [("record.started", None), ("story.approved", "FX-2"), ("story.approved", "FX-3")])
+        # Then each story lead-init seeds on a lane is assigned it, after every approval, so its start follows them.
+        self.assertEqual([(e["kind"], e["subject"]) for e in journal[:5]],
+                         [("record.started", None), ("story.approved", "FX-2"), ("story.approved", "FX-3"),
+                          ("lane.assigned", "FX-2"), ("lane.assigned", "FX-3")])
         self.assertEqual(journal[1]["data"], {"title": "Thing one", "plan": "docs/plan.md",
                                               "review": "docs/plan.review.json"})
         self.assertEqual(self.added_later(fx, path), [("story.added", "FX-4"), ("story.approved", "FX-4"),
@@ -4018,6 +4050,154 @@ class PlanApprovalJournalTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.added_later(fx, path), [("story.added", "FX-4"), ("story.added", "FX-5")])
         self.assertNotIn("story.approved", [e["kind"] for e in self.journal(fx)])
+
+
+class UnstartedAssignmentTests(unittest.TestCase):
+    """Which running stories the supervisor's `starts` step journals a late `lane.assigned` for, read from a record
+    and the flow log's starts in this process."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_backfill", SCRIPTS / "run_delivery.py")
+            cls.run_delivery = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.run_delivery)
+        finally:
+            sys.dont_write_bytecode = previous
+
+    def unstarted(self, planned: list[dict], journal: list[dict], started: tuple = (), queue: tuple = ()) -> list[str]:
+        tmp = Path(tempfile.mkdtemp(prefix="tracker-backfill-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for key in started:
+            tp.record_lane_start(tmp, "EP-1", key, "lane-1")
+        c = types.SimpleNamespace(flow_log=tmp, delivery="EP-1", release=ROOT,
+                                  stories={item["subject"]: {"title": item["subject"]} for item in planned},
+                                  lane_of=lambda key, state=None: "lane-1")
+        numbered = [{"id": number, "at": "2026-01-01T00:00:00Z", **entry} for number, entry in enumerate(journal, 1)]
+        doc = {"state": {"planned": planned, "queue": list(queue)}, "journal": numbered}
+        return [item["subject"] for item in self.run_delivery.unstarted_assignments(c, doc)]
+
+    def test_only_a_running_story_with_no_assignment_round_in_flight_or_hold_is_backfilled(self) -> None:
+        story = lambda key, stage="planned": {"subject": key, "lane": "lane-1", "stage": stage, "title": key}
+        started = {"kind": "review.started", "subject": "EP-2", "data": {"round": 1, "head": "a" * 40,
+                                                                         "lenses": ["lens.outcome-correctness"]}}
+        rows = {
+            "started by its lane": ([story("EP-2")], [], ("EP-2",), (), ["EP-2"]),
+            "past planned with no start": ([story("EP-2", "building")], [], (), (), ["EP-2"]),
+            "queued": ([story("EP-2", "building")], [], (), ({"subject": "EP-2", "stage": "pending"},), ["EP-2"]),
+            "queued alone": ([], [], (), ({"subject": "EP-2", "lane": "lane-1", "stage": "pending"},), ["EP-2"]),
+            "planned and never started": ([story("EP-2")], [], (), (), []),
+            "assigned already": ([story("EP-2")], [{"kind": "lane.assigned", "lane": "lane-1", "subject": "EP-2",
+                                                    "data": {"title": "EP-2"}}], ("EP-2",), (), []),
+            "merged": ([story("EP-2", "building")], [], ("EP-2",), ({"subject": "EP-2", "stage": "merged"},), []),
+            "settled": ([story("EP-2", "settled")], [], ("EP-2",), (), []),
+            "a round in flight": ([story("EP-2", "building")], [started], ("EP-2",), (), []),
+            "its round answered": ([story("EP-2", "building")], [started, {
+                "kind": "review.round", "subject": "EP-2", "lane": "lane-1",
+                "data": {"round": 1, "outcome": "aligned"}}], ("EP-2",), (), ["EP-2"]),
+            "held": ([story("EP-2", "building")], [{"kind": "story.held", "subject": "EP-2",
+                                                     "data": {"why": "waits"}}], ("EP-2",), (), []),
+            "released": ([story("EP-2", "building")], [{"kind": "story.held", "subject": "EP-2", "data": {"why": "waits"}},
+                                                       {"kind": "story.unheld", "subject": "EP-2", "data": {}}],
+                         ("EP-2",), (), ["EP-2"]),
+        }
+        for name, (planned, journal, starts, queue, wanted) in rows.items():
+            with self.subTest(name):
+                self.assertEqual(self.unstarted(planned, journal, starts, queue), wanted)
+
+
+class StartOwedTests(unittest.TestCase):
+    """Whether a story's review move waits for its start to be posted: it does for an assignment with no ledger line,
+    except one recorded late for a story with no start recorded, whose start move may never come."""
+
+    setUpClass = classmethod(UnstartedAssignmentTests.setUpClass.__func__)  # run_delivery.py, loaded the same way
+
+    def owed(self, backfilled: bool, started: bool, other: bool = False) -> bool:
+        tmp = Path(tempfile.mkdtemp(prefix="tracker-owed-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "record").mkdir()
+        if started:
+            tp.record_lane_start(tmp / "flow-log", "EP-1", "EP-2", "lane-1")
+        if other:
+            tp.record_lane_start(tmp / "flow-log", "EP-1", "EP-3", "lane-2")
+        journal = [{"id": 1, "kind": "record.started", "at": "2026-01-01T00:00:00Z", "data": {}},
+                   {"id": 2, "kind": "lane.assigned", "lane": "lane-1", "subject": "EP-2", "at": "2026-01-01T00:00:01Z",
+                    "data": {"title": "EP-2", **({"backfilled": True} if backfilled else {})}}]
+        c = types.SimpleNamespace(state=tmp / "record", flow_log=tmp / "flow-log", delivery="EP-1")
+        return self.run_delivery.start_owed(c, {"journal": journal}, "EP-2")
+
+    def test_only_an_assignment_recorded_late_for_a_story_never_started_holds_nothing_back(self) -> None:
+        for backfilled, started, wanted in ((False, False, True), (False, True, True), (True, True, True),
+                                            (True, False, False)):
+            with self.subTest(backfilled=backfilled, started=started):
+                self.assertEqual(self.owed(backfilled, started), wanted)
+        # Another story's start isn't this one's.
+        self.assertFalse(self.owed(True, False, other=True))
+
+
+class StartedBeforeLedgerTests(unittest.TestCase):
+    """Whether lead-cleanup reads a story the resource ledger has no line for by its patterns: only when the lead
+    assigned it a lane before the ledger's first line. lead-init's seed is no such assignment."""
+
+    setUpClass = classmethod(UnstartedAssignmentTests.setUpClass.__func__)  # run_delivery.py, loaded the same way
+
+    def test_a_story_lead_init_seeded_is_read_by_the_ledger_not_its_patterns(self) -> None:
+        ledger = [{"resource": "branch", "name": "review/EP-1", "story": None, "at": "2026-01-01T00:00:05Z"}]
+        assigned = lambda at, **data: {"kind": "lane.assigned", "lane": "lane-1", "subject": "EP-2", "at": at,
+                                       "data": {"title": "EP-2", **data}}
+        rows = {
+            "assigned before the ledger": ([assigned("2026-01-01T00:00:01Z")], ledger, True),
+            "assigned after it": ([assigned("2026-01-01T00:00:09Z")], ledger, False),
+            "seeded before it": ([assigned("2026-01-01T00:00:01Z", seeded=True)], ledger, False),
+            "seeded, then reassigned before it": ([assigned("2026-01-01T00:00:01Z", seeded=True),
+                                                   assigned("2026-01-01T00:00:02Z")], ledger, True),
+            "the ledger lists the story": ([assigned("2026-01-01T00:00:01Z")], [{**ledger[0], "story": "EP-2"}], False),
+            "no ledger line": ([assigned("2026-01-01T00:00:01Z")], [], False),
+        }
+        for name, (journal, lines, wanted) in rows.items():
+            with self.subTest(name), mock.patch.object(self.run_delivery, "load_state",
+                                                        return_value={"journal": journal}):
+                self.assertEqual(self.run_delivery.started_before_ledger("EP-2", lines), wanted)
+
+
+class BackfilledStartTests(unittest.TestCase):
+    """The publisher's start wait for a `lane.assigned` recorded late, for a story already running: any start recorded
+    for it is its start, whenever it was recorded, and only what the journal holds after the entry skips it."""
+
+    def decision(self, before: tuple = (), after: tuple = (), started: bool = False, planned: bool = True) -> str | None:
+        tmp = Path(tempfile.mkdtemp(prefix="tracker-backfilled-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "record").mkdir()
+        if started:
+            tp.record_lane_start(tmp / "flow-log", "EP-1", "EP-2", "lane-1")  # now: long before the entry below
+        entry = {"kind": "lane.assigned", "lane": "lane-1", "subject": "EP-2", "at": "2099-01-01T00:00:00Z",
+                 "data": {"title": "EP-2", "backfilled": True}}
+        story = lambda kind, data: {"kind": kind, "lane": "lane-1", "subject": "EP-2", "at": "2099-01-01T00:00:00Z",
+                                    "data": data}
+        journal = [{"kind": "record.started", "at": "2026-01-01T00:00:00Z", "data": {}},
+                   *(story(kind, data) for kind, data in before), entry, *(story(kind, data) for kind, data in after)]
+        journal = [{"id": number, **e} for number, e in enumerate(journal, 1)]
+        doc = {"state": {"planned": [STORY_EP2] if planned else [], "queue": []}, "journal": journal}
+        publisher = tp.Publisher(doc, tmp / "record", {"transitions": {}}, None, EPIC, tmp / "flow-log")
+        return publisher.start_decision(next(e for e in journal if (e.get("data") or {}).get("backfilled")))
+
+    def test_any_start_starts_it_and_only_what_follows_the_entry_skips_it(self) -> None:
+        handed = ("candidate.handed", {"head": "a" * 40, "checks": []})
+        rows = {
+            "a start recorded before it": ({"started": True}, None),
+            "a hand-off before it, and a start": ({"before": (handed,), "started": True}, None),
+            "reassigned after it": ({"after": (("lane.assigned", {"title": "EP-2"}),), "started": True},
+                                    "reassigned before it started"),
+            "handed off after it, with no start": ({"after": (handed,)},
+                                                    "start never recorded: the story was handed off or merged first"),
+            "no start, still in the record": ({}, "wait"),
+            "no start, gone from the record": ({"planned": False}, "removed before it started"),
+        }
+        for name, (given, wanted) in rows.items():
+            with self.subTest(name):
+                self.assertEqual(self.decision(**given), wanted)
 
 
 class ReadinessWalkTests(unittest.TestCase):

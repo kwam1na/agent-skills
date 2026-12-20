@@ -971,7 +971,12 @@ says, and its follow-up is still filed.
 `<delivery>.lane-starts.jsonl`, at or after the entry. It then gets the start update and the `start` moves, once per
 story: never after the ledger holds the story's start or review move, and never when the ticket carries a start
 marker from the same delivery under an earlier record. An entry whose story is handed off, merged, reassigned or
-removed before it starts gets a `skip` line. With `refine` set, the plan's approval refines each story:
+removed before it starts gets a `skip` line. `lead-init` journals a `lane.assigned` for each story it seeds on a
+lane, its lane's first planned story, after the `story.approved` entries, so the refine moves come before the start.
+Each supervisor pass journals one, with `backfilled: true`, for a story running with none: a start recorded for it,
+or a stage past planned, and not merged or settled. A story with a review round in flight or a standing hold waits for
+a later pass. A backfilled entry's start is any start recorded for its story, at any time, and a hand-off before it
+doesn't skip it; a story whose review move is made already is never moved back. With `refine` set, the plan's approval refines each story:
 `lead-init` journals a `story.approved` on each planned story, in plan order, after `record.started`, and a story added
 later, by `lead-plan change --kind added` or by the registration `lead-brief`, `lead-assign` and the sweep share,
 journals one after its `story.added`. Its data is `{title, plan, review?}`, the plan's path and its review record's,
