@@ -621,7 +621,20 @@
             ]
           }
         },
-        "changes": [],
+        "changes": [
+          {
+            "at": "2026-12-20T11:41:00.821900Z",
+            "by": "lead",
+            "id": "c1",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4354"
+            ],
+            "title": "Pin the held wording for a follow-up the tracker refuses",
+            "why": "V26-4242 changed held_words and left the supervisor pin on \"was refused\", so the module fails at the base (decision 365)."
+          }
+        ],
         "evidence": {},
         "finish": [
           {
@@ -1312,9 +1325,24 @@
             ],
             "subject": "V26-3704",
             "title": "Pin lead-add-lane's lead-checkout and record-exists refusals"
+          },
+          {
+            "criteria": [
+              {
+                "id": "v26-4354-1",
+                "text": "SupervisorFollowUpTests' refused-follow-up row asserts the held wording (\"wasn't filed: the tracker refused it\") and still fails when the refusal is retried or holds the close; tests.test_run_delivery_supervisor passes at the story's head."
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4354",
+            "title": "Pin the held wording for a follow-up the tracker refuses"
           }
         ],
-        "updated": "2026-12-20T00:17:26.381357Z"
+        "updated": "2026-12-20T11:41:03.460786Z"
       }
     }
   },
@@ -13181,5 +13209,5 @@
       "removed": true
     }
   ],
-  "through": 443
+  "through": 445
 }
