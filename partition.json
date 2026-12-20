@@ -2297,55 +2297,55 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 399
+        "seq": 445
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4193 review round 2"
+      "value": "assigned V26-3928"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 399
+        "seq": 445
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-20T10:44:06.819089Z"
+      "value": "2026-12-20T12:05:13.767317Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 430
+        "seq": 445
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T11:50:19.875854Z"
+      "value": "2026-12-20T12:05:10.089288Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 430
+        "seq": 445
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 222
+        "seq": 445
       },
       "path": "lanes[id=lane-2]/title",
-      "value": "Let the lead change a running story's dependencies, and let a lane wait for its region grants"
+      "value": "Refuse a hand-off that names a check it never ran"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 430
+        "seq": 445
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "V26-4193"
+      "value": null
     },
     {
       "origin": {
@@ -3054,10 +3054,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 9
+        "seq": 445
       },
       "path": "planned[subject=V26-3928]/lane",
-      "value": "lane-1"
+      "value": "lane-2"
     },
     {
       "origin": {
