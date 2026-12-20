@@ -2712,12 +2712,22 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 481
+        "seq": 496
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-20T13:37:15.873968Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4157",
+          "title": "Count a closure once when the same lens closes a finding again"
+        }
       }
     },
     {
