@@ -3416,6 +3416,72 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
         self.assertEqual(hand["data"]["carry"], {"from": reviewed, "to": head, "digest": captured["digest"],
                                                  "baseCommits": [upstream, second]})
 
+    def test_a_regrant_at_the_base_head_keeps_the_review_reducing_and_carried(self) -> None:
+        """The lead regrants a lane's claim at the base head after the base moved above it: the lane's round taken at
+        its fork still reduces, and its authorized base merge carries it. A regrant over changed claimed lines doesn't."""
+        fx = self.assigned_fixture()
+        m = fx.main
+        lines = [f"line {n}\n" for n in range(20)]
+        file = "src/shared.txt"
+        delivery = m / ".agents/deliveries/FX-1.json"
+        data = json.loads(delivery.read_text())
+        data["stories"]["FX-2"]["inApp"] = "none"
+        delivery.write_text(json.dumps(data, indent=2))
+        (m / file).write_text("".join(lines))
+        commit(m, "Add shared text")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        base = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+
+        def flow(*args, cwd=m):
+            code, out = fx.flow(*args, cwd=cwd)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def regrant(at: str) -> None:
+            flow("lead-own", "--lane", "lane-1", "--region", file, "--base", at, "--start", 9, "--end", 17)
+
+        flow("lead-own", "--lane", "lane-1", "--region", file, "--base", base, "--start", 8, "--end", 16)
+        wt = fx.lane("FX-2")
+        (wt / file).write_text("".join(lines[:10] + ["lane edit\n"] + lines[11:]))
+        commit(wt, "FX-2: reviewed change")
+        reviewed = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        flow("review-prepare", "FX-2", "--round", 1, cwd=wt)
+        write_results(review, 1, "FX-2", fx.lenses(wt))
+        (m / file).write_text("upstream\n" + "".join(lines))
+        commit(m, "Add an upstream line above the region")
+        flow("lead-push")
+        upstream = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        regrant(upstream)
+        self.assertEqual([(c["baseHead"], c["start"], c["end"]) for c in self.shown(fx.tmp / "record")["state"]["laneRegions"]],
+                         [(upstream, 9, 17)])
+        flow("review-reduce", "FX-2", "--round", 1, cwd=wt)
+        out = flow("base-merge", "FX-2", cwd=wt)
+        sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=wt)
+        head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        flow("push", "FX-2", cwd=wt)
+        body = fx.tmp / "body.md"
+        body.write_text("Summary\n")
+        flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+        flow("gate", "FX-2", cwd=wt)
+        flow("handoff", "FX-2", "--pr", "https://forge.test/pr/1", cwd=wt)
+        hand = [e for e in self.shown(fx.tmp / "record")["journal"] if e["kind"] == "candidate.handed"][-1]
+        self.assertEqual((hand["data"]["head"], hand["data"]["carry"]["from"], hand["data"]["carry"]["baseCommits"]),
+                         (head, reviewed, [upstream]))
+        # The base changes a claimed line and the lead regrants over it: the round's ownership no longer holds.
+        (m / file).write_text("upstream\n" + "".join(lines[:13] + ["changed upstream\n"] + lines[14:]))
+        commit(m, "Change a claimed line in the base")
+        flow("lead-push")
+        changed = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        regrant(changed)
+        code, out = fx.flow("review-reduce", "FX-2", "--round", 1, cwd=wt)
+        self.assertEqual(code, 2, out)
+        self.assertIn("writer_not_owned: FX-2 changes files outside lane-1's", out)
+        self.assertIn(f"{file}: {file} [9, 17) at {changed[:12]}: the file changed since {base[:12]}", out)
+        self.assertIn(f"Regrant it at {base[:12]}", out)
+
     def test_a_merge_authorized_after_it_was_made_and_lines_granted_at_its_base_hand_off(self) -> None:
         """The lead authorizes a merge the lane already made, by its exact commit and parents, and the lane hands it off
         with no trailer and no forced push of its own. Lines added after it pass hand-off only inside a region granted

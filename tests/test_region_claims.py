@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -267,6 +268,27 @@ class ForkTests(unittest.TestCase):
             with self.assertRaisesRegex(regions.RegionError, "outside the target base's history"):
                 read(self.repo.root, claim("lane-1", off, 8, 13), target)
 
+    def test_mapped_back_holds_a_claim_ahead_of_the_target_where_its_lines_read_the_same(self) -> None:
+        below = self.repo.commit({"f.txt": [*self.lines[:17], "line 18 changed\n", *self.lines[18:]]}, "below it")
+        self.assertEqual(regions.mapped(self.repo.root, claim("lane-1", below, 8, 13), self.fork, back=True), (8, 13))
+        above = self.repo.commit({"f.txt": ["inserted\n", *self.lines[:17], "line 18 changed\n", *self.lines[18:]]},
+                                 "above it")
+        ahead = claim("lane-1", above, 9, 14)
+        self.assertEqual(regions.mapped(self.repo.root, ahead, self.fork, back=True), (8, 13))
+        with self.assertRaises(regions.RegionError) as caught:
+            regions.mapped(self.repo.root, ahead, self.fork)
+        self.assertIn(f"Regrant it at {self.fork[:12]}", str(caught.exception))
+
+    def test_mapped_back_refuses_changed_claimed_lines_and_an_ambiguous_shift_as_before(self) -> None:
+        inside = self.repo.commit({"f.txt": [*self.lines[:9], "line 10 changed\n", *self.lines[10:]]}, "inside it")
+        # Line 9 twice, so the line the base removes can be either: the span ending on the first is ambiguous.
+        repeated = self.repo.commit({"f.txt": [*self.lines[:8], "line 9\n", *self.lines[8:]]}, "a repeated line")
+        for ahead in (claim("lane-1", inside, 8, 13), claim("lane-1", repeated, 5, 10)):
+            with self.subTest(anchor=ahead["baseHead"]), self.assertRaises(regions.RegionError) as caught:
+                regions.mapped(self.repo.root, ahead, self.fork, back=True)
+            self.assertIn(f"Regrant it at {self.fork[:12]}", str(caught.exception))
+            self.assertNotIn("against the current base", str(caught.exception))
+
     def test_a_mode_change_since_the_target_is_refused_naming_it(self) -> None:
         elsewhere = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
         (self.repo.root / "f.txt").chmod(0o755)
@@ -497,7 +519,7 @@ class LandingTests(CommandCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-6": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3",
-                                          "FX-9": "lane-1"})
+                                          "FX-9": "lane-1", "FX-10": "lane-1", "FX-11": "lane-1", "FX-12": "lane-1"})
         doc = json.loads(subprocess.run([sys.executable, "-B", cls.fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
                                          "--dir", cls.fx.tmp / "record", "show"], capture_output=True, text=True,
                                         check=True).stdout)
@@ -558,6 +580,63 @@ class LandingTests(CommandCase):
         last = self.one_pass()
         self.assertEqual([item for item in last["needsYou"] if item["kind"] == "regrant"], [])
         self.assertFalse(any("regrant" in claim for claim in self.claims("lib/a.txt")))
+
+    def test_a_round_taken_before_a_landing_carried_its_claim_reduces_and_carries_across_the_base_merge(self) -> None:
+        from tests.test_run_delivery import commit, sh, write_results
+        lines = numbered(30, "r")
+        base = self.push_base({"lib/r.txt": lines})
+        self.one_pass()
+        self.grant("lib/r.txt", "lane-1", base, 10, 20)
+
+        def changed(key: str, edited: list[str]) -> Path:
+            self.flow("lead-assign", key, "--lane", "lane-1", "--title", key)
+            wt = self.fx.lane(key)
+            (wt / "lib/r.txt").write_text("".join(edited))
+            commit(wt, f"{key}: change r")
+            (wt / ".orchestration/review" / key).mkdir(parents=True)
+            (wt / ".orchestration/review" / key / "context.md").write_text("- fixture evidence\n")
+            return wt
+
+        def prepared(key: str, edited: list[str]) -> Path:
+            wt = changed(key, edited)
+            self.flow("review-prepare", key, "--round", 1, cwd=wt)
+            write_results(wt / ".orchestration/review" / key, 1, key, self.fx.lenses(wt))
+            return wt
+
+        # Both fork before the landing. FX-10 edits a line inside the claim and prepares its round; FX-11 edits the
+        # line just past the claim, which the carried span covers at the fork's coordinates.
+        inside = prepared("FX-10", [*lines[:14], "r 15 lane\n", *lines[15:]])
+        reviewed = sh("git", "rev-parse", "HEAD", cwd=inside).stdout.strip()
+        past = changed("FX-11", [*lines[:19], "r 20 lane\n", *lines[20:]])
+        # lane-1's FX-5 lands a line inside the claim, and the settle carries the claim to the merge commit.
+        since = self.last_id()
+        merge = self.land("FX-5", {"lib/r.txt": [*lines[:12], "r landed\n", *lines[12:]]})
+        self.one_pass()
+        [carried] = [e for e in self.entries("ownership.carried", since) if e["data"]["path"] == "lib/r.txt"]
+        self.assertEqual((carried["data"]["was"], carried["data"]["to"]), (base, {"first": 10, "after": 21}))
+        self.assertEqual([(c["baseHead"], c["start"], c["end"]) for c in self.claims("lib/r.txt")], [(merge, 10, 21)])
+        self.assertNotIn("writer_not_owned", self.flow("review-reduce", "FX-10", "--round", 1, cwd=inside))
+        out = self.flow("review-prepare", "FX-11", "--round", 1, cwd=past, ok=False)
+        self.assertIn("writer_not_owned", out)
+        self.assertIn("[20, 21) is outside a single owned span [(10, 20)]", out)
+        # A story forked after the landing edits the landed line inside the carried claim.
+        after = prepared("FX-12", [*lines[:12], "r landed, edited\n", *lines[12:]])
+        self.assertNotIn("writer_not_owned", self.flow("review-reduce", "FX-12", "--round", 1, cwd=after))
+        # FX-10 merges the base and hands off with its review carried.
+        out = self.flow("base-merge", "FX-10", cwd=inside)
+        sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=inside)
+        head = sh("git", "rev-parse", "HEAD", cwd=inside).stdout.strip()
+        sh("git", "push", "-q", "-u", "origin", "HEAD:feature/FX-10", cwd=inside)
+        body = self.fx.tmp / "FX-10.md"
+        body.write_text("FX-10\n")
+        self.flow("open-pr", "FX-10", "--title", "FX-10: r", "--body-file", body, cwd=inside)
+        url = next(u for u, pr in json.loads((self.fx.tmp / "forge.json").read_text()).items()
+                   if pr["source"] == "feature/FX-10")
+        self.flow("gate", "FX-10", cwd=inside)
+        self.flow("handoff", "FX-10", "--pr", url, cwd=inside)
+        [hand] = [e for e in self.entries("candidate.handed", since) if e["subject"] == "FX-10"]
+        self.assertEqual((hand["data"]["head"], hand["data"]["carry"]["from"], hand["data"]["carry"]["baseCommits"]),
+                         (head, reviewed, [merge]))
 
     def test_a_merge_the_base_does_not_hold_yet_waits_and_one_it_never_will_is_said(self) -> None:
         from tests.test_run_delivery import sh
