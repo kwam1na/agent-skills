@@ -2193,6 +2193,8 @@ class LensReturnDuplicateTests(unittest.TestCase):
 
     def test_a_second_return_of_one_lens_to_one_round_is_refused_until_the_round_starts_again(self) -> None:
         journal = self.directory / state_tool.JOURNAL_FILE
+        # work-b's round starts first, so work-a's returns below are journaled after it.
+        self.start("work-b", 1)
         self.start("work-a", 1)
         self.back("work-a", 1, OC)
         before = journal.read_bytes()
@@ -2209,7 +2211,6 @@ class LensReturnDuplicateTests(unittest.TestCase):
         self.start("work-a", 2)
         self.assertEqual(self.back("work-a", 2, OC)["data"]["round"], 2)
         # And another subject's round is its own.
-        self.start("work-b", 1)
         self.assertEqual(self.back("work-b", 1, OC)["subject"], "work-b")
         kinds = [(entry["kind"], entry["subject"], entry["data"].get("lens")) for entry in state_tool.read_journal(self.directory)]
         self.assertEqual(kinds.count(("review.lens.returned", "work-a", OC)), 3)
