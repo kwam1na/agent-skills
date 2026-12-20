@@ -25,7 +25,8 @@
         "Without registered model policy, keep inherited dispatch. An invalid registered policy stops affected selection.",
         "Selected reviews hold results until the dispatcher qualifies the final host response.",
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
-        "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive."
+        "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
+        "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision."
       ],
       "dependencies": [],
       "externalTools": [],

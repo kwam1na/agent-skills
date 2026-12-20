@@ -41,11 +41,15 @@
       "outputs": [
         {
           "path": "skills/compound-delivery-kernel/SKILL.md",
-          "sha256": "733e7b469304bcfb92c59be85e04697f37991011d5bf90fa660544be47ae4369"
+          "sha256": "0599e07562b7a65956ff2bec231ea9aa74156656bf91a9ae1581dfa8d2f29b1d"
         },
         {
           "path": "skills/compound-delivery-kernel/references/model-policy.md",
-          "sha256": "bdb4783021779f4808d5a5fa1bbedcf3d2260980da9f22845bb01793e4dc6ad3"
+          "sha256": "52db9bd93fd97a9597edd5f756c38d75812701a0538cbd3ea4a55f7c13321dc2"
+        },
+        {
+          "path": "skills/compound-delivery-kernel/scripts/delivery_strategy.py",
+          "sha256": "4c75c8d06dee6398f9a67584004ec3e133152ef3898dfdb2a4c6c1481fb363e2"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_comparison.py",
@@ -57,7 +61,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_policy.py",
-          "sha256": "7ff5b1a1d61a6080a499a035b230c2cc34f235c4a527ed38d8ee6c272a10d10f"
+          "sha256": "09134f3a2b0d2a4d53326f7c9b8a34eae12238dfb4bc104576dea18d7ac7dc02"
         }
       ],
       "owner": "agent-skills-corpus",

@@ -706,6 +706,266 @@ class ModelPolicyTests(unittest.TestCase):
         run("doctor", error="regular file")
 
 
+class StrategyFixture:
+    script = ROOT / "skills/compound-delivery-kernel/scripts/delivery_strategy.py"
+    vectors = ROOT / "tests/fixtures/model-selection/strategy.json"
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("delivery_strategy", self.script)
+        self.strategy = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(self.strategy)
+        self.example = json.loads(self.vectors.read_bytes())
+        self.model = self.example["model"]
+        self.config = self.example["strategy"]
+        self.request = self.example["filter"]["request"]
+        self.facts = self.example["filter"]["facts"]
+
+    def proposal(self, **choices):
+        request = self.request | {"preferences": choices}
+        return self.strategy.resolve(request, self.facts, self.model, self.config, "a" * 40)
+
+
+    @staticmethod
+    def write_facts(root, facts):
+        folder = root / ".git/delivery-strategy"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        path = folder / (facts["scope"]["delivery"] + ".json")
+        path.write_text(json.dumps(facts))
+        path.chmod(0o600)
+        return path
+
+
+
+class StrategyTests(StrategyFixture, unittest.TestCase):
+    def test_frozen_role_targets_and_financial_floor(self):
+        original = json.dumps(self.example)
+        for row in self.example["expected"]:
+            trial = self.example[row["subject"]]
+            facts = trial["facts"]
+            live = facts["live"][0] | {"role": row["role"]}
+            request = trial["request"] | {"preferences": {"intelligence": row["intelligence"]}}
+            with self.subTest(case=row):
+                result = self.strategy.resolve(request, facts | {"live": [live]}, self.model, self.config, "a" * 40)
+                self.assertTrue(result["advisory"])
+                self.assertEqual(result["status"], "eligible")
+                role = result["roles"][0]
+                for key in ("role", "floor", "model", "effort", "class", "reason"):
+                    self.assertEqual(role[key], row[key])
+                self.assertEqual(role["risks"], ["financial"] if row["subject"] == "credit" else [])
+                self.assertEqual(role["required"], ["read", "write"])
+                self.assertEqual(role["host"], "codex")
+                self.assertEqual(role["surface"], "subagent")
+                self.assertEqual(result["mode"], "select")
+                self.assertEqual(result["unknown"], ["cost", "notification"])
+        self.assertEqual(json.dumps(self.example), original)
+
+    def test_floor_and_capability_and_effort_are_constraints_on_every_choice(self):
+        live = self.facts["live"][0]
+        self.model["roles"] = {"executor": {"minimum": "advanced", "effort": "high", "exact": True,
+                                             "required": ["tools"]}}
+        self.facts["live"].append(live | {"role": "planner", "surface": "session"})
+        result = self.proposal(intelligence="economy")
+        self.assertEqual([r["class"] for r in result["roles"]], ["advanced", "advanced"])
+        self.assertEqual(result["roles"][0]["required"], ["read", "tools", "write"])
+        self.facts["live"].pop()
+        for change, reason in (({"capabilities": ["read", "write"]}, "capabilities"),
+                               ({"available": []}, "unavailable-or-refused"),
+                               ({"ceiling": "standard"}, "class-limit"),
+                               ({"modelControl": False}, "unconfirmed-inheritance"),
+                               ({"effortControl": False}, "effort-control"),
+                               ({"effort": "low", "exact": True}, "exact-effort"),
+                               ({"fresh": False}, "surface-or-isolation")):
+            with self.subTest(change=change):
+                self.facts["live"][0] = live | change
+                refused = self.proposal(intelligence="quality")
+                self.assertEqual(refused["status"], "held")
+                self.assertIn(reason, refused["roles"][0]["rejected"])
+                self.assertNotIn("model", refused["roles"][0])
+                self.assertFalse(refused["decisions"]["assignment"]["eligible"])
+        self.facts["live"][0] = live
+        self.facts["confirmation"] = {}
+        uncertain = self.proposal(intelligence="economy")
+        self.assertEqual(uncertain["status"], "held")
+        self.assertEqual(set(uncertain["unknown"]), {"cost", "model", "effort", "notification"})
+        self.assertEqual(uncertain["roles"][0]["floor"], "advanced")
+        self.model["requireConfirmed"] = False
+        self.assertEqual(self.proposal()["status"], "eligible")
+
+    def test_the_current_approval_and_review_are_bound_to_the_frozen_role_and_scope(self):
+        before = self.proposal(intelligence="economy")
+        other = self.proposal(intelligence="quality")
+        self.assertNotEqual(before["revision"], other["revision"])
+        self.assertEqual(before["source"], other["source"])
+        self.assertEqual(before["checks"], other["checks"])
+        self.assertEqual(before["permissions"], other["permissions"])
+        self.assertEqual(before["revision"], self.proposal(intelligence="economy")["revision"])
+        self.facts["scope"]["revision"] += 1
+        stale = self.proposal(intelligence="economy")
+        self.assertNotEqual(stale["revision"], before["revision"])
+        self.assertEqual(stale["permissions"], [])
+        self.assertFalse(stale["decisions"]["assignment"]["eligible"])
+
+
+
+    def test_a_conflicting_pair_holds_and_quality_uses_the_strongest_approved_alternative(self):
+        live = self.facts["live"][0]
+        live["available"].pop()
+        chosen = self.proposal(intelligence="quality")
+        self.assertEqual(chosen["roles"][0]["model"], "sample-careful")
+        self.assertEqual(chosen["roles"][0]["class"], "advanced")
+        self.assertEqual(chosen["roles"][0]["effort"], "deep")
+        live["pin"] = "sample-small"
+        pinned = self.proposal(intelligence="quality")["roles"][0]
+        self.assertEqual(pinned["model"], "sample-small")
+        self.assertEqual(pinned["class"], "standard")
+        live["modelControl"] = False
+        live["inherited"] = {"model": "sample-small", "effort": "normal"}
+        live["resume"] = pinned["bindingDigest"]
+        self.assertEqual(self.proposal()["roles"][0]["disposition"], "inherited")
+        for change in (dict(resume="0" * 64), dict(exclude=pinned["bindingDigest"]), dict(floor="advanced")):
+            with patch.dict(live, change):
+                self.assertEqual(self.proposal()["status"], "held")
+        self.facts["task"].update(raiseTo="advanced", reason="New shared behavior")
+        self.assertEqual(self.proposal()["status"], "held")
+
+    def test_a_preference_or_hint_cannot_activate_selection_or_supply_an_unknown_effort(self):
+        for mode in ("off", "observe"):
+            with patch.dict(self.model, mode=mode):
+                result = self.proposal(intelligence="quality")
+                self.assertEqual(result["execution"], "inherited")
+                self.assertEqual(result["mode"], mode)
+                self.assertNotIn("arguments", result["roles"][0])
+                if mode == "off":
+                    self.assertEqual(result["roles"][0]["status"], "inherited")
+                    self.assertNotIn("model", result["roles"][0])
+                else:
+                    self.assertEqual(result["roles"][0]["status"], "recommended")
+                    self.assertEqual(result["roles"][0]["model"], "sample-strong")
+        for field in ("model", "effort"):
+            with patch.dict(self.facts["confirmation"], {field: False}):
+                result = self.proposal()
+                self.assertEqual(result["status"], "held")
+                self.assertEqual(result["unknown"], sorted(["cost", "notification", field]))
+        row = self.model["hosts"]["codex"][0]
+        del row["effort"]
+        row["portable"] = "unknown"
+        self.facts["live"][0]["available"] = [{"model": "sample-small"}]
+        uncertain = self.proposal()
+        self.assertEqual(uncertain["status"], "held")
+        self.assertIsNone(uncertain["roles"][0]["effort"])
+        self.assertIn("effort", uncertain["unknown"])
+
+    def test_unavailable_facts_keep_the_repository_obligations_visible_and_hold_every_decision(self):
+        result = self.strategy.resolve(self.request, None, self.model, self.config, "a" * 40)
+        self.assertEqual(result["status"], "held")
+        self.assertEqual(result["roles"], [])
+        self.assertEqual([c["name"] for c in result["checks"]], ["tests"])
+        self.assertEqual(result["concurrency"]["value"], 4)
+        self.assertEqual(result["permissions"], [])
+        self.assertFalse(any(r["eligible"] for r in result["decisions"].values()))
+        self.assertTrue(any("facts" in reason for reason in result["issues"]))
+
+
+    def test_verified_install_rehearses_the_same_proposal_without_changing_a_trace(self):
+        import contextlib
+        import os
+        from agent_skills.release import build_release, verify_release
+        from tests.lifecycle_support import initialize_repository, run_git
+        from tests.quiet_git import quieten
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            archive, metadata, source = base / "product.zip", base / "release.json", base / "unpacked"
+            build_release(ROOT, archive, metadata, release_id="strategy-example", profile_id="core")
+            verify_release(archive, metadata, extract_to=source)
+            root = initialize_repository(base)
+            quieten(root)
+            subprocess.run([sys.executable, "-B", "-m", "agent_skills.cli", "--root", root,
+                            "install", "--archive", archive, "--metadata", metadata, "--maintenance"],
+                           cwd=source, check=True, stdout=subprocess.PIPE)
+            script = Path("skills/compound-delivery-kernel/scripts/delivery_strategy.py")
+            common = root / ".git"
+            registration = common / "model-selection/source.json"
+            model_file = root / ".agents/model-policy.json"
+            config = root / ".agents/delivery-strategy.json"
+            public = root / ".orchestration/state"
+            public.mkdir(parents=True)
+            (public / "journal.jsonl").write_text('{"example":"private"}\n')
+            (public / "state.json").write_text('{"assignment":"previous"}\n')
+            (common / "model-observations").mkdir()
+            (common / "model-observations/v1.json").write_text('{"attempts":[]}\n')
+            marker = base / "host-calls"
+            marker.write_text("existing trace\n")
+            for name in ("codex", "claude", "gh"):
+                fake = base / name
+                fake.write_text('#!/bin/sh\necho launched >> "' + str(marker) + '"\nexit 1\n')
+                fake.chmod(0o700)
+
+            def trace():
+                return {p.relative_to(base): p.read_bytes() for p in root.rglob("*") if p.is_file()} | {
+                    "calls": marker.read_bytes()}
+
+            def rehearse(request, host=".agents", *, invalid=False):
+                before = trace()
+                with contextlib.chdir(root):
+                    lead = self.strategy.propose(request)
+                projected = root / host / script
+                self.assertEqual(projected.resolve(), (root / ".agent-skills/current" / script).resolve())
+                self.assertEqual(projected.read_bytes(), self.script.read_bytes())
+                done = subprocess.run([sys.executable, "-B", projected], input=json.dumps(request),
+                                      cwd=root, text=True, capture_output=True, timeout=30)
+                self.assertEqual(done.returncode, int(invalid), done)
+                self.assertEqual(done.stderr, "")
+                self.assertEqual(json.loads(done.stdout), lead)
+                self.assertEqual(trace(), before)
+                self.assertTrue(lead["advisory"])
+                return lead
+
+            def register(mode):
+                model_file.write_text(json.dumps(self.model | {"mode": mode}))
+                config.write_text(json.dumps(self.config))
+                run_git(root, "add", "-f", str(model_file), str(config))
+                run_git(root, "commit", "-qm", "Operator policy")
+                registration.write_text(json.dumps({"commit": run_git(root, "rev-parse", "HEAD")}))
+
+            with patch.dict(os.environ, PATH=str(base) + os.pathsep + os.environ["PATH"]):
+                inherited = rehearse(self.request)
+                self.assertEqual((inherited["mode"], inherited["status"]), ("off", "inherited"))
+                self.assertFalse(registration.parent.exists())
+                self.assertFalse((common / "delivery-strategy").exists())
+                registration.parent.mkdir(mode=0o700)
+                (registration.parent / "prior.json").write_text('{"version":1,"mode":"off"}')
+                (registration.parent / "prior.sqlite").write_bytes(b"existing private history")
+                for mode in ("off", "observe", "select"):
+                    register(mode)
+                    for host, native in ((".agents", "codex"), (".claude", "claude-code")):
+                        for name in ("filter", "credit"):
+                            case = self.example[name]
+                            case["facts"]["live"][0]["host"] = native
+                            self.write_facts(root, case["facts"])
+                            result = rehearse(case["request"], host)
+                            self.assertEqual(result["mode"], mode)
+                            self.assertEqual(result["execution"], "unchanged" if mode == "select" else "inherited")
+                            role = result["roles"][0]
+                            self.assertEqual(role["host"], native)
+                            self.assertEqual(role["floor"], "standard" if name == "filter" else "advanced")
+                            self.assertNotIn("arguments", result)
+                            self.assertNotIn("arguments", role)
+                            if mode == "off":
+                                self.assertNotIn("model", role)
+                            else:
+                                expected = next(r for r in self.example["expected"] if r["subject"] == name
+                                                and r["role"] == "executor" and r["intelligence"] == (
+                                                    "economy" if name == "credit" else "balanced"))
+                                for key in ("role", "model", "effort", "class", "reason"):
+                                    self.assertEqual(role[key], expected[key])
+                self.assertEqual(rehearse(self.request | {"facts": self.facts}, invalid=True)["status"], "held")
+                registration.write_text('{"commit":"bad"}')
+                self.assertEqual(rehearse(self.request, invalid=True)["status"], "held")
+
+
+
 class ModelComparisonTests(unittest.TestCase):
     pilot = ROOT / "docs/plans/model-selection/pilot"
     script = ROOT / "skills/compound-delivery-kernel/scripts/model_comparison.py"
