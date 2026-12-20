@@ -2325,22 +2325,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 146
+        "seq": 160
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T04:53:34.948261Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4242",
-          "title": "Hold a follow-up the tracker refuses to create, name the field it asked for, and check for it at setup"
-        }
+        "now": null
       }
     },
     {
