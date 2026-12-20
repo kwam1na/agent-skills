@@ -2289,19 +2289,19 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 388
+        "seq": 395
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T10:39:45.745873Z"
+      "value": "2026-12-20T10:42:41.104960Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 388
+        "seq": 395
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2316,10 +2316,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 272
+        "seq": 395
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-3599"
     },
     {
       "origin": {
@@ -14074,6 +14074,17 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 395
+      },
+      "path": "queue[subject=V26-3599]/acceptedRegionPaths",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 388
       },
       "path": "queue[subject=V26-3599]/after",
@@ -14502,6 +14513,179 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 392
+      },
+      "path": "queue[subject=V26-3599]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_peers.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_peers",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_peers.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_journal_shape.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_journal_shape",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_journal_shape.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_needs_kinds_docs.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_needs_kinds_docs",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_needs_kinds_docs.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_supervisor.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_supervisor",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_supervisor.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_waits.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_waits",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_waits.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_collab_colead_runtime.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_colead_runtime",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_colead_runtime.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "d4b067def960c268138b581d5f9eb516f61cc0a4",
+        "reason": "The supervisor waits between passes through one method that a recorded stop request ends. The lane's eight checks plus test_collab_colead_runtime, which a grep of wait_between_passes, stop_asked, keep_alive and honour_signal names.",
+        "recordedAt": "2026-12-20T10:42:37.972343Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 388
       },
       "path": "queue[subject=V26-3599]/namedChecks",
@@ -14524,15 +14708,6 @@
       },
       "path": "queue[subject=V26-3599]/order",
       "value": 7
-    },
-    {
-      "origin": {
-        "seat": "s-60313bdcf9cd",
-        "seen": {},
-        "seq": 388
-      },
-      "path": "queue[subject=V26-3599]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -14730,6 +14905,15 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 395
+      },
+      "path": "queue[subject=V26-3599]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 344
       },
       "path": "queue[subject=V26-4185]/pending",
@@ -14790,5 +14974,5 @@
       "removed": true
     }
   ],
-  "through": 392
+  "through": 396
 }
