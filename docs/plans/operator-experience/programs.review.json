@@ -1,0 +1,128 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/operator-experience/programs.md",
+  "planSha256": "1c16139482eb9987d9b55a375637b044f090970cee3d041f2232c869efb005d3",
+  "planCommit": "450d6b18e7c25ee6c9c92835de7d6e3dbc8bac65",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "b2f3235ceaacebf1397b0b45c55c35ceb689adb5",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T07:07:48.344113Z",
+      "finishedAt": "2026-12-20T07:50:26.288199Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "450d6b18e7c25ee6c9c92835de7d6e3dbc8bac65",
+      "outcome": "aligned",
+      "startedAt": "2026-12-20T07:51:20.896695Z",
+      "finishedAt": "2026-12-20T07:53:07.054453Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "operator-experience-programs.plan",
+        "candidateRef": "450d6b18e7c25ee6c9c92835de7d6e3dbc8bac65",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "`test_program_view` requires separate links for two questions on one outcome, deduplicates across feeds and preserves only the unresolved question after replay (docs/plans/operator-experience/programs.md:30). The story now groups by outcome while preserving decision identities (docs/plans/operator-experience/programs.md:57)."
+          },
+          {
+            "id": "outcome-correctness-r1-2",
+            "state": "fixed",
+            "resolution": "`test_program_state` bounds recovery by approved membership and requires fresh eligibility and authority before each effect. Removal, stale publication and revocation each hold the second effect with a visible reason while the first reconciles once. The eligible case still succeeds (docs/plans/operator-experience/programs.md:31)."
+          },
+          {
+            "id": "outcome-correctness-r1-3",
+            "state": "fixed",
+            "resolution": "`test_run_delivery_supervisor` and the installed exercise now confirm a pause through both private paths and require zero assignments, dispatches and launches for the covered peer start. Active and unrelated work continue, and lifting the pause permits one start (docs/plans/operator-experience/programs.md:32)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks passed. HEAD remained 450d6b18e7c25ee6c9c92835de7d6e3dbc8bac65, `git rev-parse HEAD^{tree}` returned 3f854300cbf1d3603006193b8027b73dfea9fef2 and `git status --porcelain` was empty both times.",
+          "Verified both reference resolutions and derived `git diff b2f3235ceaacebf1397b0b45c55c35ceb689adb5..450d6b18e7c25ee6c9c92835de7d6e3dbc8bac65`. Reviewed the changes to `programs.md` and rechecked each carried finding against its approval condition.",
+          "The revised writer race permits one default at a single revision. The isolated `test_machine` cases prove each contender can independently use the last slot. The second allowance tests the 75% and 90% boundaries at 30 and 36 of 40 (docs/plans/operator-experience/programs.md:31-33).",
+          "Declined a duplicate-start concern because `plan.md` requires comparison cases to begin from the same facts (docs/plans/operator-experience/plan.md:199). The unpaused control therefore leaves the paused case eligible for its peer start (docs/plans/operator-experience/programs.md:32).",
+          "GPT-6, realization basis host-convention. Native subagent with no progress or permission signals exposed. This plan-only round had no sensor commands or test files in scope. No tests, mutations or fault injection ran.",
+          "The approval conditions for outcome-correctness-r1-1, outcome-correctness-r1-2 and outcome-correctness-r1-3 are satisfied. No new findings or outstanding conditions."
+        ]
+      },
+      "resultSha256": "684068a0c61555260527c1bf289cd315e94b254216fa83aacb09259a31472368"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "operator-experience-programs.plan",
+        "candidateRef": "450d6b18e7c25ee6c9c92835de7d6e3dbc8bac65",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "`test_run_delivery_supervisor` and the installed exercise require one eligible peer start, no assignment, dispatch or launch while paused, continued in-flight and outside work, and one start after lifting the pause (docs/plans/operator-experience/programs.md:32)."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "`test_program_state` now compares successful recovery with removal, stale publication and grant revocation before the outstanding member accepts. Each denial preserves the first effect once and visibly holds the second without applying it (docs/plans/operator-experience/programs.md:31)."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "`test_program_state` races two different defaults at one revision across authorized browser and command seats, requires the locked recheck, allows only the winner's effects and verifies a stale loser and one shared result after refresh (docs/plans/operator-experience/programs.md:31)."
+          },
+          {
+            "id": "adversarial-testing-r1-4",
+            "state": "fixed",
+            "resolution": "`test_machine` now admits the retry and consultation separately from the same free final slot, requiring one reservation, actual dispatch and spent launch for each. The joint race still admits only one (docs/plans/operator-experience/programs.md:33)."
+          }
+        ],
+        "evidence": [
+          "An initial read-only directory probe used the default checkout because the prior tool binding had expired. I discarded it and explicitly selected the designated private checkout before reading the plan. Both start and end checks there returned HEAD 450d6b18e7c25ee6c9c92835de7d6e3dbc8bac65, tree 3f854300cbf1d3603006193b8027b73dfea9fef2 and empty `git status --porcelain`.",
+          "Verified both reference resolutions and derived `git diff b2f3235ceaacebf1397b0b45c55c35ceb689adb5..450d6b18e7c25ee6c9c92835de7d6e3dbc8bac65`. Reviewed the changes to `programs.md` within the assigned plan scope.",
+          "Rechecked adversarial-testing-r1-1 through adversarial-testing-r1-4. The new observations distinguish ignored pauses, stale recovery, competing acceptances and blanket consultation refusal. The earlier P2 warning example is also addressed by requiring 30 and 36 for an allowance of 40 (docs/plans/operator-experience/programs.md:31-33).",
+          "Declined a weakened deduplication finding. `test_program_view` now requires both distinct questions under one outcome, exact links, and only the surviving question after stale replay (docs/plans/operator-experience/programs.md:30).",
+          "Model class GPT-6 Codex. Realization basis host-convention. No progress or permission signals were exposed to the native subagent. No run ID was supplied. No sensor commands or tests were in scope. Mutation reasoning stayed within the changed plan rows and their callers. No mutations or fault injection ran.",
+          "All four carried approval conditions are satisfied. No new findings or remaining approval conditions."
+        ]
+      },
+      "resultSha256": "8697149e3faf53d2347b2faef65a986256ec907c4b3a17299005ab2704c6fe8e"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 7, 0."
+  ]
+}

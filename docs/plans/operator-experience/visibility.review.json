@@ -1,0 +1,106 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/operator-experience/visibility.md",
+  "planSha256": "ba53116c17bbcd8ff89f3d45c560e7c8cc2de1284d7ccb31d6cd2e91fdfdf242",
+  "planCommit": "b2f3235ceaacebf1397b0b45c55c35ceb689adb5",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "fb94bc1842ec9d567def74ba568eaa0f83a2ff1e",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T07:00:17.432967Z",
+      "finishedAt": "2026-12-20T07:03:34.785159Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "a343f29b0f31db28bbb09eddd890fa65382aab63",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T07:05:00.128125Z",
+      "finishedAt": "2026-12-20T07:06:27.678615Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "b2f3235ceaacebf1397b0b45c55c35ceb689adb5",
+      "outcome": "aligned",
+      "startedAt": "2026-12-20T07:07:04.097691Z",
+      "finishedAt": "2026-12-20T07:08:13.025120Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "operator-experience-visibility.plan",
+        "candidateRef": "b2f3235ceaacebf1397b0b45c55c35ceb689adb5",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA 8b88ed36cfeaaa04a3145a557bf7d7fcda5dbe5b. Both start and end identity checks passed. HEAD was b2f3235ceaacebf1397b0b45c55c35ceb689adb5, `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty.",
+          "Model class GPT-6 Codex. Realization basis host-convention. Native subagent without exposed progress or permission signals. No run ID supplied.",
+          "Derived `git diff a343f29b0f31db28bbb09eddd890fa65382aab63..b2f3235ceaacebf1397b0b45c55c35ceb689adb5` independently. It adds one provenance test scenario (docs/plans/operator-experience/visibility.md:67). No sensors, tests, mutations or fault injection ran in this plan-only round.",
+          "No findings remained open after round 2. Rechecked the four earlier fixes. Golden ownership and separate recapture remain intact (docs/plans/operator-experience/visibility.md:41-59) (docs/plans/operator-experience/visibility.md:72). Criterion counts and waiver actions remain distinct (docs/plans/operator-experience/visibility.md:53). Retry identity and independent token and spend coverage remain required (docs/plans/operator-experience/visibility.md:65-66).",
+          "Declined a provenance finding. The new `test_workflow_observation` and `test_delivery_views_render` pair changes only the source for each report independently, keeps untrusted facts unconfirmed and requires each authorized fact to appear once without increasing spend (docs/plans/operator-experience/visibility.md:67).",
+          "Approval conditions. No new findings or outstanding conditions."
+        ]
+      },
+      "resultSha256": "64496ac32755ebb0fc140696da0da371a356b8ef5bce483715628634c54498ad"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "operator-experience-visibility.plan",
+        "candidateRef": "b2f3235ceaacebf1397b0b45c55c35ceb689adb5",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "`test_workflow_observation` and `test_delivery_views_render` now vary only the source of each matching report independently. Untrusted reports leave effort unconfirmed, billing unknown and totals unchanged. The authorized sources establish each fact once without adding spend (docs/plans/operator-experience/visibility.md:67)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks passed in the private checkout. Both returned HEAD b2f3235ceaacebf1397b0b45c55c35ceb689adb5, tree 8b88ed36cfeaaa04a3145a557bf7d7fcda5dbe5b and empty `git status --porcelain`.",
+          "Derived `git diff a343f29b0f31db28bbb09eddd890fa65382aab63..b2f3235ceaacebf1397b0b45c55c35ceb689adb5`. The sole change in `visibility.md` satisfies the approval condition for adversarial-testing-r2-1. Dropping either source check would fail the untrusted case. Rejecting all reports would fail the authorized case (docs/plans/operator-experience/visibility.md:67).",
+          "Model class GPT-6 Codex, realization basis host-convention. Native subagent with no exposed progress or permission signals and no run ID. No sensor commands or test files were in scope. Mutation analysis stayed within the changed line and its proposed callers. No code was mutated or tests run.",
+          "Approval conditions are met. No new or declined findings and no remaining conditions."
+        ]
+      },
+      "resultSha256": "ead2d3ea1a933cde4d5728c741ff2aa5c5ba17f96747dc40e005e1a4ca05314b"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 8, 1, 0."
+  ]
+}
