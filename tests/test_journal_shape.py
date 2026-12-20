@@ -101,6 +101,7 @@ INVENTORY = {
         _key("lead_evidence", {"evidence.published"}): 1,
         _key("lead_authorize_base_merge", {"base.merge.authorized"}): 1,
         _key("base_merge", {"base.merge.authorized"}): 1,
+        _key("finish_base_merge", {"decision.recorded"}): 1,
         _key("rebuild_plan", {"plan.updated"}): 1,
         _key("rebuild_preview", {"plan.updated"}): 1,
         _key("lead_plan", {"story.added"}): 1,
@@ -119,6 +120,7 @@ INVENTORY = {
         # A run that steps off the machine's wait with --now --why: claim's and lead-suite's.
         _key("journal_override", {"decision.recorded"}): 1,
         _key("lead_integrate", {"integration.merged"}): 1,
+        _key("lead_integrate", {"decision.recorded"}): 1,
         _key("integration_review_prepare", {"review.started"}): 1,
         _key("record_integration_round", {"review.round"}): 1,
         _key("lead_integrate", {"integration.requested"}): 1,

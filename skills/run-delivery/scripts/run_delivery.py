@@ -22393,7 +22393,7 @@ def resolved_conflicts(candidate: str, start: str | None) -> str:
 
 def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, checkout: Path, prior: list[dict],
                       prior_candidate: str | None, start: str | None, start_said: str,
-                      scope: list[tuple[str, bool, str]], target: str) -> str:
+                      scope: list[tuple[str, bool, str]], target: str, conflicts: str = "") -> str:
     """One lens's brief for an integration round, from the round-brief template, as a story's is filled. Round 1
     reviews the lead's changes from `start`; a later round, the delta from the previous candidate, listed alike."""
     short, charter_file = c.lenses[lens]
@@ -22421,8 +22421,7 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
         later = verification_rules(prior)
     if getattr(c, "no_deferrals", False):
         later += f"\n- {NO_DEFERRALS_EVIDENCE}"
-    context = (resolved_conflicts(candidate, start)
-               + f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
+    context = (conflicts + f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
                f"{c.base_branch} since the last story landed, before it merges into {target}. Each story was reviewed "
                "on its own; review the changes listed under Round kind and scope, against the plan "
                f"`{c.plan}` in your checkout.")
@@ -22529,6 +22528,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
                 remove_lens_checkout(checkout)
                 lens_removed(c, checkout, "lead-integrate review-prepare")
     briefs = []
+    conflicts = resolved_conflicts(candidate, start if n == 1 else None)
     for lens in lenses:
         short = c.lenses[lens][0]
         checkout = lens_checkout(f"{c.delivery}-integration", short)
@@ -22541,7 +22541,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
         path = folder / f"brief-r{n}-{short}.md"
         path.write_text(integration_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate,
-                                          start if n == 1 else None, start_said, scope, target))
+                                          start if n == 1 else None, start_said, scope, target, conflicts))
         briefs.append((lens, path, result_path(folder, n, short)))
     # The round in flight, journalled before its meta: a failed write leaves the round unprepared, to prepare again.
     started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
