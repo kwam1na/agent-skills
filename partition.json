@@ -2124,19 +2124,31 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 76
+        "seq": 182
       },
-      "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T01:23:35.601950Z"
+      "path": "lanes[id=lane-1]/freed",
+      "value": {
+        "at": "2026-12-20T05:31:15.844978Z",
+        "by": "V26-4242"
+      }
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 76
+        "seq": 182
+      },
+      "path": "lanes[id=lane-1]/since",
+      "value": "2026-12-20T05:31:15.844914Z"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 182
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "waiting"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -2151,31 +2163,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 75
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 76
-      },
-      "path": "lanes[id=lane-1]/waitingFrom",
-      "value": {
-        "at": "2026-12-20T01:23:35.622666Z",
-        "state": "blocked"
-      }
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 76
+        "seq": 182
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-4242"
+      "value": null
     },
     {
       "origin": {
@@ -6902,6 +6893,15 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 182
+      },
+      "path": "queue[subject=V26-4242]/landedSha",
+      "value": "23eddffccf35f657aa253ed7c47c11690308acfd"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 130
       },
       "path": "queue[subject=V26-4242]/lane",
@@ -7237,7 +7237,7 @@
         "seq": 182
       },
       "path": "queue[subject=V26-4242]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -7330,6 +7330,24 @@
           "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 182
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 182
+      },
+      "path": "lanes[id=lane-1]/waitingFrom",
+      "removed": true
     },
     {
       "origin": {
