@@ -911,7 +911,15 @@ for the whole run (25 when absent; set it below the binding's
   is refused. No token, nor its encoded form, is ever printed.
 - Paging runs until done; reaching 500 items fails. HTTP 429 and 5xx are
   retried at most twice, honouring `Retry-After` within the deadline; 401 and
-  403 fail at once.
+  403 fail at once, unless the forge marks the 403 as a rate limit.
+- The forge kinds (`bitbucket`, `github`) take the machine's forge rate budget
+  for the account their token is, shared with run-delivery's forge adapters
+  (orchestrate-work's `forge_budget.py`): each request is a snapshot call,
+  which waits within the deadline while a quarter of the forge's limit is
+  left or a backoff stands, and each answer's `x-ratelimit-*` headers are
+  recorded. A 429 waits for the budget's backoff, which holds every process
+  on the account. A budget still held at the deadline fails the snapshot
+  naming the account and when it opens. The tracker kinds take no budget.
 - A field the mapping needs that is missing or unrecognised fails the
   snapshot; nothing is defaulted.
 

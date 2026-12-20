@@ -9086,8 +9086,8 @@ def troubleshooting_section() -> str:
 DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candidate step", "diff-scoped checks", "configuration",
                  "lens lens.outcome-correctness", "lens lens.adversarial-testing", "release generation",
                  "host hooks", "release on the delivery base", "gates", "lane checkouts ignored", "tracker issue URL",
-                 "pipeline PR review", "gh", "forge find", "forge write access", "tracker snapshot scope", "tracker snapshot token",
-                 "tracker create fields", "snapshots and publishers", "messaging channel",
+                 "pipeline PR review", "gh", "forge find", "forge write access", "forge rate budget", "tracker snapshot scope",
+                 "tracker snapshot token", "tracker create fields", "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
                  "plan sections", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
@@ -13736,7 +13736,8 @@ class DoctorWholeReportTests(DoctorCase):
         out = self.doctor(fx, "--run-adapters", "--run-gates", expect_code=0)
         lines = doctor_lines(out)
         self.assertEqual(list(lines), DOCTOR_LABELS, out)
-        expected_skips = {"pipeline PR review", "gh", "forge write access", "tracker snapshot scope", "plan chapter", "added stories' reasons",
+        expected_skips = {"pipeline PR review", "gh", "forge write access", "forge rate budget", "tracker snapshot scope",
+                          "plan chapter", "added stories' reasons",
                           "story summaries", "pull requests marked ready", "delivery supervisor", "hosted delivery",
                           "formatting"}
         expected_skips |= set() if self.ffmpeg else {"video evidence tools"}
@@ -14729,9 +14730,40 @@ class DoctorAdapterAndPortTests(DoctorCase):
         lines = doctor_lines(self.doctor(fx, env=signed_in, expect_code=0))
         self.assertEqual(lines["gh"][0], "ok")
         self.assertEqual(lines["forge find"][0], "ok")
+        self.forge_budget_rows(fx, signed_in)
         (bin_dir / "gh").write_text(f"#!{sys.executable}\nimport sys\nsys.exit(1)\n")
         out = self.doctor(fx, env=signed_in, expect_code=1)
         self.assertEqual(failing(out), {"gh": "gh isn't signed in; fix: gh auth login"})
+
+    def forge_budget_rows(self, fx: Fixture, env: dict) -> None:
+        """The forge-budget row reads the account gh calls with: its calls in the last hour and its limit, ok, and an
+        active backoff, warn, which fails nothing."""
+        machine = fx.tmp / "machine"
+        env = {**env, "AGENT_SKILLS_MACHINE_DIR": str(machine), "GH_TOKEN": "gh-doctor-sentinel"}
+        sys.path.insert(0, str(fx.release / "skills/orchestrate-work/scripts"))
+        try:
+            import forge_budget
+        finally:
+            sys.path.pop(0)
+        budget = forge_budget.Budget("github.com", "gh-doctor-sentinel", directory=machine)
+        budget.acquire("merge", time.time())
+        budget.report(status=200, headers={"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4999",
+                                           "x-ratelimit-reset": str(int(time.time()) + 1800)})
+        account = forge_budget.digest("gh-doctor-sentinel")[:8]
+        status, detail = doctor_lines(self.doctor(fx, env=env, expect_code=0))["forge rate budget"]
+        self.assertEqual(status, "ok", detail)
+        # Doctor's own `find` probe went through the budget too, as a review call.
+        self.assertIn(f"github.com account {account}: 2 calls in the last hour (merge 1, review 1)", detail)
+        self.assertIn("the forge's limit 5000, 4999 left", detail)
+        self.assertIn("no backoff", detail)
+        budget.report(status=429, headers={"retry-after": "600"})
+        # Offline, since the backoff holds doctor's own `find` too; the row reads only the machine.
+        out = self.doctor(fx, "--offline", env=env, expect_code=0)
+        status, detail = doctor_lines(out)["forge rate budget"]
+        self.assertEqual(status, "warn", detail)
+        self.assertIn("backoff until", detail)
+        self.assertIn("(the forge answered 429)", detail)
+        self.assertNotIn("gh-doctor-sentinel", out)
 
     def test_bitbucket_forge_rows_name_the_token_and_never_claim_write_access(self) -> None:
         fx = self.fixture()

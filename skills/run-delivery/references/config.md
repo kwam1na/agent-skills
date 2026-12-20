@@ -558,7 +558,8 @@ The command is called with one of:
 command.
 
 An adapter exits 0 with its JSON, 1 with a message on stderr, or 75 (`EX_TEMPFAIL`) when the failure is transient: a
-timeout, a connection error, or an HTTP 5xx or 429. A 4xx, and anything else, is exit 1. A `forge.argv` adapter of
+timeout, a connection error, an HTTP 5xx or 429, a 403 the forge marks as a rate limit, or a call the forge budget held
+past its wait (below). Any other 4xx, and anything else, is exit 1. A `forge.argv` adapter of
 your own should do the same. Among run-delivery's commands only a PR-review wait retries exit 75: `reviews` in
 `pr-review --wait`, and `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most 60, until
 the wait's deadline, where the refusal carries the last transient message. `pr-review-current` exits 75 for a
@@ -569,6 +570,32 @@ without `--wait`, and every other command refuse at once. The merge queue tries 
 then puts the candidate back to the queue as `forge_unavailable` and leaves the base alone. So a `reviewGate`'s `timeoutSeconds` must exceed `review.pr`'s `waitSeconds` by at least 120,
 so that the last backoff and one adapter call fit inside it. With `forge.mergeNeedsReady` set, `doctor` reports a delivery without the `readyPullRequests` grant, and
 `lead-init` refuses it.
+
+### The forge rate budget
+
+Every process on a machine that calls a forge with one account shares one rate budget, kept by orchestrate-work's
+`forge_budget.py` in the machine directory under `forge/`: one `forge-budget/1` file per account, mode 0600, keyed by
+the forge's web host and the SHA-256 of the token, cut to 24 characters, so no token is written. Both shipped adapters
+and the delivery views' forge snapshots take it. Each call waits for admission, and its answer is reported: the forge's
+`x-ratelimit-*` numbers where it sends them, and a rate-limit answer, which backs off every process on the account
+until the forge's `Retry-After` or reset, else for 60 seconds, doubling inside a backoff to at most 900. Calls go by
+class, highest first: `merge` (`merge`, `ready`, `retarget`, `candidate`, `open` and `get`), `review` (`reviews` and
+`find`) and `snapshot`. Under pressure a snapshot waits while a quarter of the forge's limit is left and a review while
+a tenth is, so a merge goes first; waiting callers go by class, then by arrival.
+
+- `FLOW_FORGE_WAIT_SECONDS` (60 by default) bounds an adapter's wait for admission; held past it, the adapter exits 75
+  naming the account and when the budget opens, so a wait or the merge queue tries it again as any transient failure.
+- `FLOW_FORGE_PRIORITY` names a class other than the subcommand's. `pr-review-current` passes `merge`, since a merge
+  waits on it.
+- An adapter of your own (`forge.argv`) takes the budget by importing `forge_budget.py` and calling
+  `Budget(host, token).acquire(class, deadline)` before each call and `report(status=..., headers=...)` after it, or
+  `report(limited=True)` when it can tell only that the forge rate-limited it.
+- For a forge that publishes no limit, `python3 -B .agent-skills/current/skills/orchestrate-work/scripts/forge_budget.py
+  budget --host H --token-env NAME --calls N --window-seconds S` sets one for the account, and `--clear` removes it;
+  `forge_budget.py status` shows every account's calls in the last hour, limit, set budget and backoff, and `doctor`'s
+  forge-budget row shows the configured adapter's.
+
+A budget it can't use, such as an unwritable machine directory, is said once, and the call goes ahead.
 
 ### A PR reviewer's gate
 
