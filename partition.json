@@ -1819,7 +1819,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 401
+        "seq": 402
       },
       "path": "knownFailures",
       "value": [
@@ -1847,6 +1847,19 @@
           "repair": "V26-4264",
           "tests": [
             ".*LiveViewAddressTests\\.test_.*"
+          ]
+        },
+        {
+          "baseHead": "b8cff1d684880563d616d65ea2921c54226ccd65",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-60313bdcf9cd",
+            "seq": 402
+          },
+          "reason": "Exit 3 under load, redeclared at the moved base. Decision 192.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*EventTests\\.test_each_event_ends_a_running_wait_and_is_named.*"
           ]
         }
       ]
@@ -14992,5 +15005,5 @@
       "removed": true
     }
   ],
-  "through": 401
+  "through": 402
 }
