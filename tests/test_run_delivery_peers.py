@@ -1462,7 +1462,19 @@ class LeadCoordinationTests(unittest.TestCase):
             self.forge.failure = "delay"
             self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
             self.assertEqual(len(self.forge.posts), 1)
-            self.assertIn("REQUEST op-1", json.loads(path.read_text())["pending"])
+            pending = json.loads(path.read_text())["pending"]
+            self.assertEqual(set(pending), {"REQUEST op-1"})
+            self.assertRegex(pending["REQUEST op-1"], r"^[0-9a-f]{64}$")
+            second = ["send", "REQUEST", "op-2", "--timing", "before release"]
+            # Deny only the second POST, after its reservation has reached disk.
+            budget.acquire.side_effect = lambda *args: types.SimpleNamespace(
+                admitted="REQUEST op-2" not in json.loads(path.read_text())["pending"])
+            self.assertEqual(self.client("blue", *second)["status"], "uncertain")
+            self.assertEqual(json.loads(path.read_text())["pending"], pending)
+            budget.acquire.side_effect = None
+            self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+            self.assertEqual(len(self.forge.posts), 1)
+            self.assertEqual(json.loads(path.read_text())["pending"], pending)
             self.assertEqual(budget.report.call_count, len(self.forge.args))
             self.forge.reveal()
             self.forge.page = "rate"
@@ -1479,11 +1491,10 @@ class LeadCoordinationTests(unittest.TestCase):
             self.assertEqual(len(self.forge.posts), 1)
             self.assertEqual(json.loads(path.read_text())["pending"], {})
             self.forge.failure = "after"
-            second = ["send", "REQUEST", "op-2", "--timing", "before release"]
             self.assertEqual(self.client("blue", *second)["status"], "confirmed")
             self.assertEqual(json.loads(path.read_text())["pending"], {})
             self.assertEqual(len(self.forge.posts), 2)
-            self.assertEqual(budget.acquire.call_count, len(self.forge.args) + 2)
+            self.assertEqual(budget.acquire.call_count, len(self.forge.args) + 3)
             self.assertEqual(budget.report.call_count, len(self.forge.args))
 
     def test_each_admitted_call_reports_the_actual_github_outcome_to_the_same_budget(self):
@@ -1524,24 +1535,26 @@ class LeadCoordinationTests(unittest.TestCase):
         self.forge.add("REQUEST blue → red · op-1")
         self.forge.add("REQUEST blue → red · op-2")
         self.forge.add("REQUEST blue → red · op-3")
+        self.forge.add("REQUEST blue → red · op-4")
         self.forge.add("REQUEST red → blue · op-1")
-        reply = self.forge.add("ACK red → blue · op-1, op-2, later\r\n\r\nDetails below. op-3 is next.")
+        reply = self.forge.add("ACK red → blue · op-1, op-2, later, op-4\r\n\r\nDetails below. op-3 is next.")
         self.forge.add("REQUEST blue → red · later")
         for side in ("blue", "red"):
             view = self.client(side, "read")
-            self.assertEqual(view["commentCount"], 6)
-            self.assertEqual(len(view["messages"]), 6)
-            self.assertEqual(view["messages"][4]["body"], reply["body"])
-            self.assertEqual(view["messages"][4]["request"], "op-1, op-2, later")
+            self.assertEqual(view["commentCount"], 7)
+            self.assertEqual(len(view["messages"]), 7)
+            self.assertEqual(view["messages"][5]["body"], reply["body"])
+            self.assertEqual(view["messages"][5]["request"], "op-1, op-2, later, op-4")
             self.assertEqual({(r["sender"], r["request"]): (r["timing"], r["reply"]) for r in view["requests"]}, {
                 ("blue", "op-1"): ("acknowledged", reply["html_url"]),
                 ("blue", "op-2"): ("acknowledged", reply["html_url"]),
                 ("blue", "op-3"): ("unanswered", None),
+                ("blue", "op-4"): ("acknowledged", reply["html_url"]),
                 ("blue", "later"): ("unanswered", None),
                 ("red", "op-1"): ("unanswered", None),
             })
         self.grant("red")
-        for request in ("op-1", "op-2"):
+        for request in ("op-1", "op-2", "op-4"):
             self.assertEqual(self.client("red", "send", "ACK", request, "--timing", "now")["status"], "uncertain")
         self.assertEqual(self.forge.posts, [])
         conflict = self.forge.add("CONFLICT red → blue · op-2, op-3")
@@ -2156,12 +2169,7 @@ class LeadCoordinationTests(unittest.TestCase):
 class InstalledCoordinationTests(unittest.TestCase):
     """Exercise the installed script and both projections with no real forge on PATH."""
 
-    def test_exit_immediately_after_acceptance_keeps_the_exact_reservation_across_hosts(self):
-        installed = installed_release()
-        for profile in ("bootstrap", "core", "delivery-views", "run-delivery", "linear", "jira"):
-            files = json.loads((ROOT / f"profiles/{profile}.json").read_text())["expectedFiles"]
-            for name in ("references/lead-coordination.md", "scripts/lead_coordination.py"):
-                self.assertEqual(f"skills/run-delivery/{name}" in files, profile in ("run-delivery", "jira", "linear"))
+    def fixture(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         folder = Path(tmp.name).resolve()
@@ -2181,6 +2189,8 @@ from pathlib import Path
 base = Path(__file__).parent
 rows = json.loads((base / "comments.json").read_text())
 method, endpoint = sys.argv[5:7]
+with (base / "events").open("a") as stream:
+    print(method, endpoint, file=stream)
 if method == "POST":
     with (base / "posts").open("ab") as stream:
         stream.write(sys.stdin.buffer.read().strip() + b"\n")
@@ -2197,6 +2207,66 @@ else:
 print(json.dumps(result))
 ''')
         gh.chmod(0o700)
+        return folder, repo, forge, comments
+
+    def test_fresh_read_obeys_the_budget_installed_beside_the_command(self):
+        folder, repo, forge, _ = self.fixture()
+        entry = "skills/run-delivery/scripts/lead_coordination.py"
+        path = folder / "fixture" / entry
+        path.parent.mkdir(parents=True)
+        shutil.copyfile(installed_release().generation / entry, path)
+        sibling = folder / "fixture/skills/orchestrate-work/scripts/forge_budget.py"
+        sibling.parent.mkdir(parents=True)
+        sibling.write_text(r'''
+from pathlib import Path
+from types import SimpleNamespace
+base = Path(__file__).resolve().parents[4]
+
+def github_account(env):
+    return env["GH_HOST"], "fixture"
+
+class Budget:
+    def __init__(self, host, account, *, environ):
+        assert (host, account) == ("github.com", "fixture")
+    def acquire(self, kind, deadline):
+        with (base / "events").open("a") as stream:
+            print("acquire", kind, file=stream)
+        return SimpleNamespace(admitted=(base / "allow").exists())
+    def report(self, *, status):
+        with (base / "events").open("a") as stream:
+            print("report", status, file=stream)
+''')
+
+        def read(code):
+            result = subprocess.run([sys.executable, "-B", path, *LeadCoordinationTests.reverse, "read"],
+                                    cwd=repo, capture_output=True, timeout=30,
+                                    env={"PATH": str(folder), "HOME": str(folder / "home")})
+            self.assertEqual(result.returncode, code, result)
+            return json.loads(result.stdout)
+
+        events = folder / "events"
+        self.assertEqual(read(1)["status"], "uncertain")
+        self.assertEqual(events.read_text().splitlines(), ["acquire review"])
+        (folder / "allow").touch()
+        view = read(0)
+        self.assertEqual(view["status"], "complete")
+        self.assertEqual(view["commentCount"], 1)
+        self.assertEqual([m["body"] for m in view["messages"]], [forge.visible[0]["body"]])
+        issue = "GET repos/example/app/issues/73"
+        self.assertEqual(events.read_text().splitlines(), [
+            "acquire review",
+            "acquire review", issue, "report 200",
+            "acquire review", issue + "/comments?per_page=100&page=1", "report 200",
+            "acquire review", issue, "report 200",
+        ])
+
+    def test_exit_immediately_after_acceptance_keeps_the_exact_reservation_across_hosts(self):
+        installed = installed_release()
+        for profile in ("bootstrap", "core", "delivery-views", "run-delivery", "linear", "jira"):
+            files = json.loads((ROOT / f"profiles/{profile}.json").read_text())["expectedFiles"]
+            for name in ("references/lead-coordination.md", "scripts/lead_coordination.py"):
+                self.assertEqual(f"skills/run-delivery/{name}" in files, profile in ("run-delivery", "jira", "linear"))
+        folder, repo, forge, comments = self.fixture()
         # The child exits at the transport boundary, before the installed command gets its answer.
         interrupt = r'''
 import os, runpy, subprocess, sys
