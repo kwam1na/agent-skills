@@ -15740,10 +15740,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 510
+        "seq": 524
       },
       "path": "queue[subject=V26-3704]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
