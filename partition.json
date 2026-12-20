@@ -2427,120 +2427,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 143
+        "seq": 144
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-            "ref": "integrate/forge-tracker"
-          },
-          "startedAt": "2026-12-20T03:46:40.929891Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-20T04:03:30.790137Z",
-              "label": "tests.test_run_delivery_pr_review",
-              "startedAt": "2026-12-20T03:53:34.009966Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:10:28.673199Z",
-              "label": "tests.test_run_delivery_pr_review_gates",
-              "startedAt": "2026-12-20T04:03:42.586998Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:11:09.576239Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-20T04:10:44.284539Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:11:38.234783Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-20T04:11:23.239498Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:12:06.915649Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-20T04:11:53.134345Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:12:36.273578Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-20T04:12:20.610054Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:13:06.024705Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-20T04:12:46.388941Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:13:49.293319Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-20T04:13:17.322040Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:14:39.684647Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-20T04:14:01.246772Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:15:07.124487Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-20T04:14:51.180522Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:18:20.540254Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-20T04:15:21.387258Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:51:14.614346Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-20T04:18:32.377703Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T03:49:06.656211Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-20T03:47:26.903977Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T03:52:27.168428Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-20T03:49:17.570867Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T03:53:24.538496Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T03:53:13.107086Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 23,
-              "finishedAt": "2026-12-20T03:53:04.234169Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T03:52:34.621144Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4217",
-          "title": "Let a required PR reviewer post under any one of several accounts"
-        }
+        "now": null
       }
     },
     {
