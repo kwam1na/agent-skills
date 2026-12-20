@@ -18,8 +18,13 @@
 
 Environment: FLOW_FORGE_REPOSITORY (workspace/repo) and FLOW_FORGE_TOKEN_ENV (the name of the variable holding a
 token Bitbucket accepts as a bearer token). Prints JSON on stdout; exits 1 with a message on stderr otherwise, or 75
-(EX_TEMPFAIL) when the failure is transient: a timeout, a connection error, or an HTTP 5xx or 429, which a PR-review
-wait retries. A review's `account` is its author's `user.uuid`, which a rename doesn't change. A check's `at` is when
+(EX_TEMPFAIL) when the failure is transient: a timeout, a connection error, an HTTP 5xx or 429, or a 403 its
+`X-RateLimit-Remaining: 0` marks as a rate limit, which a PR-review wait retries. Every call goes through the machine's
+forge budget for the account the token is (forge_budget.py), reporting each answer's status, `Retry-After` and any
+`X-RateLimit-*` header: it waits for admission at most FLOW_FORGE_WAIT_SECONDS (default 60), then exits 75 naming
+when the budget opens, and a rate-limit answer backs off every process on the account. A call's class is its
+subcommand's (`reviews` and `find` are review calls, the rest merge calls) unless FLOW_FORGE_PRIORITY names one of
+merge, review or snapshot. A review's `account` is its author's `user.uuid`, which a rename doesn't change. A check's `at` is when
 its status was created, and `doneAt`, once it is no longer in progress, when it was last updated: when it finished.
 `candidate` is a merge queue's candidate step for the conventional branch: it prints the branch `--prefix` + `--key`
 names and that branch's full tip, and refuses when no branch has that name or when several answer to it, differing
@@ -41,8 +46,13 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import time
+from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts"))
+import forge_budget  # noqa: E402
+
 REPO = os.environ.get("FLOW_FORGE_REPOSITORY", "")
 API = f"https://api.bitbucket.org/2.0/repositories/{REPO}"
 STATES = {"OPEN": "open", "MERGED": "merged", "DECLINED": "closed", "SUPERSEDED": "closed"}
@@ -68,6 +78,27 @@ def fail(message, code=1):
     sys.exit(code)
 
 
+# The budget class of each subcommand's calls; the rest are merge calls.
+COMMAND_CLASS = {"reviews": "review", "find": "review"}
+CALL_CLASS = "merge"
+BUDGET = None
+
+
+def admitted(token_value):
+    """Wait for the account's forge budget to admit one call, or exit 75 naming when it opens."""
+    global BUDGET
+    if BUDGET is None:
+        BUDGET = forge_budget.Budget("bitbucket.org", token_value)
+    try:
+        wait = float(os.environ.get("FLOW_FORGE_WAIT_SECONDS") or 60)
+    except ValueError:
+        fail(f"bitbucket: FLOW_FORGE_WAIT_SECONDS must be a number of seconds, not {os.environ['FLOW_FORGE_WAIT_SECONDS']!r}")
+    admission = BUDGET.acquire(CALL_CLASS, time.time() + wait)
+    if not admission.admitted:
+        fail(f"bitbucket: {admission.why}", TRANSIENT)
+    return BUDGET
+
+
 def call(method, path, body=None):
     token_value = token()
     if not REPO or not token_value:
@@ -75,14 +106,18 @@ def call(method, path, body=None):
     request = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None,
                                      headers={"Authorization": f"Bearer {token_value}", "Content-Type": "application/json",
                                               "Accept": "application/json"})
+    budget = admitted(token_value)
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
+            budget.report(status=getattr(response, "status", 200), headers=dict(getattr(response, "headers", None) or {}))
             return json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as error:
-        transient = error.code >= 500 or error.code == 429
+        limited = budget.report(status=error.code, headers=dict(error.headers or {}))
+        transient = error.code >= 500 or error.code == 429 or limited
         fail(f"bitbucket {method} {path} -> {error.code}: {redact(error.read().decode(errors='replace'))[:300]}",
              TRANSIENT if transient else 1)
     except (urllib.error.URLError, OSError) as error:  # a timeout or a connection error
+        budget.report()
         fail(f"bitbucket {method} {path}: {redact(str(error))[:300]}", TRANSIENT)
 
 
@@ -139,6 +174,10 @@ def main():
     p.add_argument("--destination", help="with --source: the branch the pull request must target")
     p.add_argument("--strategy", choices=tuple(STRATEGIES), required=True); p.add_argument("--head")
     args = parser.parse_args()
+    global CALL_CLASS
+    CALL_CLASS = os.environ.get("FLOW_FORGE_PRIORITY") or COMMAND_CLASS.get(args.command, "merge")
+    if CALL_CLASS not in forge_budget.CLASSES:
+        fail(f"bitbucket: FLOW_FORGE_PRIORITY must be one of {', '.join(forge_budget.CLASSES)}, not {CALL_CLASS!r}")
     if args.command == "candidate":
         branch = args.prefix + args.key
         query = urllib.parse.quote(f'name ~ "{branch}"')
