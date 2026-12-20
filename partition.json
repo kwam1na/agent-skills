@@ -16511,6 +16511,19 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 458
+      },
+      "path": "queue[subject=V26-4193]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "83ebc6f8e4adbd10060646783d6dc7ae45fff070",
+        "reason": "The lead changes a running story's dependencies (cycle, repeated key, the wait reprinting only on change), and claims-check judges from story_base. The lane's twelve checks plus the readers a grep of claims_check, lead_plan, lead_claims, dependency_cycle, after_words, patch_planned_after and plan_approval names, and SKILL.md's corpus readers."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 426
       },
       "path": "queue[subject=V26-4193]/checks",
