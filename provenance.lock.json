@@ -550,15 +550,15 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "970e48729dd98d44ac3d9835e78ba1412fc2d24de9cd7fc3716923a6dfa173d6"
+          "sha256": "23be873096fd31b9afe8483143c45c504d8ddbad7dd1c5a5b7a9ddb540f61c5a"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "eea7baad19048c0d0d349e34a93ffce4a7715542dbc6aa4e1e38f2f69a820bb2"
+          "sha256": "087b7bcdfe6923509a4adc2a79212da05ee6f6c7466843147f0d76fa77824438"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "46048cf87e32c17d308175d202a748e42a5c2f583d0ed6975fcf2291c3fee6eb"
+          "sha256": "ec9d5831718b512e329e34837211dcf2d3d83383ebcf3533b78b5580e2cef6b5"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "4d4be60c96423ddcd616a7d4c3aa9fdeec87111e5ed5c88d2aa3d98790fa5cdf"
+          "sha256": "d3c28427b6f213c5bbb76880f6b55d2a5045d419ff118feefce1ddb5ea5c4944"
         },
         {
           "path": "skills/orchestrate-work/scripts/check_failures.py",
@@ -578,11 +578,11 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
-          "sha256": "ff28ddb72ed79b1841a0d1a2651f35c16ff8a67a7788c8a97c6594872e214dff"
+          "sha256": "acd54079807fccb0da1f5ee970413a2496147ec62da00ee39478019f10f930a9"
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "5dd5b27ada46248fadae75314a4e999307f0901c3382fc5937cbdf35da2e3f4a"
+          "sha256": "74f151724a32366c692978ac9e47af6152040bd47c162b00ca72e708df6cf2a4"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -602,7 +602,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/region_ownership.py",
-          "sha256": "2d71b377bde3b78815cb8886f06d6b4e4a596f98a5ce90048cbea2a371b40b9d"
+          "sha256": "2336b6ea6ea0d5d2de52171970c19a43390299f55b399fe69cd8a29f40747e59"
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
@@ -1135,7 +1135,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "1d1c8cd041f45225642fa2ad546e9b12986f02aed79814583ce28237fe589f97"
+          "sha256": "4d2ec3ef618811bc6fa6cb4c4f0beb2b20a30d3d90a676fd62794881ea880b2e"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "79048faf40649b085bcf4b5478b31127d50bbf434b2486975a09239fef34025e"
+          "sha256": "7ac7cc80e61e7a4621295b3748d6c890045d1260225319ee3ec4f41ce17e495e"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

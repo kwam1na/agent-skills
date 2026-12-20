@@ -109,6 +109,17 @@ class UnsharedRecordCharacterizationTests(unittest.TestCase):
         return state_tool.append_journal(self.directory, kind="decision.recorded",
                                          data={"text": "Take the left lane.", "why": "A fixture."}, **links)
 
+    def test_a_missing_captured_artifact_is_named_as_missing_from_this_record(self) -> None:
+        state_tool.patch(self.directory, writer="lead", version=1,
+                         changes={"lanes": [LANE], "planned": [planned_element("APP-1", stage="review")]})
+        digest = reviewed(self.directory, self.directory.parent / "round-1.json")["data"]["digest"]
+        (self.directory / "review-artifacts" / f"{digest}.json").unlink()
+        with self.assertRaises(state_tool.StateError) as refused:
+            authorize(self.directory)
+        self.assertEqual(refused.exception.code, "review_artifact_invalid")
+        self.assertIn(f"review artifact {digest} is missing from this record", str(refused.exception))
+        self.assertNotIn("recorded by seat", str(refused.exception))
+
     def test_journal_ids_run_from_one_and_an_entry_carries_no_origin(self) -> None:
         first, second = self.decide(), self.decide(because=[1])
         self.assertEqual((first["id"], second["id"]), (1, 2))
@@ -341,6 +352,31 @@ def planned_element(subject: str, **fields: object) -> dict:
     return {"subject": subject, "title": f"Story {subject}", "lane": "lane-1", "stage": "planned", **fields}
 
 
+LANE = {"id": "lane-1", "title": "Lane lane-1", "focus": "", "state": "working", "waitingOn": None,
+        "since": "2026-10-21T09:00:00Z"}
+LENSES = ("lens.outcome-correctness", "lens.adversarial-testing")
+
+
+def reviewed(directory: Path, outcome: Path) -> dict:
+    """APP-1's one aligned round, journaled by its lane and captured from ``outcome``, written here: the capture entry."""
+    state_tool.append_journal(directory, kind="review.round", subject="APP-1", lane="lane-1", writer="lane",
+                              data={"round": 1, "startedAt": "2026-10-21T09:00:00Z", "finishedAt": "2026-10-21T09:10:00Z",
+                                    "verdicts": {lens: "approve" for lens in LENSES},
+                                    "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}})
+    binding = {"subjectRef": "APP-1", "candidateRef": HEAD, "round": 1}
+    outcome.write_text(json.dumps({"round": 1, "outcome": "aligned", "entries": [
+        {"lens": lens, "state": "obtained", "binding": binding,
+         "result": {"schemaVersion": "review-lens-result/1", "lensId": lens, **binding, "outcome": "aligned",
+                    "findings": [], "resolvedFindings": [], "evidence": ["observed"]}} for lens in LENSES]}),
+                       encoding="utf-8")
+    return state_tool.capture_review(directory, subject="APP-1", candidate=HEAD, outcomes=[outcome])
+
+
+def authorize(directory: Path) -> dict:
+    return state_tool.append_journal(directory, kind="base.merge.authorized", subject="APP-1", lane="lane-1",
+                                     data={"reviewed": HEAD, "baseCommits": ["d" * 40]})
+
+
 class ExchangeTests(SharedFixture):
     """Two or three records exchange partitions and compose the same origins and state."""
 
@@ -547,6 +583,143 @@ class ExchangeTests(SharedFixture):
         self.a.take()
         code, woke = wait(self.a.directory, through)
         self.assertEqual((code, woke["woke"], [event["kind"] for event in woke["events"]]), (0, "event", ["blocker.recorded"]))
+
+    def reviewed_on_b(self) -> tuple[str, dict]:
+        """b, holding lane-1, journals APP-1's one aligned round and captures it; a holds the lead. b's seat and its
+        capture entry."""
+        self.open()
+        second = self.join(self.b)
+        self.a.patch({"lanes": [LANE], "planned": [planned_element("APP-1", stage="review")]})
+        self.give("lane:lane-1", self.b)
+        self.outcome = self.root / "round-1.json"
+        return second, reviewed(self.b.directory, self.outcome)
+
+    def authorize(self, machine: Machine) -> dict:
+        return authorize(machine.directory)
+
+    def refusal(self, call) -> str:
+        with self.assertRaises(state_tool.StateError) as refused:
+            call()
+        self.assertEqual(refused.exception.code, "review_artifact_invalid")
+        return str(refused.exception)
+
+    def artifact(self, machine: Machine, digest: str) -> Path:
+        return machine.directory / "review-artifacts" / f"{digest}.json"
+
+    def test_a_peers_captured_review_arrives_with_its_partition_and_the_lead_authorizes_its_base_merge(self) -> None:
+        _, capture = self.reviewed_on_b()
+        digest = capture["data"]["digest"]
+        self.exchange(self.b, self.a)
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), self.artifact(self.b, digest).read_bytes())
+        authorized = self.authorize(self.a)
+        self.assertEqual(authorized["data"]["reviewed"], HEAD)
+        # A second ingest writes nothing, and a seat that captured nothing carries no review-artifacts tree.
+        written = self.artifact(self.a, digest).stat().st_mtime_ns
+        blobs = collab._blobs
+
+        def no_carried_reads(repo: Path, names: list[str], *, binary: bool = False) -> list:
+            self.assertFalse(binary, f"an ingest with nothing missing read {names}")
+            return blobs(repo, names)
+        with mock.patch.object(collab, "_blobs", no_carried_reads):
+            self.assertEqual(self.a.take()["ingested"], [])
+        self.assertEqual(self.artifact(self.a, digest).stat().st_mtime_ns, written)
+        kept = self.artifact(self.a, digest).read_bytes()
+        self.assertFalse(state_tool.store_carried_review_artifact(self.a.directory, digest, b"other bytes"))
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), kept)
+        self.assertEqual(sorted(path.name for path in (self.a.directory / "review-artifacts").iterdir()), [f"{digest}.json"])
+        self.a.push()
+        tip = f"refs/agent-skills/{KEY}/{self.a.seat()}"
+        self.assertEqual(git(self.remote, "ls-tree", "--name-only", tip).split(), ["journal.jsonl", "partition.json"])
+        self.assertEqual(git(self.remote, "ls-tree", "--name-only", f"refs/agent-skills/{KEY}/{self.b.seat()}").split(),
+                         ["journal.jsonl", "partition.json", "review-artifacts"])
+
+    def test_a_peers_review_artifact_that_never_arrived_is_named_by_its_seat_and_digest_until_it_does(self) -> None:
+        second, capture = self.reviewed_on_b()
+        digest = capture["data"]["digest"]
+        kept = self.artifact(self.b, digest).read_bytes()
+        self.artifact(self.b, digest).unlink()
+        self.exchange(self.b, self.a)
+        self.assertTrue(any(entry["origin"] == capture["origin"] for entry in self.a.journal()))
+        self.assertFalse(self.artifact(self.a, digest).exists())
+        with self.assertRaises(state_tool.StateError) as refused:
+            self.authorize(self.a)
+        self.assertEqual(refused.exception.code, "review_artifact_invalid")
+        self.assertIn(f"review artifact {digest}, recorded by seat {second}, hasn't reached this record; it arrives with "
+                      "that seat's next partition push", str(refused.exception))
+        self.assertNotIn("not a regular file", str(refused.exception))
+        # The file reaches b's record again, and a's with b's next push.
+        self.artifact(self.b, digest).write_bytes(kept)
+        self.exchange(self.b, self.a)
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), kept)
+        self.assertEqual(self.authorize(self.a)["data"]["reviewed"], HEAD)
+
+    def test_a_peers_review_artifact_whose_bytes_dont_match_its_digest_is_refused_as_damaged(self) -> None:
+        _, capture = self.reviewed_on_b()
+        digest = capture["data"]["digest"]
+        path = self.artifact(self.b, digest)
+        path.write_bytes(path.read_bytes() + b" ")
+        self.exchange(self.b, self.a)
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), path.read_bytes())
+        with self.assertRaises(state_tool.StateError) as refused:
+            self.authorize(self.a)
+        self.assertEqual(refused.exception.code, "carry_invalid")
+        self.assertIn("the captured review artifact is damaged", str(refused.exception))
+
+    def test_a_carry_names_a_peers_missing_artifact_by_seat_and_its_own_seat_names_its_own_as_missing(self) -> None:
+        second, capture = self.reviewed_on_b()
+        digest = capture["data"]["digest"]
+        self.artifact(self.b, digest).unlink()
+        state_tool.handoff(self.b.directory, lane="lane-1", subject="APP-1", head="c" * 40, change_request="cr", rounds=1)
+        self.exchange(self.b, self.a)
+        said = self.refusal(lambda: state_tool.carry_review(self.a.directory, subject="APP-1", from_head=HEAD,
+                                                            to_head="c" * 40, reason="a fixture"))
+        self.assertIn(f"review artifact {digest}, recorded by seat {second}, hasn't reached this record", said)
+        # b's own artifact is gone for good: no partition brings it back, so its next capture names it as missing.
+        said = self.refusal(lambda: state_tool.capture_review(self.b.directory, subject="APP-1", candidate=HEAD,
+                                                              outcomes=[self.outcome]))
+        self.assertIn(f"review artifact {digest} is missing from this record", said)
+        self.assertNotIn("recorded by seat", said)
+
+    def test_a_symlinked_artifact_is_never_carried_and_the_store_refuses_a_symlinked_folder_or_an_oversized_one(self) -> None:
+        _, capture = self.reviewed_on_b()
+        digest = capture["data"]["digest"]
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "secret.json").write_text("not a review\n", encoding="utf-8")
+        self.artifact(self.b, digest).unlink()
+        self.artifact(self.b, digest).symlink_to(elsewhere / "secret.json")
+        self.b.push()
+        self.assertEqual(git(self.remote, "ls-tree", "--name-only", f"refs/agent-skills/{KEY}/{self.b.seat()}").split(),
+                         ["journal.jsonl", "partition.json"])
+        folder = self.a.directory / "review-artifacts"
+        self.assertFalse(folder.exists())
+        folder.symlink_to(elsewhere, target_is_directory=True)
+        self.refusal(lambda: state_tool.store_carried_review_artifact(self.a.directory, digest, b"{}"))
+        self.assertEqual(sorted(path.name for path in elsewhere.iterdir()), ["secret.json"])
+        oversized = "e" * 64
+        self.refusal(lambda: state_tool.store_carried_review_artifact(
+            self.b.directory, oversized, b" " * (state_tool.REVIEW_ARTIFACT_LIMIT + 1)))
+        self.assertFalse(self.artifact(self.b, oversized).exists())
+
+    def test_a_held_peers_carried_file_waits_until_the_hold_lifts(self) -> None:
+        old, new = ({"releaseId": "test-1", "archiveSha256": "a" * 64}, {"releaseId": "test-1", "archiveSha256": "b" * 64})
+        with mock.patch.object(state_tool, "writer_generation", return_value=old):
+            _, capture = self.reviewed_on_b()
+            digest = capture["data"]["digest"]
+            kept = self.artifact(self.b, digest).read_bytes()
+            self.artifact(self.b, digest).unlink()
+            self.exchange(self.b, self.a)
+        with mock.patch.object(state_tool, "writer_generation", return_value=new):
+            state_tool.upgrade_writer(self.b.directory, expected="a" * 64, reason="b applied the next release")
+            self.artifact(self.b, digest).write_bytes(kept)
+            self.b.push()
+        with mock.patch.object(state_tool, "writer_generation", return_value=old):
+            self.assertEqual(self.a.take()["held"], {self.b.seat(): "generation_differs"})
+            self.assertFalse(self.artifact(self.a, digest).exists())
+        with mock.patch.object(state_tool, "writer_generation", return_value=new):
+            state_tool.upgrade_writer(self.a.directory, expected="a" * 64, reason="a applied the next release")
+            self.a.take()
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), kept)
 
 
 # D4's two lists of the integer fields of delivery-state/1: the journal ids a shared record carries by origin or derives
