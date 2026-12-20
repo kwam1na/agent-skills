@@ -1783,8 +1783,11 @@ class LeadCoordinationTests(unittest.TestCase):
         self.assertEqual(self.client("blue", "read")["status"], "complete")
 
     def github_templates(self, pull, commit):
-        first = dict(name="GitHub", repository="example/app", pullUrl=pull + "/{repository}/pull/{number}",
-                     commitUrl=commit + "/{repository}/commit/{sha}")
+        first = dict(name="GitHub", repository="example/app")
+        if pull:
+            first["pullUrl"] = pull + "/{repository}/pull/{number}"
+        if commit:
+            first["commitUrl"] = commit + "/{repository}/commit/{sha}"
         self.binding.write_text(json.dumps({"forges": [first]}))
 
     def test_enterprise_or_conflicting_templates_never_reuse_a_public_reader_or_writer(self):
@@ -1792,7 +1795,8 @@ class LeadCoordinationTests(unittest.TestCase):
         self.github_templates(public, public)
         path = self.grant("blue")
         original = path.read_bytes()
-        for pull, commit in ((other, other), (other, public), (public, other), (other, "https://different.example"),
+        for pull, commit in ((other, other), (other, None), (None, other), (other, public), (public, other),
+                             (other, "https://different.example"), ("http://github.com", public),
                              ("https://user@github.com", public), ("https://{repository}.example", public)):
             with self.subTest(pull=pull, commit=commit):
                 self.github_templates(pull, commit)
@@ -1801,7 +1805,8 @@ class LeadCoordinationTests(unittest.TestCase):
                     self.assertEqual(self.client("blue", *option, *self.request)["status"], "held")
         self.assertEqual(self.forge.args, [])
         self.assertEqual(path.read_bytes(), original)
-        self.github_templates(public, public)
+        self.github_templates(public, "https://GITHUB.com:443")
+        self.assertEqual(self.client("blue", "--origin", "https://GitHub.COM:443", "read")["status"], "complete")
         self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
         self.assertEqual(len(self.forge.posts), 1)
 
@@ -1823,16 +1828,25 @@ class LeadCoordinationTests(unittest.TestCase):
         self.assertEqual(self.forge.args, [])
         self.assertEqual(self.client("blue", "--origin", "https://github.com", "read")["status"], "complete")
         self.assertEqual(len(self.forge.args), 2)
-        for target in (origin, "https://github.com"):
+        for target, literal in ((origin, origin), ("https://github.com", "https://github.com"),
+                                (origin, "https://FORGE.example:443"),
+                                ("https://github.com", "https://GitHub.com:443")):
             self.github_templates(target, target)
-            trust.write_text(json.dumps({**record, "origin": target}))
-            with self.subTest(target=target), mock.patch.object(self.command.subprocess, "run") as run:
+            trust.write_text(json.dumps({**record, "origin": literal}))
+            with self.subTest(target=target, literal=literal), mock.patch.object(self.command.subprocess, "run") as run:
                 run.return_value = subprocess.CompletedProcess([], 75, b"", b"")
                 self.assertEqual(self.client("blue", "read")["status"], "held")
                 self.assertEqual(self.client("blue", "--origin", target, "read")["status"], "uncertain")
                 self.assertEqual(run.call_count, 1)
                 self.assertEqual(run.call_args.args[0], [str(command), "coordination", "history"])
-                self.assertEqual(json.loads(run.call_args.kwargs["input"])["origin"], target)
+                self.assertEqual(json.loads(run.call_args.kwargs["input"])["origin"], literal)
+        with mock.patch.object(self.command.subprocess, "run") as run:
+            for template in ("https://{repository}.example", "https://forge.example:8443"):
+                self.github_templates(template, template)
+                grant = template if "{" in template else origin
+                trust.write_text(json.dumps({**record, "origin": grant}))
+                self.assertEqual(self.client("blue", "--origin", template, "read")["status"], "held")
+            run.assert_not_called()
         self.github_templates(origin, origin)
         self.assertEqual(self.client("blue", "--origin", "https://github.com", "read")["status"], "held")
         self.assertEqual(len(self.forge.args), 2)
@@ -1866,17 +1880,27 @@ class LeadCoordinationTests(unittest.TestCase):
         service.github_account.return_value = ("github.com", "fixture")
         service.Budget.return_value = budget
 
+        before = path.read_bytes()
+        switch_on_read = True
+
         def admit(kind, deadline):
-            if "REQUEST op-1" in json.loads(path.read_bytes())["pending"]:
+            if switch_on_read or "REQUEST op-1" in json.loads(path.read_bytes())["pending"]:
                 self.github_templates("https://enterprise.example", "https://enterprise.example")
             return types.SimpleNamespace(admitted=True)
 
         budget.acquire.side_effect = admit
         with mock.patch.object(self.command, "forge_budget", service):
+            self.assertEqual(self.client("blue", "read")["status"], "uncertain")
+            self.assertEqual(self.forge.args, [])
+            self.assertEqual(path.read_bytes(), before)
+            budget.report.assert_called_once_with()
+            switch_on_read = False
+            self.binding.write_bytes(original)
+            self.assertEqual(self.client("blue", "read")["status"], "complete")
             self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
         self.assertEqual(self.forge.posts, [])
         self.assertEqual(json.loads(path.read_bytes())["pending"], previous)
-        self.assertEqual(budget.acquire.call_count, len(self.forge.args) + 1)
+        self.assertEqual(budget.acquire.call_count, len(self.forge.args) + 2)
         self.assertEqual(budget.acquire.call_count, budget.report.call_count)
         budget.report.assert_called_with()
         self.binding.write_bytes(original)
@@ -2375,11 +2399,11 @@ else:
     assert "TB_ID" not in os.environ and Path(__file__) == home / "threadbox"
     actor = "Blue.1@lab"
 assert "PRIVATE_OTHER" not in os.environ
-assert request["adapter"] == "threadbox"
-assert request["origin"] == "https://discuss.example:8443"
 assert request["issue"] == "engineering:2026-Q4"
 file = root / "service"
 state = json.loads(file.read_bytes())
+assert request["adapter"] == state.get("adapter", "threadbox")
+assert request["origin"] == state.get("origin", "https://discuss.example:8443")
 if state.get("exit") and state.get("fail", op) == op:
     print("unfiltered-service-output", file=sys.stderr)
     print("unfiltered-service-output")
@@ -2395,7 +2419,7 @@ elif op == "history":
 elif op == "post":
     assert request["author"] == actor
     ref = "row-" + str(len(rows))
-    row = dict(id=ref, permalink=request["origin"] + "/notes/" + ref, author=actor,
+    row = dict(id=ref, permalink=state.get("linkOrigin", request["origin"]) + "/notes/" + ref, author=actor,
                repository=request["repository"], issue=request["issue"],
                body=request["body"], at="2026-12-20T10:15:00Z", debug="unfiltered-service-output")
     if state.get("delay"):
@@ -2449,8 +2473,8 @@ print(json.dumps({**request, **reply, "debug": "unfiltered-service-output"}))
             self.assertNotIn(value, json.dumps(answer))
         return answer
 
-    def grant(self, side):
-        writer = self.client(side, "identify")
+    def grant(self, side, extra=()):
+        writer = self.client(side, "identify", extra=extra)
         self.assertEqual(writer["status"], "identified", writer)
         path = Path(writer["file"])
         path.write_text(json.dumps(writer["template"]))
@@ -2553,6 +2577,72 @@ print(json.dumps({**request, **reply, "debug": "unfiltered-service-output"}))
         self.assertEqual(self.client("blue", "read", extra=["--origin", self.origin])["status"], "complete")
         self.assertEqual(len(self.calls.read_text().splitlines()), 1)
 
+    def test_github_links_cannot_redirect_a_trusted_command_in_either_direction(self):
+        def configure(origin):
+            self.views.write_text(json.dumps({"forges": [dict(name="GitHub", repository=self.repository,
+                                                               pullUrl=origin + "/changes/{number}",
+                                                               commitUrl=origin + "/commits/{sha}")]}))
+
+        public, enterprise = "https://github.com", "https://enterprise.example"
+        for selected, switched in ((enterprise, public), (public, enterprise)):
+            with self.subTest(selected=selected):
+                configure(selected)
+                self.authorize("blue", {**self.trust, "adapter": "github", "origin": selected})
+                self.service.write_text(json.dumps(dict(adapter="github", origin=selected, comments=[])))
+                explicit = ["--origin", selected]
+                path = self.grant("blue", extra=explicit)
+                before = path.read_bytes()
+                self.calls.write_text("")
+                configure(switched)
+                for flags in ([], explicit, ["--origin", switched]):
+                    self.assertEqual(self.client("blue", "read", extra=flags)["status"], "held")
+                    self.assertEqual(self.client("blue", *self.request, extra=flags)["status"], "held")
+                self.assertEqual(self.calls.read_bytes(), b"")
+                self.assertEqual(path.read_bytes(), before)
+                configure(selected)
+                self.assertEqual(self.client("blue", *self.request, extra=explicit)["permalink"],
+                                 selected + "/notes/row-0")
+                self.assertEqual([r["origin"] for r in self.posts()], [selected])
+
+    def test_origin_comparison_preserves_exact_grant_and_rejects_equivalent_matches(self):
+        requested = "https://enterprise.example"
+        literal = "https://Enterprise.EXAMPLE:443"
+        flags = ["--origin", requested]
+        self.views.write_text(json.dumps({"forges": [dict(name="GitHub", repository=self.repository,
+                                                           pullUrl=literal + "/p/{number}",
+                                                           commitUrl=requested + "/c/{sha}")]}))
+        self.service.write_text(json.dumps(dict(adapter="github", origin=literal, linkOrigin=requested, comments=[])))
+        record = dict(self.trust, adapter="github", origin=literal)
+        for side in self.people:
+            self.authorize(side, [record, {**record, "origin": requested}])
+            self.assertEqual(self.client(side, "read", extra=flags)["status"], "held")
+            self.authorize(side, [record, {**record, "origin": requested + ":8443"}])
+            self.assertEqual(self.client(side, "read", extra=["--origin", requested + ":8443"])["status"], "held")
+            path = self.grant(side, extra=flags)
+            self.assertEqual(json.loads(path.read_text())["scope"]["origin"], literal)
+            same = self.client(side, "identify", extra=["--origin", literal])
+            self.assertEqual((Path(same["file"]), same["template"]), (path, None))
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.client("blue", *self.request, extra=flags)["permalink"], requested + "/notes/row-0")
+        self.assertEqual(self.client("red", *LeadCoordinationTests.ack, extra=flags)["permalink"],
+                         requested + "/notes/row-1")
+        self.assertEqual(self.client("blue", "read", extra=flags)["requests"][0]["timing"], "acknowledged")
+        self.assertEqual([r["origin"] for r in self.posts()], [literal, literal])
+
+    def test_shortened_credential_flags_cannot_compete_with_the_trusted_command(self):
+        # The snapshot parser accepts every unambiguous prefix beginning at --to.
+        for n in range(len("--t"), len("--token-env")):
+            prefix = "--token-env"[:n]
+            for flags in (["--token-env=TB_ID", prefix, "PRIVATE_OTHER"],
+                          [prefix + "=PRIVATE_OTHER", "--token-env", "TB_ID"]):
+                with self.subTest(flags=flags):
+                    self.binding.write_text(json.dumps({"state": {"forgeSnapshot": {"argv": ["unused", *flags]}}}))
+                    self.assertEqual(self.client("blue", "read")["status"], "held")
+        self.assertFalse(self.calls.exists())
+        self.binding.write_text(json.dumps({"state": {"forgeSnapshot": {"argv": ["unused", "--token-env=TB_ID"]}}}))
+        self.assertEqual(self.client("blue", "read")["status"], "complete")
+        self.assertEqual(len(self.calls.read_text().splitlines()), 1)
+
     def test_home_relative_program_can_pin_its_own_account_without_a_credential_variable(self):
         shutil.copy(self.program, self.root / "blue/threadbox")
         argv = ["~/threadbox", "--discussions"]
@@ -2573,6 +2663,10 @@ print(json.dumps({**request, **reply, "debug": "unfiltered-service-output"}))
         legacy.write_text(json.dumps({"schemaVersion": "delivery-flow/1",
                                       "forge": dict(argv=self.trust["argv"], repository=self.repository,
                                                     tokenEnv="TB_ID")}))
+        self.authorize("red", [self.trust, {**self.trust, "origin": "https://DISCUSS.example:8443"}])
+        self.assertEqual(self.client("red", "read", extra=["--origin", self.origin])["status"], "held")
+        self.assertFalse(self.calls.exists())
+        self.authorize("red", self.trust)
         self.assertEqual(self.client("red", "read")["scope"]["adapter"], "threadbox")
         self.settings.write_text(json.dumps({"schemaVersion": "delivery-flow/1",
                                              "forge": dict(adapter="threadbox", repository=self.repository,
@@ -2612,9 +2706,11 @@ print(json.dumps({**request, **reply, "debug": "unfiltered-service-output"}))
         self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
         self.grant("red")
         row, = json.loads(self.service.read_bytes())["comments"]
+        same_link = row["permalink"].replace("discuss.example", "DISCUSS.example")
         failures = [dict(count=True), dict(count=2), dict(complete=False), dict(afterRevision="r2"),
                     dict(repository="other"), dict(issue="other"), dict(adapter="another"), dict(origin="https://other"),
                     dict(count=2, comments=[row, {**row, "id": "new"}]),
+                    dict(count=2, comments=[row, {**row, "id": "new", "permalink": same_link}]),
                     dict(count=2, comments=[row, {**row, "permalink": self.origin + "/other"}])]
         for change in (dict(issue="elsewhere"), dict(repository="elsewhere"), dict(author=None), dict(body=[]),
                        dict(id=""), dict(at="unknown"), dict(permalink="https://discuss.example/notes/row-0"),

@@ -109,7 +109,7 @@ its record is unavailable, leave sending disabled until the original record is r
 
 Delivery uses the first forge in `.agents/delivery-views.json` and its repository. With that entry present,
 `state.forgeSnapshot.argv` in `.agents/orchestration.json` can name one credential variable with
-`--token-env NAME` or `--token-env=NAME`. Empty or repeated declarations hold the command. The `forge` object
+`--token-env NAME` or `--token-env=NAME`. Empty, abbreviated or repeated declarations hold the command. The `forge` object
 in `.agents/run-delivery.json` (or the earlier `.agents/flow.json` when absent) can add `argv` and fill missing
 settings. Include `"schemaVersion": "delivery-flow/1"` in either nonempty settings object. Resolve conflicting
 `adapter`, `repository` or `tokenEnv` values before continuing. The reader loads these files as data, runs no
@@ -128,8 +128,9 @@ installation with a fixed interpreter and no checkout imports. Pick the applicab
   for that origin takes precedence. Only `--origin https://github.com` can select the built-in transport and
   only when there is no such private command for that origin.
 
-When GitHub's `pullUrl` and `commitUrl` templates are present, both must name the same HTTPS origin.
-An enterprise endpoint requires a private command and an explicit `--origin` matching those links.
+Each configured GitHub `pullUrl` or `commitUrl` fixes the HTTPS origin, even when only one is present.
+Both templates and the selected command must agree. An enterprise endpoint requires a private command
+and an explicit `--origin` matching those links.
 If the settings change during a budget wait, the reader checks the destination again before contacting it.
 
 Save an object like this in `~/.config/run-delivery/lead-coordination.json`. Own the directory with mode
@@ -153,6 +154,9 @@ deny writes to group and others. Fixed arguments are literal public options with
 Review upgrades and pin the new digest before use. Never copy trust from an unreviewed checkout.
 For several destinations store an array of these objects. Exactly one must match. To distinguish two trusted
 endpoints for the same settings, add `--origin https://discuss.example:8443` before the subcommand.
+Hostnames ignore case and HTTPS defaults to port `443`. Two otherwise matching grants that differ only in
+these spellings are ambiguous. Keep the original spelling in the grant because the command and the private
+writer record use it exactly.
 If trust or support is missing, leave the command disabled and verify the selected discussion manually.
 
 ## Implement the optional operations

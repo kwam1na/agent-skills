@@ -29,6 +29,7 @@ else:
 
 LIMIT = 64
 COMMENT_LIMIT = 5000
+GITHUB_COM = ("github.com", 443)
 TOKEN = r"[a-z0-9][a-z0-9_-]{0,63}"
 KINDS = ("REQUEST", "ACK", "CONFLICT", "LANDED")
 HEADER = re.compile(rf"({'|'.join(KINDS)}) ({TOKEN}) → ({TOKEN}) · ({TOKEN})")
@@ -131,7 +132,11 @@ def configured(root, repo):
         snapshot = settings("orchestration.json", {}).get("state", {}).get("forgeSnapshot", {}).get("argv", [])
         require(isinstance(snapshot, list) and all(isinstance(item, str) for item in snapshot),
                 "check the forge snapshot command")
-        # The snapshot parser accepts --token-env NAME and --token-env=NAME. Never choose between two declarations.
+        # The shipped parser accepts unambiguous prefixes such as --to. Never overlook a second selection.
+        for word in snapshot:
+            flag = word.partition("=")[0]
+            if flag.startswith("--t") and "--token-env".startswith(flag) and flag != "--token-env":
+                raise Held("spell out --token-env in the forge snapshot command")
         snapshot = [part for word in snapshot for part in
                     (word.split("=", 1) if word.startswith("--token-env=") else [word])]
         if "--token-env" in snapshot:
@@ -162,9 +167,14 @@ def outside_checkout(path, root):
 
 
 def https_origin(value):
+    """Compare a fixed host and effective port. Keep literal grant text for the command and writer identity."""
+    if not isinstance(value, str):
+        return None
     url = urlsplit(value)
-    return (value == f"https://{url.netloc}" and url.hostname and url.username is None and value.isprintable()
-            and not value.endswith(":") and url.port != 0 and not re.search(r"[\s\\%{}]", value))
+    if (url.scheme == "https" and value.partition("://")[2] == url.netloc and url.hostname and url.username is None
+            and value.isprintable() and not value.endswith(":") and url.port != 0 and not re.search(r"[\s\\%{}]", value)):
+        return url.hostname, url.port or 443
+    return None
 
 
 def github_origin(first):
@@ -174,18 +184,21 @@ def github_origin(first):
         if field in first:
             template = first[field]
             url = urlsplit(template)
-            require(template.isprintable() and url.scheme == "https" and https_origin("https://" + url.netloc),
+            origin = https_origin(f"{url.scheme}://{url.netloc}")
+            require(template.isprintable() and origin,
                     "use a fixed HTTPS origin for the configured GitHub links")
-            origins.add("https://" + url.netloc.lower().removesuffix(":443"))
+            origins.add(origin)
     require(len(origins) <= 1, "resolve the conflicting GitHub pull and commit link origins before coordination")
     return next(iter(origins), None)
 
 
 def valid_link(link, origin):
     # The adapter verifies the repository and discussion. Their URL shapes belong to the provider.
-    if not link.startswith(origin + "/") or not link.isprintable() or re.search(r"[\s\\]", link):
+    if not link.isprintable() or re.search(r"[\s\\]", link):
         return False
     url = urlsplit(link)
+    if not url.path.startswith("/") or https_origin(f"{url.scheme}://{url.netloc}") != https_origin(origin):
+        return False
     return all(part.isprintable() and not PRIVATE.search(part)
                for part in map(unquote_plus, (url.path[1:], url.query, url.fragment)))
 
@@ -193,11 +206,13 @@ def valid_link(link, origin):
 def trusted(home, root, forge, origin):
     """Select only a privately pinned command, or the explicitly configured github.com transport."""
     path = home / ".config/run-delivery/lead-coordination.json"
+    selected = https_origin(origin)
+    require(origin is None or selected, "select a fixed HTTPS origin without paths or credentials")
     if forge["origin"] is not None:
-        require((origin or "https://github.com") == forge["origin"],
+        require((selected or GITHUB_COM) == forge["origin"],
                 "select --origin matching the configured GitHub links and privately trust its discussion command")
     field = "argv" if forge["argv"] is not None else "coordinationArgv"
-    builtin = (forge["adapter"] == "github" and forge["argv"] is None and origin in (None, "https://github.com"))
+    builtin = forge["adapter"] == "github" and forge["argv"] is None and selected in (None, GITHUB_COM)
     hint = (f"Check lead-coordination.md and privately trust one {field} command for this forge, repository "
             "and credential variable. Use --origin to select a trusted endpoint.")
     try:
@@ -215,18 +230,21 @@ def trusted(home, root, forge, origin):
             grants = [grants]
         require(isinstance(grants, list) and all(isinstance(g, dict) for g in grants), hint)
         if builtin:
-            same = [g for g in grants if g["adapter"] == "github" and g["repository"] == forge["repository"]]
-            require(not same or origin, "select --origin explicitly for this repository and its private command")
-            if not any(g["origin"] == origin for g in same):
+            same = [https_origin(g["origin"]) for g in grants
+                    if g["adapter"] == "github" and g["repository"] == forge["repository"]]
+            require(all(same), hint)
+            require(not same or selected, "select --origin explicitly for this repository and its private command")
+            if selected not in same:
                 return None
         matches = [g for g in grants if field in g and g["repository"] == forge["repository"]
-                   and g["tokenEnv"] == forge["tokenEnv"] and (origin is None or origin == g["origin"])
+                   and g["tokenEnv"] == forge["tokenEnv"] and (selected is None or selected == https_origin(g["origin"]))
                    and (forge["adapter"] is None or forge["adapter"] == g["adapter"])
                    and (field != "argv" or g[field] == forge["argv"])]
         require(len(matches) == 1, hint)
         grant = matches[0]
+        endpoint = https_origin(grant["origin"])
         require(set(grant) == {"adapter", "repository", "origin", "tokenEnv", field, "sha256"}
-                and identifier(grant["adapter"]) and https_origin(grant["origin"]), hint)
+                and identifier(grant["adapter"]) and endpoint and forge["origin"] in (None, endpoint), hint)
         argv = grant[field]
         require(isinstance(argv, list) and argv and all(isinstance(a, str) and a.isprintable() for a in argv)
                 and all("/" not in a and "\\" not in a for a in argv[1:]) and not PRIVATE.search(" ".join(argv[1:])),
@@ -476,15 +494,17 @@ def history(scope, transport):
     try:
         for row in transport.comments():
             key, link, at = row["id"], row["permalink"], row["at"]
+            # Both transports verify one origin. Its case or explicit default port cannot distinguish two comments.
+            link_key = urlsplit(link)[2:]
             author, body = row["author"], row["body"]
             when = datetime.fromisoformat(at)
-            if (not identifier(key) or key in seen or link in links or not identifier(author)
+            if (not identifier(key) or key in seen or link_key in links or not identifier(author)
                     or not isinstance(body, str) or not at.isprintable() or when.tzinfo is None
                     or (previous is not None and previous > when)):
                 raise Uncertain("Invalid, repeated or unordered comments. Read the complete discussion again.")
             previous = when
             seen.add(key)
-            links.add(link)
+            links.add(link_key)
             first = body.partition("\n")[0].removesuffix("\r")
             header = HEADER.fullmatch(first) or GROUP_REPLY.fullmatch(first)
             if not header:
