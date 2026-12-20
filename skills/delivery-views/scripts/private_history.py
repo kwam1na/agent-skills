@@ -228,7 +228,7 @@ def checks(state, entries):
                 facts["earlierHead"] = previous
             elif candidate and not base:
                 reported.add((subject, check))
-                if "entry" in facts:
+                if "entry" in facts or outcome in ("failed", "timed out"):
                     facts["head"] = candidate
             results.append(dict(task=subject, name=check, result=outcome, waived=waived, onBase=base, **facts))
 

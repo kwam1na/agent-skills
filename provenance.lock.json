@@ -314,7 +314,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/private_history.py",
-          "sha256": "f14a195c87a27dce709f45def35da3199c5f057757397eabfdb81d8f1b70b098"
+          "sha256": "db434c4db884413f9b954cebf68bd21b56879586c66de46a9a01787154c494c6"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -1271,7 +1271,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/retrospective.py",
-          "sha256": "0f2a1be0ce7f8ae0d88dc7726bf88a60dfb5906e1319d07d58914b0405da725d"
+          "sha256": "5f633b8b4ee33f95c188d86bd04d5f4ed999304733a31969eb4ecea2e49825f8"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",

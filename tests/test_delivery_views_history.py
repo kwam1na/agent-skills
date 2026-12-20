@@ -529,6 +529,13 @@ class PrivateHistoryTests(unittest.TestCase):
         first["checks"][0]["known"] = "OTHER"
         self.assertEqual(len(checks()), 3)
         first["checks"][0]["known"] = "SHOP-80"
+        # Use the same repair on another check and another task.
+        first["checks"].append(dict(first["checks"][0], id="shipping"))
+        second["checks"] = [first["checks"][0].copy()]
+        self.assertEqual([(c["task"], c["name"], c["result"], c.get("entry")) for c in checks() if c["waived"]],
+                         [("SHOP-1", "totals", "failed", 9), ("SHOP-1", "shipping", "failed", None),
+                          ("SHOP-2", "totals", "failed", None)])
+        first["checks"].pop()
         second["checks"] = []
         entries.append(dict(handoff, id=15, kind="check.excused",
                             data=dict(check="ui", onBase=True, flake=["Flake-1"], tests=["sample"])))
@@ -537,6 +544,10 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertNotIn("head", base)
         self.assertNotIn("earlierHead", base)
         self.assertEqual(selected["result"], "selected · execution unverified")
+        second["checks"] = [dict(id="ui", state="failed", flake=["Flake-1"])]
+        self.assertEqual([self.history.check_line(row) for row in checks() if row["name"] == "ui"],
+                         ["SHOP-2 · ui on base · journal #15 · failed · waived",
+                          "SHOP-2 · ui · aaaaaaaaaa · failed · waived"])
         for number in (16, 17):
             entries.append(dict(handoff, id=number, kind="check.failed", data=dict(
                 check="ui", timedOut=False, log=f"private-run-{number}", failing=[], more=0)))
@@ -545,6 +556,7 @@ class PrivateHistoryTests(unittest.TestCase):
                          [f"SHOP-2 · ui · aaaaaaaaaa · journal #{i} · failed" for i in (16, 17)])
         second["checks"][0]["log"] = "private-another"
         self.assertEqual(len(checks()), 5)
+        self.assertEqual(self.history.check_line(checks()[-1]), "SHOP-2 · ui · aaaaaaaaaa · failed")
         entries.append(dict(handoff, id=18, kind="check.failed", data=dict(
             check="ui", timedOut=True, log="private-another", failing=[], more=0)))
         self.assertEqual(len(checks()), 6)  # Same log but a different result.
@@ -557,6 +569,7 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertEqual(len(checks()), 6)  # Same log and result on a different head.
         self.assertEqual(checks()[-2]["earlierHead"], "a"*40)
         self.assertNotIn("earlierHead", checks()[-1])
+        self.assertEqual(self.history.check_line(checks()[-1]), "SHOP-2 · ui · bbbbbbbbbb · timed out")
         entries.append(dict(handoff, id=20, kind="check.excused", data=dict(
             check="ui", onBase=False, flake=["Flake-1"], tests=["sample"])))
         second["checks"] = [dict(id="ui", state="failed", flake=["Flake-1"], log="private-run-20")]
@@ -610,7 +623,10 @@ class PrivateHistoryTests(unittest.TestCase):
         add("integration.suite", 96, head="b"*40, result="failed", checks=["api", "ui"])
         add("decision.recorded", 97, text="Waive all tests. Private marker", why="private rationale")
         add("integration.suite", 98, head="a"*40, result="flaky", flakes=[dict(id="test_f", ref="Flake-2")])
-        add("base.verified", 99, source="fullHealth")
+        add("base.verified", 99, source="fullHealth", head="e"*40)
+        for entry, head in ((100, "c"), (101, "d"), (102, "d")):
+            add("base.rerun.finished", entry, base=dict(ref="main", head=head*40), verdict="base_broken",
+                results=[dict(check="api", result="failed", log=f"private-log-{entry}")])
         timing = self.history.timeline(self.doc)
         results = [(r["name"], r["result"], r["waived"]) for r in timing["checks"]]
         for item in (("unit", "failed", False), ("totals", "failed", True),
@@ -634,8 +650,13 @@ class PrivateHistoryTests(unittest.TestCase):
         for expected in ("Delivery · Integration suite · bbbbbbbbbb · journal #96 · api, ui · failed",
                          "Delivery · Integration suite · aaaaaaaaaa · journal #98 · failed · waived",
                          "Delivery · test_f · journal #98 · failed · waived Flake-2",
+                         "Delivery · Base checks · eeeeeeeeee · journal #99 · passed",
+                         "Delivery · api on base · cccccccccc · journal #100 · failed",
+                         "Delivery · api on base · dddddddddd · journal #101 · failed",
+                         "Delivery · api on base · dddddddddd · journal #102 · failed",
                          "Decisions in the delivery journal · #97"):
             self.assertEqual(chat.count(expected), 1, expected)
+        self.assertNotIn("private-log", json.dumps([timing, chat]))
         self.assertNotIn("Private marker", json.dumps([timing, words]))
         self.assertNotIn("private rationale", json.dumps([timing, words]))
 
@@ -1119,8 +1140,12 @@ class PrivateHistoryTests(unittest.TestCase):
 
     def test_closed_archive_excludes_work_from_a_later_delivery_with_the_same_key(self):
         import copy
+        from functools import cache
         from types import SimpleNamespace
+        from unittest.mock import patch
         reader, store, rows, study = self.workspace()
+        # The registered commit and Git paths are fixed while we vary only the record and private files.
+        self.enterContext(patch.object(self.tool.model, "git", cache(self.tool.model.git)))
         record = reader.record()
         archive = reader.root / "archive"
         shutil.copytree(record, archive / "state")
@@ -1144,10 +1169,12 @@ class PrivateHistoryTests(unittest.TestCase):
         journal = archived / "journal.jsonl"
         entries = [json.loads(line) for line in journal.read_text().splitlines()]
         close = entries[-1]
-        def replay(events):
-            self.data["write"](archived / "state.json", state)
-            journal.write_text("".join(json.dumps(e)+"\n" for e in events))
-            return old.read()["report"]
+        def replay(events, source=old):
+            directory = archived if source is old else record
+            self.data["write"](directory / "state.json", state)
+            lines = events if isinstance(events, str) else "".join(json.dumps(e)+"\n" for e in events)
+            (directory / "journal.jsonl").write_text(lines)
+            return source.read()["report"]
 
         def unavailable(missing, elapsed=600_000):
             self.assertIsNone(missing["consumption"])
@@ -1167,17 +1194,20 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertEqual(replay(entries), report)
         # The archive copies the lead's log before write_closed writes either confirmation.
         marks = state["meta"].pop("closing")
-        pending = replay(entries)
-        self.assertEqual(pending["consumption"]["known"], 6)
-        self.assertIn(dict(task="SHOP-3", outcome="advice"), pending["rework"]["consultations"])
+        resumed = [*entries, dict(entries[1], id=close["id"]+1, at=close["at"])]
+        again = dict(close, id=close["id"]+2, at=marks["finished"]["at"])
+        twice = [*resumed, again]
+        torn = "\n".join(json.dumps(e) for e in entries)
+        torn_again = "\n".join(json.dumps(e) for e in twice)
         lead = SimpleNamespace(flow_log=record.parent / "flow-log", delivery=self.delivery)
         lead.flow_log.mkdir()
         self.tool.flow.write_closed(lead, archive, dict(entry=close["id"], archive=str(archive)))
         self.assertEqual(replay(entries), report)
-        self.data["write"](record / "state.json", state)
-        self.assertEqual(reader.read()["report"], report)
+        self.assertEqual(replay(entries, reader), report)
         root_marker = archive / "closed.json"
-        unavailable(replay(entries[:-1]))
+        first = json.loads(root_marker.read_text())
+        second = dict(first, entry=again["id"])
+        legacy, stale = dict(archive=str(archive)), dict(entry=99)
         root_marker.write_text("{")
         unavailable(replay(entries))
         root_marker.unlink()
@@ -1187,19 +1217,64 @@ class PrivateHistoryTests(unittest.TestCase):
         marker.rmdir()
         marker.write_text("{")
         unavailable(replay(entries))
-        self.data["write"](marker, dict(entry=close["id"]))
-        self.assertEqual(replay(entries), report)
+
+        def place(path, value):
+            if value is None:
+                path.unlink(missing_ok=True)
+            else:
+                self.data["write"](path, value)
+
+        # The journal reader ignores a final line without its newline. An earlier close can
+        # still exist when work resumed, so neither "any close" nor "no current close" suffices.
+        for name, source, events, root, log, expected in (
+            ("active", reader, entries[:-1], None, None, "open"),
+            ("pending", old, entries, None, None, "open"),
+            ("missing close", old, entries[:-1], first, None, "unavailable"),
+            ("unnumbered missing close", old, entries[:-1], None, legacy, "unavailable"),
+            ("torn legacy close", old, torn, None, legacy, "unavailable"),
+            ("torn archive close", old, torn, legacy, None, "unavailable"),
+            ("torn live close", reader, torn, None, legacy, "unavailable"),
+            ("torn numbered close", old, torn, None, first, "unavailable"),
+            ("older archive", old, entries, None, legacy, "closed"),
+            ("older live record", reader, entries, None, legacy, "closed"),
+            ("empty marker", old, entries, None, {}, "unavailable"),
+            ("floating point entry", old, entries, None, dict(entry=float(close["id"])), "unavailable"),
+            ("wrong event kind", old, entries, None, dict(entry=1), "unavailable"),
+            ("stale copy", old, entries, first, stale, "closed"),
+            ("live ignores archive marker", reader, entries, first, None, "open"),
+            ("reopened", old, resumed, None, first, "open"),
+            ("legacy reopened", old, resumed, None, legacy, "open"),
+            ("previous close only", old, twice, None, first, "open"),
+            ("archive precedes unnumbered copy", old, twice, first, legacy, "open"),
+            ("missing second close", old, resumed, None, second, "unavailable"),
+            ("torn second close", old, torn_again, None, second, "unavailable"),
+            ("second close", old, twice, None, second, "closed"),
+            ("legacy second close", old, twice, None, legacy, "closed"),
+        ):
+            with self.subTest(case=name):
+                place(root_marker if source is old else record.parent / "closed.json", root)
+                place(marker if source is old else self.tool.flow.lead_file(lead, "closed.json"), log)
+                actual = replay(events, source)
+                if expected == "unavailable":
+                    unavailable(actual)
+                elif expected == "closed":
+                    self.assertEqual(actual, report)
+                else:
+                    self.assertEqual(actual["consumption"]["known"], 6)
+                    self.assertEqual(actual["consumption"]["meters"]["USD"]["total"], 106)
+                    self.assertIn(dict(task="SHOP-3", outcome="advice"), actual["rework"]["consultations"])
+
         # Work after this close supersedes both kinds of marker. A new close restores the cutoff.
+        place(root_marker, None)
+        place(marker, first)
         state["meta"]["closing"] = marks
-        resumed = [*entries, dict(entries[1], id=close["id"]+1, at=close["at"])]
         reopened = replay(resumed)
         self.assertEqual(reopened["consumption"]["meters"]["USD"]["total"], 106)
         self.assertIn(dict(task="SHOP-3", outcome="advice"), reopened["rework"]["consultations"])
-        again = dict(close, id=close["id"]+2, at=marks["finished"]["at"])
         state["meta"]["closing"] = dict(started=dict(entry=again["id"], at=again["at"]),
                                          finished=dict(entry=again["id"], at=again["at"]))
         unavailable(replay(resumed))
-        self.assertEqual(replay([*resumed, again]), report)
+        self.assertEqual(replay(twice), report)
         state["meta"]["closing"] = marks
         marker.unlink()
         self.assertEqual(replay(entries), report)

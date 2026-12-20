@@ -93,6 +93,9 @@ def lifetime(record, document, start, archived):
         observer.require(path.resolve() == path)
         if not path.exists():
             continue
+        # Even an unnumbered marker requires a complete close line. A torn final line is not journaled.
+        if not closes:
+            return None, None
         observer.require(path.is_file())
         marker = flow.load_json(path)
         observer.require(isinstance(marker, dict) and marker)
@@ -102,6 +105,8 @@ def lifetime(record, document, start, archived):
             return None, None
         if event and (entry is None or entry == event["id"]):
             return history.interval(start, event) or (None, None)
+        # A previous close cannot confirm pending work. The copied log cannot supersede the archive.
+        break
     return history.occurred(start), None
 
 
