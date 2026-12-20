@@ -150,6 +150,19 @@ Keep previous bytes. Never reuse a path. No new round, retry authority or
 change in independence follows from qualification. On a stale preparation
 return to the current printed commands. Never retry work with effects silently.
 
+## Reviewing work linked to a product run
+
+Bind the story to its original version-two product run before the first review preparation.
+Keep the reviewer files and every round file in place. In that same run record each round
+opening and closure and the matching report and artifact references for each lens and the
+reduction. Follow the shared workflow observation contract in `$execute-work`.
+At handoff and acceptance the installed reader verifies that link, including the file digests
+and lengths. It replays the original files through the review validator at the exact reviewed
+head. A reference can have no attached copy. A missing original, conflicting reference or
+unfinished round holds the handoff. Restore the exact files and reconcile the existing run.
+Never create a second run or count the run summary as an approval. Unlinked work keeps its
+usual native review capture.
+
 ## Lane ownership
 
 `lead-init` seeds the record's ownership, story lanes and lane rows in its first state write: one row per lane

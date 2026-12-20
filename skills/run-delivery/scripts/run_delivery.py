@@ -89,6 +89,7 @@ import tracker_publisher  # noqa: E402
 import check_failures  # noqa: E402  (beside journal_words, which tracker_publisher put on the path)
 import messaging  # noqa: E402
 import model_review  # noqa: E402
+import linked_review  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent.parent
 # The installed generation this tool runs from, through any projection link: the folder three above scripts/.
@@ -2566,6 +2567,8 @@ def review_prepare(args) -> None:
         # A retry after logging but before committing publication must preserve the
         # exact restart count lead-accept checks. Same-head restarts still count.
         entry = {"round": n, "candidate": meta["candidate"], "restart": bool(meta["restarts"])}
+        if "runBinding" in meta:
+            entry["runBinding"] = meta["runBinding"]
         if "selection" in meta:
             token = meta["selection"]["preparation"]
             if any(e.get("preparation") == token for e in read_log("prepares", key)):
@@ -2617,6 +2620,7 @@ def review_prepare(args) -> None:
                    f'that as its own commit, `git commit --allow-empty -m "{key}: <the ruling>"`, and note the ruling in '
                    "context.md's Evidence so far, so each round still has its own candidate")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
+    linked_review.prepare(sys.modules[__name__], c, key, preparation)
     selection = model_review.prepare(folder, "story", key, preparation, previous, c.lenses)
     restarts = list(previous.get("restarts", [])) if previous else []
     attempts = previous.get("attempts", 0) if previous else 0
@@ -3220,11 +3224,11 @@ def review_reduce(args) -> None:
 
 
 def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Path, lenses: list[str],
-                   save: str, selection=None) -> dict:
+                   save: str, selection=None, *, replay=None) -> dict:
     """Round n's outcome from its lens results, each checked against its brief, then by the release's validator: a
     story's round and an integration round alike. A result that fails is kept as an attempt and only its lens is named
     to re-run; a missing one is named, with the `save` command that saves a returned message, and not counted."""
-    prior = [json.loads(p.read_text()) for p in round_files(folder)]
+    prior = [json.loads(p.read_text()) for p in round_files(folder)] if replay is None else replay["prior"]
     if [r["round"] for r in prior] != list(range(1, n)):
         raise Stop(f"rounds before {n} are missing or out of order: {[r['round'] for r in prior]}")
     rel, graph = release_tuple(), graph_digest()
@@ -3235,7 +3239,8 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
         if not selection and not path.exists():
             problems.append(f"{lens}: missing {path}; save its reviewer's final message with {save} --lens {lens}")
             continue
-        raw = model_review.qualified(selection, lens) if selection else path.read_bytes()
+        raw = (replay["results"][lens] if replay is not None else
+               model_review.qualified(selection, lens) if selection else path.read_bytes())
         digests[lens] = hashlib.sha256(raw).hexdigest()
         try:
             result = json.loads(strip_fence(raw.decode()))
@@ -3271,10 +3276,23 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
         raise Stop(message + f"\n(kept as attempt {meta['attempts']}; re-run only "
                    f"{', '.join(sorted(lenses_at_fault))} with the same brief; the other results stand)")
 
-    if problems and not bad:  # only missing files: nothing was refused, so it isn't an attempt
+    if problems and (not bad or replay is not None):  # a read-only verification never retires an attempt
         raise Stop("\n".join(problems))
     if problems:
         refuse(bad, "results that don't match their briefs:\n  " + "\n  ".join(problems))
+    outcome = canonical_round(c, key, n, meta, prior, entries, lens_rounds, digests, rel, graph,
+                              now() if replay is None else replay["finishedAt"])
+    try:
+        _validator().validate_review_outcomes([*prior, outcome], key, meta["candidate"])
+    except Exception as error:
+        if replay is not None:
+            raise Stop(f"the release's validator refuses the round: {error}") from error
+        refuse(set(lenses), f"the release's validator refuses the round: {error}")
+    return outcome
+
+
+def canonical_round(c, key, n, meta, prior, entries, lens_rounds, digests, rel, graph, finished):
+    """The same reduction for a new round and verification of an existing linked round."""
     open_findings: dict[str, dict] = {}
     for e in [x for r in prior for x in r["entries"]] + entries:
         res = e["result"]
@@ -3298,7 +3316,7 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
     subject_ref = {"schemaVersion": "workflow-subject-ref/1", "opaque": key}
     outcome = {
         "round": n, "outcome": status, "boundRounds": c.bound, "action": action, "blockers": blockers,
-        "startedAt": meta["startedAt"], "finishedAt": now(), "resultDigests": digests,
+        "startedAt": meta["startedAt"], "finishedAt": finished, "resultDigests": digests,
         "attempts": meta.get("attempts", 0), "restarts": meta.get("restarts", []),
         "acquisitionEnvelope": {
             "schemaVersion": "review-acquisition-envelope/1", "release": rel, "graphSha256": graph,
@@ -3315,10 +3333,6 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
             "grace_verification": None, "round_history": [], "base_move_reopenings": [],
             "counted_rounds": min(n, c.bound)},
     }
-    try:
-        _validator().validate_review_outcomes([*prior, outcome], key, meta["candidate"])
-    except Exception as error:
-        refuse(set(lenses), f"the release's validator refuses the round: {error}")
     return outcome
 
 
@@ -7853,8 +7867,9 @@ def handoff(args) -> None:
     if problems:
         raise Stop("the hand-off isn't complete:\n  " + "\n  ".join(problems))
     (folder / "blocked.json").write_text(json.dumps({"head": head, "blocked": blocked}, indent=2))
-    state_tool("capture-review", "--subject", key, "--candidate", reviewed,
-               *[x for p in rounds for x in ("--outcome", str(p))])
+    if not linked_review.verify(sys.modules[__name__], c, key, lane, head, story_lenses, folder, load_state()):
+        state_tool("capture-review", "--subject", key, "--candidate", reviewed,
+                   *[x for p in rounds for x in ("--outcome", str(p))])
     conf = tracker_conf(c)
     when = conf["transitions"].get("reviewWhen")
     if when and when != "pipeline-green" or when == "pipeline-green" and pr_line:
@@ -15796,7 +15811,13 @@ def accept_named(c, args) -> None:
         print_evidence_notes(key, last["data"]["round"])
     evidence = [e for e in doc["journal"] if e.get("kind") == "review.recorded" and e.get("subject") == key]
     carried_review = None
-    if not evidence or evidence[-1]["data"]["candidateRef"] != head:
+    if item.get("runId"):
+        try:
+            linked_review.verify(sys.modules[__name__], c, key, item["lane"], head, story_lenses,
+                                 c.lane_checkout(key) / c.work / "review" / key, doc)
+        except Stop as error:
+            problems.append(str(error))
+    elif not evidence or evidence[-1]["data"]["candidateRef"] != head:
         # A hand-off whose journal entry never landed carries nothing, and the evidence is then not for the head.
         hand = next((entry for entry in reversed(doc["journal"])
                      if entry["subject"] == key and entry["kind"] == "candidate.handed"), None)

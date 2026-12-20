@@ -24,6 +24,49 @@ finally:
 
 
 class WorkflowObservationTests(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "The delivery commands require POSIX")
+    def test_linked_review_rejects_missing_crossed_duplicate_and_changed_file_references(self):
+        from copy import deepcopy
+        with patch.object(sys, "dont_write_bytecode", True), patch.dict(sys.modules), \
+                patch.object(sys, "path", [str(ROOT / "skills/run-delivery/scripts"), *sys.path]):
+            import linked_review as reader
+
+        events, rounds = [], []
+        for number, outcome in enumerate(("unresolved", "blocked", "aligned"), 1):
+            tree = str(number) * 40
+            scope = dict(round=number, roundId=f"review-{number}", candidateTreeSha=tree)
+            verdicts = {"first": "approve" if number == 3 else "changes", "other": "approve"}
+            counts = dict(P0=0, P1=int(number != 3), P2=0, P3=0)
+            files = {}
+            rounds.append(dict(tree=tree, verdicts=verdicts, bound=2, outcome=outcome, findings=counts, files=files))
+            events.append(dict(kind="review.round.opened", payload=dict(scope, lenses=list(verdicts))))
+            for lens in [*verdicts, None]:
+                name = f"x{number}-{lens}"
+                digest, length = files[lens] = reader.fingerprint(name.encode())
+                identity = dict(scope, activityId="review", attemptId=name, artifactId=name)
+                if lens:
+                    identity["lensId"] = lens
+                events.append(dict(kind="artifact.referenced", payload=dict(identity, mediaType="application/json",
+                                                                           digest=digest, sizeBytes=length)))
+                events.append(dict(kind="report.referenced", payload=dict(identity, reportId=name,
+                    role="review" if lens else "reduction", availability="referenced")))
+            events.append(dict(kind="review.round.closed", payload=dict(scope, outcome=outcome, findings=counts)))
+        reader.check_reports(events, rounds)
+        for index in range(len(events)):
+            with self.subTest(missing=index), self.assertRaises(reader.Invalid):
+                reader.check_reports(events[:index] + events[index+1:], rounds)
+            with self.subTest(duplicate=index), self.assertRaises(reader.Invalid):
+                reader.check_reports(events[:index+1] + events[index:], rounds)
+        for index, key, value in [(1, "digest", "b"*64), (1, "sizeBytes", 100), (2, "availability", "unavailable"),
+                                  (2, "round", 2), (2, "activityId", "other"), (2, "role", "reduction"),
+                                  (2, "lensId", "other"), (2, "artifactId", "absent"), (2, "attemptId", "lost"),
+                                  (7, "outcome", "aligned"), (9, "roundId", "review-1"), (15, "outcome", "unresolved"),
+                                  (16, "candidateTreeSha", "f"*40), (23, "findings", counts | {"P1": 2})]:
+            with self.subTest(index=index, field=key), self.assertRaises(reader.Invalid):
+                wrong = deepcopy(events)
+                wrong[index]["payload"][key] = value
+                reader.check_reports(wrong, rounds)
+
     def test_documented_multi_round_attempt_example_is_complete_and_immutable(self):
         contract = (ROOT / "skills/execute-work/references/run-observation-contract.md").read_text()
         blocks = re.findall(r"```json\n(.*?)\n```", contract, re.DOTALL)

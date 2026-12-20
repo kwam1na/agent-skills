@@ -507,7 +507,7 @@ def host_terms(text: str) -> list[str]:
 
 
 class Fixture:
-    def __init__(self, generation: Path, receipt: Path):
+    def __init__(self, generation: Path, receipt: Path, *, product=None):
         self.tmp = Path(tempfile.mkdtemp(prefix="run-delivery-characterization-"))
         watch_case(self.tmp)
         self.origin = self.tmp / "origin.git"
@@ -533,13 +533,20 @@ class Fixture:
         (m / "docs").mkdir()
         (m / "docs/plan.md").write_text(PLAN)
         (m / ".gitignore").write_text(".orchestration/\nout/\n")
-        (m / ".agent-skills").mkdir()
-        (m / ".agent-skills/current").symlink_to(generation)
-        shutil.copy2(receipt, m / ".agent-skills/active.json")
+        if product:
+            commit(m, "Initial application")
+            sh(sys.executable, "-B", product.archive, "--root", ".", "--product", "apply", "--maintenance",
+               "--archive", product.archive, "--metadata", product.metadata, cwd=m, env=self.env)
+            self.release = (m / ".agent-skills/current").resolve()
+            self.tool = self.release / TOOL_RELATIVE
+        else:
+            (m / ".agent-skills").mkdir()
+            (m / ".agent-skills/current").symlink_to(generation)
+            shutil.copy2(receipt, m / ".agent-skills/active.json")
         # The settings file the receipt's hooks member names, as the generation's install wrote it beside the receipt,
         # so the fixture's generation and its receipt agree on the hook entries it holds.
         hooks = json.loads(receipt.read_text()).get("hooks")
-        if isinstance(hooks, dict) and isinstance(hooks.get("file"), str):
+        if not product and isinstance(hooks, dict) and isinstance(hooks.get("file"), str):
             installed = receipt.parent.parent / hooks["file"]
             (m / hooks["file"]).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(installed, m / hooks["file"])
@@ -567,7 +574,7 @@ class Fixture:
                       "baseline": str(self.tmp / "baseline"),
                       "consoleErrorPattern": "^ERROR", "lockWaitSeconds": 5, "checkTimeoutSeconds": 5},
         }
-        (m / ".agents").mkdir()
+        (m / ".agents").mkdir(exist_ok=True)
         (m / ".agents/run-delivery.json").write_text(json.dumps(repo_config, indent=2))
         commit(m, "FX-1: tooling")
         self.tooling = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
@@ -1472,6 +1479,86 @@ class ReleaseInstallTests(CharacterizationCase):
     """The built release and its installed generation: runtime, archive bytes, imports and bytecode."""
 
     # -- the release the cases run from ----------------------------------------------------------------
+
+    def test_linked_story_uses_original_verified_run_and_original_files_at_both_boundaries(self):
+        fx = Fixture(self.generation, self.receipt, product=installed_release())
+        self.addCleanup(fx.close)
+        root, record, subject = fx.main, fx.tmp / "record", "FX-3"
+
+        def command(*args, cwd=root, ok=True):
+            code, text = fx.flow(*args, cwd=cwd)
+            self.assertEqual(code, 0 if ok else (1 if args[0] == "lead-accept" else 2), text)
+            return text
+
+        def harness(*args):
+            result = sh(sys.executable, "-B", fx.release, "--root", ".", "harness", *args, cwd=root, env=fx.env)
+            return result.stdout if args[0] == "emit" else json.loads(result.stdout)
+
+        setup_delivery(fx)
+        command("lead-init")
+        command("lead-assign", subject, "--lane", "lane-2", "--title", "Lane 2")
+        lane = fx.lane(subject)
+        (lane / "src/two.txt").write_text("two\n")
+        commit(lane, "FX-3: example")
+        folder = lane / ".orchestration/review" / subject
+        folder.mkdir(parents=True)
+        (folder / "context.md").write_text("- local verification\n")
+        command("gate", subject, cwd=lane)
+        command("app-check", subject, "page", "--mode", "loaded", "--path", "/two", "--eval", "true", cwd=lane)
+        origin = json.loads((root / ".agent-skills/active.json").read_text())["release"]
+        workflow = {key: origin[key] for key in ("releaseId", "profile")}
+        harness("emit", "run.started", "--version", 2, "--event-id", "start", "--json",
+                json.dumps(dict(ticket=subject, host="fixture", workflow=workflow)))
+        inventory = harness("runs", "list", "--json")
+        self.assertTrue(Path(inventory["runsDir"]).resolve().is_relative_to((root / ".git").resolve()))
+        run_id, = [row["runId"] for row in inventory["runs"]]
+        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+           "--dir", record, "bind-run", "--subject", subject, "--lane", "lane-2", "--run", run_id, cwd=root)
+        command("review-prepare", subject, "--round", 1, cwd=lane)
+        meta = json.loads((folder / "round-1.meta.json").read_bytes())
+        lenses = fx.lenses(lane)
+        ref = dict(round=1, roundId="round-one", candidateTreeSha=meta["tree"])
+
+        def emit(kind, identifier, **data):
+            harness("emit", kind, "--run", run_id, "--event-id", identifier, "--json", json.dumps(ref | data))
+
+        emit("review.round.opened", "open", lenses=meta["lenses"], bound=3)
+        write_results(folder, 1, subject, lenses)
+        command("review-reduce", subject, "--round", 1, cwd=lane)
+        command("push", subject, cwd=lane)
+        body = fx.tmp / "body.md"
+        body.write_text("Summary\n")
+        command("open-pr", subject, "--title", "FX-3: two", "--body-file", body, cwd=lane)
+        handoff = ("handoff", subject, "--pr", "https://forge.test/pr/1")
+        self.assertIn("review", command(*handoff, cwd=lane, ok=False))
+        self.assertFalse(self.shown(record)["state"]["queue"])
+
+        def refer(name, role, path, **scope):
+            data = path.read_bytes()
+            identity = dict(activityId=name, attemptId=name + "-1", artifactId=name + "-bytes", **scope)
+            emit("artifact.referenced", name + "-bytes", **identity, digest=hashlib.sha256(data).hexdigest(),
+                 sizeBytes=len(data), mediaType="application/json", producer="fixture")
+            emit("report.referenced", name + "-report", **identity, reportId=name, availability="referenced", role=role)
+
+        for lens, (short, _) in lenses:
+            result = folder / f"result-r1-{short}.json"
+            refer(short, "review", result, lensId=lens)
+        refer("reducer", "reduction", folder / "round-1.json")
+        emit("review.round.closed", "close", outcome="aligned", findings={f"P{n}": 0 for n in range(4)},
+             cost=dict(coverage="unreported", reportedBy="fixture"))
+        command(*handoff, cwd=lane)
+        data = result.read_bytes()
+        result.write_bytes(data + b"\n")
+        self.assertIn("review", command("lead-accept", subject, ok=False))
+        self.assertTrue(self.shown(record)["state"]["queue"][0]["pending"])
+        result.write_bytes(data)
+        command("lead-accept", subject)
+        after = self.shown(record)
+        item, = after["state"]["queue"]
+        self.assertEqual((item["runId"], item["head"]), (run_id, meta["candidate"]))
+        self.assertFalse(item.get("pending"))
+        self.assertNotIn("review.recorded", [row["kind"] for row in after["journal"]])
+        self.assertEqual([row["runId"] for row in harness("runs", "list", "--json")["runs"]], [run_id])
 
     def test_the_built_release_carries_the_rebound_runtime_and_verifies(self) -> None:
         self.assertEqual(self.descriptor["nodeMinimum"], "22.6.0")

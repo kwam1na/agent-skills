@@ -814,6 +814,7 @@
         "Closed consultations retain the original outcome code without advice or host responses.",
         "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it.",
         "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
+        "Handoff and acceptance of a run-bound story verify the original files and reduction against the registered product run.",
         "Rehearse a plan in the current host without starting work. The preview names any missing permissions, measurements or notification routes.",
         "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails.",
         "Private answers require the registered lead and a direct response, an eligible roster reply or a tab explicitly paired for that question. Session restrictions still apply."

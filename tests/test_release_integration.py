@@ -138,6 +138,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/run-delivery/scripts/decisions.py",
             "skills/run-delivery/scripts/gaps.py",
             "skills/run-delivery/scripts/lead_coordination.py",
+            "skills/run-delivery/scripts/linked_review.py",
             "skills/run-delivery/scripts/model_review.py",
             "skills/run-delivery/scripts/plan_sync.py",
             "skills/run-delivery/scripts/preview_dashboard.py",
