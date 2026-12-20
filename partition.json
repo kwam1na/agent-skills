@@ -2662,7 +2662,8 @@
             {
               "expectedSeconds": 61,
               "label": "tests.test_registry",
-              "state": "pending"
+              "startedAt": "2026-12-20T14:32:20.236865Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1,
@@ -16438,7 +16439,7 @@
         },
         {
           "id": "tests.test_registry",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
