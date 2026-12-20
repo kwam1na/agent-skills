@@ -74,13 +74,24 @@ def consumption(rows):
                 subscriptions=sum("billing" in e for e in ends))
 
 
-def lifetime(document, start):
+def lifetime(record, document, start):
     """Only a completed close binds the upper limit, independently of page publication."""
-    closing = document["state"]["meta"].get("closing", {})
-    finished = closing.get("finished", {}).get("entry")
-    if finished is None or finished != closing["started"]["entry"]:
+    meta, journal = document["state"]["meta"], document["journal"]
+    closing = meta.get("closing") or {}
+    finished = (closing.get("finished") or {}).get("entry")
+    if finished is not None and not any(e["id"] == finished and e["kind"] == "delivery.closed" for e in journal):
+        return None, None
+    event = flow.latest_close(journal)
+    if event is None:
         return history.occurred(start), None
-    event = next((e for e in document["journal"] if e["id"] == finished and e["kind"] == "delivery.closed"), None)
+    # Older records confirm closure alongside the record in the lead's flow log.
+    config = SimpleNamespace(flow_log=record.parent / "flow-log", delivery=meta["trackerParent"])
+    marker = flow.lead_file(config, "closed.json")
+    if flow.close_progress(document) != "finished" and (
+            marker.resolve() != marker or (marker.exists() and not marker.is_file())):
+        return None, None
+    if not flow.close_finished(config, document):
+        return history.occurred(start), None
     # No defensible interval if a confirmed close lacks a comparable clock.
     return history.interval(start, event) or (None, None)
 
@@ -198,7 +209,7 @@ class Reader:
         observer.require(source["start"] == self.start)
         scope = model.digest(source)
         notes, result, study_key = [], None, None
-        started, closed = lifetime(doc, self.start)
+        started, closed = lifetime(record, doc, self.start)
         try:
             rows = [row for row in observations(self.common, args.delivery, now)
                     if started is not None and started <= row["startedAt"] <= (now if closed is None else closed)]
@@ -218,7 +229,8 @@ class Reader:
                 approved = None
                 if isinstance(study, dict) and self.start and commit and policy and study["cohort"]["policy"] == policy:
                     ids = {aid for outcome in study["outcomes"] for aid in outcome.get("attempts") or []}
-                    bound = {r["attemptId"]: r for r in rows if r["attemptId"] in ids}
+                    bound = {r["attemptId"]: history.observed_by(r, study["asOf"])
+                             for r in rows if r["attemptId"] in ids}
                     study_key = model.digest([self.key, study, commit, installation, history.protocol.MANIFEST, bound])
                     audit = optional(self.audit)
                     if audit and audit.get("study") == study_key and audit.get("choice") in CHOICES:

@@ -29,6 +29,17 @@ def current(rows, delivery, now):
         yield row
 
 
+def observed_by(row, as_of):
+    """Only additions known at the study cutoff contribute to its evidence and attestation."""
+    if not row.get("supplements"):
+        return row
+    original = row.copy()
+    facts = {key: fact for key, fact in original.pop("supplements").items() if fact["at"] <= as_of}
+    if facts:
+        original["supplements"] = facts
+    return original
+
+
 def primary(attempt, role):
     if role == "exploration":
         return attempt["role"] == "explorer"
@@ -58,7 +69,7 @@ def attributable(attempt, row, choice, as_of, related):
         return False
     if (selected["host"] != row["host"] or end.get("status") != "completed"
             or not row["startedAt"] <= attempt["startedAt"] <= end["endedAt"] <= row.get("endedAt", as_of)
-            or any(f["at"] > as_of for f in attempt.get("supplements", {}).values())):
+            or end["endedAt"] > as_of):
         return False
     if row["arm"] == "inherited":
         return selected["disposition"] == "inherited"
@@ -88,7 +99,7 @@ def comparison(cases, study, rows, delivery, now, audited):
     for name in protocol.DIMENSIONS[:-1]:
         protocol.require(isinstance(study["cohort"][name], str))
     roster = list(current(rows, delivery, now))
-    live = observer.evidence(roster)
+    live = observer.evidence(observed_by(row, study["asOf"]) for row in roster)
     attempts = {attempt["attemptId"]: attempt for attempt in live["attempts"]}
     disputed = {attempt["attemptId"] for attempt in live["disputes"]}
     reasons = set()
@@ -96,7 +107,6 @@ def comparison(cases, study, rows, delivery, now, audited):
         reasons.add("unaudited")
     if study["asOf"] > now:
         reasons.add("future-evidence")
-    declared = {key for row in study["outcomes"] for key in row.get("attempts") or []}
     outcomes = []
     for row in study["outcomes"]:
         protocol.require("receipts" not in row)
@@ -119,7 +129,7 @@ def comparison(cases, study, rows, delivery, now, audited):
         ids = [key for row in selected for key in row.get("attempts") or []]
         arm_ids = set(ids)
         included = {a["assignmentId"] for a in roster if a["attemptId"] in arm_ids}
-        excluded = {a["attemptId"] for a in roster if a["attemptId"] not in declared and
+        excluded = {a["attemptId"] for a in roster if a["attemptId"] not in arm_ids and
                     (a["assignmentId"] in included or a.get("parent") in included)}
         if excluded:
             reasons.add("attempt-gap")
@@ -194,7 +204,7 @@ def waits(entries):
 
 def checks(state, entries):
     """Coverage belongs to a specific handoff. Keep earlier results visible without carrying their authority."""
-    seen = set()
+    seen, reported = set(), set()
     results = []
     heads = {task["subject"]: task.get("head") for task in state["queue"]}
     heads.update((event["subject"], event["data"]["head"]) for event in entries if event["kind"] == "candidate.handed")
@@ -207,14 +217,19 @@ def checks(state, entries):
             seen.add(key)
             if previous:
                 facts["earlierHead"] = previous
+            elif candidate and not base:
+                reported.add((subject, check))
+                if "entry" in facts:
+                    facts["head"] = candidate
             results.append(dict(task=subject, name=check, result=outcome, waived=waived, onBase=base, **facts))
 
     for event in entries:
         kind, data, subject = event["kind"], event["data"], event["subject"]
         if kind == "candidate.handed":
+            if active.get(subject) != data["head"]:
+                lead.pop(subject, None)
             active[subject] = data["head"]
             selected[subject] = data.get("checks") or []
-            lead.pop(subject, None)
             for item in data.get("evidence", []):
                 if item.get("head") == data.get("head") and item.get("check"):
                     add(subject, item["check"], "lane evidence · " + item.get("result", "unverified"),
@@ -225,7 +240,7 @@ def checks(state, entries):
             lead.pop(subject, None)
         elif kind in ("check.failed", "check.excused"):
             add(subject, data["check"], "timed out" if data.get("timedOut") else "failed",
-                kind == "check.excused", data.get("onBase", False), candidate=active.get(subject))
+                kind == "check.excused", data.get("onBase", False), candidate=active.get(subject), entry=event["id"])
         elif kind == "integration.suite":
             facts = dict(entry=event["id"], head=data["head"], affected=data.get("checks", []))
             waived = data["result"] == "flaky" and bool(data.get("flakes"))
@@ -255,8 +270,6 @@ def checks(state, entries):
             if label:
                 add(task["subject"], label, check.get("state", "unverified").replace("_", " "),
                     bool(check.get("known") or check.get("flake")), candidate=task.get("head"))
-    reported = {(row["task"], row["name"]) for row in results
-                if not row["onBase"] and "earlierHead" not in row and "entry" not in row}
     for subject, names in (selected | lead).items():
         for name in names:
             if isinstance(name, str) and (subject, name) not in reported:
@@ -486,11 +499,13 @@ def presentation(view):
     if timing["decisions"]:
         activity.append("Decisions in the delivery journal · " + ", ".join(f"#{n}" for n in timing["decisions"]))
     advice = view["rework"]
-    if advice:
+    if advice and (advice["repairs"] or advice["consultations"]):
         activity.append(f"{count(advice['repairs'], 'repair attempt')} · {count(len(advice['consultations']), 'consultation')}")
         activity.extend(f"{c['task']} · consultation · {c['outcome']}" for c in advice["consultations"])
     use, measured = view["consumption"], []
-    if use:
+    if use and not use["known"]:
+        measured.append("No local attempts recorded for this delivery.")
+    elif use:
         measured.append(f"{count(use['known'], 'known attempt')} · {count(use['retries'], 'retry', 'retries')} · {use['pending']} pending · "
                         f"{use['subscriptions']} on subscription · {use['conflicts']} disputed")
         for unit, item in sorted(use["meters"].items()):

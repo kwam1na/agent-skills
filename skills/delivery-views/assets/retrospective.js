@@ -129,16 +129,43 @@
     sheet.append(el("p", "note", "Current and future settings stay unchanged."));
     return panel;
   }
+  function checkEvidence(checks, lines) {
+    if (!checks.length) return el("p", "note", "No check results recorded.");
+    const evidence = el("div", "check-evidence"), groups = new Map();
+    const problems = [], overBudget = [], waivers = [];
+    let failed = 0;
+    for (const [index, check] of checks.entries()) {
+      const result = check.result;
+      const failure = ["failed", "failed · passed on retry", "lane evidence · failed",
+        "candidate failed", "pre-existing failure"].includes(result);
+      if (failure) failed++;
+      if (check.waived) waivers.push(lines[index]);
+      else if (result === "over-budget") overBudget.push(lines[index]);
+      else if (failure || result === "timed out" || result === "unreadable") problems.push(lines[index]);
+      else {
+        if (!groups.has(result)) groups.set(result, []);
+        groups.get(result).push(lines[index]);
+      }
+    }
+    const counts = [checks.length + (checks.length === 1 ? " check record" : " check records")];
+    if (failed) counts.push(failed + " failed");
+    if (overBudget.length) counts.push(overBudget.length + " over budget");
+    if (waivers.length) counts.push(waivers.length + " waived");
+    evidence.append(el("h3", "", counts.join(" · ")));
+    for (const line of [...problems, ...overBudget, ...waivers]) evidence.append(el("p", "warning", line));
+    for (const [result, records] of groups) {
+      const label = result.charAt(0).toUpperCase() + result.slice(1);
+      const count = records.length + (records.length === 1 ? " record" : " records");
+      evidence.append(fold("checks-" + result, label + " · " + count, records));
+    }
+    return evidence;
+  }
   function details(view, words) {
     const more = el("div", "history details"), state = el("section"), measured = el("section");
     const outcomes = el("ul", "outcomes");
     state.append(el("h2", "", "What was confirmed"), outcomes);
     for (const text of words.status) outcomes.append(el("li", text.endsWith("· confirmed") ? "confirmed" : "", text));
-    const checks = view.timeline.checks;
-    if (!checks.length) state.append(el("p", "note", "No check results recorded."));
-    for (const [index, check] of checks.entries()) {
-      state.append(el("p", check.result === "failed" ? "warning" : "", words.checks[index]));
-    }
+    state.append(checkEvidence(view.timeline.checks, words.checks));
     measured.append(el("h2", "", "Work and measured use"));
     for (const text of [...words.activity, ...words.measured]) measured.append(el("p", "", text));
     more.append(state, measured);

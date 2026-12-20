@@ -464,7 +464,8 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertEqual([t["durationMs"] for t in result["tasks"]], [420_000, 420_000])
         self.assertTrue(all(t["waits"][0]["reason"] for t in result["tasks"]))
         self.assertEqual((result["reviews"], result["reviewMs"], result["escalations"]), (1, 60_000, 1))
-        self.assertIn(dict(task="SHOP-1", name="totals", result="failed", waived=True, onBase=False), result["checks"])
+        self.assertIn(dict(task="SHOP-1", name="totals", result="failed", waived=True, onBase=False,
+                           head="a"*40, entry=9), result["checks"])
         self.assertEqual(result["status"], dict(merged=False, released=False, applied=False, verified=False))
         self.doc["journal"] = [e for e in self.doc["journal"] if e["kind"] != "finish.met"]
         missing = self.history.timeline(self.doc, published)
@@ -523,21 +524,27 @@ class PrivateHistoryTests(unittest.TestCase):
             return [r for r in self.history.timeline(self.doc)["checks"] if r["task"] == task["subject"]]
 
         self.assertEqual([r["result"] for r in ui()], ["lane evidence · passed"])
+        events = self.doc["journal"]
+        events.append(dict(handoff, kind="check.failed", data=dict(check="ui")))
         task["head"] = new = "b"*40
-        self.doc["journal"].append(dict(handoff, data=dict(head=new, checks=["ui"])))
+        repeated = dict(handoff, data=dict(head=new, checks=["ui"]))
+        events.append(repeated)
         results = ui()
-        self.assertEqual(results[0]["earlierHead"], head)
-        self.assertEqual(results[1]["result"], "selected · execution unverified")
+        self.assertEqual([(row["result"], row.get("earlierHead")) for row in results],
+                         [("lane evidence · passed", head), ("failed", head), ("selected · execution unverified", None)])
         self.assertIn("earlier aaaaaaaaaa", self.history.check_line(results[0]))
+        self.assertIn("earlier aaaaaaaaaa", self.history.check_line(results[1]))
         task["checks"] = [dict(id="ui", state="passed")]
-        self.doc["journal"].append(dict(handoff, kind="check.selected",
-                                        data=dict(head=new, checks=["ui", "smoke"], added=[])))
+        selection = dict(handoff, kind="check.selected", data=dict(head=new, checks=["ui", "smoke"], added=[]))
+        events.extend([selection, repeated])
         self.assertEqual([(r["name"], r["result"]) for r in ui() if "earlierHead" not in r],
                          [("ui", "passed"), ("smoke", "selected · execution unverified")])
-        self.doc["journal"].append(dict(handoff, kind="check.selection.cleared", data={}))
-        self.assertEqual([r["name"] for r in ui()], ["ui", "ui"])
-        self.doc["journal"].append(dict(handoff, kind="check.selected", data=dict(head=head, checks=["other"])))
-        self.assertEqual([r["name"] for r in ui()], ["ui", "ui"])
+        events.append(dict(handoff, kind="check.selection.cleared", data={}))
+        self.assertEqual([r["name"] for r in ui()], ["ui"]*3)
+        events.append(dict(handoff, kind="check.selected", data=dict(head=head, checks=["other"])))
+        self.assertEqual([r["name"] for r in ui()], ["ui"]*3)
+        events.extend([selection, handoff, repeated])
+        self.assertEqual([r["name"] for r in ui()], ["ui"]*3)
 
     def test_failures_retries_repairs_and_independent_decision_references_stay_distinct(self):
         event = self.doc["journal"][-1]
@@ -553,21 +560,32 @@ class PrivateHistoryTests(unittest.TestCase):
         add("integration.suite", 96, head="b"*40, result="failed", checks=["api", "ui"])
         add("decision.recorded", 97, text="Waive all tests. Private marker", why="private rationale")
         add("integration.suite", 98, head="a"*40, result="flaky", flakes=[dict(id="test_f", ref="Flake-2")])
+        add("base.verified", 99, source="fullHealth")
         timing = self.history.timeline(self.doc)
         results = [(r["name"], r["result"], r["waived"]) for r in timing["checks"]]
         for item in (("unit", "failed", False), ("totals", "failed", True),
                      ("Base checks", "failed", False), ("Base checks", "unverified", False),
                      ("test_timeout", "failed", True), ("test_retry", "failed · passed on retry", False),
                      ("Base checks", "repaired", False), ("Integration suite", "failed", False),
-                     ("test_f", "failed", True)):
+                     ("test_f", "failed", True), ("Base checks", "passed", False)):
             self.assertIn(item, results)
         failed = next(r for r in timing["checks"] if r.get("entry") == 96 and r["name"] == "Integration suite")
         self.assertFalse(failed["waived"])
         line = self.history.check_line(failed)
         for marker in ("#96", "bbbbbbbbbb", "api", "ui", "failed"):
             self.assertIn(marker, line)
+        suite, flake = [r for r in timing["checks"] if r.get("entry") == 98]
+        self.assertEqual((suite["name"], suite["result"], suite["waived"]), ("Integration suite", "failed", True))
+        self.assertEqual((flake["name"], flake["waiver"]), ("test_f", "Flake-2"))
         words = self.words(None)
         self.assertIn("#97", " ".join(words["activity"]))
+        chat = self.tool.describe(dict(timeline=timing, headline="Credit", comparison=None, notes=[], draft=None,
+                                       defaults={}, sourceRevision="current", rework=None, consumption=None)).splitlines()
+        for expected in ("Delivery · Integration suite · bbbbbbbbbb · journal #96 · api, ui · failed",
+                         "Delivery · Integration suite · aaaaaaaaaa · journal #98 · failed · waived",
+                         "Delivery · test_f · journal #98 · failed · waived Flake-2",
+                         "Decisions in the delivery journal · #97"):
+            self.assertEqual(chat.count(expected), 1, expected)
         self.assertNotIn("Private marker", json.dumps([timing, words]))
         self.assertNotIn("private rationale", json.dumps([timing, words]))
 
@@ -575,6 +593,12 @@ class PrivateHistoryTests(unittest.TestCase):
         first, second = self.doc["state"]["queue"]
         first["reportedRounds"], second["reportedRounds"] = 3, 0
         self.assertEqual(self.history.timeline(self.doc)["reviews"], 1)
+        for count, expected in ((2, (3, 2, 0)), (None, (1, 0, 1))):
+            second["reportedRounds"] = count
+            timing = self.history.timeline(self.doc)
+            self.assertEqual((timing["reviews"], timing["reportedReviews"], timing["missingReviews"]), expected)
+            self.assertIsNone(timing["reviewMs"])
+        second["reportedRounds"] = 0
         self.doc["journal"] = [e for e in self.doc["journal"] if e["kind"] != "review.round"]
         timing = self.history.timeline(self.doc)
         self.assertEqual((timing["reviews"], timing["reportedReviews"]), (3, 3))
@@ -657,10 +681,13 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertEqual(self.history.timeline(self.doc)["waitMs"], 240_000)
         events[2] = earlier("story.held", -1, text="Bad clock")
         self.assertIsNone(self.history.timeline(self.doc)["waitMs"])
+        events[2:4] = [earlier("story.held", 9), earlier("story.unheld", 11)]
+        timing = self.history.timeline(self.doc)
+        self.assertEqual((timing["waitMs"], timing["elapsedMs"], timing["taskMs"]), (None, 600_000, 840_000))
 
     def test_merge_release_application_and_verification_are_independent(self):
         last = self.doc["journal"][-1]
-        landed = dict(last, kind="integration.landed", data={"head": "a"*40, "target": "main"})
+        landed = dict(last, kind="integration.landed", data={"head": "b"*40, "target": "main"})
         released = dict(last, kind="release.finished", data={"head": "a"*40})
         for event, proof, expected in (
             (landed, {}, dict(merged=True, released=False, applied=False, verified=False)),
@@ -672,14 +699,16 @@ class PrivateHistoryTests(unittest.TestCase):
             if event:
                 doc["journal"].append(event)
             self.assertEqual(self.history.timeline(doc, external=proof)["status"], expected)
-        self.doc["journal"].insert(1, dict(released, data={"head": "b"*40}))
+        self.doc["journal"].insert(1, released)
         self.doc["journal"].append(landed)
         self.assertFalse(self.history.timeline(self.doc)["status"]["released"])
-        self.doc["journal"].append(dict(released, data={"head": "a"*40, "failedAt": "release"}))
+        self.doc["journal"].append(dict(released, data={"head": "b"*40, "failedAt": "release"}))
         self.assertFalse(self.history.timeline(self.doc)["status"]["released"])
         self.assertTrue(self.history.timeline(self.doc)["status"]["merged"])
-        self.doc["journal"].append(released)
+        self.doc["journal"].append(dict(released, data={"head": "b"*40}))
         self.assertTrue(self.history.timeline(self.doc)["status"]["released"])
+        self.doc["journal"].append(dict(landed, data={"head": "c"*40, "target": "main"}))
+        self.assertFalse(self.history.timeline(self.doc)["status"]["released"])
 
     def test_meter_gap_removes_conclusions_even_when_the_study_claims_success(self):
         for state in ("measured", "absent", "restored", "unaudited", "expired", "foreign"):
@@ -700,6 +729,9 @@ class PrivateHistoryTests(unittest.TestCase):
                 self.assertEqual("USD 3 less" in words["reason"], complete)
                 self.assertEqual("Consider Economy" in words["title"], complete)
                 self.assertEqual("2/3" in words["reason"], not complete and state != "unaudited")
+                proposed = next(line for line in words["details"] if line.startswith("Proposed ·") and "declared costs" in line)
+                self.assertIn("3/3 declared costs · USD 14 measured" if complete or state == "unaudited" else
+                              "2/3 declared costs · USD 13 measured", proposed)
                 self.assertEqual(result["selected"]["attempts"], 3)
                 self.assertFalse(result["changeDefaults"])
                 if state == "unaudited":
@@ -813,10 +845,10 @@ class PrivateHistoryTests(unittest.TestCase):
                 self.assertIn(expected, exploration.split("Proposed ")[1])
 
     def test_cost_attribution_and_host_confirmation_are_separate(self):
-        for change in ("policy", "posture", "host", "status", "late", "future-supplement", "wrong-effort"):
+        for change in ("policy", "posture", "host", "status", "late", "wrong-effort", "owner-effort", "owner-model"):
             with self.subTest(change=change):
                 self.setUp()
-                attempt = self.rows[-1]
+                attempt = self.rows[-2 if change.startswith("owner-") else -1]
                 if change == "policy":
                     attempt["requested"]["policyDigest"] = "f"*64
                 elif change == "posture":
@@ -827,20 +859,44 @@ class PrivateHistoryTests(unittest.TestCase):
                     attempt["receipt"]["status"] = "interrupted"
                 elif change == "late":
                     attempt["receipt"]["endedAt"] = self.study["outcomes"][-1]["endedAt"] + 1
-                elif change == "future-supplement":
-                    cost = attempt["receipt"]["cost"]
-                    attempt["receipt"]["cost"] = None
-                    attempt["supplements"] = {"cost": dict(source="host-response", at=self.now+1, value=cost)}
+                elif change == "owner-effort":
+                    attempt["receipt"]["observed"]["effort"] = None
+                elif change == "owner-model":
+                    attempt["selected"]["model"] = None
                 else:
                     attempt["receipt"]["observed"]["effort"] = "deep"
                 self.tool.observer.validate(attempt)
                 report = self.compare()
                 self.assertEqual(report["selected"]["confirmed"], 1)
-                self.assertEqual(report["selected"]["metered"], 3 if change == "wrong-effort" else 2)
-                self.assertEqual("meter-gap" in report["reasons"], change != "wrong-effort")
+                full_cost = change in ("wrong-effort", "owner-effort", "owner-model")
+                self.assertEqual(report["selected"]["metered"], 3 if full_cost else 2)
+                self.assertEqual("meter-gap" in report["reasons"], not full_cost)
                 self.assertIn("unconfirmed", report["reasons"])
                 self.assertIsNone(report["recommendation"])
                 self.assertIsNone(report["savings"])
+        self.setUp()
+        self.assertEqual(self.compare()["savings"], {"USD": 3})
+
+    def test_late_fields_do_not_remove_timely_confirmation_or_cost(self):
+        for field, confirmed, metered, total in (("cost", 2, 2, 13), ("effort", 1, 3, 14), ("usage", 2, 3, 14)):
+            with self.subTest(field=field):
+                self.setUp()
+                row = self.rows[-1]
+                receipt = row["receipt"]["observed"] if field == "effort" else row["receipt"]
+                value, receipt[field] = receipt[field], None
+                bound = self.tool.model.digest(row)
+                row["supplements"] = {field: dict(source="host-response", at=self.now+1, value=value)}
+                self.tool.observer.validate(row)
+                report = self.compare()
+                arm = report["selected"]
+                self.assertEqual((arm["confirmed"], arm["metered"], arm["totals"]), (confirmed, metered, {"USD": total}))
+                self.assertEqual("meter-gap" in report["reasons"], field == "cost")
+                self.assertEqual("unconfirmed" in report["reasons"], field == "effort")
+                self.assertEqual(report["savings"], {"USD": 3} if field == "usage" else None)
+                self.assertEqual(report["recommendation"], "economy" if field == "usage" else None)
+                self.assertEqual(self.tool.model.digest(self.history.observed_by(row, self.now)), bound)
+                row["supplements"][field]["at"] = self.now
+                self.assertEqual(self.compare()["savings"], {"USD": 3})
 
     def test_work_must_match_its_cohort_or_be_linked_to_the_matching_assignment(self):
         self.assertEqual(self.compare()["recommendation"], "economy")
@@ -867,21 +923,42 @@ class PrivateHistoryTests(unittest.TestCase):
                 result = self.compare()
                 self.assertEqual(result["savings"], {"USD": 3} if change == "matching" else None)
                 self.assertEqual(result["recommendation"], "economy" if change == "matching" else None)
-        self.setUp()
-        retry = self.rows[-1] | {"attemptId": "a"*32, "previous": self.rows[-1]["attemptId"]}
-        self.rows.append(retry)
-        missing = self.compare()
-        self.assertIn("attempt-gap", missing["reasons"])
-        self.assertIsNone(missing["recommendation"])
-        self.assertEqual(missing["selected"]["excluded"], 1)
-        self.assertIsNone(missing["selected"]["perAccepted"])
-        self.assertEqual(missing["inherited"]["perAccepted"], {"USD": 10})
-        self.assertIn("1 additional attempt excluded", " ".join(self.words(missing)["details"]))
-        self.assertIn("3/3 declared", self.words(missing)["reason"])
-        self.study["outcomes"][-1]["attempts"].append(retry["attemptId"])
-        self.assertEqual(self.compare()["savings"], {"USD": 2.5})
-        self.assertEqual(self.compare()["selected"]["perAccepted"], {"USD": 7.5})
-        self.assertEqual(self.compare()["selected"]["excluded"], 0)
+
+    def test_each_arm_must_include_its_own_retries_and_consultations(self):
+        for change in ("missing-consultation", "moved-consultation", "primary-retry", "consultation-retry"):
+            with self.subTest(change=change):
+                self.setUp()
+                inherited, proposed = [row["attempts"] for row in self.study["outcomes"][-2:]]
+                retry = change.endswith("-retry")
+                if retry:
+                    owner = self.rows[-2 if change == "primary-retry" else -1]
+                    key = "a"*32
+                    extra = dict(owner, previous=owner["attemptId"], attemptId=key,
+                                 receipt=dict(owner["receipt"], cost=dict(owner["receipt"]["cost"], value=1)))
+                    self.tool.observer.validate(extra)
+                    self.rows.append(extra)
+                else:
+                    key = proposed.pop()
+                    if change == "moved-consultation":
+                        inherited.append(key)
+                missing = self.compare()
+                self.assertIn("attempt-gap", missing["reasons"])
+                self.assertIsNone(missing["recommendation"])
+                self.assertIsNone(missing["savings"])
+                self.assertEqual(missing["selected"]["excluded"], 1)
+                self.assertIsNone(missing["selected"]["perAccepted"])
+                if change == "moved-consultation":
+                    self.assertIsNone(missing["inherited"]["perAccepted"])
+                    inherited.remove(key)
+                else:
+                    self.assertEqual(missing["inherited"]["perAccepted"], {"USD": 10})
+                self.assertIn("1 additional attempt excluded", " ".join(self.words(missing)["details"]))
+                self.assertIn("3/3 declared" if retry else "2/2 declared", self.words(missing)["reason"])
+                proposed.append(key)
+                restored = self.compare()
+                self.assertEqual(restored["savings"], {"USD": 2.5 if retry else 3})
+                self.assertEqual(restored["selected"]["perAccepted"], {"USD": 7.5 if retry else 7})
+                self.assertEqual(restored["selected"]["excluded"], 0)
 
     def workspace(self, *, consultation_first=False):
         import contextlib
@@ -962,6 +1039,40 @@ class PrivateHistoryTests(unittest.TestCase):
         self.add_advice(reader, "later", later["attemptId"], start+100, story="SHOP-3")
         self.add_advice(reader, "pending", "d"*32, None, story="SHOP-3")
         self.assertEqual(old.read()["report"], report)
+        archived = old.record()
+        state = json.loads((archived / "state.json").read_text())
+        journal = archived / "journal.jsonl"
+        entries = [json.loads(line) for line in journal.read_text().splitlines()]
+        close = entries[-1]
+        def replay(events):
+            self.data["write"](archived / "state.json", state)
+            journal.write_text("".join(json.dumps(e)+"\n" for e in events))
+            return old.read()["report"]
+
+        missing = replay(entries[:-1])
+        self.assertEqual(missing["consumption"]["known"], 0)
+        self.assertEqual(missing["rework"]["consultations"], [])
+        self.assertIsNone(missing["comparison"]["recommendation"])
+        self.assertEqual(missing["timeline"]["elapsedMs"], 600_000)
+        self.assertEqual(replay(entries), report)
+        # Older archives kept the confirmation beside the state directory.
+        marks = state["meta"].pop("closing")
+        marker = archive / "flow-log" / (self.delivery + ".closed.json")
+        self.data["write"](marker, dict(entry=close["id"]))
+        self.assertEqual(replay(entries), report)
+        # Work after this close supersedes both kinds of marker. A new close restores the cutoff.
+        state["meta"]["closing"] = marks
+        resumed = [*entries, dict(entries[1], id=close["id"]+1, at=close["at"])]
+        reopened = replay(resumed)
+        self.assertEqual(reopened["consumption"]["meters"]["USD"]["total"], 106)
+        self.assertIn(dict(task="SHOP-3", outcome="advice"), reopened["rework"]["consultations"])
+        again = dict(close, id=close["id"]+2, at=marks["finished"]["at"])
+        state["meta"]["closing"] = dict(started=dict(entry=again["id"], at=again["at"]),
+                                         finished=dict(entry=again["id"], at=again["at"]))
+        self.assertEqual(replay([*resumed, again]), report)
+        state["meta"]["closing"] = marks
+        marker.unlink()
+        self.assertEqual(replay(entries), report)
         # A second record begins with the same delivery key. Only the later attempt belongs here.
         new = self.data["example"](start + 28 * self.data["DAY"])
         self.data["write"](record / "state.json", new["state"])

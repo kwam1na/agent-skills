@@ -44,6 +44,11 @@ code { display: block; padding: 10px; background: var(--well); border-radius: 6p
 .outcomes li.confirmed::before { background: var(--ink); }
 .details { padding-bottom: 30px; }
 .details p { margin: 8px 0; }
+.check-evidence { border-top: 1px solid var(--hair); margin-top: 16px; padding-top: 16px; }
+.check-evidence h3 { font-size: 15px; margin-bottom: 6px; }
+.check-evidence .warning { border-left: 2px solid currentColor; padding-left: 12px; }
+.check-evidence summary { padding: 9px 0; width: 100%; }
+.check-evidence details + details { border-top: 1px solid var(--hair); margin-top: 0; }
 #app[aria-busy="true"] { cursor: progress; }
 @media(max-width: 860px) {
   .history { grid-template-columns: minmax(0, 1fr); gap: 25px; }

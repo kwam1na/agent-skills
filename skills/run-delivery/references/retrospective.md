@@ -25,7 +25,9 @@ assignment-to-merge intervals can exceed elapsed time. Overlapping waits count o
 precede assignment. A missing endpoint or incompatible clocks can leave a duration unknown. If
 rounds were only reported by a lane, the count can be known while the duration remains unknown.
 
-Check results belong to the candidate that ran them. A waived failure remains a failure. A later
+Check results belong to the candidate that ran them. One check record can cover many tests.
+Failures, waivers and over-budget suites stay visible. Expand the other groups to inspect passed checks, reused
+results, lane evidence and gaps. A waived failure remains a failure. A later
 decision is listed by journal number so you can look it up without copying its text. Decisions alone
 never establish a waiver. Confirm a release against the relevant landed commit. Delivery closure
 and a published page establish neither a release nor installation nor independent verification.
@@ -51,8 +53,9 @@ Set the cohort and outcome `policy` fields to the digest of the registered model
 Record delivery and story on the observations. Include each retry via `previous` and each consultation
 via the owner's assignment ID in `parent`. Keep owner and consultant on the same story and outcome.
 Only confirmed execution matching the observed role, host, policy and pairing can support a change.
-An attributable full cost still counts if the model or effort is unconfirmed. This leaves the
-comparison inconclusive. An omitted retry or consultation hides the affected price per acceptance
+Only fields observed by the study cutoff count. A late cost leaves timely confirmations intact.
+An attributable full cost still counts if the model or effort is unconfirmed. Either gap leaves the
+comparison inconclusive. An omitted or misplaced retry or consultation hides the affected price per acceptance
 until the roster includes it.
 An incomplete or mixed-currency sample cannot establish savings. A fully metered sample below the
 predeclared minimum can show an observed difference only.

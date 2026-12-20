@@ -78,6 +78,33 @@ def example(now, *, long_title=False):
     return dict(state=state, journal=events)
 
 
+def check_samples():
+    """Produce both page sizes through the real history projection without a checkout or operator data."""
+    reader = tool()
+    samples = {}
+    for name in ("short", "archive", "budget"):
+        doc = example(1_800_000_000_000)
+        first, second = doc["state"]["queue"]
+        entries = doc["journal"]
+        if name != "short":
+            entries[:] = [e for e in entries if e["kind"] != "check.excused"]
+            handoff = next(e for e in entries if e["kind"] == "candidate.handed")
+            handoff["data"]["evidence"] = [dict(check=f"lane-{i}", head=first["head"], result="passed")
+                                            for i in range(17)]
+            first["checks"] = [dict(id=key, state="passed") for key in ["totals", *[f"sensor-{i}" for i in range(26)]]]
+            second["checks"] = [dict(id=key, state="reused") for key in ["ui", *[f"prior-{i}" for i in range(14)]]]
+        else:
+            first["checks"] = [dict(id="local", state="partial"), dict(id="external", state="unavailable")]
+        result = "over-budget" if name == "budget" else "failed"
+        entries.extend([dict(entries[-1], id=96, kind="integration.suite", data=dict(head="b"*40, result=result)),
+                        dict(entries[-1], id=97, kind="decision.recorded", data=dict(text="Private decision"))])
+        view = dict(delivery=DELIVERY, headline=doc["state"]["meta"]["headline"], sourceRevision="complete",
+                    timeline=reader.history.timeline(doc), comparison=None, defaults={}, draft=None, notes=[],
+                    consumption=reader.consumption([]), rework=dict(repairs=0, consultations=[]))
+        samples[name] = dict(view=view, presentation=reader.history.presentation(view))
+    return samples
+
+
 def pilot():
     # Reproduce the published denominators and role totals, without answers, prompts or real identities.
     totals = ((10, 1, 1, 10827.5), (10, 0, 0, 3483.5),

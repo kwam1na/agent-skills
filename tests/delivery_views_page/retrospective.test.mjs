@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
 import {JSDOM, ResourceLoader} from "jsdom";
+import {ROOT, runSync} from "./render-tools.mjs";
 
 const asset = name => readFileSync(new URL("../../skills/delivery-views/assets/" + name, import.meta.url), "utf8");
 const base = "http://127.0.0.1:9876/";
@@ -42,7 +43,7 @@ function report(revision) {
       status:["Released · unverified"]}};
 }
 
-async function paired(t) {
+async function paired(t, render = report) {
   const dom = new JSDOM(asset("retrospective.html"), {url:base, resources:new Local(), runScripts:"dangerously",
     pretendToBeVisual:true});
   const w = dom.window, d = w.document;
@@ -70,7 +71,7 @@ async function paired(t) {
     assert.ok(url === "/access" || url === "/read");
     for (const name of ["scope", "proof", "grant"]) assert.equal(body[name], result[name]);
     if (url === "/read") assert.equal(body.edit, null);
-    const data = url === "/access" ? {ttl:240, sourceRevision:ui.revision} : report(ui.revision);
+    const data = url === "/access" ? {ttl:240, sourceRevision:ui.revision} : render(ui.revision);
     const status = ui.status;
     if (url === "/read" && ui.delayed) {
       const wait = ui.delayed;
@@ -92,6 +93,53 @@ async function paired(t) {
 function measures(d, selector) {
   return Object.fromEntries([...d.querySelectorAll(selector + " dt")].map(dt => [dt.textContent, dt.nextElementSibling.textContent]));
 }
+
+test("the actual check evidence leads with failures and keeps each record accessible across refreshes", async t => {
+  const run = runSync(process.env.PYTHON || "python3", ["-B", "-c", [
+    "import json, runpy",
+    "fixture = runpy.run_path('tests/fixtures/model-selection/retrospective.py')",
+    "print(json.dumps(fixture['check_samples']()))",
+  ].join("\n")], {cwd:ROOT, encoding:"utf8"});
+  assert.equal(run.status, 0, run.stderr);
+  const samples = JSON.parse(run.stdout);
+  for (const [name, data] of Object.entries(samples)) {
+    data.view.headline = marker;
+    const {d, el} = await paired(t, () => data);
+    const records = () => d.querySelector(".check-evidence");
+    const groups = () => [...records().querySelectorAll("details")];
+    const suite = "Delivery · Integration suite · bbbbbbbbbb · journal #96 · " +
+      (name === "budget" ? "over-budget" : "failed");
+    const decision = "Decisions in the delivery journal · #97";
+    const warnings = [...records().querySelectorAll(":scope > p")].map(p => p.textContent);
+    assert.equal([...d.querySelectorAll(".details p")].filter(p => p.textContent === decision).length, 1);
+    assert.doesNotMatch(el("app").textContent, /Private decision|0 known attempts|0 consultations/);
+    assert.match(el("app").textContent, /No local attempts recorded/);
+    assert.equal(records().querySelector("h3").nextElementSibling.textContent, suite);
+    assert.ok(groups().every(group => !group.open));
+    assert.deepEqual([...records().querySelectorAll("p")].map(p => p.textContent).sort(),
+      [...data.presentation.checks].sort());
+    const labels = groups().map(group => group.querySelector("summary").textContent);
+    if (name === "short") {
+      assert.equal(records().querySelector("h3").textContent, "5 check records · 2 failed · 1 waived");
+      assert.deepEqual(warnings, [suite, "SHOP-1 · totals · aaaaaaaaaa · journal #9 · failed · waived"]);
+      assert.deepEqual(labels, ["Partial · 1 record", "Unavailable · 1 record", "Selected · execution unverified · 1 record"]);
+    } else {
+      assert.equal(data.view.timeline.checks.length, 60);
+      const result = name === "budget" ? "over budget" : "failed";
+      assert.equal(records().querySelector("h3").textContent, "60 check records · 1 " + result);
+      assert.deepEqual(warnings, [suite]);
+      assert.deepEqual(labels, ["Lane evidence · passed · 17 records", "Passed · 27 records", "Reused · 15 records"]);
+      const passed = () => groups()[1].querySelector("summary");
+      passed().click();
+      passed().focus();
+      el("refresh").click();
+      await tick();
+      assert.equal(d.activeElement, passed());
+      assert.deepEqual(groups().map(group => group.open), [false, true, false]);
+      assert.equal(groups()[1].querySelectorAll("p").length, 27);
+    }
+  }
+});
 
 function assertStudy({d, el}, complete) {
   const claim = complete ? /USD 3 less/ : /Missing/;
