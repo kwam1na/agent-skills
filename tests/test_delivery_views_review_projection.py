@@ -256,6 +256,16 @@ class ClosureOnceTests(unittest.TestCase):
                 self.assertEqual(rounds[2]["raised"][0]["state"], "resolved")
                 if commits is not None:
                     self.assertEqual(rounds[3]["settled"][0]["fixCommit"], "4" * 40)
+        # A closure that left it deferred isn't a resolution: the later fix still counts.
+        deferred = self.relisted()[:1] + [
+            outcome(2, {A: ("aligned", [], [closure("oc-r1-1", "deferred", "Later.")]), B: ("aligned", [], [])}),
+            outcome(3, {A: ("aligned", [], [closure("oc-r1-1")]), B: ("aligned", [], [])}, aligned=True),
+        ]
+        for commits in (self.COMMITS, None):
+            with self.subTest(plan=commits is not None, deferred=True):
+                rounds = review_projection.round_detail(deferred, commits)
+                self.assertEqual(self.settled(rounds), [[], [(A, "oc-r1-1", "deferred")], [(A, "oc-r1-1", "fixed")]])
+                self.assertEqual(rounds[0]["raised"][0]["state"], "resolved")
 
     def test_another_lens_closing_the_same_id_settles_as_today_and_leaves_the_finding_alone(self) -> None:
         outcomes = [
@@ -268,6 +278,16 @@ class ClosureOnceTests(unittest.TestCase):
                 rounds = review_projection.round_detail(outcomes, commits)
                 self.assertEqual(self.settled(rounds)[1], [(B, "oc-r1-1", "fixed")])
                 self.assertEqual(rounds[0]["raised"][0]["state"], "unresolved")
+        # Once the finding's own lens has closed it, another lens's closure of the id is still its own.
+        after = [
+            outcome(1, {A: ("changes-requested", [finding("oc-r1-1")], []), B: ("aligned", [], [])}),
+            outcome(2, {A: ("aligned", [], [closure("oc-r1-1")]), B: ("aligned", [], [])}),
+            outcome(3, {A: ("aligned", [], []), B: ("aligned", [], [closure("oc-r1-1")])}),
+        ]
+        for commits in (self.COMMITS, None):
+            with self.subTest(plan=commits is not None, after=True):
+                rounds = review_projection.round_detail(after, commits)
+                self.assertEqual(self.settled(rounds), [[], [(A, "oc-r1-1", "fixed")], [(B, "oc-r1-1", "fixed")]])
 
 
 class FiledStateTests(unittest.TestCase):
