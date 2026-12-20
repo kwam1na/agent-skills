@@ -280,13 +280,52 @@ class ForkTests(unittest.TestCase):
 
     def test_mapped_back_refuses_changed_claimed_lines_and_an_ambiguous_shift_as_before(self) -> None:
         inside = self.repo.commit({"f.txt": [*self.lines[:9], "line 10 changed\n", *self.lines[10:]]}, "inside it")
-        # Line 9 twice, so the line the base removes can be either: the span ending on the first is ambiguous.
-        repeated = self.repo.commit({"f.txt": [*self.lines[:8], "line 9\n", *self.lines[8:]]}, "a repeated line")
-        for ahead in (claim("lane-1", inside, 8, 13), claim("lane-1", repeated, 5, 10)):
+        # Three x lines at the fork and four ahead of it: the x the fork lacks could be the claim's own, and only the
+        # check for a shift over repeated lines says so, since both diff algorithms and the round trip agree.
+        fork = self.repo.commit({"f.txt": [*self.lines[:4], "x\n", "x\n", "x\n", *self.lines[8:]]}, "three x")
+        repeated = self.repo.commit({"f.txt": [*self.lines[:4], "x\n", "x\n", "x\n", "x\n", *self.lines[8:]]},
+                                    "four x")
+        for ahead, target in ((claim("lane-1", inside, 8, 13), self.fork), (claim("lane-1", repeated, 3, 6), fork)):
             with self.subTest(anchor=ahead["baseHead"]), self.assertRaises(regions.RegionError) as caught:
-                regions.mapped(self.repo.root, ahead, self.fork, back=True)
-            self.assertIn(f"Regrant it at {self.fork[:12]}", str(caught.exception))
+                regions.mapped(self.repo.root, ahead, target, back=True)
+            self.assertIn(f"Regrant it at {target[:12]}", str(caught.exception))
             self.assertNotIn("against the current base", str(caught.exception))
+
+    def test_before_carries_follows_each_claim_s_own_carries_back_to_the_merge_base(self) -> None:
+        from unittest import mock
+        from tests.test_run_delivery_supervisor import loaded_run_delivery
+        tool = loaded_run_delivery(self, "region_claims_before_carries")
+        history = ["fork", "m1", "m2"]  # one line of base history: each landing's merge descends from the last
+        carry = lambda lane, path, was, start, end, to, head: {
+            "kind": "ownership.carried", "lane": lane, "data": {
+                "path": path, "was": was, "from": {"first": start, "after": end},
+                "to": {"first": to[0], "after": to[1]}, "base": {"ref": "base", "head": head}}}
+        journal = [
+            carry("lane-1", "r.txt", "fork", 50, 60, (10, 22), "m2"),  # older than the carry that made the claim
+            carry("lane-1", "r.txt", "fork", 10, 20, (10, 21), "m1"),
+            carry("lane-1", "r.txt", "fork", 29, 33, (30, 34), "m1"),
+            carry("lane-1", "r.txt", "m1", 10, 21, (10, 22), "m2"),
+            carry("lane-1", "r.txt", "m1", 30, 34, (31, 35), "m2"),
+            carry("lane-1", "r.txt", "fork", 70, 80, (10, 21), "m2"),  # its to, at another merge
+            carry("lane-1", "s.txt", "fork", 1, 2, (10, 22), "m2"),  # its to and merge, on another path
+            carry("lane-2", "r.txt", "fork", 3, 4, (10, 22), "m2"),  # its to and merge, of another lane
+            {"kind": "ownership.released", "lane": "lane-1", "data": {"path": "r.txt"}},
+        ]
+        claims = [claim("lane-1", "m2", 10, 22, path="r.txt"), claim("lane-1", "m2", 31, 35, path="r.txt"),
+                  claim("lane-2", "fork", 40, 45, path="r.txt"), claim("lane-1", "m2", 1, 5, path="t.txt")]
+        ancestor = lambda older, newer: history.index(older) <= history.index(newer)
+        with mock.patch.object(tool, "load_state", return_value={"journal": journal}), \
+                mock.patch.object(tool, "is_ancestor", side_effect=ancestor):
+            at_fork = tool.before_carries(None, {}, claims, "fork")
+            at_m1 = tool.before_carries(None, {}, claims, "m1")
+            at_m2 = tool.before_carries(None, {}, claims, "m2")
+        coordinates = lambda found: [(c["path"], c["baseHead"], c["start"], c["end"]) for c in found]
+        # Carried twice, each claim goes back through both of its own carries; one no carry moved stays as it is.
+        self.assertEqual(coordinates(at_fork), [("r.txt", "fork", 10, 20), ("r.txt", "fork", 29, 33),
+                                                ("r.txt", "fork", 40, 45), ("t.txt", "m2", 1, 5)])
+        self.assertEqual(coordinates(at_m1), [("r.txt", "m1", 10, 21), ("r.txt", "m1", 30, 34),
+                                              ("r.txt", "fork", 40, 45), ("t.txt", "m2", 1, 5)])
+        self.assertIs(at_m2, claims)
 
     def test_a_mode_change_since_the_target_is_refused_naming_it(self) -> None:
         elsewhere = self.repo.commit({"g.txt": ["g changed\n"]}, "another file")
@@ -383,6 +422,9 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(self.held(inside, mine, [stale]), [("[10, 11)", True)])
         edge = [*self.lines[:12], "new\n", *self.lines[12:]]
         self.assertEqual(self.held(edge, mine, [mapped_back]), [("insertion before line 13", True)])
+        # Its back-mapped span [5, 8) still refuses an insertion at lane-1's first line, whose far side it holds.
+        start = [*self.lines[:7], "new\n", *self.lines[7:]]
+        self.assertEqual(self.held(start, mine, [mapped_back]), [("insertion before line 8, next to lane-2's claim", False)])
         self.assertEqual(self.held(edge, mine, [stale]), [("insertion before line 13, next to lane-2's claim", False)])
         found = regions.problems(self.repo.root, "lane-1", self.base, self.repo.git("rev-parse", "HEAD"), ["f.txt"],
                                  [*mine, stale])
