@@ -2821,7 +2821,8 @@
             },
             {
               "label": "tests.test_run_delivery_plan_review",
-              "state": "pending"
+              "startedAt": "2026-12-20T13:13:22.279358Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 64,
@@ -17112,7 +17113,7 @@
         },
         {
           "id": "tests.test_run_delivery_plan_review",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
