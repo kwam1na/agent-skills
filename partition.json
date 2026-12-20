@@ -1843,34 +1843,21 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 554
+        "seq": 555
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "2c7c5d904d9525552ce2c9270efa7037ecad8936",
+          "baseHead": "bac9e26092c5876e28b123108f102ad6be41ee35",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-b99736ab18b3",
-            "seq": 482
+            "seq": 555
           },
           "reason": "Redeclared at the moved base (decision 452).",
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
-          ]
-        },
-        {
-          "baseHead": "2c7c5d904d9525552ce2c9270efa7037ecad8936",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-b99736ab18b3",
-            "seq": 554
-          },
-          "reason": "Load-only live-view rows, redeclared at the moved base; the follow-up pin is fixed by V26-4354 and no longer declared.",
-          "repair": "V26-4264",
-          "tests": [
-            ".*LiveViewAddressTests\\.test_.*"
           ]
         }
       ]
@@ -16176,6 +16163,15 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 554
+      },
+      "path": "queue[subject=V26-3704]/landedSha",
+      "value": "bac9e26092c5876e28b123108f102ad6be41ee35"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 510
       },
       "path": "queue[subject=V26-3704]/lane",
@@ -16318,10 +16314,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 552
+        "seq": 554
       },
       "path": "queue[subject=V26-3704]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -17088,5 +17084,5 @@
       "removed": true
     }
   ],
-  "through": 554
+  "through": 555
 }
