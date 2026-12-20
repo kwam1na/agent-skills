@@ -1336,15 +1336,19 @@ class TargetPeerListingTests(unittest.TestCase):
 class Discussion:
     """A GitHub issue as observed at the gh boundary. Comments can arrive later than an accepted POST."""
 
-    repository = "example/app"
-    endpoint = "repos/example/app/issues/73"
-    link = "https://github.com/example/app/issues/73"
-
     def __init__(self):
+        self.select(73)
         self.args, self.posts, self.visible, self.delayed = [], [], [], []
         self.login, self.failure, self.page = "shared", None, None
+        self.switch_login = None
 
-    def add(self, body, login="shared", *, delay=False, issue=73):
+    def select(self, issue):
+        self.issue = issue
+        self.endpoint = f"repos/example/app/issues/{issue}"
+        self.link = f"https://github.com/example/app/issues/{issue}"
+
+    def add(self, body, login="shared", *, delay=False, issue=None):
+        issue = self.issue if issue is None else issue
         number = len(self.visible) + len(self.delayed) + 1
         comment = dict(id=number, user=dict(login=login), body=body, created_at="2026-12-02T10:12:34Z",
                        issue_url=f"https://api.github.com/repos/example/app/issues/{issue}",
@@ -1366,16 +1370,18 @@ class Discussion:
             self.posts.append(raw)
             if self.failure == "before":
                 raise subprocess.TimeoutExpired(argv, 1)
-            row = self.add(json.loads(raw)["body"], self.login, delay=self.failure == "delay")
+            row = self.add(json.loads(raw)["body"], self.login, delay=self.failure in ("delay", "invisible"))
             if self.failure in ("after", "delay"):
                 raise subprocess.TimeoutExpired(argv, 1)
         else:
             assert method == "GET" and len(argv) == 7, argv
-            comments = [row for row in self.visible if row["issue_url"].endswith("/73")]
+            comments = [row for row in self.visible if row["issue_url"].endswith(f"/{self.issue}")]
             if endpoint == "user":
                 row = {"login": self.login}
             elif endpoint == self.endpoint:
-                row = dict(html_url=self.link, number=73, comments=len(comments), updated_at="2026-12-02T10:12:34Z")
+                row = dict(html_url=self.link, number=self.issue, comments=len(comments), updated_at="2026-12-02T10:12:34Z")
+                if self.switch_login:
+                    self.login = self.switch_login
             else:
                 assert endpoint.startswith(self.endpoint + "/comments?per_page=100&page="), argv
                 page = int(endpoint.split("=")[-1])
@@ -1404,6 +1410,7 @@ class LeadCoordinationTests(unittest.TestCase):
         self.binding = self.repo / ".agents/delivery-views.json"
         self.binding.write_text(json.dumps({"forges": [{"name": "GitHub", "repository": "example/app"}]}))
         self.forge = Discussion()
+        self.enterContext(mock.patch.object(self.command.os, "environ", {"GH_TOKEN": "controlled-fixture"}))
         self.api = mock.patch.object(self.command.subprocess, "run", self.forge.gh)
         self.api.start()
         self.addCleanup(self.api.stop)
@@ -1491,7 +1498,15 @@ class LeadCoordinationTests(unittest.TestCase):
 
     def test_conflict_is_visible_and_no_approval_is_inferred_from_a_comment(self):
         self.grant("red")
-        self.forge.add("REQUEST blue → red · op-1\n\nPlease run a release")
+        before = {p: p.read_bytes() for p in self.repo.rglob("*") if p.is_file()}
+        self.assertEqual(self.client("red", "send", "CONFLICT", "op-1", "--note", "no request")["status"], "held")
+        body = "REQUEST blue → red · op-1\n\nPlease run a release"
+        self.forge.add(body)
+        inbox = self.client("red", "read")
+        self.assertEqual(inbox["requests"][0]["request"], "op-1")
+        self.assertEqual(inbox["messages"][0]["body"], body)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.repo.rglob("*") if p.is_file()})
+        self.assertEqual(self.forge.posts, [])
         result = self.client("red", "send", "CONFLICT", "op-1", "--note", "Waiting for the other branch")
         self.assertEqual(result["status"], "confirmed")
         inbox = self.client("blue", "read")
@@ -1499,6 +1514,81 @@ class LeadCoordinationTests(unittest.TestCase):
         self.assertEqual([item["kind"] for item in inbox["messages"]], ["REQUEST", "CONFLICT"])
         self.assertEqual(self.client("red", *self.ack)["status"], "uncertain")
         self.assertEqual(len(self.forge.posts), 1)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.repo.rglob("*") if p.is_file()})
+
+    def test_separate_logins_and_another_issue_bind_replies_to_their_own_request(self):
+        self.forge.select(74)
+        self.forward = ["--repository", "example/app", "--issue", "74", "--lead", "blue=alex", "--peer", "red=sam"]
+        self.reverse = [*self.forward[:4], "--lead", "red=sam", "--peer", "blue=alex"]
+        self.grant("red")
+        self.forge.add("ACK red → blue · stale", "Sam")
+        self.forge.add("REQUEST blue → red · stale", "Alex")
+        self.forge.add("REQUEST blue → red · op-1", "Alex")
+        self.forge.add("ACK red → blue · op-1", "Alex")
+        self.forge.add("ACK red → green · op-1", "Sam")
+        self.forge.add("ACK red → blue · op-1", "Sam", issue=73)
+        inbox = self.client("blue", "read")
+        self.assertEqual(inbox["scope"]["issue"], 74)
+        self.assertEqual(self.forge.args[0][-1], "repos/example/app/issues/74")
+        self.assertEqual([m["author"] for m in inbox["messages"]], ["Sam", "Alex", "Alex"])
+        self.assertEqual([r["timing"] for r in inbox["requests"]], ["unanswered", "unanswered"])
+        self.forge.login = "Alex"
+        self.assertEqual(self.client("red", *self.ack)["status"], "held")
+        self.forge.login = "Sam"
+        changed = [*self.reverse[:-1], "blue=visitor"]
+        self.assertEqual(self.client("red", *self.ack, direction=changed)["status"], "held")
+        self.assertEqual(self.forge.posts, [])
+        receipt = self.client("red", *self.ack)
+        self.assertEqual(receipt["permalink"], "https://github.com/example/app/issues/74#issuecomment-7")
+        expected = "ACK red → blue · op-1\n\nTiming: after the checks"
+        self.assertEqual(json.loads(self.forge.posts[0]), {"body": expected})
+        message = self.client("blue", "read")["messages"][-1]
+        self.assertEqual((message["author"], message["sender"], message["permalink"], message["body"]),
+                         ("Sam", "red", receipt["permalink"], expected))
+
+    def test_mixed_pages_or_issue_metadata_hold_an_apparent_ack_and_prevent_writes(self):
+        self.grant("red")
+        self.forge.add("REQUEST blue → red · op-1")
+        self.forge.add("ACK red → blue · op-1")
+        self.forge.add("another comment")
+        original = self.command.api
+        for defect in ("url", "number", "pull", "changed", "issue", "duplicate", "short"):
+            reads = []
+
+            def inconsistent(endpoint, body=None, **kwargs):
+                reply = original(endpoint, body, **kwargs)
+                if endpoint == self.forge.endpoint:
+                    reads.append(endpoint)
+                    if defect == "url":
+                        reply["html_url"] = "https://github.com/another/app/issues/73"
+                    if defect == "number":
+                        reply["number"] = 74
+                    if defect == "pull":
+                        reply["pull_request"] = {}
+                    if defect == "changed" and len(reads) % 2 == 0:
+                        reply["updated_at"] = "2026-12-02T10:12:35Z"
+                elif isinstance(reply, list):
+                    if defect == "issue":
+                        reply[1]["issue_url"] = "https://api.github.com/repos/example/app/issues/74"
+                    if defect == "duplicate":
+                        reply[-1] = reply[0]
+                    if defect == "short":
+                        reply.pop()
+                return reply
+
+            with self.subTest(defect=defect), mock.patch.object(self.command, "api", inconsistent):
+                self.assertEqual(self.client("red", "read")["status"], "uncertain")
+                self.assertEqual(self.client("red", *self.landed)["status"], "uncertain")
+                self.assertEqual(self.forge.posts, [])
+            self.assertEqual(self.client("red", "read")["requests"][0]["timing"], "acknowledged")
+
+    def test_conflicting_forge_or_custom_adapter_never_reaches_the_network(self):
+        self.grant("blue")
+        for forge in ({"repository": "another/app"}, {"adapter": "other"}, {"argv": ["custom-forge"]}):
+            (self.repo / ".agents/run-delivery.json").write_text(json.dumps({"forge": forge}))
+            self.assertEqual(self.client("blue", *self.request)["status"], "held")
+            self.assertEqual(self.client("blue", "read")["status"], "held")
+        self.assertEqual(self.forge.args, [])
 
     def test_wrong_repository_login_unsafe_fields_or_a_foreign_permalink_hold_without_a_post(self):
         self.grant("blue")
@@ -1509,7 +1599,8 @@ class LeadCoordinationTests(unittest.TestCase):
         self.forge.login = "other"
         self.assertEqual(self.client("blue", *self.request)["status"], "held")
         self.forge.login = "shared"
-        for extra in (["--path", "../.env"], ["--path", "src/.env.local"], ["--note", "timing\nCommit: wrong"],
+        for extra in (["--path", "src/../file.py"], ["--path", "src/.orchestration/state"],
+                      ["--path", "../.env"], ["--path", "src/.env.local"], ["--note", "timing\nCommit: wrong"],
                       ["--note", "token=private"]):
             self.assertEqual(self.client("blue", *self.request, *extra)["status"], "held")
         self.forge.add("REQUEST blue → red · op-1")["html_url"] = self.forge.link.replace("/73", "/74") + "#issuecomment-1"
@@ -1520,46 +1611,195 @@ class LeadCoordinationTests(unittest.TestCase):
         src = self.grant("blue")
         self.grant("elsewhere", json.loads(src.read_text()))
         self.forge.failure = "delay"
-        with mock.patch.object(self.command, "LIMIT", 2), ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=3) as pool:
             replies = list(pool.map(lambda home: self.client(home, *self.request), ["blue", "blue", "elsewhere"]))
-            self.assertCountEqual([row["status"] for row in replies], ["uncertain", "uncertain", "held"])
-            self.assertEqual(len(self.forge.posts), 1)
-            self.forge.failure = "before"
-            other = [*self.request[:2], "op-2", *self.request[3:]]
+        self.assertEqual([row["status"] for row in replies], ["uncertain", "uncertain", "held"])
+        self.assertEqual(len(self.forge.posts), 1)
+        oldest = json.loads(src.read_text())["pending"]["REQUEST op-1"]
+        self.forge.failure = "before"
+        for n in range(2, 65):
+            other = [*self.request[:2], f"op-{n}", *self.request[3:]]
             self.assertEqual(self.client("blue", *other)["status"], "uncertain")
-            self.assertEqual(self.client("blue", *other)["status"], "uncertain")
-            fresh = [*self.request[:2], "op-3", *self.request[3:]]
-            self.assertEqual(self.client("blue", *fresh)["status"], "held")
-            self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
-            self.assertEqual(len(self.forge.posts), 2)
-            self.assertNotIn("src/model.py", src.read_text())
-            self.forge.reveal()
-            self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
-            self.forge.failure = "after"
-            self.assertEqual(self.client("blue", *fresh)["status"], "confirmed")
-            self.assertEqual(self.client("blue", *fresh)["status"], "confirmed")
-            self.assertEqual(len(self.forge.posts), 3)
+        self.assertEqual(self.client("blue", *other)["status"], "uncertain")
+        fresh = [*self.request[:2], "op-65", *self.request[3:]]
+        self.assertEqual(self.client("blue", *fresh)["status"], "held")
+        self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        self.assertEqual(len(self.forge.posts), 64)
+        self.assertEqual(json.loads(src.read_text())["pending"]["REQUEST op-1"], oldest)
+        self.assertNotIn("src/model.py", src.read_text())
+        self.forge.reveal()
+        self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
+        self.forge.failure = "after"
+        self.assertEqual(self.client("blue", *fresh)["status"], "confirmed")
+        self.assertEqual(self.client("blue", *fresh)["status"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 65)
 
-    def test_transfer_requires_revocation_and_resolution_before_the_new_store_can_send(self):
+    def test_a_competing_sender_cannot_read_a_stale_reservation(self):
+        import fcntl
+        from threading import Event
+
+        path = self.grant("blue")
+        self.forge.failure = "delay"
+        first, second = Event(), Event()
+        lock, api = fcntl.flock, self.command.api
+
+        def competing_lock(fd, how):
+            if first.is_set():
+                second.set()
+            return lock(fd, how)
+
+        def interleave(endpoint, body=None, **kwargs):
+            if endpoint == "user":
+                if first.is_set():
+                    second.set()
+                else:
+                    first.set()
+                    # The competitor has attempted the lock, or has read the same empty store without one.
+                    self.assertTrue(second.wait(30))
+            return api(endpoint, body, **kwargs)
+
+        with mock.patch.object(fcntl, "flock", competing_lock), mock.patch.object(self.command, "api", interleave), \
+                ThreadPoolExecutor(max_workers=2) as pool:
+            original = pool.submit(self.client, "blue", *self.request)
+            self.assertTrue(first.wait(30))
+            competitor = pool.submit(self.client, "blue", *self.request)
+            self.assertEqual([future.result()["status"] for future in (original, competitor)], ["uncertain"] * 2)
+        self.assertEqual(len(self.forge.posts), 1)
+        self.assertEqual(list(json.loads(path.read_text())["pending"]), ["REQUEST op-1"])
+
+    def test_storage_must_be_private_outside_the_checkout_and_durable_before_any_post(self):
+        import stat
+
+        self.assertEqual(self.client("checkout", "identify")["status"], "held")
+        self.assertFalse((self.repo / ".local").exists())
+        path = self.grant("blue")
+        path.chmod(0o644)
+        self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        path.chmod(0o600)
+        path.parent.chmod(0o755)
+        self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        path.parent.chmod(0o700)
+        sync = os.fsync
+        for directory in (False, True):
+            def failure(fd):
+                if stat.S_ISDIR(os.fstat(fd).st_mode) == directory:
+                    raise OSError("sync failed")
+                sync(fd)
+
+            with self.subTest(directory=directory), mock.patch.object(os, "fsync", failure):
+                self.assertEqual(self.client("blue", *self.request)["status"], "held")
+                self.assertEqual(self.forge.posts, [])
+        self.assertEqual(self.client("blue", "send", "REQUEST", "fresh", "--timing", "later")["status"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 1)
+
+    def test_the_account_must_still_match_after_reading_the_issue(self):
         self.grant("blue")
-        new = self.client("elsewhere", "identify")
+        self.forge.switch_login = "other-user"
+        self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        self.assertEqual(self.forge.posts, [])
+        self.forge.switch_login = None
+        self.forge.login = "shared"
+        self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 1)
+
+    def test_only_a_fixed_cli_environment_allows_writing_and_it_cannot_change_during_the_send(self):
+        grant = self.grant("blue")
+        os.environ.clear()
+        self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        self.assertEqual(self.forge.args, [])
+        self.assertEqual(self.client("blue", "read")["status"], "complete")
+        self.assertEqual(self.forge.posts, [])
+        self.assertEqual(json.loads(grant.read_text())["pending"], {})
+        os.environ["GITHUB_TOKEN"] = "controlled-fixture"
+        contexts = []
+
+        def changing_environment(argv, **kwargs):
+            contexts.append(kwargs.get("env"))
+            os.environ["GH_TOKEN"] = "other-fixture"
+            return self.forge.gh(argv, **kwargs)
+
+        with mock.patch.object(self.command.subprocess, "run", changing_environment):
+            result = self.client("blue", *self.request)
+        self.assertEqual(result["status"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 1)
+        self.assertTrue(all(context == {"GITHUB_TOKEN": "controlled-fixture"} for context in contexts))
+        self.assertNotIn("controlled-fixture", str((result, self.forge.args, self.forge.posts, grant.read_text())))
+
+    def test_all_public_fields_reject_private_paths_or_token_shaped_data_before_sending(self):
+        self.grant("blue")
+        for details in (["--note", "source=/Users/test/private"], ["--timing", "AUTH_TOKEN=placeholder"],
+                        ["--note", "GITHUB_TOKEN=example"], ["--note", "See .orchestration/state/secrets"],
+                        ["--note", "read ../private"], ["--path", "private/.ssh/id_rsa"],
+                        ["--path", "src/ghp_placeholder"], ["--note", "https://user:password@example.test"]):
+            with self.subTest(details=details):
+                self.assertEqual(self.client("blue", *self.request, *details)["status"], "held")
+        self.assertEqual(self.client("blue", "send", "REQUEST", "ghp_placeholder", "--timing", "now")["status"],
+                         "held")
+        for sender, recipient in (("ghp_placeholder", "red"), ("blue", "ghp_placeholder")):
+            self.forward = [*self.forward[:4], "--lead", sender + "=shared", "--peer", recipient + "=shared"]
+            self.grant("blue")
+            self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        self.assertEqual(self.forge.posts, [])
+
+    def test_the_last_send_can_still_be_reconciled_when_others_extend_the_thread(self):
+        self.grant("blue")
+        for _ in range(4999):
+            self.forge.add("ordinary comment")
         self.forge.failure = "delay"
         self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        self.forge.reveal()
+        fresh = ["send", "REQUEST", "op-2", "--timing", "later"]
+        self.assertEqual(self.client("blue", *fresh)["status"], "held")
+        self.forge.add("another comment")
+        link = self.forge.link + "#issuecomment-5000"
+        self.assertEqual(self.client("blue", "reconcile"), {"status": "confirmed", "receipts": {"REQUEST op-1": link}})
+        self.assertEqual(self.client("blue", *self.request)["permalink"], link)
+        self.assertEqual(self.client("blue", *fresh)["status"], "held")
+        self.assertEqual(len(self.forge.posts), 1)
+
+    def test_duplicate_commit_with_a_different_body_holds_even_when_one_payload_matches(self):
+        self.grant("red")
+        self.forge.add("REQUEST blue → red · op-1")
+        self.forge.failure = "delay"
+        self.assertEqual(self.client("red", *self.landed)["status"], "uncertain")
+        self.forge.reveal()
+        posted = json.loads(self.forge.posts[0])["body"]
+        self.forge.add(posted.replace("model.py", "other.py"))
+        inbox = self.client("blue", "read")
+        self.assertEqual(inbox["requests"][0]["landing"], "uncertain")
+        self.assertEqual(inbox["requests"][0]["landings"], [])
+        self.assertEqual(len(inbox["messages"]), 3)
+        self.assertEqual(self.client("red", *self.landed)["status"], "uncertain")
+        self.assertEqual(self.client("red", "reconcile")["status"], "uncertain")
+        self.assertEqual(len(self.forge.posts), 1)
+        self.forge.visible[-1]["body"] = posted.replace("a" * 40, "b" * 40)
+        result = self.client("red", *self.landed)
+        self.assertEqual(result["permalink"], self.forge.link + "#issuecomment-2")
+        self.assertEqual(len(self.forge.posts), 1)
+
+    def test_transfer_requires_revocation_and_resolution_before_the_new_store_can_send(self):
+        old = json.loads(self.grant("blue").read_text())
+        new = self.client("elsewhere", "identify")
         move = ["transfer", "--writer", new["writer"]]
         self.assertEqual(self.client("blue", *move)["status"], "held")
+        self.forge.failure = "delay"
+        self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        self.assertEqual(self.client("blue", *move)["status"], "held")
         self.assertEqual(self.client("blue", "revoke")["status"], "revoked")
+        other = [*self.request[:2], "op-2", *self.request[3:]]
+        self.assertEqual(self.client("blue", *other)["status"], "held")
         self.assertEqual(self.client("blue", *move)["status"], "held")
         self.assertEqual(self.client("blue", "reconcile")["status"], "uncertain")
         self.assertEqual(self.client("elsewhere", *self.request)["status"], "held")
         self.forge.reveal()
         self.assertEqual(self.client("blue", "reconcile")["status"], "confirmed")
+        self.assertEqual(self.client("blue", "transfer", "--writer", old["writer"])["status"], "held")
         transfer = self.client("blue", *move)
         self.assertEqual(transfer["status"], "transferred")
         self.assertEqual(self.client("blue", *move), transfer)
         self.assertEqual(self.client("blue", "transfer", "--writer", "f" * 64)["status"], "held")
         self.grant("elsewhere", transfer["grant"])
         self.forge.failure = None
-        other = [*self.request[:2], "op-2", *self.request[3:]]
         self.assertEqual(self.client("blue", *other)["status"], "held")
         self.assertEqual(self.client("elsewhere", *other)["status"], "confirmed")
         self.assertEqual(len(self.forge.posts), 2)
@@ -1583,6 +1823,65 @@ class LeadCoordinationTests(unittest.TestCase):
         receipt = self.client("red", *self.landed)
         self.assertEqual(receipt["permalink"], self.forge.link + "#issuecomment-2")
         self.assertEqual(len(self.forge.posts), 1)
+
+    def test_successful_transport_and_id_only_reconciliation_cannot_clear_the_wrong_landing(self):
+        path = self.grant("red")
+        self.forge.add("REQUEST blue → red · op-1")
+        self.forge.failure = "invisible"
+        self.assertEqual(self.client("red", *self.landed)["status"], "uncertain")
+        original = json.loads(path.read_text())["pending"]
+        self.assertEqual(list(original), ["LANDED op-1"])
+        self.assertEqual(self.client("red", "reconcile"), {"status": "uncertain", "receipts": {"LANDED op-1": None}})
+        posted = json.loads(self.forge.posts[0])["body"]
+        changed = [*self.landed[:-1], "src/other.py"]
+        self.forge.add(posted.replace("model.py", "other.py"))
+        self.assertEqual(self.client("red", *changed)["status"], "uncertain")
+        self.assertEqual(json.loads(path.read_text())["pending"], original)
+        self.assertEqual(len(self.forge.posts), 1)
+        for evidence in ("changed payload", "duplicate exact"):
+            with self.subTest(evidence=evidence):
+                if evidence == "duplicate exact":
+                    self.forge.visible.pop()
+                    self.forge.reveal()
+                    self.forge.add(posted)
+                result = self.client("red", "reconcile")
+                self.assertEqual(result, {"status": "uncertain", "receipts": {"LANDED op-1": None}})
+                self.assertEqual(json.loads(path.read_text())["pending"], original)
+        self.forge.visible.pop()
+        self.assertEqual(self.client("red", "reconcile"), {
+            "status": "confirmed", "receipts": {"LANDED op-1": self.forge.link + "#issuecomment-2"}})
+        self.assertEqual(json.loads(path.read_text())["pending"], {})
+        self.assertEqual(len(self.forge.posts), 1)
+
+    def test_changing_a_visible_request_or_a_pending_reply_never_posts_an_alternative(self):
+        self.grant("blue")
+        self.grant("red")
+        self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
+        self.assertEqual(self.client("blue", *self.request, "--note", "changed")["status"], "uncertain")
+        self.assertEqual(len(self.forge.posts), 1)
+        self.forge.failure = "delay"
+        self.assertEqual(self.client("red", *self.ack)["status"], "uncertain")
+        conflict = ["send", "CONFLICT", "op-1", "--note", "changed"]
+        self.assertEqual(self.client("red", *conflict)["status"], "uncertain")
+        self.assertEqual(len(self.forge.posts), 2)
+
+    def test_only_a_structured_full_commit_can_report_a_landing(self):
+        self.grant("red")
+        self.forge.add("REQUEST blue → red · op-1")
+        for args in (["REQUEST", "bad/id", "--timing", "after testing"],
+                     ["LANDED", "op-1", "--note", "done " + "a" * 40],
+                     ["LANDED", "op-1", "--commit", "abcd123"]):
+            self.assertEqual(self.client("red", "send", *args)["status"], "held")
+        reported = self.forge.add("LANDED red → blue · op-1\n\nMaybe " + "a" * 40)
+        request = self.client("blue", "read")["requests"][0]
+        self.assertEqual((request["landing"], request["landings"]), ("uncertain", []))
+        self.assertEqual(self.client("red", *self.landed)["status"], "uncertain")
+        reported["body"] = "LANDED red → blue · op-1\r\n\r\nCommit: " + "a" * 40 + "\r\n"
+        observed = self.client("blue", "read")
+        self.assertEqual(observed["requests"][0]["landings"], [{"commit": "a" * 40, "permalink": reported["html_url"]}])
+        self.assertEqual(observed["messages"][-1]["body"], reported["body"])
+        self.assertEqual(self.client("red", *self.landed)["status"], "uncertain")
+        self.assertEqual(self.forge.posts, [])
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -1648,14 +1947,17 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.assertEqual(path.resolve(), installed.generation / "skills/run-delivery/scripts/lead_coordination.py")
             result = subprocess.run([sys.executable, "-B", *(["-c", interrupt] if crash else []), path,
                                      *LeadCoordinationTests.reverse, *what], cwd=repo, capture_output=True,
-                                    env={"PATH": str(folder), "HOME": str(folder / "home")}, timeout=30)
+                                    env={"PATH": str(folder), "HOME": str(folder / "home"),
+                                         "GH_TOKEN": "controlled-fixture"}, timeout=30)
             if crash:
                 self.assertEqual(result.returncode, 92, result)
                 return
             output = json.loads(result.stdout)
-            self.assertEqual(result.returncode == 0, output["status"] != "uncertain", result)
+            self.assertEqual(result.returncode == 0, output["status"] not in ("held", "uncertain"), result)
             return output
 
+        self.assertEqual(invoke(".agents", *LeadCoordinationTests.landed)["status"], "held")
+        self.assertFalse((folder / "posts").exists())
         identity = invoke(".agent-skills/current", "identify")
         grant = Path(identity["file"])
         grant.write_text(json.dumps(identity["template"]))

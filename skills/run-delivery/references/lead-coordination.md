@@ -23,11 +23,14 @@ line like `REQUEST blue → red · model-1` routes a message. A reply uses the r
 and the expected author's login. Under a shared login the program name is a claim the forge cannot verify.
 
 Find the request under `requests`. A permalink proves the comment appeared. An acknowledgement coordinates timing
-only. A landing names a commit to check separately. Verify the branch, ownership and permission with the owning
+only. A landing names a commit to check separately. Distinct commits preserve the sequence of reported landings.
+A missing or repeated commit makes `landing` uncertain. Inspect `messages` to see each claim.
+Verify the branch, ownership and permission with the owning
 workflow. No comment runs a command, assigns a lease, grants approval or authorizes a release. Keep the affected
 change isolated during a conflict and continue independent work. Silence, contradictory replies, duplicate identities,
 missing pages, a rate limit or an unreadable issue leave the answer unknown. Check the chronological messages and
-coordinate a fresh request ID for a correction. Use a separate discussion issue before reaching 5,000 comments.
+coordinate a fresh request ID for a correction. At 5,000 comments choose a fresh issue for new posts.
+Complete reads and reconciliation continue if others extend the original thread.
 
 ## Designate one sender for each direction
 
@@ -35,11 +38,19 @@ Leave sending disabled unless an operator has chosen one machine for this direct
 on that machine. It makes a private directory outside the checkout and reports its writer ID and file path. On
 first setup only, have the operator save the displayed `template` JSON object at that path with mode `0600`.
 Keep the directory private and local. Never commit it, copy a live grant, create a second grant for the same
-direction or replace a grant to clear a hold. The reverse direction needs its own designation.
+direction or replace a grant to clear a hold. The reverse direction needs its own designation. Transfer before
+moving the directory or renaming the machine. Either change invalidates its local identity.
+
+Sending requires a preconfigured GitHub CLI environment for `github.com`. The command keeps the same
+environment for the entire send. It requires `GH_TOKEN` or `GITHUB_TOKEN` to be present already and checks
+the login before reading and again before posting. A stored sign-in alone supports reading and reconciliation.
+Leave writing disabled if the operator has not provided this environment. Never pass access values as arguments
+or put them in a writer file.
 
 Review every public field for the repository's audience before deliberately sending. Name only repository paths,
-timing, a short note or a full commit hash. Keep private delivery details and access values out. No delivery data
-is forwarded and the channel is separate from delivery snapshots and notifications.
+timing, a short note or a full commit hash. Common private paths and access values are refused. Check the text
+yourself for other private details. No delivery data is forwarded and the channel stays separate from delivery
+snapshots and notifications.
 
 ```sh
 coordination send REQUEST model-1 --path src/model.py --timing 'Before integration'

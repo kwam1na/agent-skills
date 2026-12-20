@@ -17,10 +17,18 @@ from collections import defaultdict
 from pathlib import Path
 
 LIMIT = 64
+COMMENT_LIMIT = 5000
 TOKEN = r"[a-z0-9][a-z0-9_-]{0,63}"
 KINDS = ("REQUEST", "ACK", "CONFLICT", "LANDED")
 HEADER = re.compile(rf"({'|'.join(KINDS)}) ({TOKEN}) → ({TOKEN}) · ({TOKEN})")
 SHA = r"[a-f0-9]{40}(?:[a-f0-9]{24})?"
+PRIVATE = re.compile(
+    r"gh[pousr]_|github_pat_|\bbearer\s+|"
+    r"(?:password|passwd|token|secret|api[-_]?key|private[-_]?key|credential|authorization|cookie)[a-z0-9_-]*\s*[:=]|"
+    r"(?:^|[^a-z0-9_.-])(?:~?/|[a-z]:[\\/]|\\\\)|"
+    r"(?:^|[^a-z0-9_.-])\.(?:\.|env|git|orchestration|ssh|aws|npmrc|netrc)(?=[.\\/\s]|$)",
+    re.IGNORECASE,
+)
 
 
 class Held(Exception):
@@ -90,18 +98,17 @@ def participant(value):
 def outbound(args, sender, peer):
     require(re.fullmatch(TOKEN, args.request), "use a short, stable request id")
     require(len(args.path) <= 20, "name at most twenty repository paths")
+    fields = [sender, peer, args.request, *args.path, args.timing, args.note]
+    require(not any(PRIVATE.search(value) for value in fields if value), "remove private paths and access values")
     lines = [f"{args.kind} {sender} → {peer} · {args.request}", ""]
-    private = re.compile(r"(?i)\b(?:password|token|secret|api[-_]?key)\s*[:=]|\bbearer\s+|"
-                         r"\b(?:gh[pousr]_|github_pat_)|(?:^|\s)(?:~?/|[A-Za-z]:[\\/])")
     for path in args.path:
         require(re.fullmatch(r"[A-Za-z0-9_.*/-]{1,240}", path) and
-                not private.search(path) and not re.search(r"(?:^|/)\.env(?:\.|/|$)", path) and
-                not set(path.split("/")) & {"", ".", "..", ".git", ".orchestration"},
+                not set(path.split("/")) & {"", ".", ".."},
                 "name only public repository-relative paths")
         lines.append("Path: " + path)
     for field, value in (("Timing", args.timing), ("Note", args.note)):
         if value is not None:
-            require(value.strip() and value.isprintable() and len(value) <= 500 and not private.search(value),
+            require(value.strip() and value.isprintable() and len(value) <= 500,
                     "use one short public line without private values")
             lines.append(f"{field}: {value}")
     if args.commit is not None:
@@ -112,7 +119,7 @@ def outbound(args, sender, peer):
     return "\n".join(lines)
 
 
-def api(endpoint, body=None):
+def api(endpoint, body=None, *, env=None):
     """Use the GitHub adapter's gh sign-in. Never print its diagnostics, retry a write or select another account."""
     argv = ["gh", "api", "--hostname", "github.com", "--method", "POST" if body else "GET", endpoint]
     data = None
@@ -120,7 +127,7 @@ def api(endpoint, body=None):
         argv.extend(["--input", "-"])
         data = json.dumps({"body": body}, ensure_ascii=False).encode("utf-8")
     try:
-        result = subprocess.run(argv, input=data, capture_output=True, timeout=30)
+        result = subprocess.run(argv, input=data, capture_output=True, timeout=30, env=env)
         if result.returncode:
             raise Uncertain("GitHub failed or limited this request. Check access and read again.")
         return json.loads(result.stdout)
@@ -128,7 +135,7 @@ def api(endpoint, body=None):
         raise Uncertain("GitHub returned no usable response. Read again.") from error
 
 
-def history(scope):
+def history(scope, *, env=None):
     """Read a complete, stable cut. Even a short page in the middle must not look like silence."""
     repo, issue = scope["repository"], scope["issue"]
     endpoint = f"repos/{repo}/issues/{issue}"
@@ -137,13 +144,13 @@ def history(scope):
     messages = []
     seen = set()
     try:
-        meta = api(endpoint)
+        meta = api(endpoint, env=env)
         count = meta["comments"]
         if ("pull_request" in meta or meta["html_url"] != link or meta["number"] != issue or
-                type(count) is not int or not 0 <= count <= 5000):
-            raise Uncertain("Select a discussion issue with at most 5,000 comments on the configured repository.")
+                type(count) is not int or count < 0):
+            raise Uncertain("Select a discussion issue on the configured repository.")
         for start in range(0, count, 100):
-            rows = api(f"{endpoint}/comments?per_page=100&page={1 + start // 100}")
+            rows = api(f"{endpoint}/comments?per_page=100&page={1 + start // 100}", env=env)
             if not isinstance(rows, list) or len(rows) != min(100, count - start):
                 raise Uncertain("Incomplete comment history. Read again.")
             for row in rows:
@@ -159,16 +166,16 @@ def history(scope):
                 kind, sender, recipient, request = header.groups()
                 if {sender, recipient} != set(authors) or author.lower() != authors[sender]:
                     continue
-                commits = re.findall(rf"^Commit: ({SHA})$", body, re.MULTILINE)
+                commits = re.findall(rf"^Commit: ({SHA})\r?$", body, re.MULTILINE)
                 messages.append(dict(kind=kind, sender=sender, recipient=recipient, request=request, author=author,
                                      permalink=row["html_url"], at=row["created_at"], body=body,
                                      commit=commits[0] if len(commits) == 1 else None))
-        after = api(endpoint)
+        after = api(endpoint, env=env)
         if any(meta[k] != after[k] for k in ("comments", "updated_at", "number", "html_url")):
             raise Uncertain("The issue changed during the read. Read again.")
     except (KeyError, TypeError, AttributeError) as error:
         raise Uncertain("Unreadable issue history. Read again.") from error
-    return messages
+    return count, messages
 
 
 def requests(messages):
@@ -186,17 +193,19 @@ def requests(messages):
             continue
         following = rows[rows.index(originals[0]) + 1:]
         responses = [m for m in following if m["kind"] in ("ACK", "CONFLICT")]
-        landings = [dict(commit=m["commit"], permalink=m["permalink"]) for m in following
-                    if m["kind"] == "LANDED" and m["commit"]]
+        landings = [dict(commit=m["commit"], permalink=m["permalink"]) for m in following if m["kind"] == "LANDED"]
+        commits = {row["commit"] for row in landings}
+        landing = "reported" if landings else "unreported"
+        if len(originals) != 1 or None in commits or len(commits) != len(landings):
+            landing, landings = "uncertain", []
         timing, reply = "unanswered", None
         if len(originals) != 1 or len(responses) > 1:
             timing = "uncertain"
-            landings = []
         elif responses:
             timing = "acknowledged" if responses[0]["kind"] == "ACK" else "conflict"
             reply = responses[0]["permalink"]
         found.append(dict(sender=sender, recipient=recipient, request=request, timing=timing, reply=reply,
-                          permalink=originals[0]["permalink"], landings=landings))
+                          permalink=originals[0]["permalink"], landing=landing, landings=landings))
     return found
 
 
@@ -238,18 +247,25 @@ def send(path, grant, args):
     require(grant["state"] == "active", "this writer was revoked")
     body = outbound(args, scope["lead"], scope["peer"])
     key, expected = f"{args.kind} {args.request}", digest(body)
-    require(api("user")["login"].lower() == scope["author"], "check the designated GitHub account")
-    rows = history(scope)
+    # On github.com a preconfigured CLI environment takes precedence over the switchable stored sign-in.
+    env = os.environ.copy()
+    require(env.get("GH_TOKEN", "").strip() or env.get("GITHUB_TOKEN", "").strip(),
+            "sending requires a fixed GitHub CLI environment")
+    require(api("user", env=env)["login"].lower() == scope["author"], "check the designated GitHub account")
+    count, rows = history(scope, env=env)
     if key in pending and pending[key] != expected:
         raise Uncertain("Reconcile the previous payload before changing it.")
     link = receipt(rows, scope, key, expected)
     if not link and key not in pending:
+        require(count < COMMENT_LIMIT, "choose a new issue after 5,000 comments")
         threads = requests(rows)
         if args.kind != "REQUEST":
             thread = next((r for r in threads if r["sender"] == scope["peer"] and r["request"] == args.request), None)
             require(thread, "select an incoming request")
             if thread["timing"] == "uncertain" or (args.kind in ("ACK", "CONFLICT") and thread["reply"]):
                 raise Uncertain("The request already has a response or is ambiguous. Check the thread.")
+            if args.kind == "LANDED" and thread["landing"] == "uncertain":
+                raise Uncertain("Resolve the conflicting landing reports before sending.")
             opposite = "CONFLICT" if args.kind == "ACK" else "ACK"
             if args.kind in ("ACK", "CONFLICT") and f"{opposite} {args.request}" in pending:
                 raise Uncertain("Reconcile the previous reply before changing it.")
@@ -260,11 +276,19 @@ def send(path, grant, args):
         require(len(pending) < LIMIT, "pending store full. Reconcile earlier sends first")
         pending[key] = expected
         persist(path, grant)
+        # Check the same account again after a potentially long paginated read.
         try:
-            api(f"repos/{scope['repository']}/issues/{scope['issue']}/comments", body)
+            require(api("user", env=env)["login"].lower() == scope["author"], "the active GitHub account changed")
+        except (Held, Uncertain, KeyError, TypeError, AttributeError):
+            del pending[key]  # No write was attempted.
+            persist(path, grant)
+            raise
+        try:
+            api(f"repos/{scope['repository']}/issues/{scope['issue']}/comments", body, env=env)
         except Uncertain:
             pass  # Even a success response needs the same independent, complete read.
-        link = receipt(history(scope), scope, key, expected)
+        _, observed = history(scope, env=env)
+        link = receipt(observed, scope, key, expected)
     if not link:
         raise Uncertain("No unique exact receipt. The reservation remains. Reconcile without reposting.")
     if key in pending:
@@ -324,7 +348,7 @@ def writer(args, scope, root, home):
         if args.command == "send":
             return send(path, grant, args)
         if args.command == "reconcile":
-            messages = history(scope)
+            _, messages = history(scope)
             links = {k: receipt(messages, scope, k, value) for k, value in pending.items()}
             grant["pending"] = {k: value for k, value in pending.items() if not links[k]}
             persist(path, grant)
@@ -355,8 +379,8 @@ def run(argv, root, home):
         scope = dict(repository=args.repository, issue=args.issue, lead=lead, peer=peer,
                      author=author, peerAuthor=peer_author)
         if args.command == "read":
-            messages = history(scope)
-            return dict(status="complete", scope=scope, requests=requests(messages), messages=messages)
+            count, messages = history(scope)
+            return dict(status="complete", scope=scope, commentCount=count, requests=requests(messages), messages=messages)
         return writer(args, scope, root, home)
     except Held as error:
         return dict(status="held", reason=str(error))
