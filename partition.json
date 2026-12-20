@@ -2671,7 +2671,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 445
+        "seq": 446
       },
       "path": "meta/checking",
       "value": {
@@ -2684,8 +2684,28 @@
           "startedAt": "2026-12-20T11:49:53.244013Z",
           "steps": [
             {
-              "label": "selecting checks",
-              "state": "running"
+              "label": "tests.test_run_delivery",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_linear_qualification",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-4188",
@@ -12592,10 +12612,48 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 436
+        "seq": 446
+      },
+      "path": "queue[subject=V26-4188]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "547276a108d4d2389dab4b18575b616da50cf49e",
+        "reason": "A test-only pin in tests/test_run_delivery.py that another story's ledger line leaves a pre-ledger story to its branch patterns; its module and the registry guards."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 446
       },
       "path": "queue[subject=V26-4188]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
