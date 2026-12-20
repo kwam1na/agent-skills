@@ -2044,6 +2044,97 @@
         "seen": {},
         "seq": 134
       },
+      "path": "meta/checkHistory",
+      "value": {
+        "checks": {
+          "plan-record-fixtures": {
+            "flakes": 0,
+            "seconds": [
+              21
+            ]
+          },
+          "tests.test_declared_mechanics_corpus": {
+            "flakes": 0,
+            "seconds": [
+              8
+            ]
+          },
+          "tests.test_journal_shape": {
+            "flakes": 0,
+            "seconds": [
+              19
+            ]
+          },
+          "tests.test_lane_ruling_corpus": {
+            "flakes": 0,
+            "seconds": [
+              2
+            ]
+          },
+          "tests.test_live_address_corpus": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          },
+          "tests.test_merge_queue": {
+            "flakes": 0,
+            "seconds": [
+              1967
+            ]
+          },
+          "tests.test_needs_kinds_docs": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          },
+          "tests.test_orchestration_state": {
+            "flakes": 0,
+            "seconds": [
+              141
+            ]
+          },
+          "tests.test_own_deliveries": {
+            "flakes": 0,
+            "seconds": [
+              125
+            ]
+          },
+          "tests.test_review_bound_corpus": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          },
+          "tests.test_round_brief_template_corpus": {
+            "flakes": 0,
+            "seconds": [
+              5
+            ]
+          },
+          "tests.test_run_event_emission_corpus": {
+            "flakes": 0,
+            "seconds": [
+              14
+            ]
+          },
+          "validate-registry": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          }
+        },
+        "runs": []
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 134
+      },
       "path": "meta/checking",
       "value": {
         "next": [],
