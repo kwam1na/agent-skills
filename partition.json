@@ -2271,55 +2271,55 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 378
+        "seq": 396
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3599 review round 2"
+      "value": "assigned V26-4157"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 378
+        "seq": 396
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T10:35:04.929408Z"
+      "value": "2026-12-20T10:42:56.180038Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 395
+        "seq": 396
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T10:42:41.104960Z"
+      "value": "2026-12-20T10:42:52.240036Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 395
+        "seq": 396
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 272
+        "seq": 396
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "Honour a recorded signal in the supervisor's wait between passes"
+      "value": "Count a re-listed closure once in the review projection"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 395
+        "seq": 396
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-3599"
+      "value": null
     },
     {
       "origin": {
