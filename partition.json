@@ -2590,7 +2590,8 @@
           "steps": [
             {
               "label": "tests.test_run_delivery",
-              "state": "pending"
+              "startedAt": "2026-12-20T06:49:51.139478Z",
+              "state": "running"
             },
             {
               "label": "tests.test_linear_qualification",
@@ -5231,7 +5232,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
