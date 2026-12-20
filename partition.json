@@ -25460,10 +25460,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 537
+        "seq": 559
       },
       "path": "queue[subject=V26-3928]/syncedHead",
-      "value": "c1f5e7c5ec69dad3f63670208a6dd618fa50ed71"
+      "value": "e4c2a87ae4706615fafd205f82f5a160bd4d611b"
     },
     {
       "origin": {
