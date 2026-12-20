@@ -145,9 +145,14 @@ class StrategyDecisionTests(unittest.TestCase):
         for change in (dict(attempts=1), dict(failure="uncertain"), dict(accepted=False)):
             with patch.dict(self.trial.facts["retry"], change):
                 self.assertFalse(self.proposal(autonomy="autonomous")["decisions"]["retry"]["eligible"])
-        self.trial.facts["grant"]["permissions"].remove("retry")
-        self.assertFalse(self.proposal(autonomy="autonomous")["decisions"]["retry"]["eligible"])
-        self.trial.facts["grant"]["permissions"].append("retry")
+        grant = self.trial.facts["grant"]
+        for denied in ("assign", "retry"):
+            with patch.dict(grant, permissions=[p for p in grant["permissions"] if p != denied]):
+                current = self.proposal(autonomy="autonomous")
+                self.trial.facts["retry"]["revision"] = current["revision"]
+                held = self.proposal(autonomy="autonomous")["decisions"]["retry"]
+                self.assertFalse(held["eligible"])
+                self.assertEqual(held["missing"], ["grant:" + denied])
         self.trial.facts["limits"]["checkpoints"] = ["owner"]
         for mode in ("guided", "autonomous"):
             updated = self.proposal(autonomy=mode)
