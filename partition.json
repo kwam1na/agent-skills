@@ -2326,7 +2326,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 607
+        "seq": 609
       },
       "path": "lanes[id=lane-2]/focus",
       "value": ""
@@ -2335,16 +2335,16 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 607
+        "seq": 609
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T16:03:47.978305Z"
+      "value": "2026-12-20T16:05:40.971267Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 607
+        "seq": 609
       },
       "path": "lanes[id=lane-2]/state",
       "value": "handed"
@@ -2362,7 +2362,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 607
+        "seq": 609
       },
       "path": "lanes[id=lane-2]/waitingOn",
       "value": null
@@ -2698,7 +2698,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 602
+        "seq": 609
       },
       "path": "meta/checking",
       "value": {
@@ -2722,6 +2722,18 @@
       },
       "path": "meta/headline",
       "value": "Absorb forge and tracker limits, and never drop a refused write"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 609
+      },
+      "path": "meta/hold",
+      "value": {
+        "reason": "serve cannot use its setup: RuntimeError: git fetch --no-tags --quiet --refmap= origin +refs/heads/integrate/forge-tracker:refs/merge-queue/base failed: ssh: connect to host github.com port 22: Undefined error: 0",
+        "since": "2026-12-20T16:05:46.031780Z"
+      }
     },
     {
       "origin": {
@@ -2766,17 +2778,21 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 433
+        "seq": 612
       },
       "path": "meta/sources",
       "value": {
         "forge": {
-          "since": "2026-12-20T11:32:12.974520Z",
-          "status": "observed"
+          "lastReadAt": "2026-12-20T16:03:14Z",
+          "reason": "the command exited with 1",
+          "since": "2026-12-20T16:06:19.209597Z",
+          "status": "stale"
         },
         "tracker": {
-          "since": "2026-12-20T00:17:39.583898Z",
-          "status": "observed"
+          "lastReadAt": "2026-12-20T16:03:13Z",
+          "reason": "the command exited with 1",
+          "since": "2026-12-20T16:06:19.209568Z",
+          "status": "stale"
         }
       }
     },
@@ -19573,10 +19589,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 608
+        "seq": 609
       },
       "path": "queue[subject=V26-4235]/stage",
-      "value": "syncing"
+      "value": "queued"
     },
     {
       "origin": {
@@ -19705,7 +19721,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 607
+        "seq": 609
       },
       "path": "lanes[id=lane-2]/focusAt",
       "removed": true
@@ -19714,7 +19730,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 607
+        "seq": 609
       },
       "path": "lanes[id=lane-2]/focusBy",
       "removed": true
@@ -19723,7 +19739,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 607
+        "seq": 609
       },
       "path": "lanes[id=lane-2]/restedFrom",
       "removed": true
@@ -19732,7 +19748,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 607
+        "seq": 609
       },
       "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
@@ -19990,5 +20006,5 @@
       "removed": true
     }
   ],
-  "through": 608
+  "through": 612
 }
