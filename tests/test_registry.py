@@ -229,6 +229,7 @@ def test_core_profile_is_exact_and_deterministic() -> None:
             "skills/orchestrate-work/scripts/check_failures.py",
             "skills/orchestrate-work/scripts/collab.py",
             "skills/orchestrate-work/scripts/delivery_state.py",
+            "skills/orchestrate-work/scripts/forge_budget.py",
             "skills/orchestrate-work/scripts/journal_words.py",
             "skills/orchestrate-work/scripts/machine.py",
             "skills/orchestrate-work/scripts/merge_queue.py",

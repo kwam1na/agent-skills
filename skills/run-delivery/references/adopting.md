@@ -968,7 +968,12 @@ pipeline, or no review after a passing one. The queue then stops the candidate w
 step that exits 75, a transient forge failure, is tried again for the binding's `forgeRetrySeconds` and then puts the
 candidate back to the queue as `forge_unavailable`, never stopping it or the base. Give the gate
 a `timeoutSeconds` at least 120 above `waitSeconds`, within the binding's `checkTimeoutCeiling`, so that a slow review
-is reported as missing rather than killed and the wait's last retry of a transient forge failure fits. With several
+is reported as missing rather than killed and the wait's last retry of a transient forge failure fits. Every forge
+call the adapters and the forge snapshot make goes through the machine's one rate budget for the forge account, so
+several deliveries on one machine share the account's limit, and a merge goes ahead of a snapshot when it runs low. A
+forge that publishes no limit gets one from `python3 -B .agent-skills/current/skills/orchestrate-work/scripts/forge_budget.py budget
+--host <host> --token-env <variable> --calls <N> --window-seconds <S>`; the configuration reference's "The forge rate
+budget" has the rest. With several
 reviewers (`review.pr.reviewers`, in the configuration reference), the gate passes once every required reviewer is
 current. Jira gets every update in the orchestration guide's table, posted once each by the tracker
 publisher from its own ledger, and the start move at each `lane-start`. A delivery to an integration base names it at

@@ -1200,6 +1200,47 @@ class GithubTests(SnapshotCase):
                 self.assertNotEqual(code, 0)
                 self.failed(err, needle)
 
+    def budget(self):
+        """The account's forge budget, in a machine directory of this test's own, as the snapshot finds it."""
+        machine = Path(self.temporary.name) / "machine"
+        patched = mock.patch.dict(os.environ, {"AGENT_SKILLS_MACHINE_DIR": str(machine)})
+        patched.start()
+        self.addCleanup(patched.stop)
+        return snapshot.forge_budget.Budget("github.com", TOKEN, directory=machine)
+
+    def test_each_listing_is_a_snapshot_call_and_the_forges_rate_limit_headers_are_recorded(self) -> None:
+        budget = self.budget()
+        said = {"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4321", "x-ratelimit-reset": "1900000000"}
+        transport = Transport((PULLS, 200, GITHUB["page-1"], {**said, "Link": f'<{PULLS}page=2>; rel="next"'}),
+                              (PULLS + "page=2", 200, GITHUB["page-2"], {**said, "x-ratelimit-remaining": "4320"}))
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        document = budget.read()
+        self.assertEqual((document["limit"], document["remaining"], document["resetAt"]), (5000, 4320, 1900000000))
+        self.assertEqual([call["class"] for call in document["calls"]], ["snapshot", "snapshot"])
+        self.assertTrue(all("reportedAt" in call for call in document["calls"]))
+
+    def test_a_429_waits_for_the_budgets_backoff_within_the_deadline(self) -> None:
+        budget = self.budget()
+        transport = Transport((PULLS, 429, b"", {"Retry-After": "3"}),
+                              (PULLS, 200, GITHUB["page-1"], {"Link": f'<{PULLS}page=2>; rel="next"'}),
+                              (PULLS + "page=2", 200, GITHUB["page-2"]))
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.slept, [1.0, 1.0, 1.0], "the wait wasn't the budget's polls until its backoff ended")
+        self.assertEqual(budget.read()["backoffReason"], "the forge answered 429")
+
+    def test_a_backoff_that_outlasts_the_deadline_fails_the_snapshot_naming_the_budget(self) -> None:
+        budget = self.budget()
+        budget.report(status=429, headers={"retry-after": "600"})
+        transport = Transport()
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        account = snapshot.forge_budget.digest(TOKEN)[:8]
+        self.failed(err, f"the forge budget for github.com account {account} is backing off (the forge answered 429)", "opens at")
+        self.assertEqual(transport.requests, [], "the forge was asked while the budget was held")
+        self.assertEqual(self.slept, [])
+
 
 class SharedRuleTests(SnapshotCase):
     """The failure, bounds and credential rules, for each kind added after the first two."""
@@ -1240,6 +1281,15 @@ class SharedRuleTests(SnapshotCase):
                                              environ, cwd=cwd)
                 self.assertNotEqual(code, 0)
                 self.failed(err, "deadline")
+
+    def test_a_tracker_snapshot_takes_no_forge_budget(self) -> None:
+        machine = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(machine, True))
+        with mock.patch.dict(os.environ, {"AGENT_SKILLS_MACHINE_DIR": machine}):
+            code, _, err = self.run_kind(LINEAR_ARGS, Transport((GRAPHQL, 200, LINEAR["page-1"]),
+                                                                (GRAPHQL, 200, LINEAR["page-2"])), LINEAR_ENV)
+        self.assertEqual(code, 0, err)
+        self.assertFalse((Path(machine) / "forge").exists(), "a tracker snapshot used the forge budget")
 
     def test_the_item_cap(self) -> None:
         node = LINEAR["page-2"]["data"]["issue"]["children"]["nodes"][1]

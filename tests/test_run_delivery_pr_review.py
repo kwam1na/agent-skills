@@ -40,6 +40,8 @@ a = sub.add_parser("reviews"); a.add_argument("--url"); a.add_argument("--head")
 args = p.parse_args()
 if os.environ.get("FAKE_FORGE_CALLS"):
     open(os.environ["FAKE_FORGE_CALLS"], "a").write(args.c + "\n")
+if os.environ.get("FAKE_FORGE_CLASSES"):
+    open(os.environ["FAKE_FORGE_CLASSES"], "a").write(args.c + " " + os.environ.get("FLOW_FORGE_PRIORITY", "-") + "\n")
 script_path = os.environ.get("FAKE_FORGE_SCRIPT", "")
 script = json.load(open(script_path)) if script_path and os.path.exists(script_path) else {}
 if script.get(args.c):
@@ -808,16 +810,34 @@ class RetryTests(PrReviewCase):
         self.assertEqual(self.sleeps(), [])
 
     def test_a_wait_succeeds_after_two_transient_failures(self) -> None:
-        self.scripted(reviews=[self.transient(), self.transient(), {"pass": True}])
+        # The second is the forge's rate limit, which the adapter backs its account off on: the tool's own wait
+        # retries it, with no retry outside the tool, and a lane's wait passes no budget class of its own.
+        classes = self.classes()
+        self.scripted(reviews=[self.transient(), self.transient("github: gh pr view: HTTP 429: Too Many Requests"),
+                               {"pass": True}])
         code, out = self.flow("pr-review", "FX-2", "--wait")
         self.assertEqual(code, 0, out)
         self.assertEqual(self.sleeps(), [5, 10])
+        self.assertEqual({line.split()[1] for line in classes.read_text().splitlines()}, {"-"})
+
+    def classes(self) -> Path:
+        """A log of each forge call's subcommand and the budget class run-delivery passed it ("-" for none)."""
+        classes = self.fx.tmp / "classes.log"
+        classes.unlink(missing_ok=True)
+        self.fx.env["FAKE_FORGE_CLASSES"] = str(classes)
+        self.addCleanup(self.fx.env.pop, "FAKE_FORGE_CLASSES", None)
+        return classes
 
     def test_the_review_gate_retries_get_and_reviews_but_not_find(self) -> None:
+        classes = self.classes()
         self.scripted(get=[self.transient(), {"pass": True}], reviews=[self.transient(), {"pass": True}])
         code, out, err = self.gate("--wait")
         self.assertEqual((code, err), (0, ""), out)
         self.assertEqual(self.sleeps(), [5, 5])
+        # A merge waits on the gate, so every one of its forge calls is a merge call in the forge budget.
+        gated = [line.split() for line in classes.read_text().splitlines()]
+        self.assertEqual({command for command, _ in gated}, {"find", "get", "reviews"})
+        self.assertEqual({cls for _, cls in gated}, {"merge"}, gated)
         self.calls.unlink()
         self.clock(T0_EPOCH + 60)
         self.scripted(find=[self.transient()])

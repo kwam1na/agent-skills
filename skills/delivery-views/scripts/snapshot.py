@@ -27,6 +27,12 @@ the since time, unless `--since` gives one, is the earliest first journal entry 
 archives. A program's window only grows, so only its ship pull requests are read and count toward the cap, and
 `--ship-key` is refused beside `--program`. `release_of` reads an epic's release state from the ships, and
 `releases_of` each key's, by key.
+
+The forge kinds (`bitbucket`, `github`) take the machine's forge budget for the account their `--token-env` token is
+(orchestrate-work's `forge_budget.py`), as snapshot calls: each request waits for admission within the run's
+deadline and reports its answer's status and `x-ratelimit-*` headers, and a 429 waits for the budget's backoff rather
+than its own `Retry-After`. A budget that stays held past the deadline fails the snapshot naming it. The tracker kinds
+take no budget.
 """
 
 from __future__ import annotations
@@ -52,6 +58,9 @@ from typing import Callable
 
 from views_common import ConfigError, repository_root
 import program as program_model
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts"))
+import forge_budget  # noqa: E402
 
 
 MAX_ITEMS = 500
@@ -97,8 +106,11 @@ class Client:
     """JSON over HTTPS to one origin, within one deadline, retrying only what may pass on a retry."""
 
     def __init__(self, base: str, authorization: str, transport: Transport, deadline: float,
-                 clock: Callable[[], float], sleep: Callable[[float], None], headers: dict | None = None) -> None:
+                 clock: Callable[[], float], sleep: Callable[[float], None], headers: dict | None = None,
+                 budget: "forge_budget.Budget | None" = None) -> None:
         self.origin = _origin(base)
+        # A forge kind's account budget, which admits each request as a snapshot call; None for a tracker.
+        self.budget = budget
         self.authorization = authorization
         self.headers = headers or {"Accept": "application/json"}
         # The headers of the last answer read, for links a provider pages by.
@@ -130,8 +142,16 @@ class Client:
             headers = {**self.headers, "Authorization": self.authorization}
             if body is not None:
                 headers["Content-Type"] = "application/json"
+            if self.budget is not None:
+                admission = self.budget.acquire("snapshot", self.budget.clock() + remaining)
+                if not admission.admitted:
+                    raise Failure(admission.why)
+                remaining = self.remaining()
+                if remaining <= 0:
+                    raise Failure("the deadline passed before the snapshot was complete")
             response = self.transport(method, url, headers, remaining, body)
             status = response.status
+            limited = self.budget is not None and self.budget.report(status=status, headers=response.headers)
             if status in (301, 302, 303, 307, 308):
                 location = response.headers.get("location")
                 target = urllib.parse.urljoin(url, location) if location else None
@@ -142,13 +162,17 @@ class Client:
                     raise Failure("too many redirects")
                 url = target
                 continue
-            if status in (401, 403):
+            if status in (401, 403) and not limited:
                 raise Failure(f"the provider refused the credentials: HTTP {status}")
             if status == 404 and missing_ok:
                 return None
-            if status == 429 or 500 <= status <= 599:
+            if status == 429 or 500 <= status <= 599 or limited:
                 if retries >= MAX_RETRIES:
                     raise Failure(f"the provider kept failing: HTTP {status} after {MAX_RETRIES} retries")
+                if limited:
+                    # The budget holds every caller on the account until its backoff ends: its wait is this one's.
+                    retries += 1
+                    continue
                 wait = _retry_after(response.headers.get("retry-after"), retries)
                 if wait >= self.remaining():
                     raise Failure(f"HTTP {status}, and the retry would pass the deadline")
@@ -211,6 +235,14 @@ def urllib_transport(method: str, url: str, headers: dict, timeout: float, body:
                 raise Failure("the provider's answer was over 16 MiB")
         return Response(response.status, {key.lower(): value for key, value in response.headers.items()},
                         bytes(body))
+
+
+def _forge_budget(host: str, environ: dict, token_env: str, clock: Callable[[], float],
+                  sleep: Callable[[float], None]) -> "forge_budget.Budget":
+    """The forge account's budget, on the run's own clock carried onto the wall clock the budget is kept in."""
+    wall, started = time.time(), clock()
+    return forge_budget.Budget(host, environ.get(token_env or "") or None, clock=lambda: wall + (clock() - started),
+                               sleep=sleep)
 
 
 def _credential(environ: dict, name: str | None) -> str:
@@ -633,7 +665,7 @@ def bitbucket_snapshot(args: argparse.Namespace, environ: dict, transport: Trans
     else:
         subjects, since = _record(args.binding, cwd, args.since, args.state_dir)
     client = Client(BITBUCKET_API, _authorization(environ, args.token_env, args.user_env), transport, deadline,
-                    clock, sleep)
+                    clock, sleep, budget=_forge_budget(host, environ, args.token_env, clock, sleep))
     repository = f"{urllib.parse.quote(args.workspace, safe='')}/{urllib.parse.quote(args.repo, safe='')}"
     base = f"{BITBUCKET_API}/2.0/repositories/{repository}"
     default_branch = None
@@ -1235,7 +1267,7 @@ def github_snapshot(args: argparse.Namespace, environ: dict, transport: Transpor
     else:
         subjects, since = _record(args.binding, cwd, args.since, args.state_dir)
     client = Client(GITHUB_API, f"Bearer {_credential(environ, args.token_env)}", transport, deadline, clock, sleep,
-                    headers=GITHUB_HEADERS)
+                    headers=GITHUB_HEADERS, budget=_forge_budget(host, environ, args.token_env, clock, sleep))
     repository = f"{urllib.parse.quote(args.owner, safe='')}/{urllib.parse.quote(args.repo, safe='')}"
     default_branch = None
     if keys or program:

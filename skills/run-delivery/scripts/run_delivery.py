@@ -5649,10 +5649,16 @@ def call_adapter(kind: str, prefix: list[str], args: tuple[str, ...], env: dict[
         raise Stop(f"{kind} {args[0]} printed no JSON: {done.stdout.strip()[-200:]}; the adapter it ran: {ran}")
 
 
+# The forge budget class a command's adapter calls take instead of their subcommand's (FLOW_FORGE_PRIORITY), or None.
+FORGE_PRIORITY: str | None = None
+
+
 def forge(*args: str) -> dict:
     f = cfg().forge
     prefix = f.get("argv") or [sys.executable, "-B", str(TOOL / "adapters" / f"forge_{f['adapter']}.py")]
     env = {**os.environ, "FLOW_FORGE_REPOSITORY": f.get("repository", ""), "FLOW_FORGE_TOKEN_ENV": f.get("tokenEnv", "")}
+    if FORGE_PRIORITY:
+        env["FLOW_FORGE_PRIORITY"] = FORGE_PRIORITY
     return call_adapter("forge", prefix, args, env)
 
 
@@ -6505,7 +6511,10 @@ def pr_review_current(args) -> None:
     It runs in the queue's checkout of the base, where no delivery is named, so it reads only the repository's own
     configuration. Every refusal is one line on stderr, an adapter's own included, for the queue's log. A wait that
     ended before the review arrived exits 4, a last forge call that failed transiently 75 (as the adapter did), a
-    silent reviewer 3, and any other refusal 2."""
+    silent reviewer 3, and any other refusal 2. A merge waits on it, so its forge calls are merge calls in the
+    forge budget."""
+    global FORGE_PRIORITY
+    FORGE_PRIORITY = "merge"
     try:
         review_gate(args)
     except (Pending, Transient) as error:
@@ -6513,6 +6522,8 @@ def pr_review_current(args) -> None:
         sys.exit(PENDING_EXIT if isinstance(error, Pending) else TRANSIENT_EXIT)
     except Stop as error:
         raise type(error)(" ".join(str(error).split())) from None
+    finally:
+        FORGE_PRIORITY = None
 
 
 def review_gate(args) -> None:
@@ -23206,6 +23217,7 @@ class Doctor:
             ("gh", "gh", ("config",), self.gh),
             ("forge", "forge find", ("config", "gh"), self.forge),
             ("forge-write", "forge write access", ("config",), self.forge_write),
+            ("forge-budget", "forge rate budget", ("config",), self.forge_budget),
             ("tracker-scope", "tracker snapshot scope", ("config", "binding"), self.tracker_scope),
             ("tracker-token", "tracker snapshot token", ("binding",), self.tracker_token),
             ("publishing", "snapshots and publishers", ("config", "binding"), self.publishing),
@@ -23613,6 +23625,25 @@ class Doctor:
         if not f.get("argv") and not f.get("adapter"):
             return self.not_applicable("no forge configured")
         return "skipped-ok", "(not verified: doctor never writes to a forge; open-pr is the first write)"
+
+    def forge_budget(self):
+        """The machine's forge budget for the account the configured adapter calls with: its calls in the last hour by
+        class, the limit and reset the forge last said, an operator's set budget, and a backoff, which warns."""
+        f = self.c.forge
+        if f.get("argv") or f.get("adapter") not in ("github", "bitbucket"):
+            return self.not_applicable("only the shipped forge adapters take the forge budget")
+        # The budget the adapters beside this tool take: this release's own.
+        scripts = str(TOOL.parent / "orchestrate-work" / "scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import forge_budget  # noqa: E402
+        if f["adapter"] == "github":
+            host, credential = forge_budget.github_account(os.environ)
+        else:
+            host, credential = "bitbucket.org", os.environ.get(f.get("tokenEnv") or "")
+            if not credential:
+                return self.not_applicable("the Bitbucket adapter's token variable is unset, so its account isn't known")
+        return forge_budget.row(host, credential)
 
     def messaging(self):
         """The `messaging` block: absent is fine; a malformed one names its field."""
