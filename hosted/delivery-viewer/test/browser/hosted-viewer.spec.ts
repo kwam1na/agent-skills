@@ -291,8 +291,14 @@ test("outcome names stay literal and keyboard focus follows the evidence across 
   await expect(visibleHints).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   expect(await stop.evaluate((node) => node.getBoundingClientRect().left > innerWidth / 2)).toBe(true);
-  await stop.focus();
   const hint = stop.locator(".starting-name");
+  if (!mobile) {
+    await stop.hover();
+    await expect(hint).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(visibleHints).toHaveCount(0);
+  }
+  await stop.focus();
   await expect(hint).toBeVisible();
   await expect(visibleHints).toHaveCount(1);
   await expect(hint).toHaveCSS("opacity", "1");
@@ -304,7 +310,7 @@ test("outcome names stay literal and keyboard focus follows the evidence across 
       node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1;
   })).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-  await stop.blur();
+  await page.keyboard.press("Tab");
   await expect(visibleHints).toHaveCount(0);
   await openChapter(page, "left");
   const left = page.locator("#left");
