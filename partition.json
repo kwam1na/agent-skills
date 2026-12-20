@@ -1380,7 +1380,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 41
+        "seq": 42
       },
       "path": "laneRegions",
       "value": [
@@ -1532,6 +1532,14 @@
           "lane": "lane-2",
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
           "start": 387,
+          "story": "V26-4227"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 1448,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 1423,
           "story": "V26-4227"
         }
       ]
@@ -2555,5 +2563,5 @@
       "removed": true
     }
   ],
-  "through": 42
+  "through": 43
 }
