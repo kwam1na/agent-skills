@@ -2150,11 +2150,69 @@ class ReviewRoundTests(unittest.TestCase):
                                       data=review(1, "2026-10-20T10:00:00Z", "2026-10-20T10:01:00Z"), writer="runner")
         self.assertEqual(refused.exception.code, "kind_not_owned")
         self.assertEqual(self.journal(), [])
+        # Nor a round starting, nor a lens coming back.
+        for kind, data in (("review.started", {"round": 1, "head": "a" * 40, "lenses": [OC], "restart": False}),
+                           ("review.lens.returned", returned(1, OC))):
+            with self.subTest(kind=kind), self.assertRaises(state_tool.StateError) as refused:
+                state_tool.append_journal(self.directory, kind=kind, subject="w", data=data, writer="runner")
+            self.assertEqual(refused.exception.code, "kind_not_owned")
+        self.assertEqual(self.journal(), [])
         # The runner's other entries are unaffected, and say they are the runner's.
         state_tool.append_journal(self.directory, kind="check.started", data={}, subject="w", writer="runner")
         self.assertEqual(self.journal()[-1]["kind"], "check.started")
         source = (SKILL / "scripts" / "merge_queue.py").read_text(encoding="utf-8")
         self.assertIn('writer="runner"', source[source.index("def journal(self"):source.index("def checking(self")])
+
+
+OC, AT = "lens.outcome-correctness", "lens.adversarial-testing"
+
+
+def returned(round_number: int, lens: str) -> dict:
+    """A lens's return to a round: its verdict and its findings by severity."""
+    return {"round": round_number, "lens": lens, "verdict": "approve", "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}}
+
+
+class LensReturnDuplicateTests(unittest.TestCase):
+    """A lens returns once to each start of a round: a second return of the same lens to the same round is refused,
+    writing nothing, until the round starts again."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name) / "state"
+        state_tool.init(self.directory, "Epic underway")
+
+    def start(self, subject: str, round_number: int, restart: bool = False) -> dict:
+        return state_tool.append_journal(self.directory, kind="review.started", subject=subject,
+                                         data={"round": round_number, "head": "a" * 40, "lenses": [OC, AT],
+                                               "restart": restart})
+
+    def back(self, subject: str, round_number: int, lens: str) -> dict:
+        return state_tool.append_journal(self.directory, kind="review.lens.returned", subject=subject,
+                                         data=returned(round_number, lens))
+
+    def test_a_second_return_of_one_lens_to_one_round_is_refused_until_the_round_starts_again(self) -> None:
+        journal = self.directory / state_tool.JOURNAL_FILE
+        self.start("work-a", 1)
+        self.back("work-a", 1, OC)
+        before = journal.read_bytes()
+        with self.assertRaises(state_tool.StateError) as refused:
+            self.back("work-a", 1, OC)
+        self.assertEqual(refused.exception.code, "lens_return_duplicate")
+        self.assertIn("work-a", str(refused.exception))
+        self.assertIn(OC, str(refused.exception))
+        self.assertEqual(journal.read_bytes(), before)
+        # Another lens to the same round, the same lens after a restart, and after the next round's start are each new.
+        self.assertEqual(self.back("work-a", 1, AT)["data"]["lens"], AT)
+        self.start("work-a", 1, restart=True)
+        self.assertEqual(self.back("work-a", 1, OC)["data"]["round"], 1)
+        self.start("work-a", 2)
+        self.assertEqual(self.back("work-a", 2, OC)["data"]["round"], 2)
+        # And another subject's round is its own.
+        self.start("work-b", 1)
+        self.assertEqual(self.back("work-b", 1, OC)["subject"], "work-b")
+        kinds = [(entry["kind"], entry["subject"], entry["data"].get("lens")) for entry in state_tool.read_journal(self.directory)]
+        self.assertEqual(kinds.count(("review.lens.returned", "work-a", OC)), 3)
 
 
 def entry(number: int, at: str, kind: str, subject: str | None = None, lane: str | None = None, *,
