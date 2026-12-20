@@ -3049,7 +3049,8 @@
             {
               "expectedSeconds": 109,
               "label": "tests.test_run_delivery_lens_request",
-              "state": "pending"
+              "startedAt": "2026-12-20T18:38:27.680769Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 92,
@@ -20591,7 +20592,7 @@
         },
         {
           "id": "tests.test_run_delivery_lens_request",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_pr_review_gates",
@@ -22343,7 +22344,7 @@
         },
         {
           "id": "tests.test_run_delivery_lens_request",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_pr_review_gates",
