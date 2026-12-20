@@ -2000,6 +2000,37 @@
         "seen": {},
         "seq": 48
       },
+      "path": "meta/checkHistory",
+      "value": {
+        "checks": {
+          "plan-record-fixtures": {
+            "flakes": 0,
+            "seconds": [
+              23
+            ]
+          },
+          "tests.test_run_delivery_tracker": {
+            "flakes": 0,
+            "seconds": [
+              483
+            ]
+          },
+          "validate-registry": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          }
+        },
+        "runs": []
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 48
+      },
       "path": "meta/checking",
       "value": {
         "next": [],
@@ -3704,10 +3735,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 28
+        "seq": 48
       },
       "path": "queue[subject=V26-3702]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
