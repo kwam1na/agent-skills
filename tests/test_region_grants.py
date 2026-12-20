@@ -376,7 +376,8 @@ class GrantLinesTests(CommandCase):
         def claimed_file_changes(wt: Path, url: str) -> None:
             base = granted["base"]
             self.assertEqual(self.claims("lib/s.txt"), [claim_of("lane-2", base, 8, 13, "lib/s.txt", "FX-9")])
-            moved = self.push_base({"lib/s.txt": [*s[:17], "s 18 moved\n", *s[18:]]}, "FX-1: the claimed file moves")
+            # A claimed line changes, so the regrant reads differently at the fork and can't map back to it.
+            moved = self.push_base({"lib/s.txt": [*s[:7], "s 8 moved\n", *s[8:]]}, "FX-1: the claimed file moves")
             revoke = ("lead-own", "--revoke-region", "lib/s.txt", "--lane", "lane-2", "--start", 8, "--end", 13)
             self.flow(*revoke, "--base", base)
             self.assertEqual(self.claims("lib/s.txt"), [])
@@ -385,6 +386,7 @@ class GrantLinesTests(CommandCase):
             refusals["prepare"] = self.flow("review-prepare", "FX-9", "--round", "2", cwd=wt, ok=False)
             refusals["handoff"] = self.flow("handoff", "FX-9", "--pr", url, cwd=wt, ok=False)
             self.flow(*revoke, "--base", moved)
+            self.push_base({"lib/s.txt": s}, "FX-1: the claimed line back")
             self.grant("lib/s.txt", "lane-2", base, 8, 13, "--story", "FX-9")
 
         self.fx.lane = forked

@@ -30,18 +30,20 @@ both claim the same path. Use `--revoke PATTERN` to remove an exact whole-file p
 `--revoke-region PATH` with the original lane and coordinates to remove a region. If a base edit intersects
 a span or its mapping is ambiguous, revoke the old claim and grant the intended span against the current
 base. The lane's candidate needs a merge base that the new claim can map to.
-A grant made after a lane forked holds for that lane while the file is unchanged since the fork: a claim at a base
-the lane's branch does not hold counts as recorded when the path's mode and contents are the same at the lane's fork.
-When they are not, the claim is refused, naming each commit that changed the file since the fork; the lead's regrant
-at the lane's fork always holds, and once the story has an aligned round, merging the base is the other way out.
+A grant made after a lane forked, by a regrant or a carry, holds for that lane while its own lines read the same at
+the fork: a claim at a base the lane's branch does not hold counts as recorded when the path's mode and contents are
+the same at the lane's fork, and otherwise maps back to the fork by the rules a base edit maps forward by, holding
+where the claimed lines read the same there. When they don't, the claim is refused, naming each commit that changed the
+file since the fork; the lead's regrant at the lane's fork always holds, and once the story has an aligned round,
+merging the base is the other way out.
 
 A region grant may name its story with `--story KEY`, a story of this delivery assigned to that lane; a claim
 without one is the lane's. When a story lands, each supervisor pass settles its merge, in journal order and once,
 under the ownership lock: the story's own claims go, journalled as `ownership.released`. Another claim on a path the
 merge changed that still maps stays as it is. One of the landed story's lane that no longer maps is carried to the
 merge commit when every landed hunk that touches it lies wholly inside it, journalled as `ownership.carried`, which
-names the lane's stories in flight on a branch older than the merge: each uses the carried claim once it merges the
-base. Any other claim that no longer maps stays, and "Needs you" names it as needing a regrant, holding nothing; a
+names the lane's stories in flight on a branch older than the merge: until one merges the base, its review and
+hand-off judge the claim as it stood before the carry, at its old base and span, and after that by the carried claim. Any other claim that no longer maps stays, and "Needs you" names it as needing a regrant, holding nothing; a
 grant to its lane and story on that path, or its revocation, clears it. A grant checks overlap against the claims that
 map at the current base, so a claim that no longer maps refuses no grant and is printed as needing a regrant. A
 grant whose span touches a claim of the same lane and story makes the two one claim at the grant's base.
