@@ -510,9 +510,13 @@ class PrivateAnswerScopeTests(ScopeFixture):
 
     def test_the_originating_seat_recovers_its_own_private_history_without_opening_a_public_route(self):
         from tests import test_run_delivery_questions as questions
+        import decisions
         owner = questions.private_lead(self, self.a.directory, delivery=KEY)
         number = owner.ask(questions.private_question())
         receipt = owner.answer(number, owner.read(number)["revision"], "session", "wait")
+        protected = owner.ask(questions.private_question())
+        with mock.patch.dict(self.authority, route={"sessionOnly": ["ambiguous-intent"]}):
+            secret = owner.answer(protected, owner.read(protected, direct=True)["revision"], "session", "wait")
         expected = self.a.journal()
         self.a.push()
         shutil.rmtree(self.a.directory)
@@ -520,10 +524,15 @@ class PrivateAnswerScopeTests(ScopeFixture):
         self.assertEqual(restored["held"], {})
         self.assertEqual(self.a.journal(), expected)
         self.assertEqual(owner.read(number)["receipt"], receipt)
+        self.assertNotIn("receipt", owner.read(protected))
+        self.assertEqual(owner.read(protected, direct=True)["receipt"], secret)
+        with mock.patch.object(decisions, "terminal_identity", return_value="other"), self.assertRaises(decisions.Refused):
+            owner.read(protected, direct=True)
         self.refused("writer_not_owned", lambda: state_tool.append_journal(
             self.a.directory, kind="question.asked", data=questions.private_question()), self.a)
         self.b.take()
-        self.assertEqual(sum(item["kind"] == "question.answered" for item in self.b.journal()), 1)
+        self.assertEqual(sum(item["kind"] == "question.answered" for item in self.b.journal()), 2)
+        self.assertNotIn(secret["operation"], json.dumps(self.b.journal()))
 
     def test_only_the_original_delivery_holder_can_resolve_and_peers_ingest_only_progress(self):
         from tests import test_run_delivery_questions as questions

@@ -1053,6 +1053,122 @@ class PrivateRosterAnswers(Channel):
         self.assertEqual({line["marker"] for line in stamps}, {p["options"]["marker"] for p in self.posts()[1:]})
         self.assertEqual(self.ref_of(number), "m2")
 
+    def test_a_lost_acknowledgement_is_settled_before_applying_a_smaller_limit_to_new_posts(self):
+        for limit in (12, 0):
+            with self.subTest(limit=limit):
+                number = self.lead.ask(questions.private_question())
+                self.channel.fail("post", "lost acknowledgement", None, applied=True)
+                self.assertIn("stopped", self.loop().pass_once())
+                ref = self.channel.snapshot()["messages"][-1]["messageRef"]
+                self.channel.reply(ref, "u-ama", "wait")
+                before = self.posts()
+                self.channel.configure(post_limit=limit)
+                self.loop().pass_once()
+                self.assertEqual(self.lead.read(number)["notice"]["status"], "sent")
+                self.assertEqual(self.ref_of(number), ref)
+                self.channel.configure(post_limit=2000)
+                self.loop().pass_once()
+                self.assertEqual(self.posts(), before)
+                received = [e["id"] for e in state_tool.read_journal(self.state)
+                            if e["kind"] == "message.received" and e["data"]["question"] == number]
+                self.assertEqual(len(received), 1)
+                self.record(number, received[0])
+                self.assertEqual(self.lead.read(number)["receipt"]["choice"], "wait")
+                self.loop().pass_once()
+
+    def test_reused_provider_ids_cannot_receive_or_supply_private_replies_even_on_the_same_route(self):
+        number = self.lead.ask(questions.private_question())
+        self.loop().pass_once()
+        home, posted = (p["options"]["marker"] for p in self.posts())
+        self.assertEqual((self.home_ref(), self.ref_of(number)), ("m1", "m2"))
+        replacements = []
+        for case, markers in (("other-home", ["other", posted]),
+                              ("missing", [home, "unrelated"]),
+                              ("moved", [home, "unrelated", posted]),
+                              ("duplicate-marker", [home, posted, posted]),
+                              ("duplicate-ref", [home, posted, "unrelated"])):
+            other = fake.FakeChannel(self.root / f"{case}.json")
+            adapter = InProcessAdapter(other)
+            for marker in markers:
+                adapter.post(other.conversation, marker, "Unrelated message", None)
+            if case == "duplicate-ref":
+                data = other.snapshot()
+                data["messages"][-1]["messageRef"] = "m2"
+                other.state.write_text(json.dumps(data), encoding="utf-8")
+            other.reply("m2", "u-ama", "wait")
+            replacements.append((case, other, messaging.Loop(self.state, "V-1", self.conf(), adapter)))
+        for answered in (False, True):
+            if answered:
+                self.lead.answer(number, self.lead.read(number)["revision"], "session", "replan")
+            for case, other, worker in replacements:
+                with self.subTest(case=case, answered=answered):
+                    before = other.snapshot()["messages"]
+                    self.assertIn("original", worker.pass_once())
+                    self.assertEqual(other.snapshot()["messages"], before)
+                    self.assertFalse(any("m2" in call["options"]["roots"].split(",")
+                                         for call in other.calls("fetch")))
+                    if case in ("other-home", "duplicate-marker", "duplicate-ref"):
+                        self.assertEqual(other.calls("fetch"), [])
+                    self.assertFalse(any(e["kind"] == "message.received" for e in state_tool.read_journal(self.state)))
+                    self.assertEqual(self.lead.read(number)["notice"]["status"], "held")
+        # Leave the original receipt intact. Repeated failures add no duplicate ledger entries.
+        self.assertEqual(self.ref_of(number), "m2")
+        self.channel.reply("m2", "u-ama", "wait")
+        self.loop().pass_once()
+        self.loop().pass_once()
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "sent")
+        self.assertEqual([l["held"] for l in self.ledger() if l["outcome"] == "verification"], [True, False])
+        self.assertEqual([p["options"]["reply-to"] for p in self.posts()[2:]], ["m2"])
+        self.assertEqual([a["options"]["message"] for a in self.amends()], ["m2"])
+        self.assertEqual(sum(e["kind"] == "message.received" for e in state_tool.read_journal(self.state)), 1)
+
+    def test_a_missing_question_marker_holds_its_thread_while_a_verified_sibling_keeps_working(self):
+        first, second = [self.lead.ask(questions.private_question()) for _ in range(2)]
+        worker = self.loop()
+        worker.pass_once()
+        for number in (first, second):
+            self.channel.reply(self.ref_of(number), "u-ama", "wait")
+        original = self.channel.snapshot()
+        changed = self.channel.snapshot()
+        changed["messages"][1]["marker"] = "other"
+        self.channel.state.write_text(json.dumps(changed), encoding="utf-8")
+        before = len(self.channel.calls("markers"))
+        worker.pass_once()
+        self.assertEqual(len(self.channel.calls("markers")) - before, 1, "one root marker lookup per pass")
+        self.assertEqual(self.lead.read(first)["notice"]["status"], "held")
+        self.assertEqual(self.lead.read(second)["notice"]["status"], "sent")
+        heard = [e for e in state_tool.read_journal(self.state) if e["kind"] == "message.received"]
+        self.assertEqual([e["data"]["question"] for e in heard], [second])
+        self.record(second, heard[0]["id"])
+        self.channel.state.write_text(json.dumps(original), encoding="utf-8")
+        worker.pass_once()
+        worker.pass_once()
+        heard = [e for e in state_tool.read_journal(self.state) if e["kind"] == "message.received"]
+        self.assertEqual([e["data"]["question"] for e in heard], [second, first])
+        self.record(first, heard[1]["id"])
+        self.assertEqual([self.lead.read(n)["status"] for n in (first, second)], ["recorded", "recorded"])
+
+    def test_an_unavailable_marker_check_pauses_an_existing_roster_reply_until_the_thread_is_verified(self):
+        number = self.lead.ask(questions.private_question())
+        received = self.reply(number, "wait")
+        for _ in range(2):
+            self.channel.fail("markers", "private diagnostic", None)
+            before = len(self.channel.calls())
+            result = self.loop().pass_once()
+            self.assertIn("original", result)
+            self.assertNotIn("private diagnostic", result)
+            self.assertEqual([call["operation"] for call in self.channel.calls()[before:]], ["markers"])
+            notice = self.lead.read(number)["notice"]
+            self.assertEqual(notice["status"], "held")
+            self.assertIn("original terminal", notice["guidance"])
+            with self.assertRaises(run_delivery.Stop):
+                self.record(number, received)
+        self.loop().pass_once()
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "sent")
+        self.assertEqual([l["held"] for l in self.ledger() if l["outcome"] == "verification"], [True, False])
+        self.record(number, received)
+        self.assertEqual(self.lead.read(number)["receipt"]["choice"], "wait")
+
     def test_an_older_marker_alone_cannot_identify_the_route_but_a_prior_complete_receipt_still_can(self):
         number = self.lead.ask(questions.private_question())
         self.loop().pass_once()

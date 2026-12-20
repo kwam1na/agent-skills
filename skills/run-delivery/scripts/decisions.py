@@ -142,6 +142,13 @@ def question_post(lines, delivery, start, question, route):
     return post
 
 
+def thread_held(lines, post):
+    """A historical receipt stays valid while the provider cannot verify its thread."""
+    return next((line.get("held") is not False for line in reversed(lines)
+                 if line["outcome"] == "verification" and line.get("marker") == post["marker"]
+                 and line.get("route") == post["route"]), False)
+
+
 def private_file(directory, question, message=None, *, journal=None):
     """A sibling of the live record. Neither archives, partitions nor view builders traverse it."""
     folder = directory.resolve().parent / ".operator-questions"
@@ -228,6 +235,7 @@ def roster_answer(directory, question, details, journal, route, number):
     post = question_post(lines, details["source"]["delivery"], messaging.tracker_publisher.init_id(journal),
                          question, route)
     require(post and post["outcome"] == "post" and post["messageRef"] == message["replyTo"])
+    require(not thread_held(lines, post), "The original thread cannot be verified. Use the original terminal.")
     choice = next((item["id"] for item in details["options"]
                    if item["id"].casefold() == message["text"].strip().casefold()), None)
     require(choice)
@@ -256,10 +264,14 @@ def notice(directory, journal, question, trusted):
     # A route receipt confirms a post, never the recipient's attention or the requested work.
     status = "absent"
     if trusted["route"]:
-        line = question_post(ledger(directory, journal), trusted["delivery"], messaging.tracker_publisher.init_id(journal),
+        lines = ledger(directory, journal)
+        line = question_post(lines, trusted["delivery"], messaging.tracker_publisher.init_id(journal),
                              question, trusted["route"])
         if line is None:
             return dict(status="unconfirmed", guidance="Monitor Needs you with the lead. Check the original notification route.")
+        if line.get("outcome") == "post" and thread_held(lines, line):
+            return dict(status="held", guidance="Posted earlier. The original thread cannot be verified now. "
+                        "Check the decision in the original terminal.")
         status = {"post": "sent", "failed": "failed"}.get(line.get("outcome"), "unconfirmed")
     return dict(status=status, guidance=MONITOR)
 
@@ -351,7 +363,10 @@ class Lead:
         elif pending:
             receipt = dict(pending, status="accepted")
             receipt.pop("effectAt", None)
-        restricted = private["restricted"] or session_only(private["details"], trusted)
+        # A policy change can narrow access. Later changes cannot release an answer or its history.
+        restricted = (private.get("restricted") is not False or session_only(private["details"], trusted)
+                      or any(restricted_intent(intent) for intent in [pending, *private.get("superseded", [])]
+                             if intent is not None))
         view = dict(source={"delivery": trusted["delivery"], "question": number,
                             "repository": trusted["repository"], "actor": account()},
                     reference=question_reference(trusted["delivery"], messaging.tracker_publisher.init_id(journal), question),
@@ -362,6 +377,8 @@ class Lead:
                     owner="Operator", restricted=restricted, receipt=receipt,
                     status=receipt["status"] if receipt else "open",
                     notice=notice(self.directory, journal, question, trusted), **private["details"])
+        if view["notice"]["status"] == "held":
+            return question, private, view
         if stale_acceptance(view):
             view["notice"]["guidance"] = REPLACE
         elif receipt:
@@ -428,6 +445,7 @@ class Lead:
                         accepted["supersedes"] = supersede
             # The only effect is an append to this locked journal. A clean, validated journal without
             # that entry proves absence. A retry still requires the exact request and fresh authority.
+            accepted["restricted"] = view["restricted"]
             accepted["effectAt"] = state.now()
             stored = dict(accepted, question=entry_ref(question))
             if "message" in stored:
@@ -485,6 +503,12 @@ def session_only(details, trusted):
     return details["reason"] in (trusted["route"] or {}).get("sessionOnly", [])
 
 
+def restricted_intent(intent):
+    # Earlier writers admitted roster and dashboard responses only for unrestricted questions.
+    # A session response without a saved policy could have been accepted under a stricter rule.
+    return intent.get("restricted", intent.get("via") not in ("dashboard", "message")) is not False
+
+
 def terminal_text(value):
     """Question and message text cannot change the terminal or imitate a second prompt."""
     return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in value)
@@ -513,7 +537,7 @@ def describe(view):
         status = view["notice"]["status"]
         if status != "sent":
             coverage = {"absent": "No notification route is configured.", "failed": "The notification failed.",
-                        "unconfirmed": "The notification is unconfirmed."}
+                        "unconfirmed": "The notification is unconfirmed.", "held": view["notice"]["guidance"]}
             print(coverage[status] + " Monitor Needs you with the lead.")
     for item in view["options"]:
         if not receipt or receipt["choice"] == item["id"]:

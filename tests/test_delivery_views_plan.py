@@ -1552,6 +1552,39 @@ class PairedDecisionTests(unittest.TestCase):
         receipt = self.lead.answer(self.number, old["revision"], "session", "wait")
         self.assertEqual(self.preview(actor, 3)["receipt"], receipt)
 
+    def test_a_session_restriction_at_acceptance_survives_restoring_the_policy_for_both_roles(self):
+        original = self.lead.read(self.number)
+        self.assertFalse(original["restricted"])
+        actor = self.pair(True)
+        old = self.confirm(actor)
+        restricted = {"sessionOnly": [self.details["reason"]]}
+        for status in ("accepted", "recorded"):
+            with mock.patch.dict(self.authority, route=restricted):
+                revision = self.lead.read(self.number, direct=True)["revision"]
+                if status == "accepted":
+                    with mock.patch.object(self.decisions.state, "_append_journal_locked", side_effect=OSError), \
+                            self.assertRaises(OSError):
+                        self.lead.answer(self.number, revision, "session", "wait")
+                else:
+                    self.lead.answer(self.number, revision, "session", "wait")
+                secret = self.lead.read(self.number, direct=True)["receipt"]
+            if status == "accepted":
+                self.request("/answer", old, 403)
+                self.request("/access", actor, 409)
+            self.server.revoke()
+            self.start_panel(self.number)
+            for proof in (self.pair(), self.pair(True)):
+                public = self.preview(proof)
+                self.assertEqual((public["status"], public["controls"]), (status, {}))
+                self.assertTrue(public["restricted"])
+                self.assertIn("original terminal", public["unavailable"])
+                for field in ("receipt", "options", "text", "recommendation"):
+                    self.assertNotIn(field, public)
+                for value in ("private-answer", "private-intent", "replan", secret["operation"], secret["choice"]):
+                    self.assertNotIn(value, json.dumps(public))
+            self.assertEqual(self.lead.read(self.number, direct=True)["receipt"], secret)
+        self.assertEqual(sum(e["kind"] == "question.answered" for e in self.decisions.state.read_journal(self.state)), 1)
+
     def test_a_head_change_after_acceptance_blocks_old_controls_and_only_the_original_retry_can_complete(self):
         actor = self.pair(True)
         old = self.confirm(actor)

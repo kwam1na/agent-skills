@@ -170,6 +170,33 @@ test("A restricted question shows only the terminal guidance and safe current st
   assert.equal(client.requests.length, 0);
 });
 
+test("A previously posted question with an unverified thread keeps only legitimate actions", async t => {
+  const client = await tab(t);
+  client.view.notice = {status: "held", guidance: "Check the original terminal."};
+  for (const [status, guidance] of [["open", /Answer here or talk it over/],
+    ["accepted", /Check the pending answer/], ["recorded", /discuss the next step/]]) {
+    if (status === "accepted") Object.assign(client.view, {status, receipt: {...receipt, status}, controls: {wait: token}});
+    if (status === "recorded") client.resolve();
+    await client.refresh();
+    await tick();
+    const words = client.get("app").textContent;
+    assert.match(words, /posted earlier.*original thread cannot be verified now.*Avoid replies there/);
+    assert.match(words, guidance);
+    assert.doesNotMatch(words, /Notification posted|delivery is unconfirmed|undefined/);
+    const recorded = status === "recorded";
+    assert.equal(client.get(recorded ? "receipt" : "decision").getAttribute("data-key"),
+      client.w.page.key("question", 2));
+    assert.equal(Boolean(client.get("option-wait")), !recorded);
+    if (recorded) assert.doesNotMatch(words, /Answer here|Complete the original answer/);
+  }
+  Object.assign(client.view, {status: "open", receipt: null, unavailable: "Read only.", controls: {}});
+  await client.refresh();
+  await tick();
+  assert.match(client.get("app").textContent, /Read only.*Avoid replies there.*original terminal/);
+  assert.equal(client.get("option-wait"), null);
+  assert.equal(client.requests.length, 0);
+});
+
 test("Ordinary read-only and pending questions explain the next step without submitting", async t => {
   const client = await tab(t);
   Object.assign(client.view, {unavailable: "Read only. Return to the lead.", controls: {}});

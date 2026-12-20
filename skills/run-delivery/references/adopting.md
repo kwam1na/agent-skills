@@ -607,7 +607,9 @@ all tab access or `quit` to close the page service. Never share a code, accept
 a relayed answer or enter a code on someone else's behalf. For a question covered
 by `sessionOnly`, the page shows only its status and where to resume. Review
 its choices, confirm the answer and check the receipt in the terminal that
-asked it. The terminal remains available when the page closes.
+asked it. An answer accepted under this restriction stays in that terminal
+even if the policy changes. This includes a pending answer and its replacement.
+The terminal remains available when the page closes.
 
 The existing notifier posts a prompt to return to the lead. Match its delivery
 and question reference to the private page or `--show` before replying. A roster reply
@@ -616,8 +618,10 @@ the words, sender or choice, or complete a withheld or truncated reply.
 Check **Needs you** manually if the route is missing, failed or unconfirmed.
 If the destination changes, notifications pause. A roster change at the same
 destination permits new questions and leaves earlier threads on hold. Restore
-the original notification settings to continue those threads. If the lead
-cannot verify the original post, use the terminal to answer.
+the original notification settings to continue those threads. If a previously
+confirmed thread cannot be verified, avoid replies there. The receipt stays
+available. Check the decision in the original terminal while the notifier
+tries to verify the original posts again.
 A posted notification alone cannot prove someone read it. If a reply is lost,
 check the receipt first. A pending answer can be completed only with the same
 response and fresh permission. If the revision changed and the writer can

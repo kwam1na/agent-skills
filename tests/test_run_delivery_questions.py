@@ -236,6 +236,20 @@ class RegisteredQuestions(unittest.TestCase):
         alternate = FakeChannel(fx.tmp / "unrelated.json")
         for ref in (1, 2, 3):
             alternate.post("someone", f"Unrelated thread {ref}")
+        # Even unchanged adapter arguments can now reach a different backing account. No caller may
+        # trust a reused ID without the original markers. The recorded answer stays visible as before.
+        backing = channel.state.read_bytes()
+        channel.state.write_bytes(alternate.state.read_bytes())
+        channel.reply(refs[1], "sender-private", "wait")
+        before = channel.snapshot()["messages"], state_tool.read_journal(state)
+        publish(held=True)
+        self.assertEqual((channel.snapshot()["messages"], state_tool.read_journal(state)), before)
+        self.assertEqual([entry["operation"] for entry in channel.calls()], ["markers"])
+        held = json.JSONDecoder().raw_decode(self.terminal("lead-answer", first, "--show"))[0]
+        self.assertEqual(held["receipt"], direct["receipt"])
+        self.assertEqual(held["notice"]["status"], "held")
+        self.assertIn("posted earlier", held["notice"]["guidance"].lower())
+        channel.state.write_bytes(backing)
         original, snapshot = own.read_bytes(), alternate.snapshot()
         conf["messaging"]["adapter"] = alternate.argv()
         own.write_text(json.dumps(conf, indent=2) + "\n")
@@ -471,6 +485,54 @@ class PrivateQuestions(QuestionRecord):
         with mock.patch.dict(self.authority, head="c" * 40), self.assertRaises(self.decisions.Refused):
             restarted.answer(self.number, self.revision, "dashboard", "wait", authorize=contextlib.nullcontext)
         self.assertEqual(restarted.read(self.number)["receipt"], receipt)
+
+    def test_private_session_acceptance_cannot_be_relaxed_on_replacement_or_reopen(self):
+        show = SimpleNamespace(id=self.number, show=True)
+        session = SimpleNamespace(id=self.number, session=True, message=None)
+        restricted = {"sessionOnly": ["ambiguous-intent"]}
+        with mock.patch.dict(self.authority, route=restricted), \
+                mock.patch.object(self.decisions.state, "_append_journal_locked", side_effect=OSError), \
+                mock.patch("builtins.input", side_effect=["wait", "yes"]), self.assertRaises(run_delivery.Stop):
+            self.run_command(run_delivery.lead_answer, session)
+        for step, status in (("restore", "accepted"), ("replace", "recorded"), ("reopen", "recorded")):
+            if step == "replace":
+                with mock.patch("builtins.input", side_effect=["replan", "yes"]):
+                    self.assertIn("Replace", self.run_command(run_delivery.lead_answer, session))
+            if step == "reopen":
+                closed = state_tool.append_journal(self.state, kind="delivery.closed", data={})
+                state_tool.close_finished(self.state, entry=closed["id"])
+                state_tool.append_journal(self.state, kind="lane.assigned", lane="lane-1", subject="APP-1",
+                                          data={"title": "Resume"})
+            shown = json.loads(self.run_command(run_delivery.lead_answer, show))
+            self.assertEqual(shown["status"], status)
+            with mock.patch.object(self.decisions, "terminal_identity", return_value="different-terminal"), \
+                    mock.patch("builtins.input") as prompt:
+                self.refused(run_delivery.lead_answer, show, "original terminal")
+                self.refused(run_delivery.lead_answer, session, "original terminal")
+                prompt.assert_not_called()
+            self.assertTrue(shown["restricted"])
+            self.assertTrue(shown["receipt"]["restricted"])
+            self.assertNotIn("receipt", self.lead.read(self.number))
+        stored = self.decisions.saved(self.decisions.private_file(self.state, self.journal()[self.number - 1]))
+        self.assertTrue(stored["superseded"][0]["restricted"])
+        self.assertEqual(sum(e["kind"] == "question.answered" for e in self.journal()), 1)
+
+    def test_an_older_session_intent_without_restriction_evidence_stays_in_the_original_terminal(self):
+        path = self.decisions.private_file(self.state, self.journal()[self.number - 1])
+        with mock.patch.dict(self.authority, route={"sessionOnly": ["ambiguous-intent"]}):
+            revision = self.lead.read(self.number, direct=True)["revision"]
+            self.lead.answer(self.number, revision, "session", "wait")
+        legacy = self.decisions.saved(path)
+        legacy["restricted"] = False
+        legacy["accepted"].pop("restricted", None)
+        self.decisions.persist(path, legacy)
+        before = path.read_bytes()
+        self.assertNotIn("receipt", self.lead.read(self.number))
+        with mock.patch.object(self.decisions, "terminal_identity", return_value="different-terminal"), \
+                self.assertRaises(self.decisions.Refused):
+            self.lead.read(self.number, direct=True)
+        self.assertEqual(self.lead.read(self.number, direct=True)["receipt"]["choice"], "wait")
+        self.assertEqual(path.read_bytes(), before, "inspecting an older intent must not rewrite it")
 
     def test_finished_close_can_reopen_but_old_controls_and_an_incomplete_close_stay_blocked(self):
         def reopen():

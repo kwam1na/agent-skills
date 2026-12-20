@@ -106,10 +106,12 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     }
     const route = {sent: "Notification posted. Recipient confirmation is unknown.",
       absent: "No notification route is configured.", failed: "The notification failed.",
+      held: "The question was posted earlier. The original thread cannot be verified now. Avoid replies there.",
       unconfirmed: "Notification delivery is unconfirmed."};
     const guidance = recorded ? "Return to the lead to discuss the next step." :
       stale(view) ? "Review the current decision in the original terminal." :
       view.status === "accepted" ? "Check the pending answer with the lead before continuing." :
+      view.unavailable && view.notice.status === "held" ? "Check the decision in the original terminal." :
       view.unavailable ? view.notice.guidance : "Answer here or talk it over with the lead.";
     section.append(heading, track, paragraph(route[view.notice.status]), paragraph(guidance),
       details("scope", "Decision details", ["Delivery · " + view.source.delivery,

@@ -13,7 +13,8 @@ itself; this loop is the only path.
 It keeps `messaging.jsonl` beside the record, under its own lock: one line per outbound fact or item edge with its
 `messageRef` and outcome (`post`, `amend`, `skip`, `failed`), and the home post's; one per inbound `messageRef` with
 the journal id it became (`received`) or `dropped`; and the fetch cursor (`cursor`). Before attempting a private
-question it binds its marker to the destination and policy (`routing`). A transient failure stops the pass,
+question it binds its marker to the destination and policy (`routing`). A confirmed thread going on hold or
+becoming usable again adds one `verification` line without changing the receipt. A transient failure stops the pass,
 to be retried from there by the next; a permanent one writes `failed` and the pass goes on. A post whose answer was
 lost is settled by the adapter's `markers`: one listed is recorded and not posted again, and one not listed is posted
 on the next pass with the same marker.
@@ -43,7 +44,7 @@ LEDGER = "messaging.jsonl"
 LOCK = "messaging.lock"
 # An outbound fact or item edge: post, amend, skip or failed. An inbound reply: received (with the journal id it
 # became) or dropped (a sender outside the roster, counted). The fetch cursor: cursor.
-OUTCOMES = ("post", "amend", "skip", "failed", "received", "dropped", "cursor", "routing")
+OUTCOMES = ("post", "amend", "skip", "failed", "received", "dropped", "cursor", "routing", "verification")
 # The loop's three automatic replies, each journalled as a message.sent with its `auto` before it is posted.
 # What a pass says on a seat that doesn't run the channel now: `serve` ends on it, so the supervisor drops the child.
 NOT_HERE = "this seat does not hold delivery"
@@ -260,8 +261,19 @@ class Adapter:
 
     def markers(self, conversation: str, reply_to: str | None) -> dict[str, str]:
         answer = self.call("markers", "--conversation", conversation, *(["--reply-to", reply_to] if reply_to else []))
-        return {row["marker"]: row["messageRef"] for row in answer.get("markers") or []
-                if isinstance(row, dict) and isinstance(row.get("marker"), str) and isinstance(row.get("messageRef"), str)}
+        if not isinstance(answer.get("markers"), list):
+            raise AdapterFailure("missing notification markers", None)
+        found, refs = {}, set()
+        for row in answer["markers"]:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k]
+                                                    for k in ("marker", "messageRef")):
+                raise AdapterFailure("incomplete notification marker", None)
+            stamp, ref = row["marker"], row["messageRef"]
+            if stamp in found or ref in refs:
+                raise AdapterFailure("ambiguous notification markers", None)
+            found[stamp] = ref
+            refs.add(ref)
+        return found
 
 
 def transient(status: int | None) -> bool:
@@ -517,20 +529,42 @@ class Loop:
                     or not isinstance(line.get("route"), str) or stamp in self.routed):
                 raise Transient("unconfirmed notification destination")
             self.routed[stamp] = line["route"]
-        if not self.routed:
-            # A home can predate private questions. Verify it by marker before using any provider reference.
-            if self.home():
-                if self.settled("home", None) != self.home():
-                    raise Transient("unconfirmed notification destination")
-            elif any(line["outcome"] in ("post", "cursor", "received") for line in self.lines):
-                raise Transient("unconfirmed notification destination")
+        confirmed = {}
         for number, entry in self.questions.items():
-            if decisions.question_post(self.lines, self.delivery, self.init, entry, self.conf) is None:
+            post = decisions.question_post(self.lines, self.delivery, self.init, entry, self.conf)
+            if post is None:
                 self.held.add(number)
                 # Incomplete proof can be restored. Keep this policy's place until its thread is readable again.
                 stamp = decisions.question_marker(self.delivery, self.init, entry)
                 if self.routed.get(stamp, self.route) == self.route:
                     self.keep_cursor = True
+            elif post.get("outcome") == "post":
+                confirmed[number] = post
+
+        # The backing account can change behind identical settings. Read its root markers once this
+        # pass before using the home, a cursor, or any previously confirmed private question.
+        home = self.home()
+        try:
+            if home:
+                if self.settled("home", None) != home:
+                    raise Transient("unconfirmed notification destination")
+            elif any(line["outcome"] in ("post", "cursor", "received") for line in self.lines):
+                raise Transient("missing notification home")
+        except Transient:
+            for post in confirmed.values():
+                self.verify_thread(post, held=True)
+            raise
+        for number, post in confirmed.items():
+            held = self.settled(self.stamp_of(number), None) != post["messageRef"]
+            self.verify_thread(post, held=held)
+            if held:
+                self.held.add(number)
+                self.keep_cursor = True
+
+    def verify_thread(self, post, *, held):
+        import decisions
+        if decisions.thread_held(self.lines, post) != held:
+            self.write(outcome="verification", marker=post["marker"], route=self.route, held=held)
 
     def describe(self) -> dict:
         try:
@@ -606,6 +640,8 @@ class Loop:
             if transient(failure.status):
                 raise Transient(f"post: {failure}") from None
             return "failed", None, self.failure_reason(failure)
+        if self.private and parent is None and ref in self.known[parent].values():
+            raise Transient("ambiguous notification reference")
         self.known.setdefault(parent, {})[stamp] = ref
         self.posted += 1
         return "post", ref, ""
@@ -702,17 +738,23 @@ class Loop:
             else:
                 stamp = marker(self.delivery, self.init, self.stamp_of(journal_id))
                 proof = {}
+                made = None
                 if journal_id in self.questions:
                     proof["route"] = self.route
+                    made = self.settled(self.stamp_of(journal_id), parent)
                     if stamp not in self.routed:
-                        if self.settled(self.stamp_of(journal_id), parent):
+                        if made:
                             # A marker without an attempt or receipt cannot prove which roster sent the question.
                             self.held.add(journal_id)
                             self.keep_cursor = True
                             return
                         self.write(outcome="routing", marker=stamp, route=self.route, destination=self.destination)
                         self.routed[stamp] = self.route
-                outcome, ref, reason = self.send(self.stamp_of(journal_id), self.fact_body(entry), parent, journal_id)
+                if made:
+                    # A verified attempt already landed. New limits and secret checks apply to new sends.
+                    outcome, ref, reason = "post", made, "settled by its marker"
+                else:
+                    outcome, ref, reason = self.send(self.stamp_of(journal_id), self.fact_body(entry), parent, journal_id)
                 self.write(journal=journal_id, action="post", outcome=outcome, messageRef=ref,
                            marker=stamp,
                            **proof, **({"replyTo": parent} if parent else {}), **({"reason": reason} if reason else {}))
