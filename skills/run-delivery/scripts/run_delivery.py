@@ -9627,7 +9627,16 @@ def lead_plan(args) -> None:
             raise Stop(f"--after {cycle[1]} would make a cycle: {' after '.join(cycle)}")
         before = list(stories[key].get("after") or [])
         if after == before:
-            raise Stop(f"{key} is already {after_words(before)}: nothing to change")
+            # The delivery file already reads so. A planned entry that doesn't is an earlier run's failed patch: this
+            # run patches it alone, committing and recording nothing.
+            if not (c.state / "state.json").exists() or all(
+                    (item.get("after") or []) == after for item in load_state()["state"].get("planned", [])
+                    if item["subject"] == key):
+                raise Stop(f"{key} is already {after_words(before)}: nothing to change")
+            patch_planned_after(key, after)
+            print(f"{key}'s planned entry now reads {after_words(after)}, as the delivery file does; nothing was "
+                  "committed or recorded")
+            return
         if after:
             stories[key]["after"] = after
         else:
@@ -9790,12 +9799,7 @@ def lead_plan(args) -> None:
             patch_from(lambda doc: {"planned": [p for p in doc["state"].get("planned", [])
                                                 if p["subject"] not in change["subjects"]]}, "the plan change's planned work")
         if new_after is not None and (c.state / "state.json").exists():
-            key, after = new_after
-            patch_from(lambda doc: None if all(item["subject"] != key or (item.get("after") or []) == after
-                                               for item in doc["state"].get("planned", []))
-                       else {"planned": [{**{k: v for k, v in item.items() if k != "after"},
-                                          **({"after": after} if after else {})} if item["subject"] == key else item
-                                         for item in doc["state"]["planned"]]}, "the story's new dependencies")
+            patch_planned_after(*new_after)
         if record_finish is not None:
             patch_from(lambda doc: {"finish": [*doc["state"]["finish"], record_finish]}, "the new finish line")
         if reword_finish is not None and (c.state / "state.json").exists():  # the record's line reads as the plan's
@@ -9821,6 +9825,15 @@ def lead_plan(args) -> None:
           f"recorded {ids}: {args.kind} {', '.join(change['subjects']) or change.get('finish', '')}".rstrip())
     print(f"committed the delivery file{' and the plan' if plan_text is not None else ''}; push it so lanes see it: "
           f"{plan_publish_command(c)}")
+
+
+def patch_planned_after(key: str, after: list[str]) -> None:
+    """The record's planned entry for ``key`` ordered after ``after``, none for not blocked."""
+    patch_from(lambda doc: None if all(item["subject"] != key or (item.get("after") or []) == after
+                                       for item in doc["state"].get("planned", []))
+               else {"planned": [{**{k: v for k, v in item.items() if k != "after"},
+                                  **({"after": after} if after else {})} if item["subject"] == key else item
+                                 for item in doc["state"]["planned"]]}, "the story's new dependencies")
 
 
 def after_words(after: list[str]) -> str:

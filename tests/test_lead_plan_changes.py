@@ -222,6 +222,18 @@ class LeadPlanChangeTests(unittest.TestCase):
                 (["--kind", "changed", "--subjects", "FX-3", "--after", "FX-2"], "FX-3 is already after FX-2: nothing to change")):
             with self.subTest(argv=argv):
                 self.refused(fx, held, argv, words)
+        # A rerun after the record's patch failed patches the planned entry alone, committing and recording nothing.
+        record = json.loads((fx.tmp / "record/state.json").read_text())
+        record["planned"] = [{k: v for k, v in i.items() if k != "after"} for i in record["planned"]]
+        (fx.tmp / "record/state.json").write_text(json.dumps(record))  # a fixture shortcut for a failed patch
+        head, logged = sh("git", "rev-parse", "HEAD", cwd=m).stdout, (fx.tmp / "flow-log/plan-changes.jsonl").read_bytes()
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after", "FX-2",
+                            "--why", "Back after thing one.", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("FX-3's planned entry now reads after FX-2, as the delivery file does", out)
+        self.assertEqual(self.planned_after(fx), {"FX-2": [], "FX-3": ["FX-2"]})
+        self.assertEqual((sh("git", "rev-parse", "HEAD", cwd=m).stdout, (fx.tmp / "flow-log/plan-changes.jsonl").read_bytes()),
+                         (head, logged))
         # A story that has merged keeps the dependencies it merged under.
         record = json.loads((fx.tmp / "record/state.json").read_text())
         record["queue"].append({"subject": "FX-3", "title": "two", "lane": "lane-2", "stage": "merged", "head": "a" * 40,
