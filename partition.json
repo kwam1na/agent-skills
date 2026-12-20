@@ -1767,13 +1767,17 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 255
+        "seq": 256
       },
       "path": "knownFailures",
       "value": [
         {
           "baseHead": "e23836613eb04d3aeddf9fcbaf0ca8e8b997aaa2",
           "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-60313bdcf9cd",
+            "seq": 256
+          },
           "reason": "Decision 192: the waits for blocker.recorded, serving.held and target.settled expired (exit 3) on a loaded machine, V26-4264's pattern; none is V26-4227's new assignment wake.",
           "repair": "V26-4264",
           "tests": [
@@ -11240,5 +11244,5 @@
       "removed": true
     }
   ],
-  "through": 255
+  "through": 256
 }
