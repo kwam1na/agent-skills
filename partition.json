@@ -2491,7 +2491,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 576
+        "seq": 615
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2499,11 +2499,35 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              18,
               11,
               13,
               10,
-              10
+              10,
+              8
+            ]
+          },
+          "tests.test_collab_colead_runtime": {
+            "flakes": 0,
+            "seconds": [
+              52
+            ]
+          },
+          "tests.test_collab_join": {
+            "flakes": 0,
+            "seconds": [
+              28
+            ]
+          },
+          "tests.test_collab_messaging": {
+            "flakes": 0,
+            "seconds": [
+              9
+            ]
+          },
+          "tests.test_collab_two_machines": {
+            "flakes": 0,
+            "seconds": [
+              133
             ]
           },
           "tests.test_declared_mechanics_corpus": {
@@ -2512,7 +2536,14 @@
               9,
               3,
               5,
+              2,
               2
+            ]
+          },
+          "tests.test_delivery_views_render": {
+            "flakes": 0,
+            "seconds": [
+              29
             ]
           },
           "tests.test_forge_adapters": {
@@ -2528,13 +2559,26 @@
               7
             ]
           },
+          "tests.test_journal_kinds": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          },
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
               25,
               11,
               13,
-              8
+              8,
+              5
+            ]
+          },
+          "tests.test_lane_changes": {
+            "flakes": 0,
+            "seconds": [
+              6
             ]
           },
           "tests.test_lane_ruling_corpus": {
@@ -2543,6 +2587,7 @@
               2,
               1,
               1,
+              0,
               0
             ]
           },
@@ -2552,14 +2597,20 @@
               47
             ]
           },
+          "tests.test_lead_assign_owns": {
+            "flakes": 0,
+            "seconds": [
+              75
+            ]
+          },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              93,
               77,
               108,
               61,
-              91
+              91,
+              41
             ]
           },
           "tests.test_live_address_corpus": {
@@ -2568,7 +2619,14 @@
               1,
               1,
               1,
+              0,
               0
+            ]
+          },
+          "tests.test_merge_occurrence": {
+            "flakes": 0,
+            "seconds": [
+              1
             ]
           },
           "tests.test_merge_queue": {
@@ -2577,44 +2635,71 @@
               893
             ]
           },
+          "tests.test_narrator": {
+            "flakes": 0,
+            "seconds": [
+              14
+            ]
+          },
           "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
               1,
               0,
               0,
+              0,
               0
+            ]
+          },
+          "tests.test_orchestration_adopter": {
+            "flakes": 0,
+            "seconds": [
+              49
+            ]
+          },
+          "tests.test_orchestration_render": {
+            "flakes": 0,
+            "seconds": [
+              42
             ]
           },
           "tests.test_orchestration_state": {
             "flakes": 0,
             "seconds": [
-              82
+              82,
+              46
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              69,
               45,
               80,
               59,
-              47
+              47,
+              40
+            ]
+          },
+          "tests.test_program_state": {
+            "flakes": 0,
+            "seconds": [
+              1
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              59,
               43,
               61,
               41,
-              62
+              62,
+              32
             ]
           },
           "tests.test_release_integration": {
             "flakes": 0,
             "seconds": [
+              12,
               12
             ]
           },
@@ -2622,6 +2707,7 @@
             "flakes": 0,
             "seconds": [
               1,
+              0,
               0,
               0,
               0
@@ -2633,17 +2719,54 @@
               7,
               2,
               5,
-              1
+              1,
+              2
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1256,
               1198,
               869,
               1029,
-              944
+              944,
+              569
+            ]
+          },
+          "tests.test_run_delivery_compounding": {
+            "flakes": 0,
+            "seconds": [
+              56
+            ]
+          },
+          "tests.test_run_delivery_gaps": {
+            "flakes": 0,
+            "seconds": [
+              26
+            ]
+          },
+          "tests.test_run_delivery_hosted": {
+            "flakes": 0,
+            "seconds": [
+              32
+            ]
+          },
+          "tests.test_run_delivery_messaging": {
+            "flakes": 0,
+            "seconds": [
+              13
+            ]
+          },
+          "tests.test_run_delivery_peers": {
+            "flakes": 0,
+            "seconds": [
+              96
+            ]
+          },
+          "tests.test_run_delivery_plan_preview": {
+            "flakes": 0,
+            "seconds": [
+              70
             ]
           },
           "tests.test_run_delivery_pr_review": {
@@ -2664,7 +2787,8 @@
             "flakes": 0,
             "seconds": [
               1337,
-              1061
+              1061,
+              688
             ]
           },
           "tests.test_run_delivery_tracker": {
@@ -2672,7 +2796,8 @@
             "seconds": [
               483,
               299,
-              315
+              315,
+              189
             ]
           },
           "tests.test_run_event_emission_corpus": {
@@ -2681,32 +2806,46 @@
               18,
               6,
               11,
-              5
+              5,
+              4
+            ]
+          },
+          "tests.test_siblings": {
+            "flakes": 0,
+            "seconds": [
+              28
             ]
           },
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
-              14
+              14,
+              6
+            ]
+          },
+          "tests.test_waits_review": {
+            "flakes": 0,
+            "seconds": [
+              19
             ]
           },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              1,
               0,
               1,
               0,
-              1
+              1,
+              0
             ]
           }
         },
         "runs": [
-          1190,
           3784,
           1736,
           1166,
-          1331
+          1331,
+          2696
         ]
       }
     },
@@ -21316,10 +21455,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 612
+        "seq": 615
       },
       "path": "queue[subject=V26-4235]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
@@ -21742,5 +21881,5 @@
       "removed": true
     }
   ],
-  "through": 615
+  "through": 616
 }
