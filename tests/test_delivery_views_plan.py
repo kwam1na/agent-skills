@@ -1460,6 +1460,7 @@ class PairedPreviewTests(unittest.TestCase):
 class PairedDecisionTests(unittest.TestCase):
     """Use the same real loopback transport probes as the read-only pairing."""
 
+    run_quietly = True
     request, begin = PairedPreviewTests.request, PairedPreviewTests.begin
 
     def setUp(self):
@@ -1473,9 +1474,13 @@ class PairedDecisionTests(unittest.TestCase):
         decisions.state.patch(self.state, version=1, writer="lead", changes={
             "laneOwnership": {"lane-1": [], "lane-2": []}, "laneRegions": [self.region]})
         self.lead = questions.private_lead(self, self.state)
-        self.number = self.lead.ask(questions.private_question())
+        self.details = questions.private_question()
         self.clock = 100
-        self.server = decisions.QuestionDashboard(self.lead, self.number, clock=lambda: self.clock)
+        self.start_panel(self.lead.ask(self.details))
+
+    def start_panel(self, number):
+        self.number = number
+        self.server = self.decisions.QuestionDashboard(self.lead, number, clock=lambda: self.clock)
         self.addCleanup(self.server.server_close)
         thread = threading.Thread(target=self.server.serve_forever, args=(.02,), daemon=True)
         thread.start()
@@ -1502,6 +1507,176 @@ class PairedDecisionTests(unittest.TestCase):
         view = self.preview(proof, serial)
         return proof | dict(question=self.number, revision=view["revision"], serial=serial,
                             choice="wait", confirmation=view["controls"]["wait"])
+
+    def test_restricted_questions_only_send_safe_status_to_both_pairing_roles(self):
+        self.authority["route"] = {"sessionOnly": [self.details["reason"]]}
+        self.start_panel(self.lead.ask(self.details))
+        viewer, actor = self.pair(), self.pair(True)
+        direct = self.lead.read(self.number, direct=True)
+        revision = direct["revision"]
+        for serial, status in enumerate(("open", "accepted", "recorded"), 1):
+            if status == "accepted":
+                with mock.patch.object(self.decisions.state, "_append_journal_locked", side_effect=OSError), \
+                        self.assertRaises(OSError):
+                    self.lead.answer(self.number, revision, "session", "wait")
+            elif status == "recorded":
+                self.lead.answer(self.number, revision, "session", "wait")
+            original = self.lead.read(self.number, direct=True)
+            self.assertEqual(original["status"], status)
+            self.assertIn("private-answer", json.dumps(original))
+            for proof in (viewer, actor):
+                view = self.preview(proof, serial)
+                self.assertEqual(view["status"], status)
+                self.assertEqual(view["controls"], {})
+                self.assertIn("original terminal", view["unavailable"])
+                self.assertEqual(view["reference"], direct["reference"])
+                for key in ("options", "recommendation", "text", "receipt", "continues", "headline", "title"):
+                    self.assertNotIn(key, view)
+                for marker in ("private-answer", "private-intent", "private-reason", "private-lead",
+                               "replan", self.decisions.account()):
+                    self.assertNotIn(marker, json.dumps(view))
+                self.request("/answer", proof | dict(question=self.number, revision=revision, choice="wait",
+                                                      confirmation="forged", serial=serial), 403)
+            self.assertEqual(self.lead.read(self.number, direct=True), original)
+
+    def test_the_terminal_owns_its_pending_answer_even_when_a_tab_can_answer(self):
+        actor = self.pair(True)
+        old = self.confirm(actor)
+        with mock.patch.object(self.decisions.state, "_append_journal_locked", side_effect=OSError), \
+                self.assertRaises(OSError):
+            self.lead.answer(self.number, old["revision"], "session", "wait")
+        self.request("/answer", old, 403)
+        pending = self.preview(actor, 2)
+        self.assertEqual((pending["status"], pending["controls"]), ("accepted", {}))
+        self.assertIn("original", pending["unavailable"])
+        receipt = self.lead.answer(self.number, old["revision"], "session", "wait")
+        self.assertEqual(self.preview(actor, 3)["receipt"], receipt)
+
+    def test_a_head_change_after_acceptance_blocks_old_controls_and_only_the_original_retry_can_complete(self):
+        actor = self.pair(True)
+        old = self.confirm(actor)
+        before = self.decisions.state.show(self.state)
+        save, head = self.decisions.persist, self.authority["head"]
+
+        def changed(*args):
+            save(*args)
+            self.authority["head"] = "d" * 40
+
+        with mock.patch.object(self.decisions, "persist", side_effect=changed):
+            self.request("/answer", old, 409)
+        self.request("/access", actor, 403)
+        self.start_panel(self.number)
+        stale = self.preview(self.pair(True))
+        self.assertEqual((stale["status"], stale["controls"]), ("accepted", {}))
+        self.assertIn("original terminal", stale["unavailable"])
+        self.assertNotEqual(stale["receipt"]["revision"], stale["revision"])
+        self.assertEqual(self.decisions.state.show(self.state), before)
+        self.authority["head"] = head
+        self.start_panel(self.number)
+        actor = self.pair(True)
+        pending = self.preview(actor)
+        self.assertEqual(list(pending["controls"]), ["wait"])
+        self.assertEqual(stale["receipt"], pending["receipt"])
+        request = actor | dict(question=self.number, serial=1, revision=pending["revision"],
+                               choice="wait", confirmation=pending["controls"]["wait"])
+        self.request("/answer", request | dict(choice="replan"), 403)
+        self.assertEqual(self.request("/answer", request), {"status": "recorded"})
+        self.request("/answer", request, 403)
+        recorded = self.preview(actor, 2)["receipt"]
+        self.assertEqual(recorded["operation"], pending["receipt"]["operation"])
+        self.assertEqual(self.lead.read(self.number)["receipt"], recorded)
+        self.assertEqual(len(self.decisions.state.read_journal(self.state)), len(before["journal"]) + 1)
+
+    def test_a_reopen_invalidates_the_pre_close_pairing(self):
+        actor = self.pair(True)
+        old = self.confirm(actor)
+        state = self.decisions.state
+        close = state.append_journal(self.state, kind="delivery.closed", data={})
+        state.close_finished(self.state, entry=close["id"])
+        state.append_journal(self.state, kind="lane.assigned", lane="lane-1", subject="APP-1", data={"title": "Next"})
+        before = state.show(self.state)
+        self.request("/answer", old, 409)
+        self.request("/access", actor, 403)
+        self.assertEqual(state.show(self.state), before)
+        self.start_panel(self.number)
+        fresh = self.confirm(self.pair(True))
+        self.assertNotEqual(fresh["revision"], old["revision"])
+        self.request("/answer", fresh)
+        self.assertEqual(self.lead.read(self.number)["receipt"]["revision"], fresh["revision"])
+
+    def test_the_served_page_pairs_refreshes_and_sends_its_own_confirmation_to_the_real_writer(self):
+        # Supply only the browser transport jsdom lacks. Let the served scripts own every request body.
+        import select
+        script = """
+            import { JSDOM } from "jsdom";
+            import { request } from "node:http";
+            import { Readable } from "node:stream";
+            const origin = process.argv[1];
+            let receipt;
+            const dom = await JSDOM.fromURL(origin + "/", {
+              resources: "usable", runScripts: "dangerously", pretendToBeVisual: true,
+              beforeParse(w) {
+                w.matchMedia = () => ({matches: true});
+                w.scrollTo = () => {};
+                w.TextDecoder = TextDecoder;
+                w.fetch = async (path, options) => {
+                  const headers = {...options.headers, Origin: origin, "Sec-Fetch-Site": "same-origin",
+                    "Sec-Fetch-Mode": options.mode, "Sec-Fetch-Dest": "empty",
+                    "Content-Length": Buffer.byteLength(options.body)};
+                  const response = await new Promise((resolve, reject) => {
+                    const req = request(origin + path, {method: options.method, headers}, res =>
+                      resolve(new Response(Readable.toWeb(res), {status: res.statusCode})));
+                    req.on("error", reject);
+                    req.end(options.body);
+                  });
+                  if (path === "/read") receipt = (await response.clone().json()).view.receipt;
+                  return response;
+                };
+              }
+            });
+            const w = dom.window, d = w.document, get = id => d.getElementById(id);
+            const until = async ready => {
+              const end = Date.now() + 6000;
+              while (!ready()) {
+                if (Date.now() > end) throw new Error("The decision page did not reach the next step.");
+                await new Promise(resolve => setTimeout(resolve, 10));
+              }
+            };
+            try {
+              await until(() => d.readyState === "complete");
+              get("pair").click();
+              await until(() => !get("code").hidden && get("code").textContent);
+              console.log(get("code").textContent);
+              await until(() => get("option-wait"));
+              get("option-wait").click();
+              const previous = get("confirm");
+              get("refresh").click();
+              await until(() => get("confirm") && get("confirm") !== previous);
+              get("confirm").click();
+              await until(() => get("receipt"));
+              console.log(JSON.stringify({receipt, text: get("receipt").textContent}));
+            } finally { w.close(); }
+        """
+        with subprocess.Popen(["node", "--input-type=module", "-e", script, self.server.origin],
+                              cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as page:
+            try:
+                self.assertTrue(select.select([page.stdout], [], [], 15)[0], "The tab did not pair.")
+                code = page.stdout.readline().strip()
+                if code:
+                    self.assertTrue(self.server.authorize_answer(code))
+                out, errors = page.communicate(timeout=20)
+            finally:
+                if page.poll() is None:
+                    page.kill()
+        self.assertEqual(page.returncode, 0, errors)
+        rendered = json.loads(out)
+        receipt = self.lead.read(self.number)["receipt"]
+        self.assertEqual(rendered["receipt"], receipt)
+        self.assertEqual((receipt["via"], receipt["choice"]), ("dashboard", "wait"))
+        for value in (receipt["by"], receipt["appliedBy"], receipt["revision"], receipt["operation"], "paired dashboard"):
+            self.assertIn(value, rendered["text"])
+        self.assertEqual(sum(e["kind"] == "question.answered" for e in self.decisions.state.read_journal(self.state)), 1)
 
     def test_an_answer_is_bound_to_the_origin_question_choice_and_one_display_of_one_tab(self):
         viewer, actor, other = self.pair(), self.pair(True), self.pair(True)

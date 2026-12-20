@@ -30,7 +30,7 @@ async function tab(t) {
   w.scrollTo = () => {};
   w.TextDecoder = TextDecoder;
   w.setInterval = (fn, delay) => { jobs[delay] = fn; };
-  const view = {number: 2, sourceRevision: "revision1", revision: "revision1", headline: "Credit",
+  const view = {number: 2, reference: "Q-ABC2345", sourceRevision: "revision1", revision: "revision1", headline: "Credit",
     source: {delivery: "STORE-10"}, subject: "STORE-11", title: "Check the balance", text: marker,
     options: [{id: "wait", label: "Wait for review"}, {id: "next", label: "Ask for a new review"}],
     controls: {wait: token, next: "other-confirmation"}, recommendation: "Wait while the other task continues.",
@@ -49,15 +49,12 @@ async function tab(t) {
     if (!state.allowed) return new Response("", {status: 403});
     if (path === "/answer") {
       state.requests.push(body);
-      assert.equal(body.confirmation, token);
-      assert.equal(body.choice, "wait");
-      assert.equal(body.question, 2);
-      assert.equal(body.revision, "revision1");
       if (state.stale) return new Response("", {status: 409});
       state.resolve();
       throw new Error("response lost");
     }
     if (path === "/read") {
+      if (view.controls.wait) view.controls.wait = token + "-" + body.serial;
       const reply = Response.json({view});
       if (state.delay) await state.delay;
       return reply;
@@ -77,6 +74,7 @@ test("Confirmation is local, survives refresh, and a lost response reads the rec
   const client = await tab(t);
   const {d, w, get, requests} = client;
   assert.match(get("app").textContent, /Answer here or talk it over with the lead/);
+  assert.match(get("app").textContent, /STORE-10.*Q-ABC2345/);
   await client.click("option-wait");
   assert.equal(d.querySelector("#decision h2").textContent, "Wait for review");
   assert.equal(requests.length, 0);
@@ -93,10 +91,12 @@ test("Confirmation is local, survives refresh, and a lost response reads the rec
   await client.click("option-wait");
   await client.click("confirm");
   await tick();
-  assert.equal(requests.length, 1);
+  assert.deepEqual(requests, [{grant: approval.grant, scope: approval.scope, proof: approval.proof,
+    serial: 2, question: 2, revision: "revision1", choice: "wait", confirmation: token + "-2"}]);
   assert.equal(d.activeElement, get("receipt"));
   assert.doesNotMatch(get("app").textContent, /Answer here|Monitor Needs you/);
-  for (const word of ["Answer recorded", receipt.by, receipt.appliedBy, receipt.answer, "dashboard", "No work"]) {
+  for (const word of ["Answer recorded", receipt.by, receipt.appliedBy, receipt.answer, "paired dashboard", "No work",
+    "Revision · " + receipt.revision]) {
     assert.ok(get("receipt").textContent.includes(word), word);
   }
   assert.equal(get("confirm"), null);
@@ -137,23 +137,61 @@ test("A competing reply replaces the confirmation, while revoked and restored pa
   assert.match(get("instruction").textContent, /Pair|terminal/);
 });
 
-test("Read-only, restricted and pending questions have a next step and never submit on refresh", async t => {
+test("A roster receipt shows who answered, the original reply, who applied it and which revision", async t => {
   const client = await tab(t);
-  for (const reason of ["Read only. Return to the lead.", "Use the original session."]) {
-    Object.assign(client.view, {unavailable: reason, controls: {}});
+  client.resolve();
+  client.view.receipt = {...receipt, via: "message", by: "Ama", actor: "roster-7", answer: "WaIt", revision: "original9"};
+  await client.refresh();
+  await tick();
+  const words = client.get("receipt").textContent;
+  for (const phrase of ["From Ama · roster message", "Respondent · roster-7", "Original reply · WaIt", "Recorded by Lead A",
+    "Revision · original9", "Wait for review"]) assert.ok(words.includes(phrase), phrase);
+  assert.equal(client.requests.length, 0);
+});
+
+test("A restricted question shows only the terminal guidance and safe current status", async t => {
+  const client = await tab(t);
+  for (const name of Object.keys(client.view)) delete client.view[name];
+  Object.assign(client.view, {restricted: true, source: {delivery: "STORE-10"}, reference: "Q-ABC2345",
+    number: 2, sourceRevision: "revision1", controls: {}});
+  for (const [status, wording] of [["open", "Private decision"], ["accepted", "Answer pending"],
+    ["recorded", "Answer recorded"]]) {
+    Object.assign(client.view, {status, unavailable: "Check the original terminal."});
     await client.refresh();
     await tick();
-    assert.ok(client.get("app").textContent.includes(reason));
+    const words = client.get("app").textContent;
+    assert.ok(words.includes(wording));
+    assert.match(words, /Check the original terminal/);
+    assert.match(words, /STORE-10.*Q-ABC2345/);
+    assert.doesNotMatch(words, /Wait for review|Review the choices|May review wait|Lead A|Operator 7/);
     assert.equal(client.get("option-wait"), null);
-    assert.match(client.get("app").textContent, /Review the choices/);
-    assert.match(client.get("app").textContent, /wait · Wait for review/);
-    assert.match(client.get("app").textContent, /Monitor Needs you/);
+    assert.equal(client.get("confirm"), null);
   }
+  assert.equal(client.requests.length, 0);
+});
+
+test("Ordinary read-only and pending questions explain the next step without submitting", async t => {
+  const client = await tab(t);
+  Object.assign(client.view, {unavailable: "Read only. Return to the lead.", controls: {}});
+  await client.refresh();
+  await tick();
+  assert.equal(client.get("option-wait"), null);
+  assert.match(client.get("app").textContent, /Read only. Return to the lead./);
+  assert.match(client.get("app").textContent, /Review the choices/);
+  assert.match(client.get("app").textContent, /wait · Wait for review/);
+  assert.match(client.get("app").textContent, /Monitor Needs you/);
   Object.assign(client.view, {status: "accepted", receipt: {...receipt, status: "accepted"}});
   await client.refresh();
   await tick();
   assert.match(client.get("app").textContent, /Awaiting confirmation/);
   assert.doesNotMatch(client.get("app").textContent, /Answer recorded/);
+  client.view.receipt.revision = "previous";
+  client.view.unavailable = "Review and confirm a new answer in the original terminal.";
+  await client.refresh();
+  await tick();
+  assert.match(client.get("app").textContent, /Earlier answer out of date/);
+  assert.match(client.get("app").textContent, /confirm a new answer in the original terminal/);
+  assert.doesNotMatch(client.get("app").textContent, /Awaiting confirmation|Complete the original answer/);
   assert.equal(client.requests.length, 0);
 });
 

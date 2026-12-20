@@ -597,6 +597,9 @@ class Loop:
 
     def question_body(self, entry: dict) -> str:
         text = said(entry, self.registry)
+        if entry["data"].get("private"):
+            import decisions
+            return f"{self.delivery} · {decisions.question_reference(self.delivery, self.init, entry)}\n\n{text}"
         options = entry["data"].get("options") or []
         if options:
             text += "\n\n" + "\n".join(f"{option['id']}: {option['label']}" for option in options)

@@ -5,6 +5,7 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
   const at = stamp => new Date(stamp).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
   const via = {session: "original session", dashboard: "paired dashboard", message: "roster message"};
   const next = "The lead will record this answer. Starting or changing work requires a separate action.";
+  const stale = view => view.status === "accepted" && !view.restricted && view.receipt.revision !== view.revision;
 
   function action(id, words, kind, run) {
     const control = button(id, words);
@@ -23,9 +24,15 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     panel.setAttribute("data-key", page.key("question", number));
     panel.tabIndex = -1;
     panel.setAttribute("aria-labelledby", "question-title");
-    const title = element("h1", "", view.text);
+    const restricted = {open: "Private decision", accepted: "Answer pending", recorded: "Answer recorded"};
+    const title = element("h1", "", view.restricted ? restricted[status] : view.text);
     title.id = "question-title";
+    if (view.restricted) {
+      panel.append(title, element("p", "notice", view.unavailable));
+      return panel;
+    }
     const label = recorded ? "Answer recorded · " + at(receipt.effectAt) :
+      stale(view) ? "Earlier answer out of date · " + at(receipt.acceptedAt) :
       receipt ? "Awaiting confirmation · " + at(receipt.acceptedAt) : view.owner + " decision · " + at(view.at);
     panel.append(element("p", "status", label), title);
     if (receipt) {
@@ -33,9 +40,11 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
       panel.append(element("p", "answer", selected?.label || receipt.answer),
         paragraph("From " + receipt.by + " · " + via[receipt.via]));
       if (recorded) panel.append(paragraph("Recorded by " + receipt.appliedBy + ". No work was started by this answer."));
-      else panel.append(paragraph("Accepted by the lead. The record does not yet confirm the answer. Check the original request before continuing."));
+      else if (!stale(view)) panel.append(paragraph("Accepted by the lead. The record does not yet confirm the answer. Check the original request before continuing."));
       panel.append(details("evidence", "Receipt and evidence", ["Operation · " + receipt.operation,
         "Revision · " + receipt.revision, "Accepted · " + at(receipt.acceptedAt),
+        receipt.actor && receipt.actor !== receipt.by ? "Respondent · " + receipt.actor : null,
+        receipt.supersedes ? "Replaced pending answer · " + receipt.supersedes : null,
         receipt.via === "message" ? "Original reply · " + receipt.answer : null,
         recorded ? "Recorded · journal entry " + receipt.entry : null]));
       if (recorded) return panel;
@@ -99,6 +108,7 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
       absent: "No notification route is configured.", failed: "The notification failed.",
       unconfirmed: "Notification delivery is unconfirmed."};
     const guidance = recorded ? "Return to the lead to discuss the next step." :
+      stale(view) ? "Review the current decision in the original terminal." :
       view.status === "accepted" ? "Check the pending answer with the lead before continuing." :
       view.unavailable ? view.notice.guidance : "Answer here or talk it over with the lead.";
     section.append(heading, track, paragraph(route[view.notice.status]), paragraph(guidance),
@@ -111,14 +121,17 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     if (view.status === "recorded" || !Object.hasOwn(view.controls, choice)) choice = null;
     const prior = document.activeElement, inQuestion = prior?.closest("#decision, #receipt");
     const intro = element("div", "intro");
-    intro.append(element("p", "eyebrow", view.source.delivery + " · Question " + view.number), button("refresh", "Refresh"));
+    intro.append(element("p", "eyebrow", view.source.delivery + " · " + view.reference + " · Question " + view.number),
+      button("refresh", "Refresh"));
     const grid = element("div", "decision-grid"), panel = card(view, serial);
-    grid.append(panel, work(view));
+    grid.append(panel);
+    if (!view.restricted) grid.append(work(view));
     page.redraw(() => app.replaceChildren(intro, grid), why);
     if (inQuestion && !panel.contains(document.activeElement)) panel.focus({preventScroll: true});
     if (why === "reader" && page.motion(true)) panel.animate?.([{opacity: .7}, {opacity: 1}], {duration: 350});
     if (last !== view.status || why === "status") {
-      say(view.status === "recorded" ? "Answer recorded. " + view.receipt.answer :
+      say(view.restricted ? panel.textContent : stale(view) ? view.unavailable :
+        view.status === "recorded" ? "Answer recorded. " + view.receipt.answer :
         view.status === "accepted" ? "Awaiting confirmation from the lead." :
         why === "status" ? "No answer is recorded yet. Check with the lead." : view.text);
     }

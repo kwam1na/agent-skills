@@ -1030,13 +1030,19 @@ class PrivateRosterAnswers(Channel):
                 self.assertEqual(self.lead.read(other)["receipt"]["choice"], "replan")
 
     def test_withheld_truncated_and_session_only_responses_cannot_be_filled_in_or_relayed(self):
-        for flags, reply in (({}, "withheld-secret"), (dict(keepCharacters=2), "wait"),
+        for flags, reply in (({}, "withheld-secret"), (dict(keepCharacters=4), "wait until further notice"),
                              (dict(sessionOnly=["ambiguous-intent"]), "wait")):
             self.secrets = ["withheld-secret"]
             self.authority["route"] = self.conf(**flags)
             number = self.lead.ask(questions.private_question())
             message = self.reply(number, reply, **flags)
             revision = self.lead.read(number)["revision"]
+            if "keepCharacters" in flags:
+                journal = state_tool.read_journal(self.state)
+                public = journal[message - 1]["data"]
+                self.assertTrue(public["truncated"])
+                path = self.decisions.private_file(self.state, journal[number - 1], public["messageRef"])
+                self.assertEqual(self.decisions.saved(path)["message"]["text"], "wait")
             for change in ({}, {"text": "wait"}):
                 with self.assertRaises(run_delivery.Stop):
                     self.record(number, message, **change)
@@ -1049,6 +1055,26 @@ class PrivateRosterAnswers(Channel):
             self.assertEqual(self.lead.read(number)["status"], "open")
             self.assertEqual(self.lead.answer(number, revision, "session", "wait")["via"], "session")
         self.assertNotIn("withheld-secret", json.dumps(state_tool.show(self.state)))
+
+    def test_only_the_matching_question_post_and_inbound_receipts_allow_a_roster_answer(self):
+        other = self.lead.ask(questions.private_question())
+        self.reply(other, "wait")
+        number = self.lead.ask(questions.private_question())
+        message = self.reply(number, "wait")
+        before, lines = state_tool.show(self.state), self.ledger()
+        for kind, journal in (("post", number), ("received", message)):
+            kept = [line for line in lines if (line.get("outcome"), line.get("journal")) != (kind, journal)]
+            self.assertEqual(len(kept), len(lines) - 1)
+            messaging.write_ledger(self.state, kept)
+            with self.subTest(receipt=kind), self.assertRaises(run_delivery.Stop):
+                self.record(number, message)
+            self.assertEqual(state_tool.show(self.state), before)
+            self.assertEqual(self.lead.read(number)["status"], "open")
+        messaging.write_ledger(self.state, lines)
+        self.record(number, message)
+        self.record(number, message)
+        self.assertEqual(self.lead.read(number)["receipt"]["message"], message)
+        self.assertEqual(len(state_tool.read_journal(self.state)), len(before["journal"]) + 1)
 
     def test_existing_loop_resolves_a_lost_post_and_distinguishes_absent_from_failed(self):
         self.authority["route"] = None

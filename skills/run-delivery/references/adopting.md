@@ -604,17 +604,21 @@ On your own page select **Pair this tab**. At the terminal prompt, enter
 `allow` and the displayed code to read or `answer` and the code to confirm
 one answer to that question. Access lasts five minutes. Use `revoke` to end
 all tab access or `quit` to close the page service. Never share a code, accept
-a relayed answer or enter a code on someone else's behalf. A question covered
-by `sessionOnly` requires the operator's direct confirmation in the terminal
-that asked it. The terminal remains available when the page closes.
+a relayed answer or enter a code on someone else's behalf. For a question covered
+by `sessionOnly`, the page shows only its status and where to resume. Review
+its choices, confirm the answer and check the receipt in the terminal that
+asked it. The terminal remains available when the page closes.
 
-The existing notifier posts a prompt to return to the lead. A roster reply
+The existing notifier posts a prompt to return to the lead. Match its delivery
+and question reference to the private page or `--show` before replying. A roster reply
 must give the exact option id in the question thread. The lead cannot change
 the words, sender or choice, or complete a withheld or truncated reply.
 Check **Needs you** manually if the route is missing, failed or unconfirmed.
 A posted notification alone cannot prove someone read it. If a reply is lost,
 check the receipt first. A pending answer can be completed only with the same
-response and fresh permission. A recorded answer starts no work.
+response and fresh permission. If the revision changed and the writer can
+verify that no answer was recorded, use `--session` to review the current
+choices and explicitly replace the pending answer. A recorded answer starts no work.
 
 #### Another provider
 

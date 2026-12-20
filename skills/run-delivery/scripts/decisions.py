@@ -21,12 +21,15 @@ import delivery_state as state
 import messaging
 import preview_dashboard as dashboard
 import rehearsal
+from run_delivery import latest_close, reopened_at
 
 model = rehearsal.model
 MONITOR = "Monitor Needs you with the lead. Return to the original conversation to answer."
 RESTRICTED = "This decision requires a direct answer in the original terminal."
 UNAVAILABLE = "The private question is unavailable. Check the original lead checkout and writer."
 STALE = "This decision changed. Check the latest record with the lead before answering."
+REPLACE = ("The earlier answer is out of date and was never recorded. Review the choices and confirm a new "
+           "answer in the original terminal.")
 DENIED = "This request cannot answer the private question. Check the original terminal and permissions."
 
 
@@ -102,6 +105,13 @@ def trusted_receiver(root, directory, delivery, route):
 
 
 entry_ref = messaging.tracker_publisher.entry_ref
+
+
+def question_reference(delivery, start, question):
+    """A public display reference from the notification marker. It grants no access."""
+    ref = entry_ref(question)
+    stamp = f"j{ref}" if isinstance(ref, int) else ref
+    return "Q-" + messaging.marker(delivery, start, stamp)[3:15].upper()
 
 
 def private_file(directory, question, message=None, *, journal=None):
@@ -225,6 +235,10 @@ def notice(directory, journal, question, route):
     return dict(status=status, guidance=MONITOR)
 
 
+def stale_acceptance(view):
+    return view["status"] == "accepted" and view["receipt"]["revision"] != view["revision"]
+
+
 class Lead:
     """Single point of admission. The credential guard is acquired inside the record lock and held through commit."""
 
@@ -239,8 +253,12 @@ class Lead:
             journal = state.read_journal(self.directory)
             shared = state.collab_of(current)
             meta = current["meta"]
-            require(journal and journal[0]["kind"] == "record.started" and not meta.get("closing")
-                    and not any(e["kind"] == "delivery.closed" for e in journal), UNAVAILABLE)
+            require(journal and journal[0]["kind"] == "record.started" and not latest_close(journal), UNAVAILABLE)
+            # The close starts before its journal append. New work can only reopen a close that actually landed.
+            if meta.get("closing"):
+                started = meta["closing"].get("started") or {}
+                require(any(e["kind"] == "delivery.closed" and e["id"] == started.get("entry")
+                            and e["at"] == started.get("at") for e in journal), UNAVAILABLE)
             if shared:
                 require(not shared.get("heldReason") and state._collab().delivery_taken(self.directory, journal),
                         "Only the connected lead holding this delivery can answer. Return to that lead.")
@@ -307,6 +325,7 @@ class Lead:
         restricted = private["restricted"] or session_only(private["details"], trusted)
         view = dict(source={"delivery": trusted["delivery"], "question": number,
                             "repository": trusted["repository"], "actor": account()},
+                    reference=question_reference(trusted["delivery"], messaging.tracker_publisher.init_id(journal), question),
                     sourceRevision=revision, revision=revision, number=number, at=question["at"],
                     headline=meta["headline"], subject=subject, title=row.get("title", subject) if row else None,
                     continues=[r.get("title", r["subject"]) for r in rows(current)
@@ -314,7 +333,9 @@ class Lead:
                     owner="Operator", restricted=restricted, receipt=receipt,
                     status=receipt["status"] if receipt else "open",
                     notice=notice(self.directory, journal, number, trusted["route"]), **private["details"])
-        if receipt:
+        if stale_acceptance(view):
+            view["notice"]["guidance"] = REPLACE
+        elif receipt:
             view["notice"]["guidance"] = ("Return to the lead to discuss the next step." if answer else
                                           "Check the pending answer with the lead before continuing.")
         return question, private, view
@@ -322,11 +343,20 @@ class Lead:
     def read(self, number, *, direct=False):
         with self.locked() as record:
             _, private, view = self.decision(number, *record)
-            if direct and view["restricted"]:
+            if view["restricted"]:
+                if not direct:
+                    # Build a status-only projection before handing anything to a caller outside the terminal.
+                    guidance = {"open": RESTRICTED,
+                                "accepted": "Return to the original terminal to complete the pending answer.",
+                                "recorded": "Check the receipt in the original terminal."}
+                    return dict(source={"delivery": view["source"]["delivery"], "question": number},
+                                sourceRevision=view["revision"], revision=view["revision"], number=number,
+                                reference=view["reference"], restricted=True, status=view["status"],
+                                unavailable=REPLACE if stale_acceptance(view) else guidance[view["status"]])
                 require(private["terminal"] and terminal_identity() == private["terminal"], RESTRICTED)
             return view
 
-    def answer(self, number, revision, via, choice=None, *, message=None, authorize=None):
+    def answer(self, number, revision, via, choice=None, *, message=None, authorize=None, supersede=None):
         with self.locked() as (current, journal, trusted):
             question, private, view = self.decision(number, current, journal, trusted)
             require(view["revision"] == revision, STALE)
@@ -346,6 +376,14 @@ class Lead:
             guard = authorize if via == "dashboard" else contextlib.nullcontext
             with guard():
                 accepted = private.get("accepted")
+                if supersede is not None and not (accepted and accepted.get("supersedes") == supersede):
+                    # Only a new direct confirmation naming this exact stale intent can replace it. The
+                    # validated, locked journal proves absence. Archive it in the same write as the new intent.
+                    require(via == "session" and stale_acceptance(view) and accepted["operation"] == supersede, STALE)
+                    previous = dict(accepted, status="superseded")
+                    previous.pop("effectAt")
+                    private.setdefault("superseded", []).append(previous)
+                    accepted = None
                 if accepted:
                     accepted = local_receipt(accepted, question, journal)
                     require(accepted["revision"] == revision and all(accepted.get(k) == v for k, v in response.items()),
@@ -357,6 +395,8 @@ class Lead:
                                     subject=view["subject"], delivery=trusted["delivery"], repository=trusted["repository"],
                                     reason=view["reason"], appliedBy=trusted["lead"], acceptedAt=state.now(),
                                     prior="open", effect="Record the answer for the lead")
+                    if supersede is not None:
+                        accepted["supersedes"] = supersede
             # The only effect is an append to this locked journal. A clean, validated journal without
             # that entry proves absence. A retry still requires the exact request and fresh authority.
             accepted["effectAt"] = state.now()
@@ -395,10 +435,14 @@ def question_revision(current, journal, trusted, question, details):
         transfer = next((entry_ref(e) for e in reversed(journal) if e["kind"] == "scope.transferred"
                          and e["data"]["scope"] == scope and e["data"]["to"] == holder), None)
         owners[scope] = [holder, transfer]
-    return model.digest([trusted, journal[0], dict(question, id=entry_ref(question)), details, row, account(),
-                         meta.get("writerGeneration"), meta.get("baseHead"), meta.get("integration"),
-                         owners, current.get("laneOwnership"), current.get("laneRegions"),
-                         state.carried_value("regionsSettled", current.get("regionsSettled"), origins)])
+    scope = [trusted, journal[0], dict(question, id=entry_ref(question)), details, row, account(),
+             meta.get("writerGeneration"), meta.get("baseHead"), meta.get("integration"),
+             owners, current.get("laneOwnership"), current.get("laneRegions"),
+             state.carried_value("regionsSettled", current.get("regionsSettled"), origins)]
+    reopened = reopened_at(journal)
+    if reopened:
+        scope.append(entry_ref(journal[reopened - 1]))
+    return model.digest(scope)
 
 
 def public_answer(accepted):
@@ -419,8 +463,12 @@ def terminal_text(value):
 
 def describe(view):
     number, receipt = view["number"], view["receipt"]
-    print(f"Question {number} · {terminal_text(view['title'] or view['headline'])}")
+    print(f"{terminal_text(view['source']['delivery'])} · {view['reference']} · Question {number} · "
+          f"{terminal_text(view['title'] or view['headline'])}")
     print(terminal_text(view["text"]))
+    if stale_acceptance(view):
+        print(REPLACE)
+        receipt = None
     if receipt:
         print(f"{view['status'].capitalize()} · {terminal_text(receipt['answer'])} · "
               f"{terminal_text(receipt['by'])} via {receipt['via']}")
@@ -452,7 +500,7 @@ def command(config, args, stop, question=None, details=None):
             print(f"recorded question {number}. Use lead-answer {number} --show in the original terminal.")
             return
         number = question["id"]
-        view = writer.read(number, direct=getattr(args, "session", False))
+        view = writer.read(number, direct=getattr(args, "session", False) or getattr(args, "show", False))
         require(all(getattr(args, key, None) is None for key in ("by", "text", "choice")), DENIED)
         if getattr(args, "show", False):
             require(terminal_identity(), RESTRICTED)
@@ -468,10 +516,12 @@ def command(config, args, stop, question=None, details=None):
             if not choice:
                 return
             consequence = option(view, choice)["label"]
-            print("Record this answer for the lead? " + terminal_text(consequence))
+            supersede = view["receipt"]["operation"] if stale_acceptance(view) else None
+            prompt = "Replace the earlier answer and record this one?" if supersede else "Record this answer for the lead?"
+            print(prompt + " " + terminal_text(consequence))
             if input("Type yes to confirm > ").strip() != "yes":
                 return
-            receipt = writer.answer(number, view["revision"], "session", choice)
+            receipt = writer.answer(number, view["revision"], "session", choice, supersede=supersede)
         evidence = f" Receipt {receipt['operation']}." if terminal_identity() else ""
         print(f"Answer recorded for question {number}.{evidence} No work was started.")
     except Refused as error:
@@ -506,13 +556,13 @@ class QuestionDashboard(dashboard.Dashboard):
         view = response["view"]
         unavailable = None
         if view["restricted"]:
-            unavailable = RESTRICTED
+            unavailable = view["unavailable"]
+        elif stale_acceptance(view):
+            unavailable = REPLACE
         elif grant["permission"] != "answer":
             unavailable = "Read only. Answer with the lead or pair a new tab with permission to answer."
         elif view["status"] == "accepted" and view["receipt"]["via"] != "dashboard":
-            unavailable = "Return to the original conversation to complete the pending answer."
-        elif view["status"] == "accepted" and view["receipt"]["revision"] != view["revision"]:
-            unavailable = STALE
+            unavailable = "Return to the original terminal to complete the pending answer."
         controls = {}
         if not unavailable and view["status"] != "recorded":
             for item in view["options"]:

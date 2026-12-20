@@ -283,7 +283,8 @@ class PrivateAnswerScopeTests(ScopeFixture):
         decision = self.a.decide("Settle the claims")
         self.a.patch({"regionsSettled": decision["id"]})
         number = owner.ask(questions.private_question())
-        revision = owner.read(number)["revision"]
+        opened = owner.read(number)
+        revision = opened["revision"]
         self.b.decide("While the question is open")
         self.b.push()
         message = self.receive(number)
@@ -305,6 +306,7 @@ class PrivateAnswerScopeTests(ScopeFixture):
         view = owner.read(asked["id"])
         self.assertEqual(view["receipt"], expected)
         self.assertEqual(view["revision"], revision)
+        self.assertEqual(view["reference"], opened["reference"])
         decisions.messaging.write_ledger(self.a.directory, decisions.messaging.taken_ledger(carried, journal))
         self.assertEqual(owner.answer(asked["id"], revision, "message", message=received["id"]), expected)
         self.assertEqual(self.a.journal(), journal)
@@ -315,6 +317,45 @@ class PrivateAnswerScopeTests(ScopeFixture):
     def with_receiver(self, questions):
         return questions.private_lead(self, self.a.directory, delivery=KEY,
                                       route={"roster": [{"sender": "private-sender", "label": "Private operator"}]})
+
+    def test_simultaneous_shared_notices_match_the_right_private_question_and_reply(self):
+        from tests import test_run_delivery_messaging as receiver
+        import decisions
+        directory = self.a.directory
+        channel = receiver.fake.FakeChannel(self.a.repo / "private-channel.json")
+        route = decisions.messaging.settings({"messaging": receiver.block()})["conf"]
+        owner = receiver.questions.private_lead(self, directory, delivery=KEY, route=route)
+        self.authority["root"] = str(self.a.repo.resolve())
+        self.enterContext(mock.patch.object(decisions, "source", side_effect=lambda key: self.authority.copy()))
+        loop = decisions.messaging.Loop(directory, KEY, route, receiver.InProcessAdapter(channel))
+        loop.pass_once()
+        start = len(channel.calls("post"))
+        numbers = [owner.ask(dict(receiver.questions.private_question(), text=words))
+                   for words in ("First confidential prompt", "Second confidential prompt")]
+        loop.pass_once()
+        posts = channel.calls("post")[start:]
+        self.assertEqual(len(posts), 2)
+        self.assertNotEqual(posts[0]["body"], posts[1]["body"])
+        notices = [owner.read(n)["reference"] for n in numbers]
+        self.assertNotEqual(*notices)
+        for index, (number, post) in enumerate(zip(numbers, posts)):
+            self.assertIn(KEY, post["body"])
+            self.assertIn(notices[index], post["body"])
+            self.assertNotIn(notices[1-index], post["body"])
+            self.assertNotIn(f"Question {number}", post["body"])
+            row = next(line for line in loop.lines if line.get("journal") == number and line.get("outcome") == "post")
+            channel.reply(row["messageRef"], "u-ama", ("wait", "replan")[index])
+        loop.pass_once()
+        replies = {e["data"]["question"]: e["id"] for e in self.a.journal() if e["kind"] == "message.received"}
+        for index, number in enumerate(numbers):
+            revision = owner.read(number)["revision"]
+            with self.assertRaises(decisions.Refused):
+                owner.answer(number, revision, "message", message=replies[numbers[1-index]])
+            answer = owner.answer(number, revision, "message", message=replies[number])
+            self.assertEqual(answer["choice"], ("wait", "replan")[index])
+        loop.pass_once()
+        for item in ("confidential prompt", "private-reason", "private-answer", "u-ama", "Ama"):
+            self.assertNotIn(item, json.dumps([channel.calls("post"), channel.calls("amend"), self.a.journal()]))
 
     def receive(self, number):
         import decisions
@@ -372,6 +413,15 @@ class PrivateAnswerScopeTests(ScopeFixture):
                 self.assertEqual(self.a.journal(), before)
         self.assertEqual(owner.answer(other, other_revision, "session", "wait")["status"], "recorded")
         self.assertEqual(owner.answer(posted, fresh, "session", "wait")["status"], "recorded")
+        stale = owner.read(pending)
+        receipt = owner.answer(pending, stale["revision"], "session", "replan",
+                               supersede=stale["receipt"]["operation"])
+        self.assertNotEqual(receipt["operation"], stale["receipt"]["operation"])
+        self.assertEqual(owner.read(pending)["receipt"], receipt)
+        with self.assertRaises(decisions.Refused):
+            owner.answer(pending, revision, "session", "wait")
+        self.assertEqual(sum(e["kind"] == "question.answered" and e["data"]["question"] == pending
+                             for e in self.a.journal()), 1)
 
     def test_an_interrupted_own_rebuild_blocks_both_writers_until_the_exact_tail_is_restored(self):
         from tests import test_run_delivery_questions as questions

@@ -413,6 +413,37 @@ def alive(pid: int) -> bool:
 class PrivateQuestionRecovery(unittest.TestCase):
     """An accepted operation is private. The locked journal is independent evidence of its only effect."""
 
+    def test_losing_the_terminal_after_acceptance_requires_the_original_authority_on_retry(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        state = decisions.state
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
+        state.init(directory, "Recovery")
+        state.append_journal(directory, kind="record.started", data={"base": {"ref": "main", "head": "b" * 40}})
+        lead = questions.private_lead(self, directory)
+        self.authority["route"] = {"sessionOnly": ["ambiguous-intent"]}
+        number = lead.ask(questions.private_question())
+        revision = lead.read(number, direct=True)["revision"]
+        before = state.read_journal(directory)
+        persist = decisions.persist
+
+        def interrupt(*args):
+            persist(*args)
+            decisions.terminal_identity.return_value = "another-terminal"
+
+        with mock.patch.object(decisions, "persist", side_effect=interrupt), self.assertRaises(decisions.Refused):
+            lead.answer(number, revision, "session", "wait")
+        with self.assertRaises(decisions.Refused):
+            lead.answer(number, revision, "session", "wait")
+        self.assertEqual(state.read_journal(directory), before)
+        decisions.terminal_identity.return_value = "originating-session"
+        pending = lead.read(number, direct=True)["receipt"]
+        self.assertEqual(pending["status"], "accepted")
+        done = lead.answer(number, revision, "session", "wait")
+        self.assertEqual(done["operation"], pending["operation"])
+        self.assertEqual(lead.answer(number, revision, "session", "wait"), done)
+        self.assertEqual(len(state.read_journal(directory)), len(before) + 1)
+
     def test_reopen_before_and_after_the_answer_is_durable(self):
         from tests import test_run_delivery_questions as questions
         import decisions
@@ -454,9 +485,31 @@ class PrivateQuestionRecovery(unittest.TestCase):
             restarted.answer(number, revision, "session", "wait")
         called.assert_called_once()
         resumed = questions.private_lead(self, directory)
+        journal = directory / state.JOURNAL_FILE
+        original = journal.read_bytes()
+        confirmed = state.read_journal(directory)[-1]
+        with decisions.QuestionDashboard(resumed, number) as panel:
+            for change in ({"data": dict(confirmed["data"], via="dashboard")}, {"at": "2026-01-02T03:04:05Z"}):
+                disputed = dict(confirmed, **change)
+                journal.write_text("".join(json.dumps(e) + "\n" for e in [*before, disputed]))
+                self.assertEqual(state.read_journal(directory)[-1], disputed)
+                with self.assertRaises(decisions.Refused):
+                    resumed.read(number, direct=True)
+                with self.assertRaises(decisions.Refused):
+                    panel.question()
+                with self.assertRaises(decisions.Refused):
+                    resumed.answer(number, revision, "session", "wait")
+                self.assertEqual(state.read_journal(directory), [*before, disputed])
+            journal.write_bytes(original)
+            self.assertEqual(panel.question()["receipt"], resumed.read(number, direct=True)["receipt"])
         receipt = resumed.read(number)["receipt"]
-        self.assertEqual(receipt["operation"], accepted["receipt"]["operation"])
-        self.assertEqual(receipt["status"], "recorded")
+        self.assertEqual(receipt, dict(accepted["receipt"], status="recorded",
+                                       entry=confirmed["id"], effectAt=confirmed["at"]))
+        self.assertEqual((receipt["prior"], receipt["effect"]), ("open", "Record the answer for the lead"))
+        self.assertEqual((receipt["question"], receipt["revision"], receipt["via"], receipt["choice"],
+                          receipt["delivery"], receipt["repository"], receipt["actor"]),
+                         (number, revision, confirmed["data"]["via"], "wait", "APP", "test-repository",
+                          decisions.account()))
         self.assertEqual(resumed.answer(number, revision, "session", "wait"), receipt)
         self.assertEqual(len(state.read_journal(directory)), len(before) + 1)
 
