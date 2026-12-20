@@ -11891,6 +11891,33 @@ tool.main(sys.argv[3:])
         self.assertEqual(code, 2, again)
         self.assertIn(f"already lands on its integration base {self.BRANCH}", again)
 
+    def made(self, fx) -> list[tuple[str, str, str]]:
+        """The integration branch's lines in the delivery's resource ledger: (resource, madeBy, role), as written."""
+        lines = fx.call("read_resources", fx.main, "FX-1", cwd=fx.main) or []
+        return [(line["resource"], line["madeBy"], line.get("role")) for line in lines
+                if line.get("name") == self.BRANCH and "madeBy" in line]
+
+    def test_the_move_records_its_branches_and_lead_retire_removes_them_once_landed(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        code, out = self.switch(fx)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                         ("remote-branch", "lead-sync", "integration")])
+        # The integration lands on its target, and the lead's checkout leaves it, as the close leaves it.
+        sh("git", "push", "-q", "origin", f"{self.BRANCH}:feature/FX-1", cwd=m)
+        sh("git", "switch", "-q", "--detach", cwd=m)
+        done, left = fx.call("retire_resources", m, "FX-1", delete_remote=False, cwd=m)
+        self.assertTrue(any(f"deleted the local branch {self.BRANCH}" in line for line in done), done)
+        [kept] = [line for line in left if self.BRANCH in line]
+        self.assertIn("cleanup.deleteRemoteBranches is not true", kept)
+        self.assertTrue(sh("git", "ls-remote", "origin", f"refs/heads/{self.BRANCH}", cwd=m).stdout.strip())
+        done, left = fx.call("retire_resources", m, "FX-1", delete_remote=True, cwd=m)
+        self.assertTrue(any(self.BRANCH in line for line in done), done)
+        self.assertFalse([line for line in left if self.BRANCH in line], left)
+        self.assertEqual(sh("git", "branch", "--list", self.BRANCH, cwd=m).stdout.strip(), "")
+        self.assertEqual(sh("git", "ls-remote", "origin", f"refs/heads/{self.BRANCH}", cwd=m).stdout.strip(), "")
+
     def test_each_refusal_names_what_blocks_the_move_and_writes_nothing(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -11994,6 +12021,9 @@ tool.main(sys.argv[3:])
                 self.assertEqual(code, 2, out)
                 self.assertIn("no interrupted base switch exists", out)
                 self.assertEqual(len(self.journal(fx, "base.switched")), 1)
+                # The resumed move lists each branch it made once, whichever step it stopped after.
+                self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                                 ("remote-branch", "lead-sync", "integration")])
 
     def test_a_move_that_published_nothing_is_abandoned_and_the_delivery_runs_on_as_before(self) -> None:
         for phase in ("creating", "committing", "publishing"):

@@ -13197,6 +13197,9 @@ def switch_base(c, args) -> None:
                     git("branch", "--no-track", branch, start)
                 elif made != start:
                     raise Stop(f"{branch} is at {made}, not the move's start {start}; inspect it before resuming")
+                # The ledger lists the branch the move made, once, so lead-retire removes it after the close.
+                if not listed_resource(c.main, c.delivery, "branch", branch):
+                    made_here(c, "branch", branch, "lead-sync", role="integration")
                 intent["phase"] = "committing"
                 save_base_move(path, intent)
             if intent["phase"] == "committing":
@@ -13230,6 +13233,8 @@ def switch_base(c, args) -> None:
                         raise Stop(f"publishing {branch} did not finish: {pushed.stderr or pushed.stdout}; retry with "
                                    f"{switch_command(branch)}")
                 git("branch", "-q", f"--set-upstream-to={c.remote}/{branch}", branch, check=False)
+                if not listed_resource(c.main, c.delivery, "remote-branch", branch):
+                    made_here(c, "remote-branch", branch, "lead-sync", role="integration")
                 intent["phase"] = "reconciling"
                 save_base_move(path, intent)
             if intent["phase"] == "reconciling":
