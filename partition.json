@@ -1777,7 +1777,7 @@
         "seq": 14
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3702: started"
+      "value": "V26-3702: needs whole-file grants for snapshot.py and test_delivery_views_snapshots.py"
     },
     {
       "origin": {
@@ -1786,7 +1786,7 @@
         "seq": 14
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T00:24:18.757852Z"
+      "value": "2026-12-20T00:26:59.442192Z"
     },
     {
       "origin": {
@@ -1795,7 +1795,7 @@
         "seq": 14
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T00:24:18.757369Z"
+      "value": "2026-12-20T00:26:59.441874Z"
     },
     {
       "origin": {
@@ -1804,7 +1804,7 @@
         "seq": 14
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -1819,10 +1819,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 14
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 14
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
