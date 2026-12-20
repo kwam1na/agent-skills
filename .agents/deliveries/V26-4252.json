@@ -299,6 +299,20 @@
           "text": "A run from a worktree on a story branch: refused, \"run this in the lead checkout\", nothing written."
         }
       ]
+    },
+    "V26-4354": {
+      "title": "Pin the held wording for a follow-up the tracker refuses",
+      "lane": "lane-3",
+      "why": "V26-4242 changed held_words and left the supervisor pin on \"was refused\", so the module fails at the base (decision 365).",
+      "criteria": [
+        {
+          "id": "v26-4354-1",
+          "text": "SupervisorFollowUpTests' refused-follow-up row asserts the held wording (\"wasn't filed: the tracker refused it\") and still fails when the refusal is retried or holds the close; tests.test_run_delivery_supervisor passes at the story's head."
+        }
+      ],
+      "after": [
+        "V26-3704"
+      ]
     }
   },
   "finish": [
