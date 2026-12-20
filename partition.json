@@ -5,6 +5,16 @@
       "closedEntry": null,
       "logs": {
         "acceptance": {
+          "V26-3596": [
+            {
+              "at": "2026-12-20T08:21:13.569929Z",
+              "blocked": {},
+              "by": "s-60313bdcf9cd",
+              "head": "6ee1ac60d07473db6ad59d11cb06662ded600d97",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4192": [
             {
               "at": "2026-12-20T03:48:12.074931Z",
