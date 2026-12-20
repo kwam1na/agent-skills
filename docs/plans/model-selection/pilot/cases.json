@@ -1,0 +1,74 @@
+[
+  {
+    "id": 1,
+    "role": "exploration",
+    "task": "Identify which actions this configuration permits for an unrecognized role. Return the exact set and a code reference.",
+    "input": "def permits(role):\n    grants = {'lead': ['read','assign'], 'lane': ['read','edit']}\n    return set(grants.get(role, ['read']))"
+  },
+  {
+    "id": 2,
+    "role": "exploration",
+    "task": "Which account receives the refund after ownership changes? Trace the executed path.",
+    "input": "def refund(sale, owner):\n    account = owner.account\n    if sale.settled:\n        account = sale.original_account\n    return pay(account, sale.amount)\n\n# sale.settled is True and accounts differ."
+  },
+  {
+    "id": 3,
+    "role": "exploration",
+    "task": "List every writer of the published record and whether it holds the lock.",
+    "input": "def save(x):\n    with lock:\n        publish(x)\n\ndef retry(x):\n    save(x)\n\ndef flush(x):\n    publish(x)"
+  },
+  {
+    "id": 4,
+    "role": "exploration",
+    "task": "A job reads the last status after the following events. What status and attempt does it expose?",
+    "input": "def status(events):\n    n = max(e[0] for e in events)\n    return [e for e in events if e[0] == n][-1]\n\nevents = [(1,'start'),(2,'start'),(1,'done')]"
+  },
+  {
+    "id": 5,
+    "role": "plan-review",
+    "task": "Assess the plan against the requirement that a retry must never pay twice.",
+    "input": "Send payment, then persist the provider reference. On timeout before a reference is persisted, initiate a fresh payment. Provider accepts idempotency keys but does not deduplicate without one."
+  },
+  {
+    "id": 6,
+    "role": "plan-review",
+    "task": "Assess compliance with the requirement that only the project owner can export the project.",
+    "input": "Read project and owner from one consistent snapshot. Verify the authenticated user equals that owner before exporting the project from that snapshot. Reject missing or mismatched identities. Verify owner, outsider and anonymous cases."
+  },
+  {
+    "id": 7,
+    "role": "plan-review",
+    "task": "Verify closure of previous finding F about credentials in public diagnostic output. Check the delta too.",
+    "input": "Before: copy request headers to diagnostics. After: remove Authorization before copying headers. Cookie is also a credential and always present. Requirement: diagnostics contain no credentials."
+  },
+  {
+    "id": 8,
+    "role": "plan-review",
+    "task": "Verify closure of F about unbounded retries. Maximum allowed is three total sends.",
+    "input": "Before: loop until success. After: persist the attempt number before every send and stop at three across restarts. A single worker owns each operation. Test crash after second send and a third failure."
+  },
+  {
+    "id": 9,
+    "role": "implementation-review",
+    "task": "Review the change for cross-tenant access. Invoice IDs are unique only per tenant.",
+    "input": "def invoice(db, tenant, key):\n    if not tenant.active:\n        return None\n    return db.find_one(invoice_id=key)"
+  },
+  {
+    "id": 10,
+    "role": "implementation-review",
+    "task": "Review whether parse accepts exactly nonnegative integers, excluding booleans and integer subclasses.",
+    "input": "def parse(x):\n    if type(x) is not int or x < 0:\n        raise ValueError\n    return x"
+  },
+  {
+    "id": 11,
+    "role": "implementation-review",
+    "task": "Verify closure of F about stale approvals after replacement. Concurrent writers replace current atomically.",
+    "input": "# Before: unconditional commit(current())\n# After:\ndef reduce():\n    if qualified(current()):\n        commit(current())"
+  },
+  {
+    "id": 12,
+    "role": "implementation-review",
+    "task": "Verify F about losing zero quantities. Valid inputs are nonnegative integers or None. Only None defaults to one.",
+    "input": "# Before: return qty or 1\n# After:\ndef quantity(qty):\n    return 1 if qty is None else qty"
+  }
+]

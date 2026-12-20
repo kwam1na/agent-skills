@@ -217,6 +217,12 @@ PLANTED = {
 
 
 class LaneRulingTests(unittest.TestCase):
+    def test_selection_preserves_lane_isolation(self):
+        for phrase in ("before the first launch even for a waiting lane", "before every later assignment or return",
+                       "Keep the same lane session", "isolation wins"):
+            self.assertIn(phrase, _document(SKILL))
+
+
     def test_the_skill_and_the_guide_hold_the_narrow_rule(self) -> None:
         for relative in (SKILL, GUIDE):
             text = _document(relative)

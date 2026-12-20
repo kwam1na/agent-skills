@@ -26,6 +26,32 @@ Use this workflow when the requested outcome is an epic: several tickets that
 share a plan, a base branch and a finish line, delivered in parallel. For one
 bounded change, use `$execute-work` instead.
 
+Apply the kernel’s private model observation even without a run. At standalone
+entry use `start` for the existing session (stage `delivery`, role `lead`), then
+`receipt` on return. Reuse an enclosing assignment across stage changes.
+For any already planned exploration, the invoker records `start` before each
+explorer launch or resume and `receipt` on return. For inherited dispatch follow this rule.
+Preserve inherited arguments and continue unchanged if either write fails.
+
+Before a fresh read-only explorer launch apply the installed kernel's
+`$compound-delivery-kernel/references/model-policy.md`.
+With selection enabled use the pinned explorer decision and qualify the
+final host response before using the work, even if either observation fails.
+Record an optional skip and hand off required work without an eligible pair.
+
+With registered policy follow the kernel's model-policy guide and run
+`model_policy.py assignment WORK DIGEST` before starting or resuming work.
+Check lead and integration duties. As lead, run the executor check
+before the first launch even for a waiting lane. Use `--lane-launch` at
+that boundary and supply `"waiting":true` with empty tasks only if unassigned.
+Include all preassigned stories with the highest floor and union of tools.
+Recheck the confirmed binding before every later assignment or return,
+including work released after a dependency clears. Keep the same lane session
+and use each story's own lane-start checkout, branch, claims, leases and
+evidence. When model controls conflict with required isolation, isolation wins.
+Report the limitation. Pause affected selected work before sending it and
+offer the operator native restart or reassignment under existing ownership.
+
 ## Dependencies
 
 - `$plan-work` produces the plan and its contract decisions before any lane
@@ -186,6 +212,14 @@ rounds, the validation, the run id or `none`, every declared lead input the
 candidate needs, and any expensive non-blocking findings for the lead. The lead records the hand-off in `queue[]`, including
 `head` and `leadInputs`. Brief each lane with
 [the lane brief template](references/orchestration-guide.md#lane-brief-template).
+
+The lead records each session lane launch and subsequent story assignment.
+Apply the same rule to subagent lanes only where the host cannot start or
+message sessions. Use the delivery as subject,
+lane and story identifiers, and the existing surface for messages to an active
+session. Keep one writer per attempt. A waiting lane launch has no story yet.
+Use the kernel’s `start` before dispatch and `receipt` on return, including for
+reviewers the lead launches for a lane. Never infer a launch from assignment.
 
 ## Coordinating lanes
 

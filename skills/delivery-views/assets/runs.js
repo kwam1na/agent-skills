@@ -9,6 +9,7 @@
   }
   var record = read("delivery-run-page", { runs: [], notes: ["The runs could not be read."] });
   var VIEW = read("delivery-run-page-view", {});
+  var models = read("delivery-models", null);
   var app = document.getElementById("app");
   var CHAPTER = "runs";
   var served = typeof location === "object" && /^https?:$/.test(location.protocol);
@@ -149,6 +150,8 @@
     }
     button.appendChild(el("span", "state", run.section === "now" ? "Started " + at(run.startedAt) : endedWords(run) + " · " + at(run.lastAt || run.startedAt)));
     item.appendChild(button);
+    var choices = run.runId && modelChoices(models, run.runId);
+    if (choices) { item.appendChild(choices); }
     if (run.section === "now") { list(run.waits).forEach(function (wait) { if (isObject(wait)) { item.appendChild(waitNode(wait)); } }); }
     if (text(run.piece)) {
       item.appendChild(add(el("p", "piece"), "Piece " + run.piece + " of this delivery", text(VIEW.lineMap) ? " · " : null,
@@ -239,20 +242,32 @@
   }
 
   // Read again on the server's word, as `why` names it: a pushed record or moved runs.
+  var readNumber = 0;
   function refetch(why) {
     if (!served || typeof fetch !== "function") { return; }
     // Its own address, never the one it was opened at: served as the front page while there was no record, the front
     // page becomes the line map once a record reads, and this page would never find itself there again.
-    fetch(text(VIEW.own) ? "/view/" + VIEW.own.split("/").map(encodeURIComponent).join("/") : location.href, { cache: "no-store" }).then(function (answer) { return answer.text(); }).then(function (body) {
+    var number = ++readNumber;
+    var request = store && store.readLocalPage ? store.readLocalPage() :
+      fetch(text(VIEW.own) ? "/view/" + VIEW.own.split("/").map(encodeURIComponent).join("/") : location.href, { cache: "no-store" });
+    request.then(function (answer) {
+      if (!answer.ok) { throw new Error(); }
+      return answer.text();
+    }).then(function (body) {
+      if (number !== readNumber) { return; }
       var found = /<script type="application\/json" id="delivery-run-page">([^<]*)<\/script>/.exec(body);
       var seen = /<script type="application\/json" id="delivery-run-page-view">([^<]*)<\/script>/.exec(body);
       if (!found) { return; }
       var next = JSON.parse(found[1]);
       if (!isObject(next)) { return; }
       record = next;
+      var local = /<script type="application\/json" id="delivery-models">([^<]*)<\/script>/.exec(body);
+      models = local ? JSON.parse(local[1]) : null;
       if (seen) { VIEW = JSON.parse(seen[1]) || VIEW; }
       page.redraw(draw, why);
-    }).catch(function () { /* the runs already shown stay */ });
+    }).catch(function () {
+      if (number === readNumber && models) { models = null; page.redraw(draw, why); }
+    });
   }
 
   page.redraw(draw, "first");

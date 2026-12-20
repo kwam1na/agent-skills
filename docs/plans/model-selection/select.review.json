@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/model-selection/select.md",
+  "planSha256": "3587b884d197ae41fc00fc694933aceb8cd36256d8994c728618b424dd569cfd",
+  "planCommit": "c72bd2b328ca6784058788c4bc7599a29344214e",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "ade0724b3fa74c8ccb750affa5ac41d4a41957c5",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-19T14:37:53.832214Z",
+      "finishedAt": "2026-12-19T14:38:43.267170Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "adversarial-testing-r1-1"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "c72bd2b328ca6784058788c4bc7599a29344214e",
+      "outcome": "aligned",
+      "startedAt": "2026-12-19T14:39:34.723881Z",
+      "finishedAt": "2026-12-19T14:40:44.963145Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "model-selection-select.plan",
+        "candidateRef": "c72bd2b328ca6784058788c4bc7599a29344214e",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "`select.md` requires the lead to verify the frozen commit and manifest before dispatch, hold on missing or mismatched inputs or insufficient cases, isolate the answers and reuse the reference in step 4 (docs/plans/model-selection/select.md:69)."
+          }
+        ],
+        "evidence": [
+          "Start and end checks both returned tree c43dbc552a7e0f6eb44b5b28b38cf93ed9e64000 and empty `git status --porcelain`.",
+          "Rechecked outcome-correctness-r1-1 against the revision. The pilot files match commit 5ffc3637745a5f9684c972fb4f9db931ad817eaf, with four cases per role and isolated sessions receiving only case inputs and shared instructions (docs/plans/model-selection/pilot/protocol.md:3-9).",
+          "The added barrier scenario distinguishes identical bytes by committed attempt identity (docs/plans/model-selection/select.md:47). Plan review only, no sensors or mutations.",
+          "GPT-6 Codex, host-convention. Native subagent progress and permission signals unavailable.",
+          "The carried approval condition is met. No new findings or outstanding conditions."
+        ]
+      },
+      "resultSha256": "da10b302dc4e870fb192dcc2d401cdd4605ed7b22721d9779a64e70dce45d2e1"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "model-selection-select.plan",
+        "candidateRef": "c72bd2b328ca6784058788c4bc7599a29344214e",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "The `tests/test_run_delivery.py` barrier now repeats with identical bytes and distinct attempts, checks committed identity alongside digest, and requires a winning replacement to qualify independently and count exactly once (docs/plans/model-selection/select.md:47)."
+          }
+        ],
+        "evidence": [
+          "Start and end checks both returned tree c43dbc552a7e0f6eb44b5b28b38cf93ed9e64000 and empty git status --porcelain.",
+          "Derived the delta from ade0724b3fa74c8ccb750affa5ac41d4a41957c5 to c72bd2b328ca6784058788c4bc7599a29344214e. Rechecked adversarial-testing-r1-1 against its approval condition. A digest-only commit guard can no longer pass the specified replacement-winning case.",
+          "The pilot files match commit 5ffc3637745a5f9684c972fb4f9db931ad817eaf and all three SHA-256 entries. The twelve cases include four per role with matching scoring IDs.",
+          "P2 observation: all high-consequence cases in `protocol.md` are odd, so inherited always goes first on those cases (docs/plans/model-selection/pilot/protocol.md:5-9). Interpret that subset with possible order effects. The protocol meets the required overall alternation and makes no causal claim.",
+          "Plan-only review. No scoped sensor or test files assigned. Analytical mutation confined to the changed barrier case. No fault injection ran.",
+          "GPT-6 Codex native subagent, realization basis host-convention. No progress or permission signals exposed.",
+          "Approval condition for adversarial-testing-r1-1 met as written. No new findings require changes."
+        ]
+      },
+      "resultSha256": "a8274d1286a2bda045f71804ef2dc71f7e18003e7d7267d8d7992fbcf2af0c8a"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 2, 0."
+  ]
+}

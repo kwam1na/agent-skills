@@ -5,6 +5,127 @@ description: Run the mechanical steps of an agent-skills (orchestrate-work) deli
 
 # run-delivery
 
+## Private model observation
+
+Follow the installed kernel’s private model observation even without a run.
+On standalone entry record the existing lead once with `start`, then `receipt`
+at the end of the assignment. Reuse it across commands. The actual dispatcher
+writes both records from the originating checkout, including for a reviewer
+working in another clone. Use the kernel’s `model_observation.py` script.
+
+Run start before each native launch or resume and run receipt after the host returns.
+Keep private observation fields out of reviewer prompts, results, evidence and journals.
+Never change launch arguments, retry work or change a verdict because observation failed.
+
+For plan, story and integration reviews use the printed private fields, adding
+the lens, selected host and actual surface. Retain the prompt verbatim. Close
+the attempt with the known status, keeping host confirmation and agent reports
+separate. Link real retries with `previous`. Preparation alone records nothing.
+
+## Focused advice
+
+A lane using selected assignments may ask for one read-only consultation
+per story and failing obligation. Use the originating installed
+`run_delivery.py consult KEY OBLIGATION WORK DIGEST` in that story's checkout.
+Reuse the delivery's pinned work id and policy digest and a stable obligation
+identifier across restarts, new candidates and returns. Off and observe keep
+inherited behavior. The command launches nothing.
+
+Send JSON on stdin as the owner. For an unresolved design choice use
+`event` of `design`, for conflicting conclusions use `conflict`. For each
+distinct completed repair that failed the same check use `repair-failed`
+and supply its stable `repair` identifier. Commit the candidate first.
+The second distinct failure triggers the request. An unchanged tree or a
+replayed repair id does not count. Report missing credentials, infrastructure
+failures, permission waits, unfinished work and successful checks as
+`credential`, `infrastructure`, `permission`, `incomplete` and `passed`
+respectively. These need only `caller` and `event`.
+
+For a trigger supply `caller` of `owner`, the `event`, one focused `question`,
+and two current launch objects from the kernel model-policy guide without
+the role field. Use `owner` for the current executor with modelControl false
+and the host-confirmed inherited pairing. Use `live` for the isolated
+consultant on the same host with only permitted read-only capabilities. Include applicable
+floors, required tools, pins and ceilings. The tool checks the current
+executor, then raises the specialist floor to the next class, at least
+Advanced. A consultation never satisfies an executor requirement.
+
+Only `launch` authorizes one native dispatch with the returned arguments and
+prompt. Verify the printed story, obligation and candidate still match.
+Keep the attempt id and decision private. Restrict the consultant's actual
+tools to read-only access, give it fresh isolated context, no review material
+or authority, and never reuse it as a reviewer. A consultant cannot edit,
+accept, close a finding or request more help. The dispatcher enforces caller
+identity, isolation, truthful completion and tool access. The command locks
+the clone's private state and records the pending attempt before returning.
+Preserve the consultation files under the private model-selection directory.
+Use `{"caller":"owner","event":"status"}` after an interruption. Reconcile
+`pending` with the host. Never relaunch, even if the launch response was lost.
+
+The owner reports `event` of `return` with `caller`, the exact `attempt`,
+the final host `response` for kernel qualification, and the consultant's
+`advice` with only a nonempty decision string and nonempty lists of evidence
+and checks. Use only a qualified `advice` result on its unchanged candidate.
+The owner verifies the evidence, runs the checks and retains all authority.
+For timeout, failure, interruption or continued disagreement send the same
+attempt with `timeout`, `failed`, `interrupted` or `disagreement`. On
+`handoff`, stale or unavailable advice, exhaustion or an unrecoverable error,
+escalate to the lead or operator. Keep review results separate.
+
+## Selected reviewer dispatch
+
+On the originating installation follow the kernel's
+`$compound-delivery-kernel/references/model-policy.md`.
+Keep a review already open at adoption under its original behavior. New
+selected preparations print `review-model dispatch` and `review-model qualify`
+commands for each lens instead of an unconditional prompt. The actual dispatcher,
+including a lead acting for a lane, runs them in the originating checkout.
+A preparation pins the trusted policy. A missing snapshot or mismatch requires
+restoration or explicit replanning. Each dispatch takes fresh JSON on stdin.
+Supply the guide's launch fields **without** role, resume or exclude. The
+command derives those from the lens and attempt. Declare the tool and visual
+requirements of the work. Persist no host output or credentials in this input.
+
+```sh
+review_tool=(".agent-skills/current/skills/run-delivery/scripts/run_delivery.py" review-model)
+lens_args=(--meta "$meta" --preparation "$preparation" --lens "$lens")
+python3 -B "${review_tool[@]}" dispatch "${lens_args[@]}" < live.json
+python3 -B "${review_tool[@]}" qualify "${lens_args[@]}" --attempt "$attempt" < final.json
+```
+
+Use the printed metadata path, preparation id and lens. A dispatch returns
+the decision with its argument object, attempt id, unique result path and
+verbatim prompt. Stop on handoff. Use only the native controls authorized by
+that decision. Pass its requested and selected fields to the private recorder.
+An observer failure never supplies or invalidates qualification. To continue
+the same reviewer pass `--resume` plus a live inherited pairing at the original
+surface, including confirmation of continued isolation. A conflict with its
+binding, permissions or assessment floor requires handoff. This also applies
+on amendments, grace rounds, restarts and reopenings.
+
+Run the lens with its returned prompt. For a returned message add
+`--attempt ID` to the usual save command. Direct writes and saves only stage
+bytes. Compare those bytes with the returned result before qualifying.
+Pass `{"status":"completed","resultDigest":"SHA256"}` plus any confirmed
+model and effort fields on stdin to qualify. Use the lowercase hexadecimal
+SHA-256 of the exact result bytes you checked, including whitespace, stripping
+a surrounding fence as save does. Do not rehash an unchecked path. If the
+file changes, reconcile it before retrying. Repeat prepare to recover an
+interruption while publishing preparation metadata. If a reducer stops after
+consumption, repeat reduction to publish its sealed verdict. It cannot consume
+a replacement or a later change to the result file. Only `qualified` allows wait and reduction. A conflict or
+unconfirmed result stays out. Report `{"status":"interrupted"}` for uncertain
+launches and reconcile that same attempt before another launch. Only a known
+pre-launch refusal uses `{"status":"refused"}`. It permits one linked retry
+with a different eligible binding. For that retry or an authorized replacement
+of a completed attempt use dispatch with `--replace ID` and fresh live facts.
+When a completed message fails save validation, run qualify with
+`--invalid-result` and the final response to close the attempt ineligible.
+For a rejected direct write follow the reducer's replacement command.
+Keep previous bytes. Never reuse a path. No new round, retry authority or
+change in independence follows from qualification. On a stale preparation
+return to the current printed commands. Never retry work with effects silently.
+
 ## Lane ownership
 
 `lead-init` seeds the record's ownership, story lanes and lane rows in its first state write: one row per lane
@@ -293,6 +414,7 @@ with `unsupported_renderer`, so redeploy the hosted viewer before applying a rel
 
 | Who | Command | What it does |
 | --- | --- | --- |
+| Lane | `consult KEY OBLIGATION WORK DIGEST` | Check one owner's event on stdin. See Focused advice for dispatch and return. |
 | Lane | `lane-start <key> [--base B]` | Begins a story: its own checkout from the base, the prepare step, the lane's focus and the story's start. Refuses first, before it makes or records anything, when neither the first `node` on `PATH` nor any nvm Node meets the runtime's `nodeMinimum` (an nvm Node that meets it is put first on the tool's own `PATH` instead, as every command does), or the interpreter running it or the first `python3` on `PATH` is below Python 3.11, naming each and its fix. With `format.laneHooks: "bypass"`, it sets `core.hooksPath` in the lane worktree's own git configuration to an empty folder, so that checkout's plain-git commits run no repository hook while the main checkout's still do, and says so; run once the setting is gone, it removes its own. Run again, it changes nothing. |
 | Lane | `review-prepare <key> --round N [--grace] [--restart] [--lenses IDS --lenses-reason T]` | The story's lenses are the mandated pair plus the declared story lenses the lane chooses at round 1 with `--lenses` (the mandated pair named too, each once) and `--lenses-reason` (at most 600 characters); without `--lenses`, every declared story lens not on request, plus the lenses the story's brief names: a lens on request (`"default": false`) runs only when `--lenses` or the story's brief names it, and `--lenses` leaving out a brief lens is refused. The meta's `requested` says who asked for each lens on request, `lane` or `brief`. The set and reason are fixed at round 1 and printed: later rounds keep them and refuse a different `--lenses`, and a restart of round 1 may choose again, recording the set it replaced. A lens declared for plan review only is never a story lens. Private, prepared checkout per lens at HEAD, kept across the story's rounds: each round resets it to exactly that round's candidate, keeping its ignored environment unless the prepare commands or a dependency file changed, which prepares it again; the review's last reduction removes it. One filled round brief per lens (with the story's in-app records); prints the reviewer prompts. A prepared round is only redone with `--restart`, which is recorded for the lead. Shows each of the binding's guards as the lane's last gate run recorded it at the candidate, or its recorded skip; it never runs them. After them, under a binding with a `selection.catalogue`, it prints the candidate's proposal as `check <key> --proposed` prints it, and never refuses for a check not run. Each lens checkout is set up for the proposed checks: each catalogue prerequisite of one that has none of its own (`hosted.install`, say) runs in catalogue order, in its `cwd` under the checkout, with the binding's `environment`, bounded by its `timeoutSeconds`. The prepared stamp, written last, records the ids set up, so a later round runs only what is missing and a dependency change runs them again. A failed setup stops the preparation, naming the check and the end of its output, before the round is journalled. The brief's checks fill names each reader's check with its `cwd` and `argv`, and whether the checkout is set up for it. |
 | Lane | `review-reduce <key> --round N` | Checks each lens result against its brief, assembles and validates the round file, journals it, cleans up. A mismatched result is kept as an attempt and only that lens re-runs. Idempotent. |
@@ -422,6 +544,20 @@ troubleshooting section of [the adoption guide](references/adopting.md).
 Each lane runs as **its own session, linked to the lead's**, by default, never as a reviewer inside the lead and never
 as the lead working in its own session. The operator can then open, watch and steer each lane, and stop it on its
 own.
+
+With registered policy follow the kernel's model-policy guide and run
+`model_policy.py assignment WORK DIGEST` before starting or resuming work.
+Check the lead and each lane before launch and before every later assignment or return.
+Use all preassigned stories at launch, including blocked work. Recheck the
+same confirmed binding on continuation. A handoff pauses affected selected
+work before sending the assignment or starting its checkout. The dispatcher
+enforces this boundary. Neither lead-assign nor lane-start launches an agent.
+
+Record each session or subagent lane launch under the delivery subject with
+role lane and stage delivery. For later stories record the assignment to the
+same lane with surface existing. Include lane and story when known. A message
+to an active session is no new launch. Record existing exploration the same
+way with role explorer and stage explore.
 
 - One session per lane, started fresh. Its prompt is exactly what `lead-assign` prints, plus anything the lead decides
   for that lane (an order, a wait). The brief and the record carry everything else.

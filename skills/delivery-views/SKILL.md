@@ -10,6 +10,30 @@ through `$orchestrate-work`. The repository writes configuration; it writes no
 view or snapshot code of its own. This skill holds everything provider- or
 web-specific, so the core workflow stays neutral.
 
+## Local model choices
+
+With the local server running, use
+`python3 -B .agent-skills/current/skills/orchestrate-work/scripts/render_state.py models PATH --live`
+from the same checkout. Give the path of the rendered Runs or line-map HTML.
+Open the resulting private link to see the choices on Runs or in Who's doing
+what. Anyone holding it on this machine can use it for 30 minutes or until
+the server stops. Never post, log or share it. The page drops the fragment
+and keeps the grant in memory for this visit. Reloading drops access.
+Expand an assignment to compare requested effort, launch arguments and
+host evidence. A requested class is a preference. A self-report cannot
+confirm what ran. Consultations are separate story decisions. A failed,
+stale or timed-out consultation hands the obligation back to the lead.
+Only this clone contributes observations, so coverage is incomplete even
+on a shared delivery. A missing row proves nothing about a launch.
+
+From the same checkout use
+`python3 -B .agent-skills/current/skills/orchestrate-work/scripts/render_state.py models PATH`
+with the rendered runs or line-map HTML path for the same local JSON.
+Only authorized loopback responses carry these rows. Rendered files,
+archives, public run summaries and hosted snapshots carry no local rows.
+Completed observations and new closed consultation outcomes disappear
+from the view after 30 days. The consultation guard remains in place.
+
 GitHub snapshots retain `mergedAt` from the source. The line map uses a recovered
 merge's `occurredAt` for landing times and retains journal `at` as observation
 time in the activity feed. A missing source time is shown as unknown. Recovery

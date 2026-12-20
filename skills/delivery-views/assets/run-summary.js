@@ -35,6 +35,72 @@ function runEaseHeight(node, from) {
 function runFold(fold, options) {
   return page.fold(fold, options || {});
 }
+
+// One keyed disclosure per attempt, including retries. A policy preference is
+// never proof of the class actually served, even with a host receipt.
+function modelChoices(data, runId) {
+  if (!data || !Array.isArray(data.attempts) || !Array.isArray(data.consultations)) { return null; }
+  var rows = data.attempts.filter(function (row) { return !runId || row.run === runId; });
+  var advice = data.consultations.filter(function (item) {
+    return !runId || rows.some(function (row) {
+      return row.delivery === item.delivery && (row.story || row.subject) === item.story;
+    });
+  });
+  if (!rows.length && !advice.length) { return null; }
+  function element(tag, words) {
+    var node = document.createElement(tag);
+    if (words) { node.textContent = words; }
+    return node;
+  }
+  function pair(value) {
+    return ((value && value.model) || "unknown") + " · effort " + ((value && value.effort) || "unknown");
+  }
+  function meter(value) { return value ? value.value + " " + value.unit + " · " + value.coverage : "unknown"; }
+  var box = element("section");
+  box.className = "model-choices";
+  box.appendChild(element("p", "Model choices · This clone only · Incomplete coverage"));
+  rows.forEach(function (row) {
+    var ask = row.requested, pick = row.selected, end = row.receipt || {}, host = end.observed;
+    var fold = element("details");
+    var title = [row.subject, row.lane, row.lens || row.role, row.round && "round " + row.round,
+      row.previous && "retry"].filter(Boolean).join(" · ");
+    var head = element("summary", title + " · ");
+    head.appendChild(element("strong", ask ? ask.preference + " requested" : "class unknown"));
+    var source = host && { "host-response": "Reported by host", "host-session": "Host session", "host-metadata": "Host metadata" }[host.source];
+    var choice = { explicit: "Selected", inherited: "Inherited", refused: "Refused", substituted: "Substituted" }[pick.disposition];
+    head.appendChild(element("span", " · " + choice + " · " + (source || "source unknown")));
+    fold.appendChild(head);
+    var facts = element("dl");
+    function fact(key, value) {
+      facts.appendChild(element("dt", key));
+      facts.appendChild(element("dd", value || "unknown"));
+    }
+    fact("Reason", ask && ask.reasons.join(", "));
+    fact("Requested", ask && (ask.floor + " minimum · effort " + ask.effort));
+    fact("Selected", pick.host + " · " + pair(pick));
+    fact("Observed", pair(host));
+    if (end.reported) { fact("Self-report", pair(end.reported)); }
+    var changed = ["model", "effort"].filter(function (key) { return host && host[key] && pick[key] && pick[key] !== host[key]; });
+    fact("Substitution", changed.length ? "Host used a different " + changed.join(" and ") :
+      pick.disposition === "substituted" ? "Policy substitution" :
+        host && host.model && pick.model && host.effort && pick.effort ? "None observed" : "unknown");
+    fact("Outcome", end.status || "pending");
+    fact("Usage", meter(end.usage));
+    fact("Cost", meter(end.cost));
+    fact("Attempt", row.attemptId);
+    fold.appendChild(facts);
+    box.appendChild(runFold(fold, { key: "model:" + row.attemptId }));
+  });
+  advice.forEach(function (item) {
+    var fold = element("details");
+    var outcome = { "no-stronger-pair": "No stronger model available", advice: "Advice returned",
+      timeout: "Timed out", stale: "Candidate changed", unqualified: "Unconfirmed response" }[item.outcome] || item.outcome;
+    fold.appendChild(element("summary", item.story + " · Consultation · " + item.assessment + " · " + outcome));
+    fold.appendChild(element("p", "Obligation · " + item.obligation + " · Source · local dispatch"));
+    box.appendChild(runFold(fold, { key: JSON.stringify(["consult", runId, item.delivery, item.story, item.obligation]) }));
+  });
+  return box;
+}
 /**
  * Draws icon parts on the 24px persona grid into an svg: { c: [cx, cy, r] } is a circle, { d } a path, and core: true
  * fills it, as an agent's core. The persona set, the lens icons and the marks drawn on that grid all go through here.
