@@ -2717,7 +2717,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "c3bd4857b29b63e733cef869b73e78f059ed4825",
+            "ref": "integrate/reviewed-work"
+          },
+          "startedAt": "2026-12-20T13:38:18.661259Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4157",
+          "title": "Count a closure once when the same lens closes a finding again"
+        }
       }
     },
     {
@@ -19480,7 +19494,7 @@
         "seq": 496
       },
       "path": "queue[subject=V26-4157]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
