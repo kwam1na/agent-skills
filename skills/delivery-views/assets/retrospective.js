@@ -277,7 +277,8 @@
       const fresh = await validate(version);
       if (epoch !== version || serial !== id || !fresh) return;
       if (fresh !== result.view.sourceRevision) {
-        clear(true);
+        // An automatic read already hid the old report and kept the focused control's key.
+        if (!app.hidden) clear(true);
         if (retry) return read("read", false);
         return leave("unavailable");
       }

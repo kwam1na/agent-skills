@@ -236,6 +236,83 @@ test("hiding a paired page immediately clears its report and speech before revok
   assert.match(el("instruction").textContent, /refused|ended/);
 });
 
+test("focus follows a surviving recommendation but does not switch from Economy to Quality", async t => {
+  const qualityRevision = "c".repeat(64);
+  const ui = await paired(t, revision => {
+    const data = report(revision);
+    if (revision === qualityRevision) {
+      data.view.comparison.recommendation = "quality";
+      data.presentation.title = "Consider Quality";
+    }
+    return data;
+  });
+  const {d, el} = ui;
+  const original = el("choose");
+  original.focus();
+  original.click();
+  ui.revision = "a".repeat(64);
+  await ui.jobs.get(1500)();
+  assert.notEqual(el("choose"), original);
+  assert.equal(d.activeElement, el("choose"));
+  assert.equal(el("choose").textContent, "Draft Economy");
+  assert.equal(el("save").hidden, true);
+  el("choose").click();
+  assert.equal(el("save").querySelector("code").textContent, "save economy " + ui.revision);
+  ui.revision = qualityRevision;
+  await ui.jobs.get(1500)();
+  assert.equal(el("choose").textContent, "Draft Quality");
+  assert.equal(d.activeElement, d.querySelector(".study summary"));
+  assert.equal(el("save").hidden, true);
+  assert.doesNotMatch(el("app").textContent, /save economy/);
+  el("choose").click();
+  assert.equal(el("save").querySelector("code").textContent, "save quality " + qualityRevision);
+});
+
+for (const outcome of ["surviving choice", "withdrawn choice", "focus moved", "access revoked"]) {
+  test("an automatic refresh retries a changing revision with " + outcome, async t => {
+    const ui = await paired(t);
+    const {d, el} = ui;
+    el("choose").focus();
+    el("choose").click();
+    let first, retry;
+    ui.revision = "intermediate";
+    ui.delayed = new Promise(resolve => { first = resolve; });
+    const update = ui.jobs.get(1500)();
+    await tick();
+    assert.equal(el("app").textContent, "");
+    ui.revision = outcome === "withdrawn choice" ? "missing" : "b".repeat(64);
+    ui.delayed = new Promise(resolve => { retry = resolve; });
+    first();
+    await tick();
+    assert.deepEqual(ui.log.filter(item => item.url === "/read").map(item => item.body.serial), [1, 2, 3]);
+    assert.equal(el("app").textContent, "");
+    assert.equal(el("spoken").textContent, "");
+    if (outcome === "focus moved") el("theme").focus();
+    if (outcome === "access revoked") {
+      ui.status = 403;
+      await ui.jobs.get(1500)();
+      assert.match(el("instruction").textContent, /refused|ended/);
+    }
+    retry();
+    await update;
+    assert.doesNotMatch(d.body.textContent, /save economy (complete|intermediate)/);
+    if (outcome === "access revoked") {
+      assert.equal(el("app").textContent, "");
+      assert.doesNotMatch(el("spoken").textContent, /Consider Economy|USD 3 less/);
+      assert.equal(el("choose"), null);
+    } else if (outcome === "withdrawn choice") {
+      assert.equal(el("choose"), null);
+      assert.match(el("spoken").textContent, /2\/3/);
+      assert.equal(d.activeElement, d.querySelector(".study summary"));
+    } else {
+      assert.equal(d.activeElement, el(outcome === "focus moved" ? "theme" : "choose"));
+      assert.equal(el("save").hidden, true);
+      el("choose").click();
+      assert.equal(el("save").querySelector("code").textContent, "save economy " + ui.revision);
+    }
+  });
+}
+
 test("the next evidence check confirms a terminal save and restores the closest surviving keyboard control", async t => {
   const ui = await paired(t);
   const {d, el} = ui;
@@ -280,12 +357,19 @@ test("a revoked viewer cannot recover private text from a delayed refresh or a r
 
 test("the access check catches a purge while a response is in transit and distinguishes a broken source", async t => {
   const ui = await paired(t);
-  let resume;
+  let resume, retry;
   ui.delayed = new Promise(resolve => { resume = resolve; });
+  ui.el("choose").focus();
   ui.el("refresh").click();
   ui.revision = "missing";
+  ui.delayed = new Promise(resolve => { retry = resolve; });
   resume();
   await tick();
+  assert.equal(ui.el("app").textContent, "");
+  assert.equal(ui.el("spoken").textContent, "");
+  retry();
+  await tick();
+  assert.equal(ui.d.activeElement, ui.d.querySelector(".study summary"));
   assert.doesNotMatch(ui.d.body.textContent, /USD 3 less/);
   assert.match(ui.d.body.textContent, /2\/3/);
   ui.status = 503;
