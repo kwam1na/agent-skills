@@ -1344,7 +1344,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 33
+        "seq": 43
       },
       "path": "laneOwnership",
       "value": {
@@ -1363,7 +1363,8 @@
           "tests/test_journal_kinds.py",
           "tests/test_journal_shape.py",
           "tests/fixtures/journal-kinds/vectors.json",
-          "tests/delivery_views_page/*"
+          "tests/delivery_views_page/*",
+          "skills/orchestrate-work/references/wait-words.json"
         ],
         "lane-3": [
           "skills/orchestrate-work/scripts/collab.py",
@@ -2563,5 +2564,5 @@
       "removed": true
     }
   ],
-  "through": 43
+  "through": 44
 }
