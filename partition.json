@@ -1,0 +1,1140 @@
+{
+  "carried": {
+    "inputs": {
+      "checkoutsLeft": [],
+      "closedEntry": null,
+      "logs": {},
+      "plan": {
+        "approvals": [
+          {
+            "state": "waiting",
+            "text": "The lead approves this plan under the operator's standing grant once its review aligns, and records that it did."
+          },
+          {
+            "state": "waiting",
+            "text": "The tracker edits above are made before `lead-setup`, V26-4259 to V26-4261 are filed, and the delivery base is asked at setup."
+          },
+          {
+            "state": "waiting",
+            "text": "The wave's candidate, carrying this epic and epic 4, is cut, applied here, and promoted on the same commit (program decision 4)."
+          },
+          {
+            "state": "waiting",
+            "text": "After the release is applied, setting `parkedRefreshSeconds` or `createFields` in this repository's configuration, and pointing the binding's `ready` and `merge` at the shipped GitHub adapter so the queue's merges share the budget, is a follow-up the lead files at close if it judges it worth doing."
+          }
+        ],
+        "approved": {
+          "at": "2026-12-17T03:45:16Z",
+          "snapshot": {
+            "finish": [
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-1",
+                "label": "Finish 1",
+                "text": "Two processes keyed to one account against a fixture forge that allows N calls in a window, with N set as the account's budget: their combined calls stay within N in every window; a 429 to one backs both off until its `Retry-After`; with a merge-class and a snapshot-class caller both waiting, the merge is admitted first."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-2",
+                "label": "Finish 2",
+                "text": "`pr-review --wait` against a fixture forge whose `find` and `reviews` each answer 429 once and then 200 completes, with no retry outside the tool."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-3",
+                "label": "Finish 3",
+                "text": "`doctor` reports the account's calls in the last hour, its limit and an active backoff; `forge_budget.py status` prints the same."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-4",
+                "label": "Finish 4",
+                "text": "Three snapshots of one GitHub repository within `--cache-seconds` make one listing call; a fourth with `--cache-seconds 0` makes its own."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-5",
+                "label": "Finish 5",
+                "text": "A delivery whose queue is empty and whose only holding item is the operator's parks within one supervisor pass, and serve then makes at most one forge snapshot per `parkedRefreshSeconds`; a journal entry unparks it and the next loop refreshes."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-6",
+                "label": "Finish 6",
+                "text": "A Bitbucket merge answered 202 is reported merged only once the forge reads it merged; one still open at the bound exits 75; a merge retried after its pull request merged at the head prints merged. A transient `ready` at lead-accept is retried and passes."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-7",
+                "label": "Finish 7",
+                "text": "A Jira project requiring Components: doctor's `tracker-fields` row is `wrong` naming Components; a follow-up's create is held with Components named in \"Needs you\"; with `createFields.Task.components` set, the next publisher run files it carrying the component, and `tracker-retry --archive` files one held at the close."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-8",
+                "label": "Finish 8",
+                "text": "A delivery whose `lead-init` assigns a story to a lane journals `lane.assigned` for it, and once the lane starts it, `tracker-published.jsonl` holds its start move. A record from before the fix, with lane activity and no `lane.assigned`, gets one backfilled entry and one start move on the next pass, and no second on later passes."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-9",
+                "label": "Finish 9",
+                "text": "A required reviewer listing two accounts is current from a review under either, silent under neither, in `pr-review`, the hand-off, `lead-accept` and `pr-review-current`."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-10",
+                "label": "Finish 10",
+                "text": "A Linear snapshot whose epic holds a duplicate child succeeds, with the child canceled; an unknown state type is still refused."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-11",
+                "label": "Finish 11",
+                "text": "After `lead-sync --to-integration`, the ledger lists the local and remote integration branch, once each across a resumed switch, and `lead-retire` removes them at close."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-12",
+                "label": "Finish 12",
+                "text": "The pins hold: V26-4188, V26-4187, V26-4135 and V26-3704 each have their row, and each row fails on the mutant its story names."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-13",
+                "label": "Finish 13",
+                "text": "Every new kind, field, outcome and key is in the registry, the schemas, `config.md` and the guide, and every journal-kinds and declared-mechanics pin passes."
+              },
+              {
+                "at": "2026-12-17T03:45:16Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-14",
+                "label": "Finish 14",
+                "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+              }
+            ],
+            "units": [
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4228",
+                "title": "Share one forge rate budget per account across every delivery on a machine"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4259",
+                "title": "Share one forge listing between the deliveries on a repository"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4261",
+                "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4242",
+                "title": "Hold a follow-up the tracker refuses to create, name the field it asked for, and check for it at setup"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4235",
+                "title": "Make the start move for a story lead-init assigns, and for a running one that missed it"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4135",
+                "title": "Pin that a closing supervisor whose final step fails doesn't say it drew the views one last time"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4260",
+                "title": "Read the forge and tracker slowly while a delivery waits only on people"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3702",
+                "title": "Read a duplicate Linear child as canceled, so setup goes on"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4217",
+                "title": "Let a required PR reviewer post under any one of several accounts"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4190",
+                "title": "Record the integration branch lead-sync --to-integration makes in the delivery's resource ledger"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4188",
+                "title": "Pin that a story with any ledger line is judged by the ledger, not by its patterns"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4187",
+                "title": "Pin that an unlisted checkout's kept evidence journals no cleanup.done"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3704",
+                "title": "Pin lead-add-lane's lead-checkout and record-exists refusals"
+              }
+            ]
+          }
+        },
+        "changes": [],
+        "evidence": {},
+        "finish": [
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-1",
+            "label": "Finish 1",
+            "text": "Two processes keyed to one account against a fixture forge that allows N calls in a window, with N set as the account's budget: their combined calls stay within N in every window; a 429 to one backs both off until its `Retry-After`; with a merge-class and a snapshot-class caller both waiting, the merge is admitted first."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-2",
+            "label": "Finish 2",
+            "text": "`pr-review --wait` against a fixture forge whose `find` and `reviews` each answer 429 once and then 200 completes, with no retry outside the tool."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-3",
+            "label": "Finish 3",
+            "text": "`doctor` reports the account's calls in the last hour, its limit and an active backoff; `forge_budget.py status` prints the same."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-4",
+            "label": "Finish 4",
+            "text": "Three snapshots of one GitHub repository within `--cache-seconds` make one listing call; a fourth with `--cache-seconds 0` makes its own."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-5",
+            "label": "Finish 5",
+            "text": "A delivery whose queue is empty and whose only holding item is the operator's parks within one supervisor pass, and serve then makes at most one forge snapshot per `parkedRefreshSeconds`; a journal entry unparks it and the next loop refreshes."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-6",
+            "label": "Finish 6",
+            "text": "A Bitbucket merge answered 202 is reported merged only once the forge reads it merged; one still open at the bound exits 75; a merge retried after its pull request merged at the head prints merged. A transient `ready` at lead-accept is retried and passes."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-7",
+            "label": "Finish 7",
+            "text": "A Jira project requiring Components: doctor's `tracker-fields` row is `wrong` naming Components; a follow-up's create is held with Components named in \"Needs you\"; with `createFields.Task.components` set, the next publisher run files it carrying the component, and `tracker-retry --archive` files one held at the close."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-8",
+            "label": "Finish 8",
+            "text": "A delivery whose `lead-init` assigns a story to a lane journals `lane.assigned` for it, and once the lane starts it, `tracker-published.jsonl` holds its start move. A record from before the fix, with lane activity and no `lane.assigned`, gets one backfilled entry and one start move on the next pass, and no second on later passes."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-9",
+            "label": "Finish 9",
+            "text": "A required reviewer listing two accounts is current from a review under either, silent under neither, in `pr-review`, the hand-off, `lead-accept` and `pr-review-current`."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-10",
+            "label": "Finish 10",
+            "text": "A Linear snapshot whose epic holds a duplicate child succeeds, with the child canceled; an unknown state type is still refused."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-11",
+            "label": "Finish 11",
+            "text": "After `lead-sync --to-integration`, the ledger lists the local and remote integration branch, once each across a resumed switch, and `lead-retire` removes them at close."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-12",
+            "label": "Finish 12",
+            "text": "The pins hold: V26-4188, V26-4187, V26-4135 and V26-3704 each have their row, and each row fails on the mutant its story names."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-13",
+            "label": "Finish 13",
+            "text": "Every new kind, field, outcome and key is in the registry, the schemas, `config.md` and the guide, and every journal-kinds and declared-mechanics pin passes."
+          },
+          {
+            "at": "2026-12-17T03:45:16Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-14",
+            "label": "Finish 14",
+            "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+          }
+        ],
+        "outOfScope": [
+          "The queue's handling of an exit 75 from a forge step, a commit beside a merge and a base that keeps moving (epic 2: `forge_step`, `forgeRetrySeconds`, `beside`).",
+          "A tracker rate budget: Linear and Jira calls keep their own retries. The budget is the forge's.",
+          "More than one forge identity per deployment: configuration outside agent-skills, and the budget keys on the identity either way.",
+          "A held comment or move: a comment or move refused permanently is `failed` and shown, as today (decision 13).",
+          "A replay command for tracker moves (decision 17), and the queue honouring a lead's `--accept-blocked` (decision 18).",
+          "Pushing a parked delivery's state to the lead (epic 3), and named waits on stories and epics (epic 7).",
+          "The test runner, the suite budget's numbers and every load-flake item (epic 1)."
+        ],
+        "outcome": {
+          "summary": "Plan preview (agent review only): Absorb forge and tracker limits, and never drop a refused write - Plan",
+          "text": "Every delivery on one machine shares the forge's limits instead of spending them as if alone, and nothing the tracker or the forge refuses is lost without the lead being told:"
+        },
+        "planReview": {
+          "lenses": [
+            "lens.outcome-correctness",
+            "lens.adversarial-testing"
+          ],
+          "rounds": [
+            {
+              "at": "2026-12-17T03:33:20.402832Z",
+              "candidateRef": "5cf28e7faa20e749722c4fb08fbb932d31ae30dc",
+              "findings": {
+                "P0": 0,
+                "P1": 9,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "FT-2 runs `park` after `needs` while `needs_you` emits the `parked` item from `parked.json`, so the item appears one pass late and outlives an unpark by one pass. That contradicts FT-2 acceptance criterion 1 and the plan's own test row."
+                },
+                {
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Through `gh`, the GitHub adapter treats only an `HTTP 429` as a rate limit. GitHub usually signals primary and secondary rate limits with HTTP 403, and with GraphQL 'API rate limit exceeded'. Those set no backoff and exit 1, so the main forge's rate-limit answers never back the …"
+                },
+                {
+                  "id": "outcome-correctness-r1-3",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The two-process budget test admits a call at admission time, but the fixture forge counts it at arrival. With both windows set to the same 2 seconds, the 'no 429' assertion for finish line 1 passes only when timing happens to cooperate."
+                },
+                {
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The order row only shows the merge ticket being admitted at 10. It never shows the snapshot ticket being held while the merge ticket waits, so it passes for a `admit` that ignores `waiting`."
+                },
+                {
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Finish line 1 says a 429 to one process backs both off, but none of the planned rows observe a backoff across two `Budget` readers. The two-process row is built so that no 429 is ever answered."
+                },
+                {
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The only GitHub adapter backoff row is a 429 from `gh`. GitHub's usual rate-limit answer is HTTP 403 \"API rate limit exceeded\", and `TRANSIENT_SAID` does not match it, so the GitHub adapter can ship reporting no backoff for it."
+                },
+                {
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "GitHub's `merge` has no row for still `OPEN` at `FLOW_FORGE_MERGE_WAIT_SECONDS` and none for `--url` already merged at `--head`. Its `OPEN` once then `MERGED` row passes for an adapter that never polls."
+                },
+                {
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 15 says `fields` prints only the required fields that have no default and that the adapter does not set itself. Nothing says FakeJira's create metadata lists the fields real Jira marks required, so that filter can be built wrong and stay green."
+                },
+                {
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "FT-2's pass row and its serve rows use separate fixtures: serve reads a `parked.json` planted by hand. Nothing shows that the file `park_step` writes makes `parked_interval` return the parked interval."
+                }
+              ],
+              "round": 1,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-17T03:37:08.267693Z",
+              "candidateRef": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+              "findings": {
+                "P0": 0,
+                "P1": 3,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r2-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The new wording for a held create that named no field tells the lead to run `tracker-retry` during a live delivery. That command refuses without `--archive`. The live publisher won't retry either, because a fix to `tracker.project` leaves the held line's `settings` digest unchan…"
+                },
+                {
+                  "id": "adversarial-testing-r2-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The delta adds a rule for a call that was admitted but never reported: it leaves the window `windowSeconds` after its admission plus the caller's wait bound. No row exercises it, so a budget that one dead caller wedges stays green."
+                },
+                {
+                  "id": "adversarial-testing-r2-2",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The delta makes `tracker-retry` the only recovery for a held create whose refusal named no field, and says its run always tries a held create again. No row runs `tracker-retry` on a held create while the settings digest is unchanged, so a `tracker-retry` that honours the digest …"
+                }
+              ],
+              "round": 2,
+              "settled": [
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 11 now decides parking inside the `needs` step: `derive` computes `needs_you`, then `parked_by`, runs `park_step`, and appends the `parked` item before `write_needs` (docs/plans/workflow-hardening/forge-tracker.md:291-294). FT-2's Design drops the separate `park` step and the file read in `needs_you` (docs/plans/workflow-hardening/forge-tracker.md:719-722). The test row now also checks `parked_interval` on both passes (docs/plans/workflow-hardening/forge-tracker.md:741-743).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 6 and V26-4228's `forge_github.py` design read gh's stderr as a rate-limit answer on `HTTP 429`, 'API rate limit exceeded' or 'secondary rate limit', REST or GraphQL, then report a backoff and exit 75. An ordinary 403 stays exit 1 (docs/plans/workflow-hardening/forge-tracker.md:256-264,471-475). The adapter test rows cover all three wordings and the ordinary 403 (docs/plans/workflow-hardening/forge-tracker.md:519-524).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "outcome-correctness-r1-3",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 6 now counts a call in the window from its admission through `windowSeconds` after its report (docs/plans/workflow-hardening/forge-tracker.md:245-252), and `report` records the report time (docs/plans/workflow-hardening/forge-tracker.md:466-467). A later admission therefore follows the earlier call's answer, so the fixture counts at most 5 calls by arrival. The two-process row is unchanged, and the Admission row pins report-time counting (docs/plans/workflow-hardening/forge-tracker.md:501-502).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The order row now asserts that `admit` on the snapshot ticket returns held at 10 while the merge ticket waits, and admitted once the merge ticket leaves `waiting`. The dead-waiter row now pins the 9-second and 11-second boundary (docs/plans/workflow-hardening/forge-tracker.md:505-510).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The backoff row reports the 429 through one `Budget` and asserts that a second `Budget`, on the same machine directory and key, is held until 30 and admitted at 30 (docs/plans/workflow-hardening/forge-tracker.md:507-509).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written, with both sides. Decision 6 and `gh_failed`'s design now treat \"API rate limit exceeded\" and \"secondary rate limit\" as rate limits, REST or GraphQL. The adapter rows assert that `HTTP 403: API rate limit exceeded`, `GraphQL: API rate limit exceeded` and the secondary-limit wording each set the backoff and exit 75. An ordinary `HTTP 403` sets none and exits 1 (docs/plans/workflow-hardening/forge-tracker.md:519-523).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The GitHub rows now assert two `pr view` calls after the merge, exit 75 when the pull request reads `OPEN` for the whole bound, and a `--url` row: merged at `--head` with no `gh pr merge` call, refused at another head (docs/plans/workflow-hardening/forge-tracker.md:596-603).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. FakeJira's `issue/createmeta/{project}/issuetypes/{id}` is specified as Jira answers it: `project`, `issuetype` and `summary` required with no default, `reporter` with a default, and `components` with no default. The `fields` row and the doctor row assert that exactly Components is named, and the doctor row is `ok` once `createFields.Task.components` is set (docs/plans/workflow-hardening/forge-tracker.md:635-639, 657-660).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "25d95ff8b66f4bfb25390e3f46a842eefe78fa02",
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted by the first alternative. After the parking pass, the supervisor row asserts that `delivery_state.parked_interval(directory, member)` returns the binding's `parkedRefreshSeconds`. After the answer and one more pass, it asserts None (docs/plans/workflow-hardening/forge-tracker.md:741-743). This links the file `park_step` writes to what serve reads.",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-17T03:39:04.997915Z",
+              "candidateRef": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 3,
+              "settled": [
+                {
+                  "fixCommit": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+                  "id": "outcome-correctness-r2-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. The held line's `settings` digest now covers `tracker.project`, the epic, the follow-up type and its `createFields` (docs/plans/workflow-hardening/forge-tracker.md:325-326). The no-field wording's live remedy is now 'a setting in `.agents/run-delivery.json` is retried on the next pass', and `tracker-retry --archive` is named only for after the close (docs/plans/workflow-hardening/forge-tracker.md:335-338). A new test row pins all three: no adapter call while the settings are unchanged, exactly one filing after `tracker.project` is corrected, and the archive retry (docs/pla…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+                  "id": "adversarial-testing-r2-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The admission row now covers the case with a fake clock, a set budget of 1 in 10 seconds and a wait bound W: a call admitted and never reported holds a second call at 10 + W - 1 and admits it at 10 + W (docs/plans/workflow-hardening/forge-tracker.md:502-504). This kills the mutant that counts an unreported call until the one-hour prune, or forever.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "b13960eff8a753d2dd4d4b60f6fee82e234b3dd1",
+                  "id": "adversarial-testing-r2-2",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted differently, and the difference is sound. Another lens found that `tracker-retry` refuses without `--archive` during a live delivery, so the live recovery is now the settings digest. The digest covers every tracker setting the create sends: `tracker.project`, the epic, the follow-up type and `createFields` (docs/plans/workflow-hardening/forge-tracker.md:324-326). The no-field row (docs/plans/workflow-hardening/forge-tracker.md:663-668) now asserts four things. With the settings unchanged, a live run makes no adapter call. After `tracker.project` is corrected, the next live run files t…",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
+            }
+          ],
+          "state": "aligned"
+        },
+        "preview": {
+          "approval": "agents-only",
+          "commit": "b462ffe14e858644c75f74a69e805a58c1636dab",
+          "decisions": [
+            {
+              "body": [
+                "(program decision 4). This epic changes record shapes (Record shape and release), so its wave goes out as a candidate."
+              ],
+              "head": "Candidate first"
+            },
+            {
+              "body": [
+                "(program decision 1)."
+              ],
+              "head": "The base is asked at setup"
+            },
+            {
+              "body": [
+                "(program decision 3). V26-4186 and V26-4134 close as obsolete; the other four ride with their code."
+              ],
+              "head": "Pins are re-read at the base"
+            },
+            {
+              "body": [
+                "Its five wants share no function between the budget, the cache, parking and the merge confirmation, and each is a design of its own (program risk \"Design-heavy stories\"). V26-4228 keeps wants 1 and 4 (the budget, and review waits through it). V26-4259 takes want 3 (one snapshot per repository), V26-4260 want 2 (parking), V26-4261 want 5 (writes). Each was filed under the epic before setup."
+              ],
+              "head": "V26-4228 is four stories."
+            },
+            {
+              "body": [
+                "`skills/orchestrate-work/scripts/forge_budget.py`, beside `machine.py`, which every profile carrying run-delivery or delivery-views also carries. Its files live in the machine directory (`machine.machine_directory`, read from the process environment), under `forge/`, one file per account: `forge/<key>.json` and its lock. The key is the forge's web host (`github.com`, `bitbucket.org`, or the host a snapshot's `--host` names) and the SHA-256 of the credential the call uses, cut to 24 hex characters: the token `gh` itself uses, following gh's own precedence (`GH_TOKEN`, else `GITHUB_TOKEN`), the…"
+              ],
+              "head": "Where the budget lives and what it is keyed by."
+            },
+            {
+              "body": [
+                "Its document, `forge-budget/1`, holds `host`, `account` (the digest's first 8 characters, for display), `limit`, `windowSeconds`, `remaining` and `resetAt` as the forge last published them, `set` (an operator's own `{calls, windowSeconds}`, from `forge_budget.py budget`), `backoffUntil` and `backoffReason`, `calls` (each admitted call's class, its admission time and, once `report` records the forge's answer, its report time, for the last hour) and `waiting` (each waiting caller's ticket: pid, class, since, seen).",
+                {
+                  "items": [
+                    "A call counts in a window from its admission to its report alike: it is in the window while unreported, and it leaves the window `windowSeconds` after its report, not after its admission. So a call admitted once another has left the window reaches the forge after that call's answer came back, and the forge, counting by arrival, never sees more in a window than the budget admitted. A call never reported (its caller died) leaves the window `windowSeconds` after its admission plus the caller's wait bound.",
+                    "A call is admitted only when no backoff stands, and the class's reserve is left: of what the forge last said remains before its reset, less the calls admitted since that answer; and of an operator's set budget, less the calls in its window. Where neither is known, every call is admitted and only a backoff waits.",
+                    "A 429, or a 403 the forge marks as a rate limit (GitHub's `x-ratelimit-remaining: 0`, or, through `gh`, stderr saying \"API rate limit exceeded\" or \"secondary rate limit\"), sets `backoffUntil` to its `Retry-After` or `x-ratelimit-reset`, else to 60 seconds after the answer, doubling for each further rate-limit answer inside a backoff to at most 900. Every process keyed to the account waits for it, not only the caller. An ordinary 403 (for example \"Resource not accessible\") is a refusal, not a rate limit, and sets no backoff.",
+                    "An adapter that can report only \"rate-limited, retry after T\" (the GitHub adapter, through `gh`'s stderr) reports that; one that sees headers (`snapshot.py`, the Bitbucket adapter) reports what they say. The GitHub adapter reads gh's stderr as a rate-limit answer whenever it matches `HTTP 429` or the phrases \"API rate limit exceeded\" or \"secondary rate limit\", in a REST answer (`HTTP 403: API rate limit exceeded`) or a GraphQL one (`GraphQL: API rate limit exceeded`): it reports a backoff with no `Retry-After` and exits 75."
+                  ]
+                }
+              ],
+              "head": "What the budget knows."
+            },
+            {
+              "body": [
+                "Three classes, highest first: `merge` (the adapters' `merge`, `ready`, `retarget`, `candidate`, `open` and `get`), `review` (`reviews` and `find`) and `snapshot` (`snapshot.py`). The reserve is a share of the known limit: `merge` 0, `review` 10%, `snapshot` 25%; so under pressure a snapshot waits first, a review wait next, and a merge only on an empty budget or a backoff. Waiting callers are admitted highest class first, then by arrival. An adapter takes its class from its subcommand unless `FLOW_FORGE_PRIORITY` names one; `pr-review-current` (the queue's gate) sets it to `merge` for its own …"
+              ],
+              "head": "Classes, reserves and order."
+            },
+            {
+              "body": [
+                "An adapter waits for admission at most `FLOW_FORGE_WAIT_SECONDS` (default 60), then exits 75 naming the account's host and display digest and when the budget opens. `snapshot.py` waits within its run's deadline, then fails with the same words. So a held call is epic 2's no-verdict: the queue's `forge_step` retries it within `forgeRetrySeconds`, a review wait's `retried` until its deadline, and a refused snapshot leaves the forge source stale, as a failed snapshot does today."
+              ],
+              "head": "How long a caller waits, and what it says."
+            },
+            {
+              "body": [
+                "Doctor gains a `forge-budget` row: the account's calls in the last hour and by class, the limit and when it resets as the forge last said, an operator's set budget, and any active backoff, which makes the row `warn`. `forge_budget.py status` prints the same for every account on the machine; `forge_budget.py budget --host H --token-env NAME --calls N --window-seconds S` sets an operator's budget and `--clear` removes it. The live view shows a held snapshot through the forge source's stale reason, which already reaches the record's `meta.sources`; no new \"Needs you\" kind is added for the budget."
+              ],
+              "head": "What is shown."
+            },
+            {
+              "body": [
+                "`snapshot.py`'s `Client.get`, for the `github` and `bitbucket` kinds only, keeps each successful answer (status 200, its body and the `link` header) in `forge/cache/<digest of key and address>.json`, mode 0600, for `--cache-seconds` (default 60, at most 600, 0 turns it off). A read within that age is served from the file without a call; an older file is replaced by the call and removed by any reader that finds it more than ten times its age. GitHub's listing address is the same for every delivery, so it shares. Bitbucket's query carries the since time, so `bitbucket_snapshot` floors it to the…"
+              ],
+              "head": "One listing per repository (V26-4259)."
+            },
+            {
+              "body": [
+                "The supervisor's pass decides inside its `needs` step: `derive` computes `needs_you`, then `parked_by(doc, needs)`, writes or removes `parked.json` through `park_step`, and appends the `parked` item from that same decision before `write_needs`. So the pass that parks a delivery shows it parked, and the pass that unparks it shows it unparked, before `render` draws the views. A delivery is parked when every one of these holds:",
+                {
+                  "items": [
+                    "no queue row is `queued`, `checking`, `syncing` or `merging`, and no hand-off waits for the lead's acceptance;",
+                    "no lane row is `assigned` or `working`;",
+                    "at least one \"Needs you\" item holds the close, and every holding item's `who` is `operator`."
+                  ]
+                },
+                "Parked, the pass writes `parked.json` beside the record (`{schemaVersion: \"parked/1\", since, through: the last journal id, why: the holding items' texts}`); not parked, it removes it. `serve` reads it before each refresh (`delivery_state.parked_interval`): while it stands and the journal holds no entry after `through` other than `snapshot.stale` and `snapshot.retaken`, the refresh interval is the binding's new `state.parkedRefreshSeconds` (default 1800, from 0, which turns parking off, to 86400); any other new entry unparks at once, and serve refreshes on that loop. \"Needs you\" gains a `parke…"
+              ],
+              "head": "Parked (V26-4260)."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "Both adapters' `merge` read the pull request after the forge's answer and print merged only once it reads merged. Bitbucket's 202 is followed through the merge task its `Location` names, and both re-read the pull request every 5 seconds for at most `FLOW_FORGE_MERGE_WAIT_SECONDS` (default 120). Still open at the bound: exit 75, saying the forge accepted the merge and hasn't finished it. Declined or closed: exit 1.",
+                    "A `merge` whose pull request is already merged with its head at `--head` prints merged without merging again, for `--url` and for `--source` (which then looks among the branch's merged pull requests). So epic 2's retry of a `merge` that exited 75 finds the merge done rather than refusing it. `merge --url` with no `--head` prints merged only when the pull request reads merged, and does not check its head.",
+                    "`run_delivery.py` retries a transient `ready` (lead-accept) or `retarget` (`lead-sync --to-integration`) with `retried`'s backoff for at most 120 seconds. The `find` before a `pr-review --wait` or `pr-review-current --wait` is retried until the wait's deadline. Nothing else changes: a read without `--wait` still refuses at once, and `open` and `merge` are never retried by run-delivery.",
+                    "The queue's side is epic 2's (`forge_step`, the merged-tree check, `beside`): this epic edits no function of `merge_queue.py` for it."
+                  ]
+                }
+              ],
+              "head": "Writes (V26-4261)."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "Any create the tracker refuses with a 4xx the publisher counts as permanent is held, never `failed`. It is the one write whose loss loses work: a comment or a move lost is only a mirror's, and those stay as they are.",
+                    "A held create writes a ledger line with the new outcome `held`, not final, carrying `error`, `fields` (the field ids and names the tracker named, when it named any) and `settings` (a digest of every tracker setting the create sends: `tracker.project`, the epic it files under, the follow-up type and its `createFields`). The whole entry waits: its comment, which names the follow-up's key, is not posted before it.",
+                    "The live publisher skips an entry whose latest line is `held` while the digest is unchanged, and files it on the first run after it changes. `tracker-retry --archive` always tries a held create again. A later entry is never stopped by a held one.",
+                    "The held entry is not covered, so `waiting` lists it, `tracker_left` names its follow-up among `unfiled` at the close, and the close lists it without waiting for it, as the mirror rule says.",
+                    "\"Needs you\" gains a `trackerHeld` item, holding nothing: \"the follow-up <story>-<finding> (journal entry N) wasn't filed: <tracker> requires <field>; set `tracker.createFields.<type>.<field id>` in `.agents/run-delivery.json`, and the next pass files it\", and after the close, \"run `tracker-retry --archive PATH`\". A held create whose refusal named no field (a 404 project, say) reads \"the follow-up <story>-<finding> (journal entry N) wasn't filed: <tracker> refused it: <error>; correct what the tracker refused (a setting in `.agents/run-delivery.json` is retried on the next pass)\", and after th…"
+                  ]
+                }
+              ],
+              "head": "A refused create is held (V26-4242)."
+            },
+            {
+              "body": [
+                "`tracker.createFields` maps an issue type to an object of field ids and values, given to the adapter's `create` as `--fields-file F` (a JSON object) and set in the create as given: Jira's `fields`, Linear's `IssueCreateInput`. `settings` refuses a key the adapter sets itself (`project`, `summary`, `issuetype`, `labels`, `description`, `parent` for Jira; `teamId`, `title`, `labelIds`, `description`, `parentId` for Linear) and a value that isn't JSON-shaped, naming the type and key."
+              ],
+              "head": "Supplying a required field (V26-4242)."
+            },
+            {
+              "body": [
+                "`fields --project P --type T` prints `{\"required\": [{\"id\", \"name\"}]}`: the fields a create of that type requires that have no default and that the adapter doesn't set itself. Jira reads `issue/createmeta/{project}/issuetypes` and then that type's fields. Linear has no required create fields and prints an empty list. A failed `create` may print `fields` beside `error` and `httpStatus`, the field ids the tracker named (Jira's `errors` keys). The contract stays `tracker-adapter/1`: both are optional, and an adapter that doesn't answer `fields` leaves doctor's row skipped."
+              ],
+              "head": "The tracker contract gains `fields` (V26-4242)."
+            },
+            {
+              "body": [
+                "A `tracker-fields` row asks `fields` for the follow-up type in the tracker's project and is `wrong` while any required field lacks a `createFields` value, naming each field and the key to set. It is skipped `--offline`, with no publisher, and when the adapter doesn't answer `fields`. It is a doctor row, not a `lead-init` refusal: a delivery may file no follow-up at all."
+              ],
+              "head": "Doctor's create-fields row (V26-4242)."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "`lead_init` journals `lane.assigned` for each story `seeded_lanes` seeds on a lane, with its lane and title, after the `story.approved` entries, so the refine moves are made before the start move.",
+                    "The supervisor's pass gains a step `starts`, before `publish`: for each story with a recorded lane start or a stage past `planned`, not merged or settled, with no `lane.assigned` in the journal, it journals one `lane.assigned` with `backfilled: true`. Once journaled, the story has one, so no pass writes a second.",
+                    "`Publisher.start_decision` reads a backfilled entry's start as any lane start recorded for the story, at any time, and ignores hand-offs before the entry, since they came before it was written. A story whose review move was already made still skips, as today, so a ticket is never moved back.",
+                    "The ticket's optional replay command is not built: the pass replays the move, and the record stays its source."
+                  ]
+                }
+              ],
+              "head": "The start move (V26-4235)."
+            },
+            {
+              "body": [
+                "A reviewer's `account` and `author` each take a string or a non-empty list of distinct non-empty strings. A comment matches when its account is any listed account (else its author any listed author); `signature` still applies. An approval gate is met by an approval from any listed account. Doctor's shared-identity warning compares every listed value. The record keeps the matched comment's own `account`. The ticket's optional \"queue honours `--accept-blocked`\" is not built: the list removes the cause, and the queue's gate stays the configuration's."
+              ],
+              "head": "Several identities (V26-4217)."
+            },
+            {
+              "body": [
+                "`LINEAR_STATES` maps `duplicate` to `canceled`, for children and the parent. A state type the snapshot doesn't know is still refused. The Linear adapter is not changed: it already offers no move from a duplicate ticket."
+              ],
+              "head": "Duplicate is canceled (V26-3702)."
+            },
+            {
+              "body": [
+                "with `made_here` guarded by `listed_resource` in `switch_base`'s `creating` and `publishing` phases. No other branch-making command lacks a line at `aa879842`."
+              ],
+              "head": "V26-4190 as its ticket scopes it,"
+            },
+            {
+              "body": [
+                "Lane 1 owns the budget, the cache and the writes (`forge_budget.py`, both forge adapters, `snapshot.py`'s client, `forge`, `retried`'s callers in `pr_review` and `review_gate`). Lane 2 owns the tracker and the supervisor's pass (`tracker_publisher.py`, both tracker adapters, `lead_init`, `Supervisor.one_pass` and its `derive`, `serve`'s refresh). Lane 3 owns the reviewer identities, the base switch, the Linear state map and its pins. `Doctor.rows` is edited by lanes 1 and 2, one row each, by region grant; no other function is edited by two lanes."
+              ],
+              "head": "Three lanes, split by function."
+            },
+            {
+              "body": [
+                "Setting `parkedRefreshSeconds` or `createFields`, and pointing the binding's `ready` and `merge` at the shipped GitHub adapter so the queue's own merges go through the budget, wait for the release to be applied (approval handoff 4)."
+              ],
+              "head": "This repository's own binding is not changed here."
+            }
+          ],
+          "endorsements": [],
+          "layout": "delivery",
+          "plan": "docs/plans/workflow-hardening/forge-tracker.md"
+        },
+        "proofKinds": [
+          {
+            "id": "review",
+            "label": "Review",
+            "source": "record"
+          },
+          {
+            "id": "handed",
+            "label": "Handed off",
+            "source": "record"
+          },
+          {
+            "id": "merged",
+            "label": "Merged",
+            "source": "record"
+          }
+        ],
+        "requiredLenses": [],
+        "schemaVersion": "delivery-plan/1",
+        "units": [
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4228",
+            "title": "Share one forge rate budget per account across every delivery on a machine"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4259",
+            "title": "Share one forge listing between the deliveries on a repository"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4261",
+            "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4242",
+            "title": "Hold a follow-up the tracker refuses to create, name the field it asked for, and check for it at setup"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4235",
+            "title": "Make the start move for a story lead-init assigns, and for a running one that missed it"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4135",
+            "title": "Pin that a closing supervisor whose final step fails doesn't say it drew the views one last time"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4260",
+            "title": "Read the forge and tracker slowly while a delivery waits only on people"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3702",
+            "title": "Read a duplicate Linear child as canceled, so setup goes on"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4217",
+            "title": "Let a required PR reviewer post under any one of several accounts"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4190",
+            "title": "Record the integration branch lead-sync --to-integration makes in the delivery's resource ledger"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4188",
+            "title": "Pin that a story with any ledger line is judged by the ledger, not by its patterns"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4187",
+            "title": "Pin that an unlisted checkout's kept evidence journals no cleanup.done"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3704",
+            "title": "Pin lead-add-lane's lead-checkout and record-exists refusals"
+          }
+        ],
+        "updated": "2026-12-20T00:05:08.164225Z"
+      }
+    }
+  },
+  "generation": {
+    "archiveSha256": "5ec977facacb365098b1ca2cd91520f009797ece7be81cadba27944c0b1a0ee6",
+    "releaseId": "linear-v4.13.0"
+  },
+  "schemaVersion": "delivery-partition/1",
+  "seat": "s-b99736ab18b3",
+  "slice": [
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "extensions",
+      "value": {}
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "finish[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "followups[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "lanes[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "leases[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "meta/baseHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "meta/checking",
+      "value": {
+        "next": [],
+        "now": null
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "meta/headline",
+      "value": "Absorb forge and tracker limits, and never drop a refused write"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "meta/phase",
+      "value": "planning"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 2
+      },
+      "path": "meta/planFile",
+      "value": "docs/plans/workflow-hardening/forge-tracker.md"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "meta/releasedHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seq": 1
+      },
+      "path": "queue[]",
+      "value": true
+    }
+  ],
+  "through": 3
+}
