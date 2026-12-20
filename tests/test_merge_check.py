@@ -229,6 +229,13 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
     def test_lead_integrate_merged_checks_each_conflict_and_records_a_named_hunk_for_the_review(self) -> None:
         fx = self.integration_fixture()
         m, path = fx.main, "src/tests_mod.py"
+        # A hand-resolved merge recorded before the lead's changes begin: round 1's brief leaves it out.
+        sh("git", "fetch", "-q", "origin", "main", cwd=m)
+        earlier = sh("git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-p", "origin/main", "-m", "FX-1: an earlier merge",
+                     cwd=m).stdout.strip()
+        sh("git", "merge", "-q", "--ff-only", earlier, cwd=m)
+        code, out = fx.flow("lead-integrate", "merged", "--head", earlier, "--conflict", "src/app.txt", cwd=m)
+        self.assertEqual(code, 0, out)
         self.landed(fx)
         (m / path).write_text(BASE)
         commit(m, "FX-1: a test module")
@@ -275,6 +282,7 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         context = brief.split("The subject is delivery FX-1's integration candidate", 1)[0]
         self.assertIn(f"- `{merge}` merged main, resolving {path} by hand", context)
         self.assertIn(f"named as left out: the merge {merge} leaves out {path}:10, because {why}", context)
+        self.assertNotIn(earlier, brief)
 
     def test_base_merge_finish_commits_only_a_resolution_that_keeps_both_sides(self) -> None:
         fx = self.assigned_fixture()
@@ -306,7 +314,8 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         commit(m, "Add a line inside test_two")
         flow("lead-push")
         self.assertIn("--keep and --why go with --finish", flow("base-merge", "FX-2", "--keep", f"{path}:10", cwd=wt, code=2))
-        # A merge of a commit no authorization names: the same change, on a commit beside the base's.
+        out = flow("base-merge", "FX-2", cwd=wt).splitlines()
+        # With that authorization in the record, a merge of a commit it doesn't name: the same change, beside the base's.
         moved = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
         beside = sh("git", "commit-tree", f"{moved}^{{tree}}", "-p", f"{moved}~1", "-m", "Beside the base", cwd=m).stdout.strip()
         sh("git", "merge", "-q", "--no-commit", beside, cwd=wt, check=False)
@@ -314,7 +323,6 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         sh("git", "add", path, cwd=wt)
         self.assertIn(f"no base merge authorized for FX-2 names {beside[:10]}", flow("base-merge", "FX-2", "--finish", cwd=wt, code=2))
         sh("git", "merge", "--abort", cwd=wt)
-        out = flow("base-merge", "FX-2", cwd=wt).splitlines()
         self.assertIn("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:", out)
         finish = out[out.index("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:") + 1]
         self.assertTrue(finish.endswith("base-merge FX-2 --finish"), finish)
