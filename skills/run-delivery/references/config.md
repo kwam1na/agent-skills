@@ -688,6 +688,17 @@ blocker clears when its hold does, or with `base.repaired`. Each item says wheth
 shown, where it comes from and what clears it. The line map's Now chapter lists the holding items first. A list
 from a supervisor that has stopped, or one more than a pass overdue, is shown as unavailable rather than stale.
 
+A delivery only the operator can move is parked, so the forge and tracker are read slowly while it waits on people.
+When no queue row is to take or under way (`queued`, `syncing`, `synced`, `checking`, `checked` or `merging`), no
+hand-off waits for the lead's acceptance, no lane is assigned, working, reviewing or handed off, and at least one "Needs
+you" item holds the close, every holding item the operator's, the pass writes `parked.json` beside the record
+(`parked/1`: `since`, `through`, the journal's last id, and `why`, the holding items' texts) and adds a `parked` item,
+holding nothing, to "Needs you"; otherwise it removes the file. While the file stands, `serve` reads the sources every
+`state.parkedRefreshSeconds` (1800 when absent, at most 86400; 0 never parks) instead of every `refreshSeconds`. Any
+journal entry after `through` other than a `snapshot.stale` or `snapshot.retaken` note unparks the delivery at once:
+`serve` reads the sources on the loop that finds it, and the next pass parks it again only if the operator alone can
+still move it.
+
 Each pass reads every assigned lane's story branch on the remote, as a diff from its merge base with the delivery
 base, and writes `lane-changes.json` beside the record, replaced whole, with spec `delivery-lane-changes/1`. It
 refuses nothing: acceptance still decides. It holds `at`, the base head as `base`, and `lanes`, keyed by lane:

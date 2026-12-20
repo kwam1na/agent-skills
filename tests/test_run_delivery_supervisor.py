@@ -3124,6 +3124,37 @@ class FormatNeedsTests(unittest.TestCase):
         self.assertEqual(item["text"], "FX-2 stopped: format timed out", "a timeout gave no verdict on formatting")
 
 
+class ParkedByTests(unittest.TestCase):
+    """A delivery is parked when only the operator can move it: nothing to take or under way, no lane at work, and
+    every "Needs you" item holding the close the operator's."""
+
+    def setUp(self) -> None:
+        self.tool = loaded_run_delivery(self, "run_delivery_parked_by")
+
+    def parked(self, queue: list[dict] = (), lanes: list[dict] = (), needs: list[dict] = ()) -> list[str]:
+        doc = {"state": {"queue": list(queue), "planned": [], "lanes": list(lanes), "meta": {}}, "journal": []}
+        return self.tool.parked_by(doc, list(needs))
+
+    def test_only_the_operator_holding_an_idle_delivery_parks_it(self) -> None:
+        question = {"holding": True, "who": "operator", "text": "Question 4 for the operator", "kind": "question"}
+        idle = [{"id": "lane-1", "state": "idle"}, {"id": "lane-2", "state": "done"}]
+        merged = [{"subject": "FX-2", "stage": "merged"}, {"subject": "FX-3", "stage": "stopped"}]
+        note = {"holding": False, "who": "lead", "text": "a suite run", "kind": "suiteRunning"}
+        self.assertEqual(self.parked(merged, idle, [question, note]), ["Question 4 for the operator"])
+        lead = {"holding": True, "who": "lead", "text": "fullHealth failed", "kind": "healthFailed"}
+        for name, queue, lanes, needs in (
+                ("a lead-held item beside it", merged, idle, [question, lead]),
+                ("a queued candidate", [{"subject": "FX-4", "stage": "queued"}], idle, [question]),
+                ("a hand-off waiting for acceptance", [{"subject": "FX-4", "stage": "queued", "pending": True}], idle,
+                 [question]),
+                ("a candidate merging", [{"subject": "FX-4", "stage": "merging"}], idle, [question]),
+                ("an assigned lane", merged, [{"id": "lane-1", "state": "assigned"}], [question]),
+                ("a working lane", merged, [{"id": "lane-1", "state": "working"}], [question]),
+                ("nothing holding", merged, idle, [note])):
+            with self.subTest(name):
+                self.assertEqual(self.parked(queue, lanes, needs), [])
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SpentLaneCloseTests(unittest.TestCase):
     """A lane lead-init seeded assigned to its first story holds the close only while one of its stories is open: one
@@ -3866,6 +3897,32 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("forgeSnapshot:") for line in last["reconcile"]), last["reconcile"])
         self.assertNotIn("FX-4", [p["subject"] for p in record(fx)["state"]["planned"]])
         self.assertEqual(changes.read_bytes(), logged, "an added change with no reason was recorded")
+
+    def test_a_pass_parks_a_delivery_only_the_operator_can_move_and_unparks_it_once_answered(self) -> None:
+        fx = self.fixture()
+        for lane in ("lane-1", "lane-2"):
+            state_tool(fx, "focus", "--lane", lane, "--text", "waits on the operator", "--state", "idle")
+        code, out = fx.flow("lead-ask", "--text", "Ship the candidate?", "--recommend", "Ship it.", "--reason",
+                            "release-approval", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        directory = fx.tmp / "record"
+        member = json.loads((fx.main / ".agents/orchestration.json").read_text())["state"]
+        last = self.once(fx)
+        [parked] = [item for item in last["needsYou"] if item["kind"] == "parked"]
+        self.assertFalse(parked["holding"])
+        self.assertIn("every 1800 seconds until something happens", parked["text"])
+        written = json.loads((directory / delivery_state.PARKED_FILE).read_text())
+        self.assertEqual(written["why"], [item["text"] for item in last["needsYou"] if item["kind"] == "question"])
+        self.assertEqual(delivery_state.parked_interval(directory, member), 1800)
+        # The answer is a journal entry: serve reads the sources at once, and the next pass unparks the delivery.
+        question = max(entry["id"] for entry in record(fx)["journal"] if entry["kind"] == "question.asked")
+        code, out = fx.flow("lead-answer", str(question), "--text", "Ship it.", "--by", "ama", "--session", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(delivery_state.parked_interval(directory, member))
+        last = self.once(fx)
+        self.assertFalse([item for item in last["needsYou"] if item["kind"] == "parked"], last["needsYou"])
+        self.assertFalse((directory / delivery_state.PARKED_FILE).exists())
+        self.assertIsNone(delivery_state.parked_interval(directory, member))
 
     def test_a_transient_ready_is_retried_for_120_seconds(self) -> None:
         outs = {}
