@@ -1657,3 +1657,42 @@ class ModelComparisonTests(unittest.TestCase):
             invoke(observer, "purge", "unrelated")
             self.assertEqual([row["attemptId"] for row in invoke(observer, "list")["attempts"]], [pending["attemptId"]])
             self.assertEqual(invoke(policy, "resume", "prior", old, data=launch), frozen)
+
+
+class RetrospectiveProtocolTests(unittest.TestCase):
+    """Pin the existing comparator independently of the private history reader."""
+
+    @classmethod
+    def setUpClass(cls):
+        import runpy
+        cls.data = runpy.run_path(str(ROOT / "tests/fixtures/model-selection/retrospective.py"))
+        cls.protocol = runpy.run_path(str(ModelComparisonTests.script))
+        cls.cases = cls.protocol["frozen"](ModelComparisonTests.pilot)
+
+    def test_published_pilot_has_twelve_pairs_but_no_live_evidence(self):
+        report = self.protocol["pilot"](self.cases, self.data["pilot"]())
+        self.assertEqual(sum(group["complete"] for group in report["roles"].values()), 12)
+        self.assertEqual(report["roles"]["exploration"]["selected"]["confirmed"], 3)
+        self.assertEqual(report["roles"]["plan-review"]["selected"]["missed"], 1)
+        self.assertEqual(report["roles"]["implementation-review"]["selected"]["unsupported"], 7)
+        self.assertEqual(report["reasons"], ["pilot-only", "no-live-cohort"])
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertIsNone(report["savings"])
+        self.assertFalse(report["changeDefaults"])
+
+    def test_remove_and_restore_the_one_consultation_meter(self):
+        study, rows = self.data["cohort"](1_800_000_000_000, {})
+        costs = {r["attemptId"]: r["receipt"]["cost"] for r in rows}
+        for row in study["outcomes"]:
+            row["receipts"] = [dict(attemptId=k, cost=costs[k]) for k in row["attempts"]]
+        selected = study["outcomes"][-1]
+        both = selected["receipts"]
+        for complete in (True, False, True):
+            selected["receipts"] = both if complete else both[:-1]
+            report = self.protocol["compare"](self.cases, study)
+            self.assertEqual(report["selected"]["attempts"], 3)
+            self.assertEqual(report["selected"]["metered"], 3 if complete else 2)
+            self.assertEqual(report["verdict"], "recommend" if complete else "inconclusive")
+            self.assertEqual(report["savings"], {"USD": 3} if complete else None)
+            self.assertEqual(report["reasons"], [] if complete else ["meter-gap"])
+            self.assertFalse(report["changeDefaults"])

@@ -244,7 +244,8 @@
         "Long task names wrap on the opening line and in What's left, keeping the full title and chapter menu available on phones.",
         "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
         "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
-        "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access."
+        "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access.",
+        "Private history keeps elapsed work distinct from overlapping waits. Missing or disputed receipts limit comparisons and never enter the shared view."
       ],
       "dependencies": [
         {
@@ -813,7 +814,8 @@
         "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it.",
         "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
         "Rehearse a plan in the current host without starting work. The preview names any missing permissions, measurements or notification routes.",
-        "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails."
+        "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails.",
+        "A paired history tab reads one delivery. Only the original terminal can save a draft, which leaves all active settings unchanged."
       ],
       "dependencies": [
         {

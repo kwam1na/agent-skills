@@ -51,7 +51,8 @@
     "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
     "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals.",
     "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access.",
-    "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage."
+    "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
+    "Private history keeps elapsed work distinct from overlapping waits. Missing or disputed receipts limit comparisons and never enter the shared view."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",
@@ -75,6 +76,9 @@
     "skills/delivery-views/assets/preview.js",
     "skills/delivery-views/assets/program.css",
     "skills/delivery-views/assets/program.js",
+    "skills/delivery-views/assets/retrospective.css",
+    "skills/delivery-views/assets/retrospective.html",
+    "skills/delivery-views/assets/retrospective.js",
     "skills/delivery-views/assets/run-summary.css",
     "skills/delivery-views/assets/run-summary.js",
     "skills/delivery-views/assets/runs.css",
@@ -85,6 +89,7 @@
     "skills/delivery-views/references/program.schema.json",
     "skills/delivery-views/references/quiet-signal.md",
     "skills/delivery-views/scripts/hosted.py",
+    "skills/delivery-views/scripts/private_history.py",
     "skills/delivery-views/scripts/program.py",
     "skills/delivery-views/scripts/program_state.py",
     "skills/delivery-views/scripts/public_projection.py",
