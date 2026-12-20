@@ -3520,6 +3520,16 @@ def append_journal(
             if lane is None or owner != lane:
                 raise StateError("writer_not_owned", f"{subject} is not {lane}'s work")
         entries = read_journal(directory)
+        if kind == "review.lens.returned":
+            # A lens returns once to each start of a round: a second return, journaled by another reader that saw the
+            # same result, writes nothing.
+            start = next((entry["id"] for entry in reversed(entries)
+                          if entry["subject"] == subject and entry["kind"] == "review.started"), 0)
+            if any(entry["id"] > start and entry["subject"] == subject and entry["kind"] == kind
+                   and entry["data"].get("round") == data.get("round") and entry["data"].get("lens") == data.get("lens")
+                   for entry in entries):
+                raise StateError("lens_return_duplicate", f"{data.get('lens')} has already returned to round "
+                                 f"{data.get('round')} of {subject} since its latest review.started")
         if kind == AUTHORIZATION_KIND:
             if writer == "lane" and data.get("by") != "lane":
                 raise StateError("writer_not_owned", "a lane authorizes only its own base merge, with by: lane; "
@@ -5670,7 +5680,7 @@ def _files(hint: dict, *, queued: bool) -> tuple[list[str], str]:
 # Every sentence a wait is said in: read through WAIT_WORDS_FILE, which a test may point at a copy.
 WAIT_WORDS_FILE = Path(__file__).resolve().parent.parent / "references" / "wait-words.json"
 # The causes, in the order a story's waits are shown.
-WAIT_CAUSES = ("order", "sibling", "files", "lane", "claim", "slot", "review", "held")
+WAIT_CAUSES = ("order", "queued", "sibling", "files", "lane", "claim", "slot", "review", "held")
 
 
 def load_wait_words(path: Path | None = None) -> dict:
@@ -5706,6 +5716,20 @@ def _holds(journal: list[dict]) -> dict[str, dict]:
     return held
 
 
+def pending_assignments(document: dict) -> dict[str, dict]:
+    """The assignments the lead queued on a blocker that still wait for it, by story: each story's latest
+    ``assignment.queued`` that no later ``lane.assigned`` or ``assignment.withdrawn`` for it has ended. Reads the
+    journal alone."""
+    pending: dict[str, dict] = {}
+    for entry in document.get("journal") or []:
+        subject = entry.get("subject")
+        if entry["kind"] == "assignment.queued" and subject:
+            pending[subject] = entry
+        elif entry["kind"] in ("lane.assigned", "assignment.withdrawn") and subject in pending:
+            del pending[subject]
+    return pending
+
+
 def _round_in_flight(journal: list[dict], subject: str) -> tuple[dict, list[str]] | None:
     """The story's review round still running, as its latest ``review.started`` and the lenses back since, or None: a
     round ends at its ``review.round``, a later start, or the story's hand-off or reassignment."""
@@ -5731,7 +5755,9 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
     """Every wait the record holds, each ``{subject, on, cause, stage, frees, since?, needsSomeone, words}``.
 
     A planned story that has not started waits, in this order, for each of its
-    ``after`` keys that has not landed (``order``), or, in a record with
+    ``after`` keys that has not landed (``order``), or, for the blocker an
+    assignment the lead queued waits on, until that blocker merges
+    (``queued``), or, in a record with
     siblings, for an ``after`` key no story of its own holds (``sibling``): one a
     same-epic sibling's last kept read holds unlanded, or one no sibling lists;
     for each unlanded story of
@@ -5754,6 +5780,7 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
     rows = {row["id"]: row for row in state["lanes"]}
     ownership = state.get("laneOwnership") or {}
     held = _holds(journal)
+    pending = pending_assignments(document)
     rounds: dict[str, int] = {}
     for entry in journal:
         if entry["kind"] == "review.round" and entry.get("subject") and isinstance((entry.get("data") or {}).get("round"), int):
@@ -5821,7 +5848,18 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
         if entry["stage"] != "planned":
             continue
         subject, found = entry["subject"], []
+        queued_on = pending.get(subject)
+        if queued_on is not None:
+            # The assignment the lead queued says what the story waits on: its blocker's merge, on the lane it names.
+            data = queued_on["data"]
+            blocker_item = items.get(data["after"])
+            found.append(({"subject": subject, "on": data["after"], "cause": "queued",
+                           "stage": blocker_item["stage"] if blocker_item else "planned", "frees": "landed",
+                           "since": queued_on["at"], "needsSomeone": False},
+                          {"on": data["after"], "lane": data["lane"]}))
         for key in entry.get("after", []):
+            if queued_on is not None and key == queued_on["data"]["after"]:
+                continue
             if key in items and key not in landed:
                 other = items[key]
                 fields = {"on": key, "where": wait_said(table, "stages", "where",
@@ -5868,6 +5906,8 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
             continue
         following = next((entry for entry in planned if entry["lane"] == row["id"] and entry["stage"] == "planned"), None)
         for wait, fields in told.get(following["subject"], []) if following else []:
+            if wait["cause"] == "queued" and fields["lane"] != row["id"]:
+                continue  # it starts on the lane its queued assignment names, not this one
             said = wait_said(table, "lanes", wait["cause"], {**fields, "subject": row["id"], "next": following["subject"]})
             result.append({"subject": row["id"], "on": following["subject"], "cause": wait["cause"], "stage": "planned",
                            "frees": wait["frees"], **({"since": wait["since"]} if "since" in wait else {}),
@@ -7048,6 +7088,19 @@ WAIT_KINDS = frozenset({"candidate.handed", "check.failed", "candidate.merged", 
                         "feedback.raised", "scope.requested", "seat.requested",
                         # An operator's message from the messaging channel, which only the lead acts on.
                         "message.received"})
+
+
+def is_wake(entry: dict, entries: list[dict]) -> bool:
+    """Whether an entry wakes the lead's wait: one of ``WAIT_KINDS``, or a ``lane.assigned`` that answers an
+    ``assignment.queued``, which the supervisor gave when the blocker merged and whose message the lead sends."""
+    if entry["kind"] in WAIT_KINDS:
+        return True
+    if entry["kind"] != "lane.assigned" or not entry.get("answers"):
+        return False
+    queued = {other["id"] for other in entries if other["kind"] == "assignment.queued"}
+    return bool(queued.intersection(entry["answers"]))
+
+
 # 0 is a wake and 1 an error, so a lead can tell what ended a wait left running in the background.
 WAIT_EXPIRED_EXIT = 3
 # The state tool's two repairs for a standing break, as a wait it ends names them.
@@ -7253,7 +7306,7 @@ def wait_for_lead(
             after = through
         if after > through:
             raise StateError("wait_invalid", f"--after {after} is past the journal's last entry, {through}")
-        events = [entry for entry in entries if entry["id"] > after and entry["kind"] in WAIT_KINDS]
+        events = [entry for entry in entries if entry["id"] > after and is_wake(entry, entries)]
 
         lanes = {_blocked_token(lane): lane for lane in state["lanes"] if lane["state"] == "blocked"}
         newly_blocked = sorted(set(lanes) - held_blocked)
