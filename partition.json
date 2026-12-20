@@ -1937,7 +1937,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 562
+        "seq": 575
       },
       "path": "laneRegions",
       "value": [
@@ -1968,54 +1968,6 @@
           "lane": "lane-3",
           "path": "tests/test_orchestration_state.py",
           "start": 6202
-        },
-        {
-          "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
-          "end": 317,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 316,
-          "story": "V26-3928"
-        },
-        {
-          "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
-          "end": 9957,
-          "lane": "lane-2",
-          "path": "tests/test_run_delivery.py",
-          "start": 9812,
-          "story": "V26-3928"
-        },
-        {
-          "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
-          "end": 6720,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 6717,
-          "story": "V26-3928"
-        },
-        {
-          "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
-          "end": 7536,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 7362,
-          "story": "V26-3928"
-        },
-        {
-          "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
-          "end": 4414,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 4409,
-          "story": "V26-3928"
-        },
-        {
-          "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
-          "end": 4419,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 4418,
-          "story": "V26-3928"
         }
       ]
     },
@@ -25158,12 +25110,12 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 562
+        "seq": 575
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-60313bdcf9cd",
-        "seq": 559
+        "seq": 562
       }
     },
     {
@@ -25473,5 +25425,5 @@
       "removed": true
     }
   ],
-  "through": 564
+  "through": 583
 }
