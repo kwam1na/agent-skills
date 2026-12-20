@@ -267,6 +267,8 @@ with the stories whose brief asks for it.
                                               // before it is absent (default 300)
   "reviewers": [
     { "id": "gatekeeper", "account": "{a1b2...}", "required": true },
+    { "id": "pipeline-bot", "account": ["{c3d4...}", "{e5f6...}"], "required": true },
+                                              // posts under either account, run to run: either one counts
     { "id": "second-look", "author": "Review Bot", "signature": "<!-- second-look -->", "required": false }
   ]
 }
@@ -274,17 +276,21 @@ with the stories whose brief asks for it.
 
 - **A reviewer** is `{id, account?, author?, signature?, required?, gate?, report?}`. `id` is lowercase letters, digits
   and hyphens, starting with a letter, and each is its own. It needs `account`, the forge's account id (Bitbucket's
-  `user.uuid`, GitHub's login), or `author`, the display name it posts as. `required` is `true` unless set `false`.
+  `user.uuid`, GitHub's login), or `author`, the display name it posts as. Either takes one string, or a non-empty
+  list of distinct non-empty strings for a reviewer that posts under any one of several identities, such as a pipeline
+  bot whose runs post under different accounts. `required` is `true` unless set `false`.
   `gate` is `"approval"` or `"verdict"`, and `"approval"` needs `account`. `report` is a non-empty string.
-- **What is refused.** Any other member, a duplicate or malformed `id`, an empty list, a negative or non-integer number
+- **What is refused.** Any other member, a duplicate or malformed `id`, an empty `reviewers` list, an `account` or
+  `author` list that is empty or holds an empty string, a duplicate or anything but a string, a negative or non-integer number
   (a string among them) and an `"approval"` gate without `account` are refused by every reader, naming the reviewer and
   the member: `pr-review`, `pr-review-current`, `handoff`, `lead-accept`, `lead-brief`, and the doctor, which reports it
   `wrong`. The doctor warns, without failing, when a reviewer has neither `account` nor `signature`, since a display
-  name alone also matches another bot posting under it, and when two reviewers share an `account` or an `author` and
-  neither has a `signature`.
-- **Matching.** A PR comment is a reviewer's when its `account` equals the reviewer's `account`, if set, else when its
-  author is the reviewer's `author`; with `signature`, its body must also contain that text, as plain text, not a
-  pattern. A comment with an empty body never matches. The reviewer's review is its latest matching comment.
+  name alone also matches another bot posting under it, and when two reviewers share an `account` or an `author`,
+  one of a list's values included, and neither has a `signature`.
+- **Matching.** A PR comment is a reviewer's when its `account` is the reviewer's `account`, or any one of its list, if
+  set, else when its author is the reviewer's `author`, or any one of its list; with `signature`, its body must also
+  contain that text, as plain text, not a pattern. An `"approval"` gate is met by an approval from any one of the
+  reviewer's accounts. The record keeps the matched comment's own `account`. A comment with an empty body never matches. The reviewer's review is its latest matching comment.
 - **Current, pending, absent, silent.** Each read classifies every reviewer. It is `current` once every check at the head
   passed and its review is no earlier than the latest check. The settle starts when every check has passed, at the
   latest `doneAt` among them (a check without one counts its `at`), and ends `settleSeconds` later, the end itself
@@ -573,7 +579,8 @@ gate is checked nowhere. Without `gate`, the review only has to be current, as b
   `^\*\*Verdict:\*\*\s*(.+)$`; later lines are ignored. It says approve when its first word, lowercased and stripped of
   punctuation, is `approve` or `approved`: `Approve`, `Approved.` and `APPROVE` do, `Not approved` and `Request changes`
   don't. A review with no such line is unmet, saying the line is missing.
-- `"approval"` needs the reviewer's `account`, and is met when one of the PR's approvals has that `account`. Display
+- `"approval"` needs the reviewer's `account`, and is met when one of the PR's approvals has that `account`, or any one
+  of the reviewer's listed accounts. Display
   names are never compared. For it, `reviews` also prints `"approvals": [{account, name, at, commit?}]`: the GitHub
   adapter's are each account's latest deciding review (approved, changes requested or dismissed) when it approved,
   each with the `commit` it was given at, and the Bitbucket

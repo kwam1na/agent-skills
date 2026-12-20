@@ -337,6 +337,8 @@ class LegacyCharacterizationTests(PrReviewCase):
 PRIMARY = {"id": "primary", "account": "{u-primary}", "required": True}
 CODEX = {"id": "codex", "author": "Review Bot", "signature": "<!-- codex -->", "required": False}
 LISTED = {"waitSeconds": 600, "settleSeconds": 300, "reviewers": [PRIMARY, CODEX]}
+# A required reviewer whose runs post under either of two accounts.
+EITHER = {**PRIMARY, "account": ["{u-primary}", "{u-second}"]}
 AFTER = "2026-01-01T00:00:30"  # a review after the pipeline's one check
 
 
@@ -390,6 +392,20 @@ class ConfigurationTests(PrReviewCase):
                         else:
                             self.assertEqual(code, 2, out)
 
+    def test_an_identity_list_takes_only_distinct_non_empty_strings(self) -> None:
+        for what, value, said in (("an empty list", [], "must be a non-empty string, or a non-empty list of them"),
+                                  ("an empty string", ["{u-primary}", ""], "must list non-empty strings"),
+                                  ("a non-string", ["{u-primary}", 7], "must list non-empty strings"),
+                                  ("a duplicate", ["{u-primary}", "{u-primary}"], "lists '{u-primary}' twice")):
+            for member in ("account", "author"):
+                with self.subTest(what, member=member):
+                    self.configure({"reviewers": [{"id": "primary", member: value}]})
+                    code, out = self.flow("pr-review", "FX-2")
+                    self.assertEqual(code, 2, out)
+                    self.assertIn(f"review.pr, reviewer 'primary': `{member}` {said}", out)
+        doctor = self.fx.flow("doctor", "--delivery", "FX-1", "--offline", cwd=self.fx.main)
+        self.assertRegex(doctor[1], r"(?m)^wrong +pipeline PR review: .*`author` lists '\{u-primary\}' twice")
+
     def test_a_valid_two_reviewer_list_passes_every_reader(self) -> None:
         self.configure(LISTED)
         self.answer([PASSED], [by_primary(), by_codex()])
@@ -421,6 +437,14 @@ class ConfigurationTests(PrReviewCase):
              "warn", "a and b share the author 'Bot'"),
             ("two sharing an account, neither signed", [{"id": "a", "account": "1"}, {"id": "b", "account": "1"}],
              "warn", "a and b share the account '1'"),
+            ("two whose account lists share a value, neither signed", [{"id": "a", "account": ["1", "2"]},
+                                                                      {"id": "b", "account": ["3", "2"]}],
+             "warn", "a and b share the account '2'"),
+            ("two whose account lists share none", [{"id": "a", "account": ["1", "2"]}, {"id": "b", "account": ["3"]}],
+             "ok", ""),
+            ("two whose author lists share a value, neither signed",
+             [{"id": "a", "author": ["Bot A", "Bot B"], "account": "1"}, {"id": "b", "author": ["Bot B"], "account": "2"}],
+             "warn", "a and b share the author 'Bot B'"),
             ("an account", [{"id": "a", "author": "Bot", "account": "1"}], "ok", ""),
             ("a signature", [{"id": "a", "author": "Bot", "signature": "<!-- a -->"}], "ok", ""),
             ("two sharing an author, one signed", [{"id": "a", "author": "Bot", "account": "1"},
@@ -465,6 +489,29 @@ class MatchingTests(PrReviewCase):
     def read(self, *reviews: dict) -> tuple[int, str]:
         self.answer([PASSED], list(reviews))
         return self.flow("pr-review", "FX-2")
+
+    def test_a_reviewer_listing_several_identities_matches_any_one_and_is_silent_under_none(self) -> None:
+        self.configure({"reviewers": [EITHER]})
+        for account in ("{u-primary}", "{u-second}"):
+            with self.subTest(account=account):
+                code, out = self.read(by_primary(account=account))
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.record()["reviewers"]["primary"]["account"], account)
+        code, out = self.read(by_primary(account="{u-third}"))
+        self.assertEqual(code, 2, out)
+        self.assertIn("no current review from primary", out)
+        self.clock(T0_EPOCH + 301)
+        code, out = self.read(by_primary(account="{u-third}"))
+        self.assertEqual(code, 3, out)
+        self.assertIn(f"silent reviewer: the pipeline is green at {self.head[:10]} but primary posted nothing since", out)
+        self.clock(T0_EPOCH)
+        self.configure({"reviewers": [{"id": "primary", "author": ["Bot A", "Bot B"], "signature": "<!-- p -->"}]})
+        for author in ("Bot A", "Bot B"):
+            with self.subTest(author=author):
+                code, out = self.read(comment(author, AFTER, "<!-- p --> fine"))
+                self.assertEqual(code, 0, out)
+        code, out = self.read(comment("Bot C", AFTER, "<!-- p --> fine"))
+        self.assertEqual(code, 2, out)
 
     def test_an_account_matches_whatever_the_display_name(self) -> None:
         code, out = self.read(by_primary(author="Primary (renamed)"))
@@ -729,6 +776,23 @@ class AcceptanceTests(PrReviewCase):
         self.assertEqual(code, 1, out)
         self.assertIn("codex was recorded absent, but its review is now current", out)
         self.assertIn("send the lane back to read and triage it", out)
+
+    def test_a_review_under_a_second_listed_account_hands_off_is_accepted_and_passes_the_queue_s_gate(self) -> None:
+        self.configure({"settleSeconds": 300, "reviewers": [EITHER]})
+        self.answer([PASSED], [by_primary(account="{u-second}")])
+        self.hand_off("fixed x")
+        code, out = self.accept()
+        self.assertEqual(code, 0, out)
+        self.assertIn("PR review primary by Primary Bot at 2026-01-01T00:00 triaged: fixed x", self.decisions())
+        self.answer([PASSED], [by_primary()])
+        code, out, err = self.gate()
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn(f"PR reviews of {self.head[:10]} are current (primary at {AFTER})", out)
+        self.clock(T0_EPOCH + 301)
+        self.answer([PASSED], [by_primary(account="{u-third}")])
+        code, _, err = self.gate()
+        self.assertEqual(code, 3, err)
+        self.assertIn("silent reviewer", err)
 
     def test_an_old_shape_record_is_reviewer_review(self) -> None:
         """A record written by the legacy shape, read under a list whose one reviewer is `review`."""
