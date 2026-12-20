@@ -369,15 +369,20 @@ class ReportTests(unittest.TestCase):
                          [("insertion before line 8, next to lane-2's claim", False)])
 
     def test_a_stale_claim_of_another_lane_refuses_only_an_edge_insertion_next_to_it(self) -> None:
-        moved = self.repo.commit({"f.txt": [*self.lines[:2], "moved\n", *self.lines[3:]]}, "the base moves")
-        stale = claim("lane-2", moved, 5, 8)  # not in the history of the base the change is judged at
+        # Ahead of the base the change is judged at, with one of its own lines changed: it maps neither way.
+        moved = self.repo.commit({"f.txt": [*self.lines[:5], "moved\n", *self.lines[6:]]}, "the base moves")
+        stale = claim("lane-2", moved, 5, 8)
         with self.assertRaises(regions.RegionError):
-            regions.mapped(self.repo.root, stale, self.base)
+            regions.mapped(self.repo.root, stale, self.base, back=True)
+        # Ahead too, past a change above it alone: it maps back to where it sits, so it no longer covers line 13.
+        above = self.repo.commit({"f.txt": [*self.lines[:2], "moved\n", *self.lines[3:]]}, "the base moves above")
+        mapped_back = claim("lane-2", above, 5, 8)
         mine = [claim("lane-1", self.base, 8, 13)]
         self.repo.git("checkout", "-q", "--detach", self.base)
         inside = [*self.lines[:9], "inside\n", *self.lines[10:]]
         self.assertEqual(self.held(inside, mine, [stale]), [("[10, 11)", True)])
         edge = [*self.lines[:12], "new\n", *self.lines[12:]]
+        self.assertEqual(self.held(edge, mine, [mapped_back]), [("insertion before line 13", True)])
         self.assertEqual(self.held(edge, mine, [stale]), [("insertion before line 13, next to lane-2's claim", False)])
         found = regions.problems(self.repo.root, "lane-1", self.base, self.repo.git("rev-parse", "HEAD"), ["f.txt"],
                                  [*mine, stale])
