@@ -2903,7 +2903,8 @@
             {
               "expectedSeconds": 12,
               "label": "tests.test_release_integration",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:35:40.396525Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_messaging",
@@ -18273,7 +18274,7 @@
         },
         {
           "id": "tests.test_release_integration",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_messaging",
