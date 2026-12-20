@@ -1760,7 +1760,14 @@ class LeadCoordinationTests(unittest.TestCase):
             with mock.patch.object(self.command.os, "environ", environment):
                 self.assertEqual(self.client("blue", *self.request)["status"], "held")
         self.assertEqual(self.forge.args, [])
-        self.assertEqual(self.client("blue", "read")["status"], "complete")
+        with mock.patch.object(self.command.os, "environ", {}):
+            self.assertEqual(self.client("blue", "read")["status"], "complete")
+            incoming = self.forge.add("REQUEST red → blue · incoming")
+            inbox = self.client("blue", "read")
+            self.assertEqual(inbox["status"], "complete")
+            self.assertEqual([request["request"] for request in inbox["requests"]], ["incoming"])
+            self.assertEqual(inbox["requests"][0]["permalink"], incoming["html_url"])
+            self.assertEqual(inbox["messages"][0]["body"], incoming["body"])
         self.assertEqual(self.forge.posts, [])
         self.assertEqual(json.loads(grant.read_text())["pending"], {})
         alternative = {"GITHUB_TOKEN": "controlled-fixture"}
@@ -1815,6 +1822,10 @@ class LeadCoordinationTests(unittest.TestCase):
         self.assertEqual(self.client("blue", *self.request, "--note", note)["status"], "confirmed")
         self.assertEqual(len(self.forge.posts), 1)
         self.assertEqual(json.loads(self.forge.posts[0])["body"].splitlines()[-1], "Note: " + note)
+        public = "Review session-token tests in src/path.py"
+        self.assertEqual(self.client("blue", "send", "REQUEST", "op-2", "--note", public)["status"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 2)
+        self.assertEqual(json.loads(self.forge.posts[1]), {"body": "REQUEST blue → red · op-2\n\nNote: " + public})
 
     def test_the_last_send_can_still_be_reconciled_when_others_extend_the_thread(self):
         self.grant("blue")
