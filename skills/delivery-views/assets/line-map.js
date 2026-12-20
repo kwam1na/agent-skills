@@ -4401,12 +4401,27 @@
         var owner = entry.lane || (piece && piece.item.lane);
         return (owner && lanes.some(function (lane) { return lane.id === owner; }) ? owner : null) === laneId;
       }
+      function namedWait(wait, keys) {
+        var names = [];
+        keys.forEach(function (key) {
+          if (!text(key) || key === "lead") { return; }
+          var piece = all.find(function (p) { return p.item.subject === key; });
+          var title = titleOf(doc, piece ? piece.item : { subject: key });
+          if (title && title !== key) { names.push(keys.length > 1 ? title + " (" + key + ")" : title); }
+        });
+        return [wait.words].concat(names).join(" · ");
+      }
       function contextFor(row) {
         var subject = row.story || row.subject;
         var piece = all.find(function (p) { return p.item.subject === subject; });
         var title = titleOf(doc, piece ? piece.item : { subject: subject });
         var owner = lanes.find(function (lane) { return lane.id === laneId; });
-        var wait = waitWords(doc, subject).join(" ");
+        var waits = waitsOf(doc, "waits", subject).map(function (item) {
+          return namedWait(item, item.cause === "review" ? [] : [item.on]);
+        });
+        var wait = waits.concat(waitsOf(doc, "waitedOn", subject).map(function (item) {
+          return namedWait(item, list(item.by));
+        })).join(" ");
         var next = piece && pieceWords(doc, piece.item);
         var stage = piece && stageKey(piece.item);
         var lane = piece && (stage === "stopped" && piece.item.assignedLane || piece.item.lane);

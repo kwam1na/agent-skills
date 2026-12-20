@@ -562,6 +562,47 @@ test("Who explains the recorded minimum, separates retry evidence and retains a 
     ] });
 });
 
+test("private assignment details name both sides of a wait and separate policy effort from the host report", async () => {
+  const { pageWithRuns } = await import("./support.mjs");
+  const subject = "SHOP-12", related = "Show the remaining balance on the receipt";
+  const state = { meta: { trackerParent: "SHOP-10" }, queue: [], lanes: [{ id: "lane-1", state: "assigned" }],
+    planned: [{ subject, title: "Record credit on a balance", lane: "lane-1", stage: "planned" },
+      { subject: "SHOP-13", title: "Older plan wording", stage: "planned" },
+      { subject: "SHOP-14", title: "Reconcile existing credit", stage: "planned" }],
+    tickets: { "SHOP-13": { title: related }, lead: { title: "Misleading lead title" },
+      "SHOP-15": { title: "Mentioned only in prose" }, "lane-1": { title: "A lane is not a ticket" } } };
+  const waits = [{ subject, on: "SHOP-14", words: "Waiting for SHOP-14." },
+    { subject, on: "lead", words: "Waiting for the lead to confirm SHOP-15." },
+    { subject, on: "lane-1", cause: "review", words: "Waiting for review." }];
+  const waitedOn = [{ subject, by: ["SHOP-13"], words: "Waited on by SHOP-13." },
+    { subject, by: ["SHOP-14", "SHOP-16"], words: "Waited on by SHOP-14 and SHOP-16." }];
+  const map = pageWithRuns({ state, journal: [], waits, waitedOn });
+  const attempt = { subject, role: "executor", attemptId: "a".repeat(32), delivery: state.meta.trackerParent,
+    requested: { floor: "advanced", preference: "advanced", effort: "medium" },
+    selected: { host: "claude-code", disposition: "substituted", class: "advanced", model: "ledger", effort: "deep" },
+    receipt: { status: "completed", observed: { source: "host-response", model: "ledger" } } };
+  const data = { delivery: attempt.delivery, attempts: [attempt], consultations: [] };
+  const [local] = await openPage(map.replace("</head>", '<script type="application/json" id="delivery-models">' +
+    JSON.stringify(data) + "</script></head>"), { layout: {} });
+  const detail = local.app.querySelector("#who .model-choices details");
+  const words = detail.querySelector(".model-wait").textContent;
+  for (const wait of [...waits, ...waitedOn]) { assert.ok(words.includes(wait.words)); }
+  assert.ok(words.includes("Waited on by SHOP-13. · " + related));
+  assert.match(words, /Waiting for SHOP-14\. · Reconcile existing credit/);
+  assert.match(words, /Reconcile existing credit \(SHOP-14\)/);
+  assert.doesNotMatch(words, /Older plan wording|Misleading lead title|Mentioned only in prose|A lane is not a ticket/);
+  assert.equal(words.split("SHOP-16").length, 2);
+  assert.match(detail.querySelector("summary").textContent, /Model confirmed · Effort unknown/);
+  assert.match(detail.textContent, /Policy kept the Advanced class and changed the effort setting/);
+  assert.match(detail.textContent, /Host effort unconfirmed/);
+  assert.doesNotMatch(detail.textContent, /Host used a different/);
+  const [shared] = await openPage(map, { layout: {} });
+  assert.equal(shared.app.querySelector(".model-wait"), null);
+  const row = local.app.querySelector("#who .person").cloneNode(true);
+  row.querySelector(".model-choices").remove();
+  assert.equal(row.textContent, shared.app.querySelector("#who .person").textContent);
+});
+
 test("a late response cannot restore local inspection after expiry, page exit or loss of the live connection", async () => {
   const { CORPUS, pageWithRuns } = await import("./support.mjs");
   const state = readJson(path.join(CORPUS, "source/state.json"));

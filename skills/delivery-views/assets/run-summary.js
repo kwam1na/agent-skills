@@ -115,9 +115,22 @@ function modelChoices(data, runId, contextFor) {
       });
       if (confirmed.length) { fact("Last confirmed", time(Math.max.apply(null, confirmed))); }
       var changed = ["model", "effort"].filter(function (key) { return host && host[key] && pick[key] && pick[key] !== host[key]; });
-      fact("Substitution", changed.length ? "Host used a different " + changed.join(" and ") :
-        pick.disposition === "substituted" ? "Policy substitution" :
-          host && host.model && pick.model && host.effort && pick.effort ? "None observed" : "unknown");
+      var substitutions = [];
+      if (pick.disposition === "substituted") {
+        // Policy compares the requested class and portable effort. Native effort names alone cannot show a change.
+        if (ask && ask.preference && pick.class) {
+          if (ask.preference === pick.class) {
+            substitutions.push("Policy kept the " + name(pick.class) + " class" +
+              (pick.effort ? " and changed the effort setting" : " without an exact effort match"));
+            if (!host || !host.effort) { substitutions.push("Host effort unconfirmed"); }
+          } else {
+            substitutions.push("Policy selected " + name(pick.class) + " in place of " + name(ask.preference));
+          }
+        } else { substitutions.push("Policy substitution"); }
+      }
+      if (changed.length) { substitutions.push("Host used a different " + changed.join(" and ")); }
+      fact("Substitution", substitutions.join(" · ") ||
+        (host && host.model && pick.model && host.effort && pick.effort ? "None observed" : "unknown"));
       fact("Outcome", end.status || "pending");
       fact("Usage", meter(end.usage));
       fact("Cost", meter(end.cost));

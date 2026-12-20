@@ -234,7 +234,7 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "75a6087a55ecfd1b79a874a6258aea53f8ddcc3ebcc24bf1c1db618e4778cbd6"
+          "sha256": "3d644bb0c4e573a5fe16266caf6e2e002c5b6a95baf7b5bb3765d2bed22d4200"
         },
         {
           "path": "skills/delivery-views/assets/page.js",
@@ -254,7 +254,7 @@
         },
         {
           "path": "skills/delivery-views/assets/run-summary.js",
-          "sha256": "dedbd80d72ae86b8a66cb53c8c64f6c45910dcd63dfd0598c73c1949b604b1cf"
+          "sha256": "deb3ff8d74dbfa95bf3481e2f29c1c6b8ec081b2fed6b93be96b5d77517e1428"
         },
         {
           "path": "skills/delivery-views/assets/runs.css",
