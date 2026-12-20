@@ -2741,7 +2741,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 277
+        "seq": 279
       },
       "path": "meta/checking",
       "value": {
@@ -2908,7 +2908,8 @@
             },
             {
               "label": "tests.test_waits_review",
-              "state": "pending"
+              "startedAt": "2026-12-20T08:29:03.040529Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 98,
@@ -6945,7 +6946,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 277
+        "seq": 279
       },
       "path": "queue[subject=V26-4227]/checks",
       "value": [
@@ -7823,7 +7824,7 @@
         },
         {
           "id": "tests.test_waits_review",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -9648,7 +9649,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 277
+        "seq": 279
       },
       "path": "queue[subject=V26-4241]/checks",
       "value": [
@@ -10526,7 +10527,7 @@
         },
         {
           "id": "tests.test_waits_review",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
