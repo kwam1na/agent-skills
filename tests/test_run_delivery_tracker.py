@@ -1673,6 +1673,18 @@ class ContractOnlyPublisherTests(Scenarios, unittest.TestCase):
         return [call for call in d.calls() if call[0] == "create"]
 
 
+    def test_a_transient_failure_of_a_follow_ups_label_search_stops_the_run_and_is_never_held(self) -> None:
+        d = self.delivery()
+        d.ticket("EP-2")
+        d.start_posted()
+        entry = d.followup("EP-2", "F1", "Later")
+        d.fail("markers", 503, ticket="EP")
+        self.assertEqual(d.publish()[0], 1)
+        self.assertEqual(d.outcomes(entry["id"]), [], "no line: the next run starts from it")
+        self.published(d)
+        self.assertEqual(d.outcomes(entry["id"]), ["create", "skip"])
+        self.assertEqual(len([call for call in d.calls() if call[0] == "create"]), 1)
+
     def test_a_create_held_at_the_close_is_filed_once_by_tracker_retry(self) -> None:
         """`tracker-retry --archive` always tries a held create again: one whose settings are unchanged is filed once
         the tracker takes it, and one that lacked a field once the configuration supplies it. A second run files
@@ -1728,6 +1740,7 @@ class ContractOnlyPublisherTests(Scenarios, unittest.TestCase):
             tracker, words = left(d, archive)
             self.assertEqual(tracker["held"], [{"followup": "EP-2-F1", "type": "Task", "fields": []}])
             self.assertNotIn("createFields", words, "a refusal that named no field names no key")
+            self.assertNotIn("for a field it requires", words)
             filed_once(d, archive, held, ["held"])
         with self.subTest("held for a field, once the configuration supplies it"):
             d, archive, held = closed(require=True)
