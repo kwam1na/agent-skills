@@ -2849,168 +2849,12 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 519
+        "seq": 521
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "059ee64582770c28e34b9443eb33c6f79b727d9d",
-            "ref": "integrate/reviewed-work"
-          },
-          "startedAt": "2026-12-20T14:09:49.533326Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-20T14:54:16.383894Z",
-              "label": "tests.test_merge_check",
-              "startedAt": "2026-12-20T14:53:48.600380Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1074,
-              "finishedAt": "2026-12-20T14:45:14.228969Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-20T14:30:08.018310Z",
-              "state": "failed"
-            },
-            {
-              "expectedSeconds": 60,
-              "finishedAt": "2026-12-20T14:51:08.220187Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-20T14:50:20.363482Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 85,
-              "finishedAt": "2026-12-20T14:12:50.820801Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-20T14:10:43.963196Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 65,
-              "finishedAt": "2026-12-20T14:14:22.669401Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-20T14:13:00.105467Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-20T14:52:11.545148Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-20T14:52:03.241373Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T14:52:59.542131Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-20T14:52:51.139764Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T14:53:11.866982Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-20T14:53:05.562090Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T14:53:23.815528Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-20T14:53:18.440258Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 2,
-              "finishedAt": "2026-12-20T14:52:28.411212Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-20T14:52:18.577189Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 6,
-              "finishedAt": "2026-12-20T14:51:56.895012Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-20T14:51:46.425371Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 7,
-              "finishedAt": "2026-12-20T14:51:41.630784Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-20T14:51:28.635323Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T14:53:34.936443Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-20T14:53:29.346555Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 64,
-              "finishedAt": "2026-12-20T14:49:25.302592Z",
-              "label": "tests.test_orchestration_state",
-              "startedAt": "2026-12-20T14:48:20.746581Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 131,
-              "finishedAt": "2026-12-20T14:48:15.131621Z",
-              "label": "tests.test_region_claims",
-              "startedAt": "2026-12-20T14:45:24.865948Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 62,
-              "finishedAt": "2026-12-20T14:50:16.543422Z",
-              "label": "tests.test_collab_partitions",
-              "startedAt": "2026-12-20T14:49:29.673626Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 2,
-              "finishedAt": "2026-12-20T14:52:43.809828Z",
-              "label": "tests.test_journal_kinds",
-              "startedAt": "2026-12-20T14:52:34.605831Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1502,
-              "finishedAt": "2026-12-20T14:30:03.622853Z",
-              "label": "tests.test_merge_queue",
-              "startedAt": "2026-12-20T14:14:29.371192Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T14:56:34.615768Z",
-              "known": "V26-4264",
-              "label": "tests.test_run_delivery_peers",
-              "startedAt": "2026-12-20T14:54:20.085429Z",
-              "state": "failed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T14:53:44.609956Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T14:53:39.229452Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 13,
-              "finishedAt": "2026-12-20T14:51:24.723231Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T14:51:12.309502Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4326",
-          "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
-        }
+        "now": null
       }
     },
     {
@@ -23103,5 +22947,5 @@
       "removed": true
     }
   ],
-  "through": 520
+  "through": 521
 }
