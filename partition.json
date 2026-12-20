@@ -2850,6 +2850,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 31
+      },
+      "path": "queue[subject=V26-3702]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "05d153b4ccd29396829edba7db0d15aac5a0aa9a",
+        "reason": "One LINEAR_STATES entry (duplicate reads as canceled) and one LinearTests row. The lane's three checks plus the tracker module, which reads Linear state types through the snapshot, and the registry and qualification checks for the provenance digest."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 21
       },
       "path": "queue[subject=V26-3702]/checks",
