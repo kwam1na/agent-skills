@@ -2782,17 +2782,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T14:08:14.568616Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4326",
-          "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
-        }
+        "now": null
       }
     },
     {
