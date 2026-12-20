@@ -2284,7 +2284,8 @@
           "steps": [
             {
               "label": "tests.test_run_delivery_pr_review",
-              "state": "pending"
+              "startedAt": "2026-12-20T03:53:34.009966Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_pr_review_gates",
@@ -4038,7 +4039,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery_pr_review",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_pr_review_gates",
