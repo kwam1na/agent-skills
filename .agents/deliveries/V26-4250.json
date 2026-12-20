@@ -54,13 +54,41 @@
   "stories": {
     "V26-4192": {
       "title": "Reduce and carry a lane's review when a landing or a regrant moves its claims to a newer base",
-      "lane": "lane-1"
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4192-1",
+          "text": "A lane whose claims a landing carried to its merge commit can reduce an aligned round taken before that landing."
+        },
+        {
+          "id": "v26-4192-2",
+          "text": "After the lead regrants a lane's claims at the base head, the lane's authorized base merge carries its aligned review."
+        },
+        {
+          "id": "v26-4192-3",
+          "text": "A carry whose claimed lines the merge changed is still refused, naming them."
+        }
+      ]
     },
     "V26-4241": {
       "title": "Count only a story's own changes and its resolutions after an authorized base merge",
       "lane": "lane-1",
       "after": [
         "V26-4192"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4241-1",
+          "text": "A story with a clean authorized merge passes reduce without any grant for merge-only files."
+        },
+        {
+          "id": "v26-4241-2",
+          "text": "A story whose merge resolution edits an unowned file is refused, naming that file."
+        },
+        {
+          "id": "v26-4241-3",
+          "text": "The base is read from the record's authorization and the head's history, not from a remote-tracking ref."
+        }
       ]
     },
     "V26-4185": {
@@ -68,6 +96,20 @@
       "lane": "lane-1",
       "after": [
         "V26-4241"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4185-1",
+          "text": "A story that edits a listed file and its lock entry, carried across an authorized base merge that changes another listed file, hands off with its review carried."
+        },
+        {
+          "id": "v26-4185-2",
+          "text": "A story whose lock change adds or removes an output is still refused."
+        },
+        {
+          "id": "v26-4185-3",
+          "text": "The rule applies to any regenerable listing whose outputs the story neither adds nor removes."
+        }
       ]
     },
     "V26-3928": {
@@ -75,11 +117,39 @@
       "lane": "lane-1",
       "after": [
         "V26-4185"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3928-1",
+          "text": "A named check with no record is refused, naming it and the command that records it."
+        },
+        {
+          "id": "v26-3928-2",
+          "text": "A check recorded at an older head is shown as today."
+        }
       ]
     },
     "V26-4227": {
       "title": "Queue a story's assignment to start when its blocker merges",
-      "lane": "lane-2"
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4227-1",
+          "text": "A story assigned --after a queued blocker is assigned automatically on the blocker's merge, with the merge commit as its base, and the lead is woken with the lane's message."
+        },
+        {
+          "id": "v26-4227-2",
+          "text": "The views show a pending assignment as waiting on the blocker's merge."
+        },
+        {
+          "id": "v26-4227-3",
+          "text": "A blocker closed unmerged turns the pending assignment into one Needs you item."
+        },
+        {
+          "id": "v26-4227-4",
+          "text": "An unassigned story whose blockers have all merged, on an idle lane, gives one Needs you item. It clears on assignment."
+        }
+      ]
     },
     "V26-4193": {
       "title": "Let the lead change a running story's dependencies, and let a lane wait for its region grants",
@@ -87,17 +157,55 @@
       "after": [
         "V26-4227",
         "V26-4241"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4193-1",
+          "text": "After the change, the record and the live view show the story's new dependencies, and the plan log records the before and after."
+        },
+        {
+          "id": "v26-4193-2",
+          "text": "claims-check --wait returns 0 as soon as the lead's grant covers the last request, and 1 with the remaining requests when the time runs out."
+        }
       ]
     },
     "V26-4194": {
       "title": "Carry a peer seat's review artifacts with its partition, so any seat can authorize its base merge",
-      "lane": "lane-3"
+      "lane": "lane-3",
+      "criteria": [
+        {
+          "id": "v26-4194-1",
+          "text": "A story reviewed on one seat can be authorized for a base merge with lead-authorize-base-merge on the lead's seat. The fix can either carry the peer's review artifacts with the review.recorded entry that names them, or read them from the writer's partition."
+        },
+        {
+          "id": "v26-4194-2",
+          "text": "On the seat that holds the lane's scope, lead-accept verifies the carried review with no file copied by hand; on any seat, the story's captured review reads as it does on the seat that captured it."
+        },
+        {
+          "id": "v26-4194-3",
+          "text": "A missing peer artifact is named, with its writer seat and digest. It is never reported as a bare \"not a regular file\"."
+        }
+      ]
     },
     "V26-3596": {
       "title": "Refuse a second return of the same lens for one round",
       "lane": "lane-3",
       "after": [
         "V26-4194"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3596-1",
+          "text": "A second return of the same lens for the same subject and round after its latest review.started is refused lens_return_duplicate, with the journal bytes unchanged."
+        },
+        {
+          "id": "v26-3596-2",
+          "text": "A return of another lens, a return after a restart or a new round's review.started, and a return for another subject are journaled."
+        },
+        {
+          "id": "v26-3596-3",
+          "text": "The supervisor's pass journals the return, and review-reduce then succeeds and journals no second one."
+        }
       ]
     },
     "V26-3599": {
@@ -105,6 +213,16 @@
       "lane": "lane-3",
       "after": [
         "V26-3596"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3599-1",
+          "text": "A signal whose raise was lost before the wait ends the wait with 128 + SIGTERM, and the status names the signal."
+        },
+        {
+          "id": "v26-3599-2",
+          "text": "With no signal recorded, a short wait returns at its deadline with stop_asked false."
+        }
       ]
     },
     "V26-4157": {
@@ -112,12 +230,48 @@
       "lane": "lane-3",
       "after": [
         "V26-3599"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4157-1",
+          "text": "A finding raised, closed, and listed as closed again by the same lens has no second settled note, in the native and the plan projection, and fit_plan_review counts its closure once."
+        },
+        {
+          "id": "v26-4157-2",
+          "text": "A finding raised again after its closure and closed again keeps the later round's settled note."
+        },
+        {
+          "id": "v26-4157-3",
+          "text": "Another lens closing the finding's id is settled as today, with the finding's own state unchanged."
+        }
       ]
     },
     "V26-4326": {
       "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge",
       "lane": "lane-1",
-      "why": "Wave 1's integration merge of main into epic 2 needed a hand-written script to prove two moved-code conflicts kept both sides; the operator ruled on 2026-12-19 that the check belongs in the workflow."
+      "why": "Wave 1's integration merge of main into epic 2 needed a hand-written script to prove two moved-code conflicts kept both sides; the operator ruled on 2026-12-19 that the check belongs in the workflow.",
+      "criteria": [
+        {
+          "id": "v26-4326-1",
+          "text": "Taking either side of a moved-code conflict whole is refused, naming the lost hunk."
+        },
+        {
+          "id": "v26-4326-2",
+          "text": "A correct hand resolution passes, before and after `git add`."
+        },
+        {
+          "id": "v26-4326-3",
+          "text": "Keeping both sides of a moved block is refused, naming each test defined twice or the parse error."
+        },
+        {
+          "id": "v26-4326-4",
+          "text": "A named exception is recorded with its reason, and the review brief shows it."
+        },
+        {
+          "id": "v26-4326-5",
+          "text": "A row with a hunk that fails only because the other side's insertion sits inside it, and passes once that insertion is set aside."
+        }
+      ]
     }
   },
   "finish": [
