@@ -25,13 +25,19 @@ PRODUCT_ROOT = Path(agent_skills.__file__).resolve().parents[1]
 ADAPTERS = PRODUCT_ROOT / "skills/run-delivery/adapters"
 
 # A gh that logs each call, lists FAKE_GH_PRS open pull requests targeting FAKE_GH_BASE (none named when it is unset)
-# with only the fields --json asks for, and, as gh does, refuses a merge pinned to a head other than "abc".
+# with only the fields --json asks for, and, as gh does, refuses a merge pinned to a head other than "abc". Its merged
+# pull requests are FAKE_GH_MERGED's. A `pr view` of a merge's reads answers FAKE_GH_VIEWS in turn (its last one from
+# then on); without it, a pull request at "abc" reads OPEN until a merge is logged and MERGED after.
 FAKE_GH = r'''#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["FAKE_GH_LOG"], "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\n")
 command = sys.argv[1:3]
-if command == ["pr", "list"]:
+if command == ["pr", "list"] and sys.argv[sys.argv.index("--state") + 1] == "merged":
+    fields = sys.argv[sys.argv.index("--json") + 1].split(",")
+    print(json.dumps([{key: value for key, value in entry.items() if key in fields}
+                      for entry in json.loads(os.environ.get("FAKE_GH_MERGED", "[]"))]))
+elif command == ["pr", "list"]:
     count = int(os.environ.get("FAKE_GH_PRS", "1"))
     fields = sys.argv[sys.argv.index("--json") + 1].split(",")
     listed = []
@@ -51,6 +57,16 @@ elif sys.argv[1] == "api":
                       for name, sha in refs.items() if ("refs/heads/" + name).startswith(asked)]))
 elif command == ["pr", "view"] and "state,baseRefName" in sys.argv:
     print(json.dumps({"state": os.environ.get("FAKE_GH_STATE", "OPEN"), "baseRefName": os.environ.get("FAKE_GH_BASE")}))
+elif command == ["pr", "view"] and "state,headRefOid" in sys.argv:
+    with open(os.environ["FAKE_GH_LOG"]) as log:
+        calls = [json.loads(line) for line in log]
+    reads = sum(1 for call in calls if call[:2] == ["pr", "view"] and "state,headRefOid" in call)
+    if "FAKE_GH_VIEWS" in os.environ:
+        views = json.loads(os.environ["FAKE_GH_VIEWS"])
+        print(json.dumps(views[min(reads, len(views)) - 1]))
+    else:
+        merged = any(call[:2] == ["pr", "merge"] for call in calls)
+        print(json.dumps({"state": "MERGED" if merged else "OPEN", "headRefOid": "abc"}))
 elif command == ["pr", "edit"]:
     print(sys.argv[3])
 elif command == ["pr", "merge"]:
@@ -62,7 +78,9 @@ else:
 '''
 
 
-class GitHubMergeDestinationTests(unittest.TestCase):
+class GitHubMergeCase(unittest.TestCase):
+    """A fake gh on the path, logging each call, for the merge rows."""
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -84,6 +102,8 @@ class GitHubMergeDestinationTests(unittest.TestCase):
     def merges(self) -> list[list[str]]:
         return [call for call in map(json.loads, self.log.read_text().splitlines()) if call[:2] == ["pr", "merge"]]
 
+
+class GitHubMergeDestinationTests(GitHubMergeCase):
     def test_a_pull_request_targeting_the_destination_merges_at_the_head(self) -> None:
         done = self.merge("--source", "feature/X-1", "--head", "abc", "--strategy", "squash",
                           "--destination", "release-1")
@@ -143,6 +163,80 @@ class GitHubMergeDestinationTests(unittest.TestCase):
         self.assertEqual(self.merges(), [])
 
 
+class GitHubMergeConfirmTests(GitHubMergeCase):
+    """A merge is merged only once the pull request reads merged, and one already merged at its head is not merged
+    again."""
+
+    URL = "https://github.com/o/n/pull/3"
+
+    def views(self) -> int:
+        return sum(1 for call in map(json.loads, self.log.read_text().splitlines())
+                   if call[:2] == ["pr", "view"] and "state,headRefOid" in call)
+
+    def test_a_merge_is_merged_once_the_pull_request_reads_merged(self) -> None:
+        views = json.dumps([{"state": "OPEN", "headRefOid": "abc"}] * 2 + [{"state": "MERGED", "headRefOid": "abc"}])
+        done = self.merge("--url", self.URL, "--head", "abc", "--strategy", "merge", FAKE_GH_VIEWS=views,
+                          FLOW_FORGE_MERGE_WAIT_SECONDS="5")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), {"url": self.URL, "state": "merged"})
+        self.assertEqual(len(self.merges()), 1)
+        self.assertEqual(self.views(), 3, "the pull request wasn't read before the merge and twice after it")
+
+    def test_a_merge_still_open_at_the_bound_exits_75_saying_the_forge_accepted_it(self) -> None:
+        views = json.dumps([{"state": "OPEN", "headRefOid": "abc"}])
+        done = self.merge("--url", self.URL, "--head", "abc", "--strategy", "merge", FAKE_GH_VIEWS=views,
+                          FLOW_FORGE_MERGE_WAIT_SECONDS="0.5")
+        self.assertEqual(done.returncode, 75, done.stderr)
+        self.assertEqual(done.stdout, "")
+        self.assertIn(f"github: the forge accepted the merge of {self.URL} and hasn't finished it within 0.5s", done.stderr)
+        self.assertGreaterEqual(self.views(), 3)
+
+    def test_a_merge_that_reads_closed_exits_1(self) -> None:
+        views = json.dumps([{"state": "OPEN", "headRefOid": "abc"}, {"state": "CLOSED", "headRefOid": "abc"}])
+        done = self.merge("--url", self.URL, "--head", "abc", "--strategy", "merge", FAKE_GH_VIEWS=views)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(f"github: {self.URL} reads closed after the merge; not merged", done.stderr)
+
+    def test_a_wait_that_is_not_a_number_is_refused(self) -> None:
+        done = self.merge("--url", self.URL, "--head", "abc", "--strategy", "merge",
+                          FLOW_FORGE_MERGE_WAIT_SECONDS="soon")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("FLOW_FORGE_MERGE_WAIT_SECONDS must be a number of seconds", done.stderr)
+        self.assertEqual(self.merges(), [])
+
+    def test_a_url_already_merged_at_the_head_is_merged_without_merging_again(self) -> None:
+        merged = json.dumps([{"state": "MERGED", "headRefOid": "abc"}])
+        for argv in (["--head", "abc"], []):
+            with self.subTest(argv=argv):
+                done = self.merge("--url", self.URL, "--strategy", "merge", *argv, FAKE_GH_VIEWS=merged)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(json.loads(done.stdout), {"url": self.URL, "state": "merged"})
+                self.assertEqual(self.merges(), [])
+        done = self.merge("--url", self.URL, "--head", "def", "--strategy", "merge", FAKE_GH_VIEWS=merged)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"github: {self.URL} is merged at abc, not def; not merged again", done.stderr)
+        self.assertEqual(self.merges(), [])
+
+    def test_a_source_with_one_merged_at_the_head_is_merged_without_merging_again(self) -> None:
+        merged = [{"url": self.URL, "headRefOid": "abc", "baseRefName": "release-1"}]
+        done = self.merge("--source", "feature/X-1", "--head", "abc", "--strategy", "merge", "--destination",
+                          "release-1", FAKE_GH_PRS="0", FAKE_GH_MERGED=json.dumps(merged))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), {"url": self.URL, "state": "merged"})
+        self.assertEqual(self.merges(), [])
+        for label, head, entries in (
+            ("another head", "def", merged),
+            ("another base", "abc", [{**merged[0], "baseRefName": "release-2"}]),
+            ("none merged", "abc", []),
+        ):
+            with self.subTest(label):
+                done = self.merge("--source", "feature/X-1", "--head", head, "--strategy", "merge", "--destination",
+                                  "release-1", FAKE_GH_PRS="0", FAKE_GH_MERGED=json.dumps(entries))
+                self.assertEqual(done.returncode, 1)
+                self.assertIn("feature/X-1 has no open pull requests, not one; not merged", done.stderr)
+                self.assertEqual(self.merges(), [])
+
+
 class BitbucketMergeDestinationTests(unittest.TestCase):
     URL = "https://bitbucket.org/ws/repo/pull-requests/7"
     API = "https://api.bitbucket.org/2.0/repositories/ws/repo/pullrequests/7"
@@ -162,7 +256,9 @@ class BitbucketMergeDestinationTests(unittest.TestCase):
             body = {"values": [{"links": {"html": {"href": f"https://bitbucket.org/ws/repo/pull-requests/{7 + i}"}},
                                 "destination": listed} for i in range(self.open_prs)]}
         elif request.get_method() == "GET":
-            body = {"source": {"commit": {"hash": "abc123def456"}}}
+            # Open until the merge, as Bitbucket reads it then.
+            merged = any(call[0] == "POST" for call in self.calls)
+            body = {"state": "MERGED" if merged else "OPEN", "source": {"commit": {"hash": "abc123def456"}}}
             if self.target is not None:
                 body["destination"] = {"branch": {"name": self.target}}
         else:
@@ -195,9 +291,10 @@ class BitbucketMergeDestinationTests(unittest.TestCase):
     def test_a_pull_request_targeting_the_destination_merges_at_the_head(self) -> None:
         self.assertEqual(self.merge("--source", "feature/X-1", "--head", "abc123def456", "--strategy", "squash",
                                     "--destination", "release-1"), {"url": self.URL, "state": "merged"})
-        self.assertEqual(self.calls[-2:], [("GET", self.API, None),
+        self.assertEqual(self.calls[-3:], [("GET", self.API, None),
                                            ("POST", self.API + "/merge", {"merge_strategy": "squash",
-                                                                          "close_source_branch": False})])
+                                                                          "close_source_branch": False}),
+                                           ("GET", self.API, None)])
 
     def test_a_pull_request_retargeted_to_another_base_is_refused_and_named(self) -> None:
         # release-10 has the destination as a prefix: the comparison is exact.
@@ -242,6 +339,145 @@ class BitbucketMergeDestinationTests(unittest.TestCase):
                                "--destination", "release-1")
         self.assertIn("merge --destination applies only with --source", message)
         self.assertEqual(self.calls, [], "nothing was asked of the forge")
+
+
+class MergeAnswer(io.BytesIO):
+    """An answer `urlopen` gives a merge's calls, with its status and headers."""
+
+    def __init__(self, document: object, status: int = 200, headers: dict | None = None) -> None:
+        super().__init__(json.dumps(document).encode())
+        self.status, self.headers = status, headers or {}
+
+
+class BitbucketMergeConfirmTests(unittest.TestCase):
+    """A merge is merged only once the pull request reads merged, following a 202's merge task; one already merged at
+    its head is not merged again."""
+
+    URL = "https://bitbucket.org/ws/repo/pull-requests/7"
+    API = "https://api.bitbucket.org/2.0/repositories/ws/repo/pullrequests/7"
+    TASK = API + "/merge/task-status/t-1"
+
+    def setUp(self) -> None:
+        self.spec = importlib.util.spec_from_file_location("forge_bitbucket_for_confirm_tests",
+                                                           ADAPTERS / "forge_bitbucket.py")
+        self.calls: list[tuple[str, str]] = []
+        self.states = ["OPEN", "MERGED"]  # the pull request's state at each read, its last from then on
+        self.tasks: list[dict] = []  # the merge task's answers in turn; none answers the merge with 200
+        self.merged: list[dict] = []  # the branch's merged pull requests
+        self.clock = 0.0
+
+    def answer(self, request, timeout=None):
+        url, method = request.full_url, request.get_method()
+        self.calls.append((method, url))
+        if "?q=" in url:
+            query = urllib.parse.unquote(url)
+            listed = self.merged if 'state="MERGED"' in query else []
+            return MergeAnswer({"values": listed})
+        if method == "POST":
+            if self.tasks:
+                return MergeAnswer({}, 202, {"Location": self.TASK})
+            return MergeAnswer({"state": "MERGED"})
+        if url == self.TASK:
+            return MergeAnswer(self.tasks.pop(0) if len(self.tasks) > 1 else self.tasks[0])
+        reads = sum(1 for call in self.calls if call == ("GET", self.API))
+        return MergeAnswer({"state": self.states[min(reads, len(self.states)) - 1],
+                                "source": {"commit": {"hash": "abc123def456"}},
+                                "destination": {"branch": {"name": "release-1"}},
+                                "links": {"html": {"href": self.URL}}})
+
+    def sleep(self, seconds: float) -> None:
+        self.clock += seconds
+
+    def run_merge(self, *argv: str, wait: str = "120"):
+        module = importlib.util.module_from_spec(self.spec)
+        self.calls.clear()
+        with mock.patch.dict(os.environ, {"FLOW_FORGE_REPOSITORY": "ws/repo", "FLOW_FORGE_TOKEN_ENV": "FX_TOKEN",
+                                          "FX_TOKEN": "bb-secret", "FLOW_FORGE_MERGE_WAIT_SECONDS": wait}), \
+                mock.patch.object(sys, "argv", ["forge_bitbucket.py", "merge", *argv]), \
+                mock.patch("urllib.request.urlopen", self.answer), \
+                mock.patch("time.sleep", self.sleep), mock.patch("time.monotonic", lambda: self.clock), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            previous = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                self.spec.loader.exec_module(module)
+                module.main()
+                code = 0
+            except SystemExit as exit:
+                code = exit.code if isinstance(exit.code, int) else 1
+                err.write(exit.code if isinstance(exit.code, str) else "")
+            finally:
+                sys.dont_write_bytecode = previous
+        return code, out.getvalue(), err.getvalue()
+
+    def posts(self) -> list[str]:
+        return [url for method, url in self.calls if method == "POST"]
+
+    def test_a_202_is_followed_through_its_task_then_the_pull_request_reads_merged(self) -> None:
+        self.tasks = [{"task_status": "PENDING"}, {"task_status": "PENDING"}, {"task_status": "SUCCESS"}]
+        code, out, err = self.run_merge("--url", self.URL, "--head", "abc123def456", "--strategy", "merge")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), {"url": self.URL, "state": "merged"})
+        self.assertEqual(self.calls, [("GET", self.API), ("POST", self.API + "/merge"), ("GET", self.TASK),
+                                      ("GET", self.TASK), ("GET", self.TASK), ("GET", self.API)])
+        self.assertEqual(self.clock, 10.0, "the task wasn't read every 5 seconds")
+
+    def test_a_task_still_pending_at_the_bound_exits_75_saying_the_forge_accepted_it(self) -> None:
+        self.tasks = [{"task_status": "PENDING"}]
+        code, out, err = self.run_merge("--url", self.URL, "--head", "abc123def456", "--strategy", "merge", wait="12")
+        self.assertEqual((code, out), (75, ""), err)
+        self.assertIn(f"bitbucket: the forge accepted the merge of {self.URL} and hasn't finished it within 12s", err)
+        self.assertEqual(self.clock, 12.0)
+
+    def test_a_task_that_reads_failed_exits_1_with_its_reason(self) -> None:
+        self.tasks = [{"task_status": "PENDING"}, {"task_status": "FAILED", "error": {"message": "merge conflict"}}]
+        code, out, err = self.run_merge("--url", self.URL, "--head", "abc123def456", "--strategy", "merge")
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertIn(f"bitbucket: the merge of {self.URL} failed: merge conflict; not merged", err)
+
+    def test_a_pull_request_still_open_after_the_merge_answer_exits_75_and_declined_exits_1(self) -> None:
+        self.states = ["OPEN"]
+        code, _, err = self.run_merge("--url", self.URL, "--head", "abc123def456", "--strategy", "merge", wait="7")
+        self.assertEqual(code, 75, err)
+        self.assertIn("hasn't finished it within 7s", err)
+        self.states = ["OPEN", "DECLINED"]
+        code, _, err = self.run_merge("--url", self.URL, "--head", "abc123def456", "--strategy", "merge")
+        self.assertEqual(code, 1, err)
+        self.assertIn(f"bitbucket: {self.URL} reads declined after the merge; not merged", err)
+
+    def test_a_pull_request_already_merged_at_the_head_is_merged_without_merging_again(self) -> None:
+        self.states = ["MERGED"]
+        for argv in (["--head", "abc123def456"], ["--head", "abc123"], []):
+            with self.subTest(argv=argv):
+                code, out, err = self.run_merge("--url", self.URL, "--strategy", "merge", *argv)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out), {"url": self.URL, "state": "merged"})
+                self.assertEqual(self.posts(), [])
+        code, _, err = self.run_merge("--url", self.URL, "--head", "fff000", "--strategy", "merge")
+        self.assertEqual(code, 1)
+        self.assertIn(f"bitbucket: {self.URL} is merged at abc123def456, not fff000; not merged again", err)
+        self.assertEqual(self.posts(), [])
+
+    def test_a_source_with_one_merged_at_the_head_is_merged_without_merging_again(self) -> None:
+        merged = {"links": {"html": {"href": self.URL}}, "source": {"commit": {"hash": "abc123def456"}},
+                  "destination": {"branch": {"name": "release-1"}}}
+        self.merged = [merged]
+        code, out, err = self.run_merge("--source", "feature/X-1", "--head", "abc123def456", "--strategy", "merge",
+                                        "--destination", "release-1")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), {"url": self.URL, "state": "merged"})
+        self.assertEqual(self.posts(), [])
+        for label, head, entries in (("another head", "fff000", [merged]),
+                                     ("another base", "abc123def456",
+                                      [{**merged, "destination": {"branch": {"name": "release-2"}}}]),
+                                     ("none merged", "abc123def456", [])):
+            with self.subTest(label):
+                self.merged = entries
+                code, _, err = self.run_merge("--source", "feature/X-1", "--head", head, "--strategy", "merge",
+                                              "--destination", "release-1")
+                self.assertEqual(code, 1)
+                self.assertIn("feature/X-1 has no open pull requests, not one; not merged", err)
+                self.assertEqual(self.posts(), [])
 
 
 class GitHubRetargetTests(unittest.TestCase):

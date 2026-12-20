@@ -872,16 +872,23 @@ class RetryTests(PrReviewCase):
         self.assertEqual(code, 2, out)
         self.assertIn("forge get failed transiently (exit 75)", out)
         self.assertEqual(self.sleeps(), [])
+        self.scripted(find=[self.transient()])
+        code, out = self.flow("pr-review", "FX-2")
+        self.assertEqual(code, 2, out)
+        self.assertIn("forge find failed transiently (exit 75)", out)
+        self.assertEqual(self.sleeps(), [])
 
     def test_a_wait_succeeds_after_two_transient_failures(self) -> None:
         # The second is the forge's rate limit, which the adapter backs its account off on: the tool's own wait
         # retries it, with no retry outside the tool, and a lane's wait passes no budget class of its own.
+        # The find before the loop is retried within the wait too.
         classes = self.classes()
-        self.scripted(reviews=[self.transient(), self.transient("github: gh pr view: HTTP 429: Too Many Requests"),
+        self.scripted(find=[self.transient(), {"pass": True}],
+                      reviews=[self.transient(), self.transient("github: gh pr view: HTTP 429: Too Many Requests"),
                                {"pass": True}])
         code, out = self.flow("pr-review", "FX-2", "--wait")
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.sleeps(), [5, 10])
+        self.assertEqual(self.sleeps(), [5, 5, 10])
         self.assertEqual({line.split()[1] for line in classes.read_text().splitlines()}, {"-"})
 
     def classes(self) -> Path:
@@ -892,7 +899,7 @@ class RetryTests(PrReviewCase):
         self.addCleanup(self.fx.env.pop, "FAKE_FORGE_CLASSES", None)
         return classes
 
-    def test_the_review_gate_retries_get_and_reviews_but_not_find(self) -> None:
+    def test_the_review_gate_retries_find_get_and_reviews_within_its_wait(self) -> None:
         classes = self.classes()
         self.scripted(get=[self.transient(), {"pass": True}], reviews=[self.transient(), {"pass": True}])
         code, out, err = self.gate("--wait")
@@ -902,10 +909,18 @@ class RetryTests(PrReviewCase):
         gated = [line.split() for line in classes.read_text().splitlines()]
         self.assertEqual({command for command, _ in gated}, {"find", "get", "reviews"})
         self.assertEqual({cls for _, cls in gated}, {"merge"}, gated)
+        # A find that fails transiently goes on within the wait; without one it refuses at once.
         self.calls.unlink()
         self.clock(T0_EPOCH + 60)
+        self.scripted(find=[self.transient(), {"pass": True}])
+        code, out, err = self.gate("--wait")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.sleeps(), [5])
+        self.assertEqual(self.forge_calls()[:2], ["find", "find"])
+        self.calls.unlink()
+        self.clock(T0_EPOCH + 120)
         self.scripted(find=[self.transient()])
-        code, _, err = self.gate("--wait")
+        code, _, err = self.gate()
         self.assertEqual(code, 75, err)
         self.assertIn("forge find failed transiently", err)
         self.assertEqual((self.sleeps(), self.forge_calls()), ([], ["find"]))

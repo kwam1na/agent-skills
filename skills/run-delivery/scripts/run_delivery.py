@@ -5653,12 +5653,20 @@ def call_adapter(kind: str, prefix: list[str], args: tuple[str, ...], env: dict[
 FORGE_PRIORITY: str | None = None
 
 
-def forge(*args: str) -> dict:
+# How long run-delivery retries a transient `ready` or `retarget`, writes it is safe to repeat.
+WRITE_RETRY_SECONDS = 120
+
+
+def forge(*args: str, within: float | None = None, bound: str = "until the wait's deadline") -> dict:
+    """The forge adapter's answer. With `within`, a time on the tool's clock, a transient failure is retried until
+    then, as a wait's calls are, and `bound` says how long; without it, it refuses at once."""
     f = cfg().forge
     prefix = f.get("argv") or [sys.executable, "-B", str(TOOL / "adapters" / f"forge_{f['adapter']}.py")]
     env = {**os.environ, "FLOW_FORGE_REPOSITORY": f.get("repository", ""), "FLOW_FORGE_TOKEN_ENV": f.get("tokenEnv", "")}
     if FORGE_PRIORITY:
         env["FLOW_FORGE_PRIORITY"] = FORGE_PRIORITY
+    if within is not None:
+        return retried(lambda: call_adapter("forge", prefix, args, env), within, bound)
     return call_adapter("forge", prefix, args, env)
 
 
@@ -6304,9 +6312,10 @@ def silent_refusal(read: dict, head: str, reviewers: list[dict]) -> Silent | Non
                   + "".join(f"; and {refusal}" for refusal in unmet))
 
 
-def retried(call: Callable[[], dict], deadline: float) -> dict:
+def retried(call: Callable[[], dict], deadline: float, bound: str = "until the wait's deadline") -> dict:
     """A forge call inside a wait's loop: a transient failure (exit 75) is tried again after 5 seconds, doubling to at
-    most 60, never sleeping past the deadline. At the deadline the refusal carries the last transient message."""
+    most 60, never sleeping past the deadline. At the deadline the refusal carries the last transient message, and
+    `bound`, how long it was retried."""
     clk, delay = clock(), BACKOFF_FIRST
     while True:
         try:
@@ -6314,7 +6323,7 @@ def retried(call: Callable[[], dict], deadline: float) -> dict:
         except Transient as error:
             left = deadline - clk.time()
             if left <= 0:
-                raise Transient(f"{error} (a transient failure, retried until the wait's deadline)") from None
+                raise Transient(f"{error} (a transient failure, retried {bound})") from None
             clk.sleep(min(delay, left))
             delay = min(delay * 2, BACKOFF_MOST)
 
@@ -6455,11 +6464,11 @@ def pr_review(args) -> None:
                    f"command): remove review.pr from {c.name}, or use an adapter that answers `reviews`")
     head = clean_head()
     pushed(key, head)
-    url = forge("find", "--source", c.branch(key)).get("url")
-    if not url:
-        raise Stop(f"no open PR for {c.branch(key)}: open the draft PR first")
     clk = clock()
     deadline = clk.time() + (wait_seconds(conf) if args.wait else 0)
+    url = forge("find", "--source", c.branch(key), within=deadline if args.wait else None).get("url")
+    if not url:
+        raise Stop(f"no open PR for {c.branch(key)}: open the draft PR first")
     while True:
         read = read_pr_reviews(url, head, conf, deadline if args.wait else None)
         left = deadline - clk.time()
@@ -6548,13 +6557,13 @@ def review_gate(args) -> None:
     if not forge_answers("reviews"):
         raise Stop(f"PR reviews are unsupported by this forge adapter ({c.forge.get('adapter')} has no `reviews` "
                    f"command): remove review.pr from {c.name}, or use an adapter that answers `reviews`")
-    url = forge("find", "--source", args.branch).get("url")
-    if not url:
-        raise Stop(f"no open PR for {args.branch}")
     wait = wait_seconds(conf) if args.wait else 0
     clk = clock()
     deadline = clk.time() + wait
     within = deadline if args.wait else None
+    url = forge("find", "--source", args.branch, within=within).get("url")
+    if not url:
+        raise Stop(f"no open PR for {args.branch}")
     while True:
         # Read each time: a forge can show the PR at its old head for a while after the queue pushes the synced one.
         def get() -> dict:
@@ -13128,7 +13137,8 @@ def open_story_steps(c, intent: dict) -> list[str]:
             moved = None
             if forge_answers("retarget"):
                 try:
-                    forge("retarget", "--url", url, "--destination", branch)
+                    forge("retarget", "--url", url, "--destination", branch,
+                          within=clock().time() + WRITE_RETRY_SECONDS, bound=f"for {WRITE_RETRY_SECONDS} seconds")
                     moved = True
                 except Stop as error:
                     moved = str(error)
@@ -15230,7 +15240,8 @@ def accept_named(c, args) -> None:
     if ready and not merged and not problems and pr.get("draft") is not False:
         # Before the hand-off is released, so the runner never takes a draft the merge step would refuse.
         try:
-            forge("ready", "--url", item.get("changeRequest") or "")
+            forge("ready", "--url", item.get("changeRequest") or "", within=clock().time() + WRITE_RETRY_SECONDS,
+                  bound=f"for {WRITE_RETRY_SECONDS} seconds")
         except Stop as error:
             problems.append(f"the draft pull request couldn't be marked ready, so the hand-off stays pending: {error}")
         else:

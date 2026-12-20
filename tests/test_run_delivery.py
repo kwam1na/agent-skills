@@ -285,6 +285,15 @@ if os.environ.get("FAKE_FORGE_CALLS"):  # what was asked of the forge, in order,
 if args.c == "ready":
     prs[args.url]["draft"] = False; json.dump(prs, open(state, "w")); print(json.dumps({"url": args.url, "draft": False}))
     sys.exit(0)
+if args.c == "retarget" and os.environ.get("FAKE_FORGE_RETARGET", "").startswith("transient"):
+    # "transient" fails every time; "transient:N" the first N times, counted beside the state.
+    counted = state + ".retargets"
+    failed = int(open(counted).read()) if os.path.exists(counted) else 0
+    limit = os.environ["FAKE_FORGE_RETARGET"].partition(":")[2]
+    if not limit or failed < int(limit):
+        open(counted, "w").write(str(failed + 1))
+        sys.stderr.write("forge: 503 Service Unavailable\n")
+        sys.exit(75)
 if args.c == "retarget":
     if prs[args.url]["state"] != "open":
         sys.exit(args.url + " is " + prs[args.url]["state"] + ", not open; not retargeted")
@@ -12061,6 +12070,25 @@ tool.main(sys.argv[3:])
         self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx.pr]["destination"], "feature/FX-1")
         self.assertEqual(len(self.journal(fx, "base.switched")), 1)
         self.assertFalse(self.pending(fx).exists())
+
+    def test_a_transient_retarget_is_retried_for_120_seconds(self) -> None:
+        fx_pr = "https://forge.test/pr/1"
+        for retargets, sleeps, said in (
+            ("transient:2", [5, 10], f"FX-3: {fx_pr} now targets {self.BRANCH}"),
+            ("transient", [5, 10, 20, 40, 45], f"the lane does retarget {fx_pr} to {self.BRANCH} by hand"),
+        ):
+            with self.subTest(retargets):
+                fx = self.fixture()
+                clocked = fx.tmp / "clock.json"
+                clocked.write_text(json.dumps({"now": 1_800_000_000}))
+                fx.env.update(FAKE_FORGE_RETARGET=retargets, RUN_DELIVERY_CLOCK=str(clocked))
+                code, out = self.switch(fx)
+                self.assertEqual(code, 0, out)
+                self.assertIn(said, out)
+                self.assertEqual(json.loads(clocked.read_text())["sleeps"], sleeps)
+        self.assertIn("forge retarget failed transiently (exit 75): forge: 503 Service Unavailable", out)
+        self.assertIn("retried for 120 seconds", out)
+        self.assertEqual(json.loads((fx.tmp / "forge.json").read_text())[fx_pr]["destination"], "feature/FX-1")
 
     def test_a_pushed_branch_with_no_recorded_change_request_follows_by_the_forge_s_find(self) -> None:
         fx = self.fixture()
