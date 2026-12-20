@@ -4671,10 +4671,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 134
+        "seq": 135
       },
       "path": "queue[subject=V26-4192]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
