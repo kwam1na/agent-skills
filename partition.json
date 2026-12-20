@@ -2153,19 +2153,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 116
+        "seq": 139
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4242 review round 4"
+      "value": "assigned V26-4235"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 116
+        "seq": 139
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-20T03:41:03.175979Z"
+      "value": "2026-12-20T04:30:41.797398Z"
     },
     {
       "origin": {
@@ -2174,7 +2174,7 @@
         "seq": 139
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T04:30:29.445424Z"
+      "value": "2026-12-20T04:30:37.581318Z"
     },
     {
       "origin": {
@@ -2183,16 +2183,16 @@
         "seq": 139
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 12
+        "seq": 139
       },
       "path": "lanes[id=lane-2]/title",
-      "value": "Hold a follow-up the tracker refuses to create, name the field it asked for, and check for it at setup"
+      "value": "Make the start move for a story lead-init assigns, and for a running one that missed it"
     },
     {
       "origin": {
@@ -2201,7 +2201,7 @@
         "seq": 139
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "V26-4242"
+      "value": null
     },
     {
       "origin": {
