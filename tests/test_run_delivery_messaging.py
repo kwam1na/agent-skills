@@ -1076,6 +1076,32 @@ class PrivateRosterAnswers(Channel):
                 self.assertEqual(self.lead.read(number)["receipt"]["choice"], "wait")
                 self.loop().pass_once()
 
+    def test_a_landed_answer_reply_is_settled_separately_from_an_unsent_amendment(self):
+        for limit in (2000, 12):
+            with self.subTest(limit=limit):
+                number = self.lead.ask(questions.private_question())
+                self.loop().pass_once()
+                root = self.ref_of(number)
+                receipt = self.lead.answer(number, self.lead.read(number)["revision"], "session", "wait")
+                self.channel.fail("post", "lost acknowledgement", None, applied=True)
+                self.assertIn("stopped", self.loop().pass_once())
+                reply = self.channel.snapshot()["messages"][-1]
+                self.assertEqual(reply["parent"], root)
+                self.assertIn("Answer recorded", reply["text"])
+                self.channel.configure(post_limit=limit)
+                self.loop().pass_once()
+                self.channel.configure(post_limit=2000)
+                self.loop().pass_once()
+                lines = [line for line in self.ledger() if line.get("journal") == receipt["entry"]]
+                self.assertEqual([(line["action"], line["outcome"]) for line in lines],
+                                 [("post", "post"), ("amend", "failed" if limit == 12 else "amend")])
+                self.assertEqual(lines[0]["messageRef"], reply["messageRef"])
+                self.assertEqual(lines[0]["reason"], "settled by its marker")
+                self.assertEqual(len([p for p in self.posts() if p["options"].get("reply-to") == root]), 1)
+                self.assertEqual(len([a for a in self.amends() if a["options"]["message"] == root]),
+                                 0 if limit == 12 else 1)
+                self.assertEqual(messaging.failed_lines(self.state), [lines[1]] if limit == 12 else [])
+
     def test_reused_provider_ids_cannot_receive_or_supply_private_replies_even_on_the_same_route(self):
         number = self.lead.ask(questions.private_question())
         self.loop().pass_once()

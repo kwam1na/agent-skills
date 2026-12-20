@@ -739,9 +739,10 @@ class Loop:
                 stamp = marker(self.delivery, self.init, self.stamp_of(journal_id))
                 proof = {}
                 made = None
+                if journal_id in self.questions or journal_id in self.answers:
+                    made = self.settled(self.stamp_of(journal_id), parent)
                 if journal_id in self.questions:
                     proof["route"] = self.route
-                    made = self.settled(self.stamp_of(journal_id), parent)
                     if stamp not in self.routed:
                         if made:
                             # A marker without an attempt or receipt cannot prove which roster sent the question.
