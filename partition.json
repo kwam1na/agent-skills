@@ -13177,10 +13177,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 336
+        "seq": 355
       },
       "path": "queue[subject=V26-3596]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
