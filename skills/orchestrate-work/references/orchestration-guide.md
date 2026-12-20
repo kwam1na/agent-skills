@@ -191,7 +191,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   a `question.answered`'s `question`, travels the same way. Beside its two
   files a partition carries the files its entries name, as `collab.py`'s
   `CARRIED_FILES` lists them: a `review-artifacts/` tree holding the
-  `<digest>.json` of each of the seat's own `review.recorded` entries. The sync
+  artifact each of the seat's own `review.recorded` entries names. The sync
   writer keeps a peer's file before it appends the entry that names it, and
   never overwrites one. The skill page's "Shared records" says how seats, partitions
   and the sync loop work.
