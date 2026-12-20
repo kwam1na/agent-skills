@@ -25334,10 +25334,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 537
+        "seq": 538
       },
       "path": "queue[subject=V26-3928]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
