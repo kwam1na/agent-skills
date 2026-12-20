@@ -993,7 +993,9 @@ or message sessions>`.
    approval is not required. One grant permits one round of one story.
    A round forced by a base merge counts against that bound: a merge forces
    one only when the story's own change reads differently after it, so that
-   round is about the story.
+   round is about the story. A regenerable listing whose digests the merge
+   recomputed reads the same: when the story adds and removes none of its
+   outputs, its lines are compared with each 64-hex digest masked.
 4. Run the repository's compounding check: `<compounding check>`.
 5. Open a draft change request: `<change request command>`, titled
    `<title pattern>`, with a body of Summary, Why, Validation, then the
