@@ -6514,19 +6514,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 145
+        "seq": 160
       },
       "path": "queue[subject=V26-4242]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 130
+        "seq": 160
       },
       "path": "queue[subject=V26-4242]/syncedHead",
-      "value": null
+      "value": "3a0cb3106dbf6dc161bdcc533b9c6e6eaf6430b7"
     },
     {
       "origin": {
@@ -6675,5 +6675,5 @@
       "removed": true
     }
   ],
-  "through": 159
+  "through": 160
 }
