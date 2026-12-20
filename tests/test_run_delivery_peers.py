@@ -1810,7 +1810,7 @@ class LeadCoordinationTests(unittest.TestCase):
         self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
         self.assertEqual(len(self.forge.posts), 1)
 
-    def test_a_named_github_enterprise_command_never_redirects_to_github_com(self):
+    def github_command(self, origin):
         import hashlib
 
         home = self.root / "blue"
@@ -1819,11 +1819,38 @@ class LeadCoordinationTests(unittest.TestCase):
         command = self.root / "enterprise"
         command.write_text("#!/bin/sh\nexit 75\n")
         command.chmod(0o700)
-        origin = "https://forge.example"
         record = dict(adapter="github", repository="example/app", tokenEnv="", origin=origin,
                       coordinationArgv=[str(command)], sha256=hashlib.sha256(command.read_bytes()).hexdigest())
         trust.write_text(json.dumps(record))
         trust.chmod(0o600)
+        return trust, command, record
+
+    def test_invalid_selection_or_private_origin_never_reuses_a_public_writer(self):
+        public = "https://github.com"
+        self.github_templates(public, public)
+        path = self.grant("blue")
+        original = path.read_bytes()
+
+        def check_held(selected):
+            with self.subTest(selected=selected), mock.patch.object(self.command.subprocess, "run") as run:
+                self.assertEqual(self.client("blue", "--origin", selected, "read")["status"], "held")
+                self.assertEqual(self.client("blue", "--origin", selected, *self.request)["status"], "held")
+                run.assert_not_called()
+                self.assertEqual(self.forge.args, [])
+                self.assertEqual(path.read_bytes(), original)
+
+        check_held(public + "/path")
+        check_held(public + ":0")
+        trust, _, _ = self.github_command(public + "/path")
+        check_held(public)
+        trust.unlink()
+        self.assertEqual(self.client("blue", "--origin", public, "read")["status"], "complete")
+        self.assertEqual(self.client("blue", "--origin", public, *self.request)["status"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 1)
+
+    def test_a_named_github_enterprise_command_never_redirects_to_github_com(self):
+        origin = "https://forge.example"
+        trust, command, record = self.github_command(origin)
         self.assertIn("--origin", self.client("blue", "read")["reason"])
         self.assertEqual(self.forge.args, [])
         self.assertEqual(self.client("blue", "--origin", "https://github.com", "read")["status"], "complete")
@@ -2715,7 +2742,8 @@ print(json.dumps({**request, **reply, "debug": "unfiltered-service-output"}))
                     dict(count=2, comments=[row, {**note, "id": "new", "permalink": same_link}]),
                     dict(count=2, comments=[row, {**note, "permalink": self.origin + "/other"}])]
         for change in (dict(issue="elsewhere"), dict(repository="elsewhere"), dict(author=None), dict(body=[]),
-                       dict(id=""), dict(at="unknown"), dict(permalink="https://discuss.example/notes/row-0"),
+                       dict(id=""), dict(at="unknown"), dict(permalink=self.origin),
+                       dict(permalink="https://discuss.example/notes/row-0"),
                        dict(permalink=self.origin + "@other.example/x"), dict(permalink=self.origin + "/a?token=bad"),
                        dict(permalink=self.origin + "/a?access_%74oken=bad#ok")):
             failures.append(dict(comments=[{**row, **change}]))
@@ -2733,8 +2761,13 @@ print(json.dumps({**request, **reply, "debug": "unfiltered-service-output"}))
         self.assertEqual(self.client("red", *LeadCoordinationTests.landed)["status"], "uncertain")
         self.assertEqual(len(self.posts()), 2)
         ack["at"] = "2026-12-20T10:15:01Z"
+        request["permalink"] = self.origin + "/comments?id=1"
+        ack["permalink"] = self.origin + "/comments?id=2"
         self.service.write_text(json.dumps({"comments": [request, ack]}))
-        self.assertEqual(self.client("blue", "read")["requests"][0]["reply"], ack["permalink"])
+        recovered = self.client("blue", "read")
+        self.assertEqual(recovered["status"], "complete")
+        self.assertEqual(recovered["requests"][0]["permalink"], request["permalink"])
+        self.assertEqual(recovered["requests"][0]["reply"], ack["permalink"])
 
     def test_changing_a_dependency_before_post_cannot_move_the_reservation_or_transfer(self):
         path = self.grant("blue")
