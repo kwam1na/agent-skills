@@ -2355,19 +2355,19 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 475
+        "seq": 479
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T12:38:42.857507Z"
+      "value": "2026-12-20T12:39:24.388662Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 475
+        "seq": 479
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2382,10 +2382,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 396
+        "seq": 479
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4157"
     },
     {
       "origin": {
@@ -18501,6 +18501,179 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 476
+      },
+      "path": "queue[subject=V26-4157]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_review_projection.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_review_projection",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_review_projection.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_history.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_history",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_history.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_hosted_projection.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_hosted_projection",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_hosted_projection.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_render.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_render",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_render.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_runless_reviews.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_runless_reviews",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_runless_reviews.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_release_integration.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_release_integration",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_release_integration.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "a5816d940cec39580bfdc6116b050640cd94d559",
+        "reason": "review_projection's round_detail counts a closure once when the same lens closes a finding again. The lane's eight checks plus test_release_integration, which a grep of review_projection names.",
+        "recordedAt": "2026-12-20T12:39:19.682424Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 475
       },
       "path": "queue[subject=V26-4157]/namedChecks",
@@ -18523,15 +18696,6 @@
       },
       "path": "queue[subject=V26-4157]/order",
       "value": 9
-    },
-    {
-      "origin": {
-        "seat": "s-60313bdcf9cd",
-        "seen": {},
-        "seq": 475
-      },
-      "path": "queue[subject=V26-4157]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -18756,6 +18920,15 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 479
+      },
+      "path": "queue[subject=V26-4157]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 344
       },
       "path": "queue[subject=V26-4185]/pending",
@@ -18825,5 +18998,5 @@
       "removed": true
     }
   ],
-  "through": 476
+  "through": 479
 }
