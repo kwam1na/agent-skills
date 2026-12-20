@@ -15,6 +15,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tests import test_collab_partitions as partitions
@@ -46,6 +47,157 @@ class ScopeFixture(partitions.SharedFixture):
 
 
 class PrivateAnswerScopeTests(ScopeFixture):
+    def test_recovery_keeps_the_published_fields_until_origins_and_state_are_installed(self):
+        from tests import test_run_delivery_questions as questions
+        owner = questions.private_lead(self, self.a.directory, delivery=KEY)
+        self.a.patch({"meta": {"headline": "Restore every field"}, "laneOwnership": {"lane-1": ["src/code.py"]}})
+        number = owner.ask(questions.private_question())
+        receipt = owner.answer(number, owner.read(number)["revision"], "session", "wait")
+        self.a.push()
+        ref = collab.partition_ref(KEY, self.first)
+        expected = collab.read_partition(self.remote, ref)
+        self.assertIn("laneOwnership", {item["path"] for item in expected[0]["slice"]})
+        write = state_tool._write_atomically
+        apply_slice = collab._apply_slice
+
+        for boundary in ("slice", "missing fields", state_tool.FIELD_ORIGINS_FILE, state_tool.STATE_FILE, "installed"):
+            with self.subTest(boundary=boundary):
+                shutil.rmtree(self.a.directory)
+
+                def interrupted_write(path, text):
+                    if path.name == boundary and (boundary != state_tool.STATE_FILE or "laneOwnership" in text):
+                        raise OSError("stopped before write")
+                    write(path, text)
+                    if boundary == "installed" and path.name == state_tool.STATE_FILE and "laneOwnership" in text:
+                        raise OSError("stopped after write")
+
+                def interrupted_slice(*args):
+                    if boundary == "slice":
+                        raise OSError("stopped after last append")
+                    if boundary == "missing fields":
+                        return False
+                    return apply_slice(*args)
+
+                error = state_tool.StateError if boundary == "missing fields" else OSError
+                with mock.patch.object(state_tool, "_write_atomically", side_effect=interrupted_write), \
+                        mock.patch.object(collab, "_apply_slice", side_effect=interrupted_slice), \
+                        self.assertRaises(error):
+                    self.a.take()
+                self.assertEqual(self.a.journal()[-1]["kind"], "question.answered")
+                self.assertEqual("laneOwnership" in self.a.state(), boundary == "installed")
+                if boundary == state_tool.STATE_FILE:
+                    self.assertIn("laneOwnership", state_tool.read_field_origins(self.a.directory))
+                self.refused("writer_not_owned", lambda: collab.build_partition(self.a.directory), self.a)
+                with self.assertRaises(state_tool.StateError) as held:
+                    collab.sync_once(self.a.directory, remote=partitions.REMOTE)
+                self.assertEqual(held.exception.code, "writer_not_owned")
+                self.assertEqual(collab.read_partition(self.remote, ref), expected)
+                self.assertEqual(self.a.state()["meta"]["headline"], "Restore every field")
+                self.assertEqual(self.a.state()["laneOwnership"], {"lane-1": ["src/code.py"]})
+                self.assertEqual(owner.read(number)["receipt"], receipt)
+                self.assertEqual(collab.sync_once(self.a.directory, remote=partitions.REMOTE)["held"], {})
+                self.assertEqual(collab.read_partition(self.remote, ref), expected)
+
+    def test_reordered_origins_keep_the_operator_receipt_and_all_its_local_references(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        self.b.decide("Before the question")
+        self.b.push()
+        self.a.take()
+        owner = self.with_receiver(questions)
+        decision = self.a.decide("Settle the claims")
+        self.a.patch({"regionsSettled": decision["id"]})
+        number = owner.ask(questions.private_question())
+        revision = owner.read(number)["revision"]
+        self.b.decide("While the question is open")
+        self.b.push()
+        message = self.receive(number)
+        original = owner.answer(number, revision, "message", message=message)
+        self.a.push()
+        expected_origins = state_tool.read_field_origins(self.a.directory)
+        self.assertTrue(expected_origins["regionsSettled"]["seen"])
+        carried = decisions.messaging.carried_ledger(self.a.directory, self.a.journal())
+        shutil.rmtree(self.a.directory)
+        self.assertEqual(self.a.take()["held"], {})
+        self.assertEqual(state_tool.read_field_origins(self.a.directory), expected_origins)
+        journal = self.a.journal()
+        asked, received, answered = journal[-3:]
+        self.assertNotEqual(asked["id"], number)
+        self.assertNotEqual(self.a.state()["regionsSettled"], decision["id"])
+        with self.subTest(public_progress=True):
+            self.assertNotIn(f"Question {number}", asked["data"]["text"])
+        expected = dict(original, question=asked["id"], message=received["id"], entry=answered["id"])
+        view = owner.read(asked["id"])
+        self.assertEqual(view["receipt"], expected)
+        self.assertEqual(view["revision"], revision)
+        decisions.messaging.write_ledger(self.a.directory, decisions.messaging.taken_ledger(carried, journal))
+        self.assertEqual(owner.answer(asked["id"], revision, "message", message=received["id"]), expected)
+        self.assertEqual(self.a.journal(), journal)
+        self.assertEqual(sum(item["kind"] == "question.answered" for item in journal), 1)
+        for marker in (original["operation"], "private-answer", original["actor"], original["answer"]):
+            self.assertNotIn(marker, json.dumps([journal, collab.build_partition(self.a.directory)]))
+
+    def with_receiver(self, questions):
+        return questions.private_lead(self, self.a.directory, delivery=KEY,
+                                      route={"roster": [{"sender": "private-sender", "label": "Private operator"}]})
+
+    def receive(self, number):
+        import decisions
+        route = self.authority["route"]
+        messaging = decisions.messaging
+        asked = self.a.journal()[number - 1]
+        reply = decisions.keep_message(self.a.directory, asked, dict(
+            senderRef="private-sender", sender="Private operator", messageRef="private-digest", replyTo="post",
+            question=number, truncated=False, text="  WaIT "), route)
+        message = state_tool.append_journal(self.a.directory, kind="message.received", data=reply)["id"]
+        init = messaging.tracker_publisher.init_id(self.a.journal())
+        messaging.write_ledger(self.a.directory, [
+            dict(init=init, journal=number, outcome="post", messageRef="post", route=decisions.model.digest(route)),
+            dict(init=init, journal=message, outcome="received", inbound=reply["messageRef"])])
+        return message
+
+    def test_only_the_subject_lanes_transfer_invalidates_a_pending_answer_and_original_reply(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        owner = self.with_receiver(questions)
+        self.a.patch({"lanes": [LANE_ROW, dict(LANE_ROW, id="lane-2", title="Lane 2")],
+                      "planned": [partitions.planned_element("TASK-1"),
+                                  partitions.planned_element("TASK-2", lane="lane-2")]})
+        pending, posted = [owner.ask(questions.private_question(), "TASK-1") for _ in range(2)]
+        message = self.receive(posted)
+        revision = owner.read(pending)["revision"]
+        posted_revision = owner.read(posted)["revision"]
+        with mock.patch.object(decisions.state, "_append_journal_locked", side_effect=OSError), self.assertRaises(OSError):
+            owner.answer(pending, revision, "session", "wait")
+        self.assertEqual(owner.read(pending)["status"], "accepted")
+        self.give("lane:lane-2", self.b)
+        self.assertEqual(owner.read(pending)["revision"], revision)
+        self.assertEqual(owner.read(posted)["revision"], posted_revision)
+        other = owner.ask(questions.private_question(), "TASK-2")
+        other_revision = owner.read(other)["revision"]
+        self.give("lane:lane-1", self.b)
+        for holder in (self.second, self.first):
+            if holder == self.first:
+                collab.give_scope(self.b.directory, "lane:lane-1", self.first)
+                self.b.push()
+                self.a.take()
+            with self.subTest(holder=holder):
+                self.assertEqual(state_tool.holder(self.a.journal(), "lane:lane-1"), holder)
+                fresh = owner.read(posted)["revision"]
+                with self.subTest(revisions=True):
+                    self.assertNotEqual(fresh, posted_revision)
+                    self.assertNotEqual(owner.read(pending)["revision"], revision)
+                before = self.a.journal()
+                with self.assertRaises(decisions.Refused):
+                    owner.answer(pending, revision, "session", "wait")
+                with self.assertRaises(decisions.Refused):
+                    owner.answer(pending, owner.read(pending)["revision"], "session", "wait")
+                with self.assertRaises(decisions.Refused):
+                    owner.answer(posted, fresh, "message", message=message)
+                self.assertEqual(self.a.journal(), before)
+        self.assertEqual(owner.answer(other, other_revision, "session", "wait")["status"], "recorded")
+        self.assertEqual(owner.answer(posted, fresh, "session", "wait")["status"], "recorded")
+
     def test_an_interrupted_own_rebuild_blocks_both_writers_until_the_exact_tail_is_restored(self):
         from tests import test_run_delivery_questions as questions
         import decisions
@@ -72,6 +224,25 @@ class PrivateAnswerScopeTests(ScopeFixture):
         with mock.patch.object(state_tool, "_append_journal_locked", side_effect=pause), self.assertRaises(OSError):
             self.a.take()
         self.assertFalse(state_tool.private_questions(self.a.journal()))
+        flow = questions.run_delivery
+        here = SimpleNamespace(release=questions.PRODUCT_ROOT, state=self.a.directory)
+        with mock.patch.object(flow, "cfg", return_value=here):
+            for call, args, marker in ((flow.lead_ask, questions.asked(option=["private-sentinel"]), "private-sentinel"),
+                                       (flow.lead_answer, questions.answered(879989), "879989")):
+                with self.subTest(command=call.__name__):
+                    with self.assertRaises(flow.Stop) as refused:
+                        call(args)
+                    self.assertNotIn(marker, str(refused.exception))
+        with self.subTest(write="patch"):
+            self.refused("writer_not_owned", lambda: self.a.patch({"meta": {"headline": "Replace"}}), self.a)
+        self.refused("writer_not_owned", lambda: state_tool.journal_patched(
+            self.a.directory, version=self.a.state()["version"], selector="finish[id=missing]", changes={"met": True},
+            kind="decision.recorded", data={"text": "Changed", "why": "Fixture"}), self.a)
+        self.refused("writer_not_owned", self.a.decide, self.a)
+        replacement = {"releaseId": "test-new", "archiveSha256": "b" * 64}
+        with mock.patch.object(state_tool, "writer_generation", return_value=replacement):
+            self.refused("writer_not_owned", lambda: state_tool.upgrade_writer(
+                self.a.directory, expected="unpinned", reason="New generation"), self.a)
         # A stale local chain and its surviving tip once described public history. The fetched chain is private.
         partitions.git(self.a.repo, "update-ref", ref, public_tip, private_tip)
         self.refused("writer_not_owned", lambda: state_tool.append_journal(
@@ -93,6 +264,7 @@ class PrivateAnswerScopeTests(ScopeFixture):
         blocked(entry)
         with collab._as_sync():
             blocked(dict(entry, data=dict(entry["data"], holding=False)))
+            blocked(dict(entry, kind="decision.recorded", data={"text": "Replace", "why": "Fixture"}))
         self.refused("writer_not_owned", self.a.push, self.a)
         # The regular loop tries a push first. Its refusal still permits a fetch and ingest on this pass.
         with self.assertRaises(state_tool.StateError) as held:

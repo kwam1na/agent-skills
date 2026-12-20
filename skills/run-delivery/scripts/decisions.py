@@ -101,10 +101,17 @@ def trusted_receiver(root, directory, delivery, route):
         return False
 
 
-def private_file(directory, question, message=None):
+entry_ref = messaging.tracker_publisher.entry_ref
+
+
+def private_file(directory, question, message=None, *, journal=None):
     """A sibling of the live record. Neither archives, partitions nor view builders traverse it."""
     folder = directory.resolve().parent / ".operator-questions"
-    name = model.digest([directory.name, question["id"], question["at"], message])
+    identity = [directory.name, entry_ref(question), question["at"], message]
+    if "origin" in question:
+        # Two histories can use the same seat sequence, and a rebuild may interleave peers differently.
+        identity.append(model.digest((journal or state.read_journal(directory))[0]))
+    name = model.digest(identity)
     return folder / (name + ".json")
 
 
@@ -150,7 +157,8 @@ def keep_message(directory, question, data, route):
         public["withheld"] = data["withheld"]
     else:
         public["text"] = state.PRIVATE_REPLY
-    detail = dict(route=model.digest(route), message=data, public=public)
+    detail = dict(route=model.digest(route), message=dict(data, question=entry_ref(question)),
+                  public=dict(public, question=entry_ref(question)))
     if path.exists():
         require(saved(path) == detail)
     else:
@@ -170,10 +178,10 @@ def roster_answer(directory, question, details, journal, route, number):
     require(received and received["data"].get("question") == question["id"] and route)
     public = received["data"]
     require("withheld" not in public and not public["truncated"])
-    path = private_file(directory, question, public["messageRef"])
+    path = private_file(directory, question, public["messageRef"], journal=journal)
     require(path.exists())
     record = saved(path)
-    require(record["route"] == model.digest(route) and record["public"] == public)
+    require(record["route"] == model.digest(route) and record["public"] == dict(public, question=entry_ref(question)))
     message = record["message"]
     require({"sender": message["senderRef"], "label": message["sender"]} in route["roster"])
     lines = ledger(directory, journal)
@@ -192,6 +200,18 @@ def roster_answer(directory, question, details, journal, route, number):
 def ledger(directory, journal):
     start = messaging.tracker_publisher.init_id(journal)
     return [line for line in messaging.read_ledger(directory) if line.get("init") == start]
+
+
+def local_receipt(accepted, question, journal):
+    """Resolve a saved reference only against this record, including a pending retry after a rebuild."""
+    require(accepted["question"] == entry_ref(question), UNAVAILABLE)
+    local = dict(accepted, question=question["id"])
+    if "message" in accepted:
+        message = next((e for e in journal if e["kind"] == "message.received"
+                        and entry_ref(e) == accepted["message"] and e["data"].get("question") == question["id"]), None)
+        require(message, UNAVAILABLE)
+        local["message"] = message["id"]
+    return local
 
 
 def notice(directory, journal, question, route):
@@ -246,21 +266,22 @@ class Lead:
             entry = {"id": len(journal) + 1, "kind": "question.asked", "at": state.now(), "subject": subject,
                      "lane": None, "data": details}
             require(not state.journal_errors([*journal, state._originate(self.directory, current, journal, [entry])[0]]))
+            title = "A question" if state.collab_of(current) else f"Question {entry['id']}"
             entry["data"] = dict(private=True, reason=details["reason"], holding=details["holding"],
-                                 text=f"Question {entry['id']} needs an operator decision.",
+                                 text=f"{title} needs an operator decision.",
                                  recommendation="Review the choices privately with the lead in the original conversation.")
             entry = state._originate(self.directory, current, journal, [entry])[0]
             private = dict(details=details, record=model.digest(journal[0]), repository=trusted["repository"],
                            request=question_revision(current, journal, trusted, entry, details),
                            delivery=trusted["delivery"], subject=subject, terminal=terminal, restricted=restricted)
-            persist(private_file(self.directory, entry), private)
+            persist(private_file(self.directory, entry, journal=journal), private)
             state._append_journal_locked(self.directory, current, journal, entry, private_question=True)
             return entry["id"]
 
     def decision(self, number, current, journal, trusted):
         question = next((e for e in journal if e["id"] == number and e["kind"] == "question.asked"), None)
         require(question and question["data"].get("private"))
-        path = private_file(self.directory, question)
+        path = private_file(self.directory, question, journal=journal)
         require(path.exists(), UNAVAILABLE)
         private = saved(path)
         require(private["repository"] == trusted["repository"] and private["delivery"] == trusted["delivery"]
@@ -273,6 +294,8 @@ class Lead:
         answer = next((e for e in journal if e["kind"] == "question.answered"
                        and e["data"]["question"] == number), None)
         pending = private.get("accepted")
+        if pending:
+            pending = local_receipt(pending, question, journal)
         receipt = None
         if answer:
             require(pending and answer["data"] == public_answer(pending)
@@ -324,6 +347,7 @@ class Lead:
             with guard():
                 accepted = private.get("accepted")
                 if accepted:
+                    accepted = local_receipt(accepted, question, journal)
                     require(accepted["revision"] == revision and all(accepted.get(k) == v for k, v in response.items()),
                             "Another response is already recorded or pending. Refresh to see it.")
                     if view["status"] == "recorded":
@@ -336,7 +360,10 @@ class Lead:
             # The only effect is an append to this locked journal. A clean, validated journal without
             # that entry proves absence. A retry still requires the exact request and fresh authority.
             accepted["effectAt"] = state.now()
-            persist(private_file(self.directory, question), dict(private, accepted=accepted))
+            stored = dict(accepted, question=entry_ref(question))
+            if "message" in stored:
+                stored["message"] = entry_ref(journal[accepted["message"] - 1])
+            persist(private_file(self.directory, question, journal=journal), dict(private, accepted=stored))
             require(self.authority() == trusted, STALE)
             if via == "session":
                 require(terminal_identity() == terminal, RESTRICTED)
@@ -356,12 +383,22 @@ def question_revision(current, journal, trusted, question, details):
     subject = question["subject"]
     row = next((r for r in rows(current) if r["subject"] == subject), None)
     meta = current["meta"]
-    transfer = next((e for e in reversed(journal) if e["kind"] == "scope.transferred"
-                     and e["data"]["scope"] == "delivery"), None)
-    return model.digest([trusted, journal[0], question, details, row, account(),
+    origins = state.journal_origins(journal)
+    if row and origins:
+        row = {name: state.carried_value("/" + name, value, origins) for name, value in row.items()}
+    scopes = {"delivery"}
+    if row:
+        scopes.update(f"lane:{row[name]}" for name in ("lane", "assignedLane") if row.get(name))
+    owners = {}
+    for scope in scopes:
+        holder = state.holder(journal, scope)
+        transfer = next((entry_ref(e) for e in reversed(journal) if e["kind"] == "scope.transferred"
+                         and e["data"]["scope"] == scope and e["data"]["to"] == holder), None)
+        owners[scope] = [holder, transfer]
+    return model.digest([trusted, journal[0], dict(question, id=entry_ref(question)), details, row, account(),
                          meta.get("writerGeneration"), meta.get("baseHead"), meta.get("integration"),
-                         state.holder(journal, "delivery"), transfer, current.get("laneOwnership"),
-                         current.get("laneRegions"), current.get("regionsSettled")])
+                         owners, current.get("laneOwnership"), current.get("laneRegions"),
+                         state.carried_value("regionsSettled", current.get("regionsSettled"), origins)])
 
 
 def public_answer(accepted):

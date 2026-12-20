@@ -928,7 +928,7 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
     key = _key_of(directory)
     own = tool.local_seat(directory, key)
     # Restore a lost record, including an interrupted restore of the seat's published private history.
-    own_held = tool.holds_own_chain(directory, key, own)
+    own_held = tool.prepare_own_ingest(directory, key, own)
     loaded: dict[str, tuple[dict, list[dict]]] = {}
     held: dict[str, str] = {}
     for name in _git(directory, "for-each-ref", "--format=%(refname)", f"{PEER_REFS}/{key}/").stdout.split():
@@ -988,6 +988,7 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
         updated = copy.deepcopy(current)
         changed = bool(ingested)
         counts = tool.seat_counts(journal)
+        recovering = tool.private_recovery_pending(directory, current)
         for seat in sorted(set(loaded) - set(held)):
             trial, trial_origins = copy.deepcopy(updated), copy.deepcopy(origins)
             if not _apply_slice(trial, trial_origins, journal, seat, loaded[seat][0], counts.get(seat, 0)):
@@ -996,6 +997,13 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
             if tool.state_errors(trial):
                 held[seat] = "slice_invalid"
                 continue
+            if recovering and seat == own:
+                # A restored seat may publish again. Keep the causal clock of each field it actually installed.
+                for item in loaded[seat][0]["slice"]:
+                    local = trial_origins.get(item["path"], {})
+                    if (local.get("seat") == seat and local["seq"] == item["origin"]["seq"]
+                            and "seen" in item["origin"]):
+                        local["seen"] = item["origin"]["seen"]
             updated, origins, changed = trial, trial_origins, True
         peers = updated["meta"]["collab"]["peers"]
         before = copy.deepcopy(peers)
@@ -1008,10 +1016,12 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
                 stale = time.time() - tool._parse_time(previous["fetchedAt"]).timestamp() >= FETCHED_REFRESH_SECONDS
             if changed or stale or previous.get("through") != through or previous.get("heldReason") != held.get(seat):
                 peers[seat] = {"through": through, "fetchedAt": at, "heldReason": held.get(seat)}
-        if updated != current:
+        if updated != current or recovering and origins != tool.read_field_origins(directory):
             # The origins go first: the state's write orders its elements by them.
             tool._write_atomically(directory / tool.FIELD_ORIGINS_FILE, tool.dumps(origins))
             current = tool._with_state(directory, current, updated)
+        if recovering:
+            tool.finish_private_recovery(directory, current, journal, origins, loaded.get(own) if own not in held else None)
         if own is not None and (current["meta"]["collab"]["seats"].get(own) or {}).get("admitted"):
             for seat in sorted(set(before) | set(peers)):
                 was, now = (before.get(seat) or {}).get("heldReason"), (peers.get(seat) or {}).get("heldReason")

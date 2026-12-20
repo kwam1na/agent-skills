@@ -869,7 +869,24 @@ def _private_history(directory: Path, seat: str, commit: str) -> list[dict]:
     return history
 
 
-def _private_recovery(directory: Path, key: str, seat: str | None, journal: list[dict]) -> list[dict]:
+def _restore_file(directory: Path, key: str) -> Path:
+    """A local sync intent outside the record, its archives and the partitions made from it."""
+    record = directory.resolve()
+    return record.with_name(f".{record.name}.{key}.restoring")
+
+
+def private_recovery_pending(directory: Path, current: dict) -> bool:
+    shared = collab_of(current)
+    return bool(shared and _restore_file(directory, shared["key"]).exists())
+
+
+def _require_installed(directory: Path, current: dict) -> None:
+    if private_recovery_pending(directory, current):
+        raise StateError("writer_not_owned", "finish recovering the original seat's private history and fields first")
+
+
+def _private_recovery(directory: Path, key: str, seat: str | None, journal: list[dict], *,
+                      begin: bool = False) -> list[dict]:
     """An exact missing tail of the seat's own published history. A surviving tip file proves nothing."""
     if seat is None:
         return []
@@ -879,17 +896,23 @@ def _private_recovery(directory: Path, key: str, seat: str | None, journal: list
     tips = dict(line.split() for line in refs.stdout.splitlines())
     try:
         # Neither a shorter local partition nor an older fetched partition can erase the other's protection.
-        histories = [_private_history(directory, seat, tip) for tip in set(tips.values())]
-        if not any(histories):
+        marker = _restore_file(directory, key)
+        if marker.exists() and (tips.get(local) != tips.get(fetched) or tips.get(local) != marker.read_text().strip()):
+            raise ValueError()
+        histories = {tip: _private_history(directory, seat, tip) for tip in set(tips.values())}
+        if not any(histories.values()):
             return []
         own = [item for item in journal if item["origin"]["seat"] == seat]
         ids = {(origin["seat"], origin["seq"]): number for number, origin in journal_origins(journal).items()}
         fields = transport.entry_fields(kinds_registry())
-        for history in histories:
+        for tip, history in histories.items():
             for existing, original in zip(own, history):
                 if transport._localize(original, ids, existing["id"], fields) != existing:
                     raise ValueError()
             if len(own) < len(history):
+                if begin and not marker.exists():
+                    # Only ingest sets this, under the state lock, before it appends even the public prefix.
+                    _write_atomically(marker, tip + "\n")
                 if tips.get(local) != tips.get(fetched):
                     raise ValueError()
                 return history[len(own):]
@@ -898,14 +921,71 @@ def _private_recovery(directory: Path, key: str, seat: str | None, journal: list
         raise StateError("writer_not_owned", "verify the original seat's private history before continuing") from None
 
 
-def holds_own_chain(directory: Path, key: str, seat: str | None) -> bool:
+def prepare_own_ingest(directory: Path, key: str, seat: str | None) -> bool:
+    """Skip this seat only once both its journal and its fields are installed."""
     if seat is None:
         return False
-    entries = _raw_journal(directory)
-    return seat_counts(entries).get(seat, 0) > 0 and not _private_recovery(directory, key, seat, entries)
+    with file_lock(directory / STATE_LOCK):
+        entries = _raw_journal(directory)
+        _private_recovery(directory, key, seat, entries, begin=True)
+        return seat_counts(entries).get(seat, 0) > 0 and not _restore_file(directory, key).exists()
+
+
+def _require_restored_entry(directory: Path, key: str, entries: list[dict], entry: dict) -> None:
+    """While rebuilding, even an ordinary local event must be this seat's exact next published entry."""
+    seat = entry["origin"]["seat"]
+    if seat != local_seat(directory, key):
+        return  # Peer entries still go through the ordinary admission and scope checks.
+    history = _private_history(directory, seat, _restore_file(directory, key).read_text().strip())
+    index = seat_counts(entries).get(seat, 0)
+    ids = {(o["seat"], o["seq"]): n for n, o in journal_origins(entries).items()}
+    transport = _collab()
+    if index >= len(history) or transport._localize(history[index], ids, len(entries) + 1,
+                                                    transport.entry_fields(kinds_registry())) != entry:
+        raise StateError("writer_not_owned", "restore the original entry from the published seat")
+
+
+def _restored_fields(current: dict, journal: list[dict], origins: dict, partition: dict) -> bool:
+    """Every original field is present with its clock, unless another admitted seat's slice won that path."""
+    values, references = partition_paths(current), journal_origins(journal)
+    seat = partition["seat"]
+    for item in partition["slice"]:
+        path = item["path"]
+        local = origins.get(path)
+        if local is None:
+            # Removing an element also removes its fields' origins.
+            element = origins.get(path.split("]/", 1)[0] + "]", {}) if "]/" in path else {}
+            if element.get("removed") and element["seat"] != seat:
+                continue
+            return False
+        if local["seat"] != seat:
+            continue
+        expected = {**item["origin"], **({"replaces": item["replaces"]} if "replaces" in item else {})}
+        if item.get("removed"):
+            if path in values or local != dict(expected, removed=True):
+                return False
+        elif local != expected or path not in values or carried_value(path, values[path], references) != item["value"]:
+            return False
+    return True
+
+
+def finish_private_recovery(directory: Path, current: dict, journal: list[dict], origins: dict,
+                            loaded: tuple[dict, list[dict]] | None) -> None:
+    """Release ordinary writers only after installing the validated slice from the exact published partition."""
+    key = collab_of(current)["key"]
+    marker = _restore_file(directory, key)
+    seat = local_seat(directory, key)
+    if (not loaded or loaded[0]["seat"] != seat or loaded[0]["through"] != seat_counts(journal).get(seat)
+            or _private_recovery(directory, key, seat, journal)
+            or loaded != _collab().read_partition(directory, marker.read_text().strip())
+            or not _restored_fields(current, journal, origins, loaded[0])
+            or current != read_state(directory) or origins != read_field_origins(directory)):
+        raise StateError("writer_not_owned", "finish installing the original seat's private history and fields first")
+    marker.unlink()
 
 
 def require_private_recovery_complete(directory: Path, current: dict, entries: list[dict]) -> None:
+    _require_installed(directory, current)
     shared = collab_of(current)
     if shared and _private_recovery(directory, shared["key"], local_seat(directory, shared["key"]), entries):
         raise StateError("writer_not_owned", "finish recovering the original seat's private history first")
@@ -1254,6 +1334,7 @@ def require_seat(directory: Path, state: dict) -> str | None:
     if not (collab["seats"].get(seat) or {}).get("admitted") and getattr(_COLLAB, "requesting", None) != seat:
         raise StateError("collab.seat_not_admitted", f"seat {seat} has not been admitted to {collab['key']}: the "
                          "delivery holder admits it")
+    _require_installed(directory, state)
     return seat
 
 
@@ -1610,6 +1691,7 @@ def _store_state(directory: Path, updated: dict) -> None:
         journal = _raw_journal(directory)
         origins = read_field_origins(directory)
         if not getattr(_COLLAB, "sync", False):
+            _require_installed(directory, updated)
             seat = local_seat(directory, updated["meta"]["collab"]["key"])
             seq = seat_counts(journal).get(seat or "", 0)
             try:
@@ -3637,8 +3719,13 @@ def append_journal(
 def _append_journal_locked(directory: Path, current: dict, entries: list[dict], entry: dict, *,
                            private_question: bool = False) -> dict:
     """Append validated evidence while the caller holds the state lock."""
+    syncing = getattr(_COLLAB, "sync", False)
+    restoring = syncing and entry.get("origin") and private_recovery_pending(directory, current)
+    if restoring:
+        _require_restored_entry(directory, collab_of(current)["key"], entries, entry)
+    else:
+        _require_installed(directory, current)
     if entry["kind"] in (QUESTION_KIND, ANSWER_KIND):
-        syncing = getattr(_COLLAB, "sync", False)
         if not syncing:
             require_private_recovery_complete(directory, current, entries)
         if not private_question and (entry["data"].get("private") or private_questions(entries)):
@@ -3647,13 +3734,8 @@ def _append_journal_locked(directory: Path, current: dict, entries: list[dict], 
             if (not syncing or not shared or not origin or not holds(entries, origin["seat"], "delivery", at=origin)
                     or entry["kind"] == QUESTION_KIND and not entry["data"].get("private")):
                 raise StateError("writer_not_owned", "use the private lead question workflow for this delivery")
-            if origin["seat"] == local_seat(directory, shared["key"]):
-                missing = _private_recovery(directory, shared["key"], origin["seat"], entries)
-                ids = {(o["seat"], o["seq"]): n for n, o in journal_origins(entries).items()}
-                transport = _collab()
-                if not missing or transport._localize(missing[0], ids, len(entries) + 1,
-                                                      transport.entry_fields(kinds_registry())) != entry:
-                    raise StateError("writer_not_owned", "restore the original private entry from the published seat")
+            if not restoring and origin["seat"] == local_seat(directory, shared["key"]):
+                raise StateError("writer_not_owned", "restore the original private entry from the published seat")
     entry = _originate(directory, current, entries, [entry])[0]
     requesting = getattr(_COLLAB, "requesting", None)
     if requesting is not None and (entry["kind"] != "seat.requested" or entry["data"].get("seat") != requesting

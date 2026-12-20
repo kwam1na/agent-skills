@@ -22753,12 +22753,19 @@ def question_options(c, said: list[str]) -> list[dict]:
     return options
 
 
+def _private_questions(c, doc) -> bool:
+    tool = _validator(c.release)
+    if tool.private_recovery_pending(c.state, doc["state"]):
+        raise Stop("Wait for the lead to restore the private questions before continuing.")
+    return tool.private_questions(doc["journal"])
+
+
 def lead_ask(args) -> None:
     """Record the lead's question to the operator as question.asked, with its recommendation and reason, before the
     lead waits on it. Refused, with nothing journalled, for empty words, an unknown reason and options out of form."""
     c = cfg()
     private = getattr(args, "private", False)
-    if not private and _validator(c.release).private_questions(load_state()["journal"]):
+    if _private_questions(c, load_state()) and not private:
         raise Stop("This delivery uses private questions. Ask with --private in the originating lead checkout.")
     try:
         text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
@@ -22790,7 +22797,7 @@ def lead_answer(args) -> None:
     question, a question already answered, a choice it didn't offer, a message that replies to another question or to
     none, and a message answering a question whose reason the configuration's messaging.sessionOnly lists."""
     doc = load_state()
-    if getattr(args, "show", False) or _validator(cfg().release).private_questions(doc["journal"]):
+    if _private_questions(cfg(), doc) or getattr(args, "show", False):
         try:
             question = journal_entry(doc, getattr(args, "id", None), "lead-answer")
         except Stop:
