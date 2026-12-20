@@ -2225,37 +2225,37 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 172
+        "seq": 223
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4241: round 1 restarted at the merged head 905441f6; gates and checks running"
+      "value": "V26-4241 handed off (PR #742); waiting for the lead's acceptance and next story"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 172
+        "seq": 223
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T05:27:17.440081Z"
+      "value": "2026-12-20T07:06:26.383349Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 222
+        "seq": 223
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T07:06:10.827576Z"
+      "value": "2026-12-20T07:06:26.373688Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 222
+        "seq": 223
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
