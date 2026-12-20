@@ -1889,6 +1889,33 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 610
+      },
+      "path": "followups[id=V26-4357]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 610
+      },
+      "path": "followups[id=V26-4357]/reference",
+      "value": "V26-4357"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 610
+      },
+      "path": "followups[id=V26-4357]/title",
+      "value": "Refuse lane-start on a story whose assignment is queued behind an unmerged blocker"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 558
       },
       "path": "knownFailures",
@@ -25120,7 +25147,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 188
+        "seq": 610
       },
       "path": "tickets",
       "value": {
@@ -25167,6 +25194,10 @@
         "V26-4326": {
           "summary": "When a lead or a lane resolves a merge conflict by hand, check that each side's changes against the merge base survive in the result, and that no moved test comes back twice, before the merge is recorded.",
           "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
+        },
+        "V26-4357": {
+          "summary": "lane-start accepts a story whose assignment is still queued behind an unmerged blocker, because assignment_problem passes any story planned on its lane. The next starts step then journals a backfilled lane.assigned, which ends the queued assignment in pending_assignments without the blocker's merge commit as base and without the lane's message.",
+          "title": "Refuse lane-start on a story whose assignment is queued behind an unmerged blocker"
         }
       }
     },
