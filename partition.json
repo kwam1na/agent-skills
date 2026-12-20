@@ -2259,12 +2259,22 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 49
+        "seq": 128
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-20T03:45:17.073627Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4217",
+          "title": "Let a required PR reviewer post under any one of several accounts"
+        }
       }
     },
     {
