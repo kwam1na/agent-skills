@@ -12256,6 +12256,18 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout)
         code, out = fx.flow("lead-cleanup", "FX-3", cwd=m)
         self.assertIn("deleted the local branch feature/FX-3", out)
+        # Once FX-3 has a ledger line of its own, the ledger judges it, though its lane was assigned before the first
+        # line: its pattern branch, unlisted, is kept and named. The line is written after the assignment, as a push's is.
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        sh("git", "branch", "feature/FX-3", "origin/feature/FX-1", cwd=m)
+        with (ledger / "FX-1.jsonl").open("a") as own:
+            own.write(json.dumps({"resource": "branch", "name": "wip/FX-3", "madeBy": "push", "story": "FX-3",
+                                  "at": now}) + "\n")
+        code, out = fx.flow("lead-cleanup", "FX-3", cwd=m)
+        self.assertIn("feature/FX-3 kept: no command of this delivery recorded making it", out)
+        self.assertIn("feature/FX-3", sh("git", "branch", "--list", "feature/FX-3", cwd=m).stdout)
+        with (ledger / "FX-1.jsonl").open("a") as own:
+            own.write(json.dumps({"resource": "branch", "name": "wip/FX-3", "removed": "lead-cleanup", "at": now}) + "\n")
         # Before the close has archived the record, nothing goes: a lane or a lens may still work from it.
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 1, out)
