@@ -2945,21 +2945,17 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 551
+        "seq": 553
       },
       "path": "meta/sources",
       "value": {
         "forge": {
-          "lastReadAt": "2026-12-20T17:26:04Z",
-          "reason": "the command exited with 1",
-          "since": "2026-12-20T17:29:07.739683Z",
-          "status": "stale"
+          "since": "2026-12-20T17:50:17.708279Z",
+          "status": "observed"
         },
         "tracker": {
-          "lastReadAt": "2026-12-20T17:26:03Z",
-          "reason": "the command exited with 1",
-          "since": "2026-12-20T17:29:07.739652Z",
-          "status": "stale"
+          "since": "2026-12-20T17:50:17.708249Z",
+          "status": "observed"
         }
       }
     },
