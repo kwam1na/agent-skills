@@ -2443,17 +2443,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T08:21:53.932009Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4190",
-          "title": "Record the integration branch lead-sync --to-integration makes in the delivery's resource ledger"
-        }
+        "now": null
       }
     },
     {
