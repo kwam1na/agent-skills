@@ -1710,6 +1710,29 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 361
+      },
+      "path": "knownFailures",
+      "value": [
+        {
+          "baseHead": "af48df7a4a99d5ef0cf8474232cc2d19d57778fa",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 361
+          },
+          "reason": "lead-wait woke on load pressure (woke: pressure) instead of the settle event; V26-4190 records a ledger line for lead-sync --to-integration and does not touch lead-wait. No rerun under decision 213.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+          ]
+        }
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 315
       },
       "path": "laneOwnership",
@@ -12688,5 +12711,5 @@
       "removed": true
     }
   ],
-  "through": 360
+  "through": 361
 }
