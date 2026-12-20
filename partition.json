@@ -16648,10 +16648,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 388
+        "seq": 444
       },
       "path": "queue[subject=V26-3599]/syncedHead",
-      "value": null
+      "value": "8def424f03ec97c40d7cf9c54d917c5a39f1af6c"
     },
     {
       "origin": {
