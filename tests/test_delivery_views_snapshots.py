@@ -1186,20 +1186,6 @@ class GithubTests(SnapshotCase):
         self.assertEqual(item["title"], "[ENG-106]: merged later")
         self.assertNotIn("changeRequest", item)
 
-    def test_refusals(self) -> None:
-        unknown = copy.deepcopy(GITHUB["page-1"])
-        unknown[0]["state"] = "limbo"
-        foreign = {"Link": '<https://evil.example/repos/example-org/example-repo/pulls?page=2>; rel="next"'}
-        for label, script, needle in (
-            ("unknown state", [(PULLS, 200, unknown)], "limbo"),
-            ("not a list", [(PULLS, 200, {"message": "x"})], "list"),
-            ("next page on another origin", [(PULLS, 200, GITHUB["page-1"], foreign)], "origin"),
-        ):
-            with self.subTest(label):
-                code, _, err = self.run_kind(self.args(), Transport(*script), self.environ, cwd=self.root)
-                self.assertNotEqual(code, 0)
-                self.failed(err, needle)
-
     def budget(self):
         """The account's forge budget, in a machine directory of this test's own, as the snapshot finds it."""
         machine = Path(self.temporary.name) / "machine"
@@ -1240,6 +1226,20 @@ class GithubTests(SnapshotCase):
         self.failed(err, f"the forge budget for github.com account {account} is backing off (the forge answered 429)", "opens at")
         self.assertEqual(transport.requests, [], "the forge was asked while the budget was held")
         self.assertEqual(self.slept, [])
+
+    def test_refusals(self) -> None:
+        unknown = copy.deepcopy(GITHUB["page-1"])
+        unknown[0]["state"] = "limbo"
+        foreign = {"Link": '<https://evil.example/repos/example-org/example-repo/pulls?page=2>; rel="next"'}
+        for label, script, needle in (
+            ("unknown state", [(PULLS, 200, unknown)], "limbo"),
+            ("not a list", [(PULLS, 200, {"message": "x"})], "list"),
+            ("next page on another origin", [(PULLS, 200, GITHUB["page-1"], foreign)], "origin"),
+        ):
+            with self.subTest(label):
+                code, _, err = self.run_kind(self.args(), Transport(*script), self.environ, cwd=self.root)
+                self.assertNotEqual(code, 0)
+                self.failed(err, needle)
 
 
 class SharedRuleTests(SnapshotCase):
