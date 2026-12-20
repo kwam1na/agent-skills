@@ -38,7 +38,9 @@
     "A binding may declare regenerable.shared outputs, which a lane changes with no claim: the queue verifies a candidate's shared outputs on its own commit, in a temporary worktree, with the base binding's prepare, lead inputs, regenerators and postSync, before it merges the base in, and stops with shared_output_irreproducible or shared_output_generator_failed; a binding without shared behaves as before.",
     "Registered model policy checks assignment risks and required tools across lane launches and returns.",
     "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
-    "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive."
+    "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
+    "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals.",
+    "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",

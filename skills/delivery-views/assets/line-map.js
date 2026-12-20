@@ -1757,6 +1757,13 @@
     var nowNode = nowBlock(doc, all);
     var seats = seatLine(doc);
     var nodes = (kicker.firstChild ? [kicker, title] : [title]).concat(seats ? [seats] : [], [nowNode]);
+    var lanes = list(doc.state.lanes).filter(isObject), local = assignmentEvidence(doc);
+    var liveLanes = !closed && lanes.length, summary = local && modelOverview(local, true);
+    if (liveLanes || summary) {
+      var link = withKey(el("a", "model-link", liveLanes ? "Who · " + laneSummary(lanes) : "See assignments"), "now", "who");
+      link.setAttribute("href", "#who");
+      nodes.push(add(el("p", liveLanes ? "model-now" : "model-now model-overview"), link, summary));
+    }
     // The outcome when it says more than the name, then how much of the plan is proven and how often it changed,
     // linked to the plan chapter.
     var said = outcome && outcome !== text(meta.headline) && outcome !== name ? outcome : null;
@@ -3894,6 +3901,8 @@
           var found = new RegExp('<script type="application/json" id="delivery-' + name + '">([^<]*)<\\/script>').exec(page);
           read[name] = found ? found[1] : null;
         });
+        if (store && store.localAccess && !store.localAccess()) { read.models = null; }
+        if (!read.models && models) { clearLocalChoices(); models = null; }
         var changed = REFRESHED.filter(function (name) { return read[name] !== inUse[name]; });
         if (!changed.length) { return; }
         changed.forEach(function (name) { inUse[name] = read[name]; });
@@ -3909,10 +3918,10 @@
         if (isObject(next)) { runs = next; }
         safely(lastGood || shown, "runs");
       }).catch(function () {
-        if (number === readNumber && models) {
+        if (number === readNumber) {
           models = null;
           inUse.models = null;
-          safely(lastGood || shown, "runs");
+          clearLocalChoices();
         }
       });
     }, typeof wait === "number" ? wait : 3000);
@@ -4232,24 +4241,105 @@
     var since = then === null || Date.now() / 1000 < then ? "" : duration(Date.now() / 1000 - then);
     return [el("span", "chip queue", "In merge queue"), el("span", "on", QUEUE_PHASE[item.stage] + (since ? " \u00b7 " + since : ""))];
   }
+  function laneSummary(lanes) {
+    var counts = { working: 0, assigned: 0, waiting: 0, stopped: 0, inactive: 0, unknown: 0 };
+    var states = table({ working: "working", reviewing: "working", assigned: "assigned", waiting: "waiting",
+      blocked: "stopped", stopped: "stopped", handed: "inactive", done: "inactive", idle: "inactive" });
+    lanes.forEach(function (lane) { counts[states[lane.state] || "unknown"] += 1; });
+    return Object.keys(counts).filter(function (key) { return counts[key]; })
+      .map(function (key) { return counts[key] + " " + key; }).join(", ");
+  }
+  function assignmentEvidence(doc) {
+    var delivery = (doc.state.meta || {}).trackerParent || (collabOf(doc) || {}).key || null;
+    if (!models || models.delivery !== delivery) { return null; }
+    // A live document can replace its runs before the next private read arrives.
+    // Meters cover the whole read, so one stale row invalidates its totals too.
+    var active = new Set();
+    ["planned", "queue", "lanes"].forEach(function (key) {
+      list(doc.state[key]).filter(isObject).forEach(function (row) { if (text(row.runId)) { active.add(row.runId); } });
+    });
+    function outside(row) { return !isObject(row) || (row.delivery ? row.delivery !== delivery : !active.has(row.run)); }
+    return list(models.attempts).some(outside) || list(models.disputes).some(outside) ||
+      list(models.consultations).some(outside) ? null : models;
+  }
+  function modelOverview(data, compact) {
+    var valid = list(data.attempts), disputed = list(data.disputes), rows = valid.concat(disputed);
+    var count = rows.length, notes = [];
+    if (!count) { return null; }
+    if (disputed.length) { notes.push(disputed.length + " disputed"); }
+    if (compact) {
+      var active = valid.filter(function (row) {
+        return (row.receipt || {}).status !== "refused" && (row.selected || {}).disposition !== "refused";
+      });
+      if (active.length < valid.length) { notes.push((valid.length - active.length) + " refused"); }
+      ["model", "effort"].forEach(function (key) {
+        var missing = active.filter(function (row) { return !((row.receipt || {}).observed || {})[key]; }).length;
+        if (missing) { notes.push((key === "model" ? "Model" : "Effort") + " unconfirmed for " + plural(missing, "attempt")); }
+      });
+      return el("span", "model-overview", " · " + (notes.length ? notes.join(" · ") : "Model and effort confirmed for " + plural(count, "attempt")));
+    }
+    var retries = rows.filter(function (row) { return row.previous; }).length;
+    var advice = list(data.consultations).length;
+    notes.unshift(plural(count, "attempt"));
+    if (retries) { notes.push(retries === 1 ? "1 retry" : retries + " retries"); }
+    if (advice) { notes.push(plural(advice, "consultation")); }
+    var box = add(el("section", "model-overview"), el("strong", null, "This clone only · Incomplete coverage"),
+      el("span", null, notes.join(" · ")));
+    var meters = data.meters || {};
+    if (!data.meters && valid.some(function (row) { return row.receipt && (row.receipt.usage || row.receipt.cost); })) {
+      box.appendChild(el("span", "model-meter", "See each attempt for usage and spend"));
+      return box;
+    }
+    Object.keys(meters).forEach(function (unit) {
+      var meter = meters[unit];
+      box.appendChild(el("span", "model-meter", meter.total + " " + unit + " · " + meter.measured + " of " + count
+        + (meter.partial ? " · " + meter.partial + " partial" : "")));
+    });
+    if (!Object.keys(meters).some(function (unit) { return /tokens$/.test(unit); })) {
+      box.appendChild(el("span", "model-meter", "Tokens unknown · 0 of " + count));
+    }
+    if (!Object.keys(meters).some(function (unit) { return /^[A-Z]{3}$/.test(unit); })) {
+      box.appendChild(el("span", "model-meter", "No spend reported · 0 of " + count));
+    }
+    return box;
+  }
+  function assignmentOutcomes(doc) {
+    var names = new Map();
+    if (!plan || !list(plan.finish).length) { return names; }
+    var counts = planCounts(doc);
+    list(plan.finish).filter(isObject).forEach(function (line) {
+      var coverage = coverageOf(doc, counts, line);
+      var record = list(doc.state.finish).find(function (item) { return isObject(item) && item.id === line.id; });
+      if (!coverage || (record && record.met === true && coverage.done === coverage.total)) { return; }
+      coverage.units.forEach(function (row) {
+        var key = row.unit.subject;
+        if (!names.has(key)) { names.set(key, []); }
+        names.get(key).push(outcomeName(line, record).label);
+      });
+    });
+    return names;
+  }
   function drawWho(doc, all) {
     whoDrawn = [doc, all];
     var inner = parts.who;
-    var delivery = (doc.state.meta || {}).trackerParent || (collabOf(doc) || {}).key || null;
+    var evidence = assignmentEvidence(doc);
+    var outcomes = evidence && assignmentOutcomes(doc);
     var lanes = list(doc.state.lanes).filter(isObject);
     var colours = laneColours(doc, all);
     var focus = isObject(doc.focus) ? doc.focus : {};
-    var busy = lanes.filter(function (lane) { return lane.state !== "idle" && lane.state !== "done"; }).length;
     var closed = closedEntry(doc);
-    var heading = closed ? "This delivery is closed; no lane is working."
+    var heading = closed ? "This delivery is closed."
       : !lanes.length ? "No one has reported in yet."
-      : busy === lanes.length ? lanes.length + (lanes.length === 1 ? " lane is" : " lanes are") + " working on this."
-      : busy + " of " + lanes.length + " lanes are working right now.";
+      : laneSummary(lanes) + ".";
     var nodes = [el("div", "kicker", "Who's doing what"), figures(el("h2", "title"), "who", heading)];
+    var overview = evidence && modelOverview(evidence, false);
+    if (overview) { nodes.push(overview); }
     var seen = Object.create(null);
     if (lanes.length) {
       // A story may outlive its lane. Keep unassigned and delivery-wide rows below the roster.
-      nodes.push(el("p", "say", "Each lane " + (closed ? "was" : "is") + " a separate session working in parallel on its own part of the work."));
+      if (!closed && lanes.some(function (lane) { return lane.state === "assigned"; })) {
+        nodes.push(el("p", "say", "Assigned lanes are reserved until they report a start."));
+      }
       var people = el("div", "people");
       lanes.forEach(function (lane) {
         var mark = text(lane.state) + "|" + text(lane.focus) + "|" + text(lane.waitingOn);
@@ -4311,19 +4401,71 @@
       }
     }
     function choicesFor(laneId) {
-      if (!models || models.delivery !== delivery) { return null; }
+      if (!evidence) { return null; }
       function belongs(entry) {
         var piece = all.find(function (p) { return p.item.subject === (entry.story || entry.subject); });
         var owner = entry.lane || (piece && piece.item.lane);
         return (owner && lanes.some(function (lane) { return lane.id === owner; }) ? owner : null) === laneId;
       }
-      return modelChoices({ attempts: list(models.attempts).filter(belongs), consultations: list(models.consultations).filter(belongs) });
+      function namedWait(wait, keys) {
+        var names = [];
+        keys.forEach(function (key) {
+          if (!text(key) || key === "lead") { return; }
+          var piece = all.find(function (p) { return p.item.subject === key; });
+          var title = titleOf(doc, piece ? piece.item : { subject: key });
+          if (title && title !== key) { names.push(keys.length > 1 ? title + " (" + key + ")" : title); }
+        });
+        return [wait.words].concat(names).join(" · ");
+      }
+      function contextFor(row) {
+        var subject = row.story || row.subject;
+        var piece = all.find(function (p) { return p.item.subject === subject; });
+        var title = titleOf(doc, piece ? piece.item : { subject: subject });
+        var owner = lanes.find(function (lane) { return lane.id === laneId; });
+        var waits = waitsOf(doc, "waits", subject).map(function (item) {
+          return namedWait(item, item.cause === "review" ? [] : [item.on]);
+        });
+        var wait = waits.concat(waitsOf(doc, "waitedOn", subject).map(function (item) {
+          return namedWait(item, list(item.by));
+        })).join(" ");
+        var next = piece && pieceWords(doc, piece.item);
+        var stage = piece && stageKey(piece.item);
+        var lane = piece && (stage === "stopped" && piece.item.assignedLane || piece.item.lane);
+        var who = lane ? laneLabel(lane) : "";
+        var need = NEEDS && NEEDS.running && seconds(NEEDS.staleAfter) > Date.now() / 1000 &&
+          list(NEEDS.items).find(function (item) { return isObject(item) && item.subject === subject; });
+        var finished = Boolean(closed || (piece && isLanded(piece)));
+        if (finished) { next = closed ? "Delivery closed" : next; wait = ""; }
+        else if (need) {
+          var words = needSaid(doc, need);
+          next = [text(words.who) || text(need.who), text(words.clears) || text(need.clears)].filter(Boolean).join(" · ");
+        } else if (row.conflict) { next = "Lead · Check the conflicting reports"; }
+        else if (piece && owner && piece.item.lane === owner.id && piece.planned && ["building", "review"].indexOf(stage) >= 0 &&
+            (owner.state === "blocked" || owner.state === "waiting")) {
+          next = (owner.state === "blocked" ? "Blocked" : "Waiting") + (owner.waitingOn ? " on " + text(owner.waitingOn) : "");
+          var age = heldFor(owner.since);
+          if (age) { next += " " + age; }
+        } else if (stage === "pending") { next = "Lead · Check the handoff"; }
+        else if (stage === "nochange") { next = "Lead · Check the no-change evidence"; }
+        else if (stage === "review") { next = "Reviewer · Check the changes"; }
+        else if (stage === "building") { next = who ? who + " · Prepare for review" : "Lead · Confirm the owner"; }
+        else if (stage === "stopped") {
+          var failed = list(piece.item.checks).find(function (check) {
+            return isObject(check) && ["failed", "timed_out"].indexOf(shownStep(check).state) >= 0;
+          });
+          next = who ? who + " · Resolve " + (failed && text(failed.id) || "the stopped checks") : "Lead · Confirm the owner";
+        } else if (stage === "planned") {
+          next = who ? "Awaiting a start report from " + who : "Lead · Confirm the owner";
+        }
+        return { title: title, wait: wait, finished: finished, outcomes: !closed && outcomes.get(subject), next: next || "Next step unknown" };
+      }
+      return modelChoices({ attempts: list(evidence.attempts).filter(belongs), disputes: list(evidence.disputes).filter(belongs),
+        consultations: list(evidence.consultations).filter(belongs), overview: Boolean(overview) }, null, contextFor);
     }
     var choices = choicesFor(null);
     if (choices) { nodes.push(choices); }
-    if (models && models.delivery === delivery && collabOf(doc)
-        && !list(models.attempts).length && !list(models.consultations).length) {
-      nodes.push(el("p", "say", "No model choices recorded in this clone · Incomplete coverage"));
+    if (evidence && collabOf(doc) && !overview && !list(evidence.consultations).length) {
+      nodes.push(el("p", "say model-overview", "No model choices recorded in this clone · Incomplete coverage"));
     }
     if (list(doc.state.laneRegions).filter(isObject).length && filesToShow()) { nodes.push(filesView(doc, colours)); }
     var leases = list(doc.state.leases).filter(isObject);
@@ -6538,6 +6680,14 @@
   safely(embedded, "first");
   var store = globalThis.deliveryStateStore;
   if (isObject(store)) {
+    if (store.onLocalAccessLost) {
+      store.onLocalAccessLost(function () {
+        readNumber += 1;
+        models = null;
+        inUse.models = null;
+        clearLocalChoices();
+      });
+    }
     if (typeof store.onStatus === "function") {
       try {
         // The adapter reports the connection with every pushed record; only a change is drawn.

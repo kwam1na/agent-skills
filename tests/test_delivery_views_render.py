@@ -1879,6 +1879,26 @@ for host in ("127.0.0.1", "192.0.2.1"):
                                      for p in (root / "state").rglob("*") if p.is_file()))
                 observe("receipt", **ids, status="interrupted")
                 self.assertNotIn("private-sentinel", read("runs.html", token))
+                conflict = block(read("runs.html", token), "delivery-models")
+                self.assertEqual([row["attemptId"] for row in conflict["disputes"]], [ids["attemptId"]])
+                self.assertEqual(conflict["attempts"], [])
+                from tests.delivery_views_page.model_attempts import exercise_receipts
+
+                def send(command, data, fails=False):
+                    if fails:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            observe(command, **data)
+                    else:
+                        return observe(command, **data)
+
+                doc["state"]["meta"] = {"trackerParent": "SHOP-1", "collab": {"key": "APP"}}
+                saved = render.render_line_map(doc, {}, config(), theme_key="k", history=None)
+                line_path.write_text(saved)
+                exercise_receipts(self, send, lambda: block(read("line-map.html", line_token), "delivery-models"),
+                                  root / ".git")
+                self.assertEqual(line_path.read_text(), saved)
+                self.assertNotIn("private-ledger", read("line-map.html", token))
+                self.assertNotIn("private-ledger", read("line-map.html", ""))
             finally:
                 # Stopped by the PID this test recorded.
                 live.terminate()

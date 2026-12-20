@@ -1317,7 +1317,8 @@ test("a closed delivery reads as closed, and work resuming after the close reope
   expect(app.querySelector("#left .left-number")).toBeNull();
   expect(app.querySelector("#left .title").textContent).toBe("Nothing left to land.");
   expect(app.querySelector("#left .say").textContent).toBe("1 of 1 pieces have landed.");
-  expect(app.querySelector("#who .title").textContent).toBe("This delivery is closed; no lane is working.");
+  expect(app.querySelector("#who .title").textContent).toBe("This delivery is closed.");
+  expect(app.querySelector("#now a[href='#who']")).toBeNull();
   expect(app.querySelector("#who .st").textContent).toBe("Finished");
   expect(app.querySelector("#who .said")).toBeNull();
   expect(app.querySelector("#plan .plan-calm")).toBeNull();
@@ -1335,6 +1336,8 @@ test("a closed delivery reads as closed, and work resuming after the close reope
   expect(resumed.querySelector("#now").classList.contains("is-fresh")).toBe(true);
   expect(resumed.querySelector("#now").textContent).not.toMatch(/Delivered|Closed/);
   expect(resumed.querySelector("#left .left-number").textContent).toBe("1piece to go");
+  expect(resumed.querySelector("#who .title").textContent).toBe("1 stopped.");
+  expect(resumed.querySelector("#now a[href='#who']").textContent).toBe("Who · 1 stopped");
   expect(resumed.querySelector("#who .st").textContent).toContain("waiting on lead");
   expect(resumed.querySelector("#plan .plan-calm, #plan .plan-needs .ah")).not.toBeNull();
   expect(resumed.querySelector('#plan .plan-fold[data-fold="approvals"] summary').textContent).toBe("Approvals ahead1");

@@ -2,7 +2,7 @@
 
 The hosted page shows what the local live view shows, from the same record: the snapshot carries the same cut the
 local page renders from, story, journal facts, files, left-open work and the forge's checks on the change request included.
-The lead's suite status travels without its local process and checkout diagnostics. A configured secret's value anywhere in the cut, or a field under a
+Attention notices travel without local process and checkout diagnostics. A configured secret's value anywhere in the cut, or a field under a
 credential-named key, refuses the cut with a bounded code. A sibling delivery's hosted link is a read capability, so
 it is left out and the page names the sibling without one. The byte, list and text bounds keep the snapshot within
 what the service accepts. No scanner claims to recognize every secret someone may type. No network or subprocess is
@@ -229,6 +229,7 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                               'closed': program.get('closed') or sheet.closed_count(doc['lines']),
                               'attention': program.get('attention') or {'needs': [], 'waiting': []}},
                            'lines': lines, 'warnings': list(doc['warnings'])})
+    _public_program_attention(value['program'], value['lines'])
     validate_program(value, secret_values=secret_values)
     return value
 
@@ -399,26 +400,183 @@ def _without_merge_nonces(document: dict) -> dict:
     return {**document, 'journal': entries}
 
 
+# Attention is assembled on the supervisor's machine. Its status is public.
+# A diagnostic can be repeated in a role's words or a program's derived headline.
+# Only the documented lead-wait examples may name these temporary files.
+# Match a whole argument, including paired quotes. Sentence punctuation
+# cannot excuse the prefix of a directory, a suffix or another command.
+_WAIT_EXAMPLE = r'/tmp/(?:wait|status|example)\.json'
+_TEMP_OUTPUT = re.compile(
+    r'(?:^|:[ \t]+)(?:python3 -B \.agent-skills/current/skills/run-delivery/scripts/run_delivery\.py '
+    r'(?:--delivery [\w.-]+ )?)?lead-wait(?:[ \t]+--follow)?(?:[ \t]+--after(?:=|[ \t]+)[0-9]+)?[ \t]+'
+    rf'''(?:(["'])--output={_WAIT_EXAMPLE}\1|--output(?:=|[ \t]+)(["']?){_WAIT_EXAMPLE}\2)'''
+    r'(?=[.,;:!?)\]}\x60]*(?:\s|\Z))')
+# A slash after a colon starts a path. Two after a colon introduce a URL.
+# After a command flag, a single leading slash is enough. A file can be
+# directly under the root, or the first directory can contain spaces.
+_LOCAL_DETAIL = re.compile(
+    r'(?:^|[\s(\[{\x60\'"=])/{1,2}[^/\s]+/|[:=][\'"]?/[^/\s]|'
+    r'(?<![\w./\\-])--?[\w-]+[\'"]?(?:=|\s+)[\'"]?/|'
+    r'(?<![\w./\\-])(?:[a-z]:[\\/]|\\\\|~/|file:/|/(?:Users|home|root|private|Volumes)/)|'
+    r'(?:^|[\s\\/])\.orchestration[\\/]|(?:^|\W)pid[\s:=#]+\d+', re.IGNORECASE)
+
+_SUPERVISOR_CHILDREN = {
+    "the supervisor's serve": 'The merge queue',
+    "the supervisor's collab": 'Delivery sync',
+    "the supervisor's messaging": 'Message delivery',
+}
+
+
+def _local_detail(value):
+    return isinstance(value, str) and _LOCAL_DETAIL.search(_TEMP_OUTPUT.sub(' ', value)) is not None
+
+
+def _attention_fields(value):
+    """Leave out a diagnostic wherever it appears, retaining unrelated public facts and role labels."""
+    if isinstance(value, dict):
+        return {key: _attention_fields(item) for key, item in value.items()
+                if not _local_detail(key) and not _local_detail(item)}
+    if isinstance(value, list):
+        return [_attention_fields(item) for item in value if not _local_detail(item)]
+    return value
+
+
+def _notice_kind(row):
+    """Before kinds were recorded these notices only had the supervisor's source and words."""
+    if row.get('kind'):
+        return row['kind']
+    source = str(row.get('source', '')).replace('\\', '/')
+    text = str(row.get('text', '')).lstrip()
+    if source == 'compound-learning' or text.startswith('The compound-learning decision'):
+        return 'compounding'
+    # A known flake uses a comma instead of a colon before the diagnostic.
+    if re.match(r'fullHealth failed(?: at [^\s,:]+)?:', text):
+        return 'healthFailed'
+    if source in _SUPERVISOR_CHILDREN or (text.startswith("The supervisor's ") and "won't stay up" in text):
+        return 'flapping'
+    if row.get('holding') is not True and row.get('who') in (None, '', 'lead') and (
+            text.startswith('lead-suite running') or re.search(r'(?:^|/)suite/[^/]+/owner\.json$', source)):
+        return 'suiteRunning'
+    return None
+
+
 def _public_need(row):
-    """Rebuild suite status from its kind, including old lists which only carried the run's words and owner file."""
     if not isinstance(row, dict):
         return row
-    if row.get('kind') != 'suiteRunning':
-        if row.get('kind') or row.get('holding') is True or row.get('who') not in (None, '', 'lead'):
-            return row
-        source = str(row.get('source', '')).replace('\\', '/')
-        if not (str(row.get('text', '')).lstrip().startswith('lead-suite running')
-                or re.search(r'(?:^|/)suite/[^/]+/owner\.json$', source)):
-            return row
-    # Every copy of the prose can contain private values. A shared reader can always use the role wording.
-    headline = "The lead's suite is running"
-    why = "It holds nothing up. The merge queue can continue."
-    safe = {'kind': 'suiteRunning', 'who': 'lead', 'holding': False, 'source': 'lead-suite',
-            'text': f'{headline}. {why}', 'clears': 'the run ends',
-            'said': {'headline': headline, 'why': why, 'who': 'Lead', 'clears': 'Clears when the run ends.'}}
-    if isinstance(row.get('since'), str) and render._MOMENT.fullmatch(row['since']):
-        safe['since'] = row['since']
+    kind = _notice_kind(row)
+    safe = _attention_fields(row)
+    if kind == 'suiteRunning':
+        source, headline = 'lead-suite', "The lead's suite is running"
+        why = 'It holds nothing up. The merge queue can continue.'
+        clears = 'the run ends'
+    elif kind == 'healthFailed':
+        # The supervisor keeps only the last 300 characters of runner output.
+        # Even a path whose root was cut away must stay in the local record.
+        source, headline = 'fullHealth', 'The full health check failed'
+        why = 'The lead must investigate the failure and fix it or record why it is flaky.'
+        clears = 'the check passes on a later base commit or the lead resolves the failure'
+    elif kind == 'compounding':
+        source, headline = 'compound-learning', 'Decide whether to save a lesson from this delivery'
+        why = 'Before closing, the lead must record a link to the lesson or explain why none is needed.'
+        clears = 'the lead records the decision'
+    elif kind == 'flapping':
+        source = 'supervisor'
+        process = _SUPERVISOR_CHILDREN.get(str(row.get('source')))
+        if not process:
+            process = next((name for prefix, name in _SUPERVISOR_CHILDREN.items()
+                            if str(row.get('text', '')).lower().startswith(prefix + " won't stay up")), None)
+        headline = f'{process} keeps stopping' if process else 'Updates keep stopping'
+        why = 'The lead checks the supervisor log and restores the failing process.'
+        clears = 'the process stays running'
+    else:
+        # Keep safe wording supplied by the producer. An error instead of an action
+        # can contain a local diagnostic even for a kind unknown to this reader.
+        for key, fallback in (('source', 'supervisor'), ('text', 'Review this item in the local delivery record.'),
+                              ('clears', 'Check the local record for what clears this item.')):
+            if key in row and key not in safe:
+                safe[key] = fallback
+        return safe
+
+    # Do not try to slice a filename out of prose. The renderer may already have
+    # clipped it, and each shared seat has its own copy of the sentence.
+    notice = {key: safe[key] for key in (*render.NEED_FACTS, 'blocker') if key in safe}
+    holding = safe.get('holding')
+    role = safe.get('who')
+    notice.update(kind=kind, source=source, who=role if isinstance(role, str) and role else 'lead',
+                  holding=holding if isinstance(holding, bool) else kind != 'suiteRunning',
+                  text=f'{headline}. {why}', clears=clears)
+    if not isinstance(notice.get('since'), str) or not render._MOMENT.fullmatch(notice['since']):
+        notice.pop('since', None)
+    for key in render.NEED_WORDINGS:
+        if key == 'said' or key in row:
+            words = safe.get(key)
+            who = words.get('who') if isinstance(words, dict) else None
+            notice[key] = dict(headline=headline, why=why, who=who or notice['who'].capitalize(),
+                               clears=f'Clears when {clears}.')
+    return notice
+
+
+def _public_needs(needs):
+    if not isinstance(needs, dict):
+        return needs
+    safe = _attention_fields({key: value for key, value in needs.items() if key != 'items'})
+    items = needs.get('items')
+    if isinstance(items, list):
+        safe['items'] = [_public_need(item) for item in items if not _local_detail(item)]
+    elif 'items' in needs and not _local_detail(items):
+        safe['items'] = _attention_fields(items)
     return safe
+
+
+def _public_program_attention(program, lines):
+    """The hub copies a need into its own headline and waiting parties onto the member lines."""
+    attention = program['attention']
+    headline = ' '.join(program['headline'].split())
+    # Mirror program_state's first question on a running line. A closed line's
+    # ship request may come first in attention. The two copies of the question
+    # may differ because only the list normalizes whitespace and clips the text.
+    first = {}
+    for row in attention['needs']:
+        for number in row['rows']:
+            first.setdefault(number, row)
+    asking = next((line['row'] for line in lines if line['state'] == 'Needs you' and line['row'] in first), None)
+    prefix = re.match(r'Line ([1-9][0-9]*) needs you:\s*', headline)
+    known = prefix and prefix[1] == str(asking)
+    # Older cuts may only have the headline, without the attention list.
+    question = headline[prefix.end():] if prefix else headline
+    replace_headline = _local_detail(headline) or _notice_kind({'text': question}) == 'healthFailed'
+    for row in attention['needs']:
+        if _local_detail(row['text']) or _notice_kind(row) == 'healthFailed':
+            if row is first.get(asking):
+                replace_headline = True
+            row['text'] = _public_need(row)['text']
+        for key in ('since', 'kind'):
+            if _local_detail(row[key]):
+                row[key] = None
+    if replace_headline:
+        program['headline'] = (f"Line {asking} needs your attention." if known else
+                               'Check the local program for the next decision.')
+    if _local_detail(program['note']):
+        program['note'] = None
+
+    # Keep distinct waits distinct and use the same names in both copies.
+    names = dict.fromkeys(row['party'] for row in attention['waiting'])
+    names.update(dict.fromkeys(name for line in lines for name in line.get('waitingOn') or []))
+    aliases = {}
+    number = 0
+    for name in names:
+        if _local_detail(name):
+            number += 1
+            while f'Local dependency {number}' in names:
+                number += 1
+            aliases[name] = f'Local dependency {number}'
+    for row in attention['waiting']:
+        row['party'] = aliases.get(row['party'], row['party'])
+        if _local_detail(row['since']):
+            row['since'] = None
+    for line in lines:
+        if line['waitingOn']:
+            line['waitingOn'] = [aliases.get(name, name) for name in line['waitingOn']]
 
 
 def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str, plan: dict | None = None,
@@ -428,13 +586,19 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     history: the hosted page has none to link to. `program`, {name, href}, is the program hub it belongs to on the
     same viewer, as `view.program`."""
     document = _without_merge_nonces(document)
-    if isinstance(needs, dict) and isinstance(needs.get('items'), list):
-        needs = {**needs, 'items': [_public_need(item) for item in needs['items']]}
+    needs = _public_needs(needs)
     named = render.named_runs(document)
     # A caller accidentally joining the local block to a summary must not publish it.
-    selected = {key: {field: fact for field, fact in value.items()
-                      if field not in ("models", "attempts", "consultations")} if isinstance(value, dict) else value
-                for key, value in runs.items() if key in named}
+    def public_run(value):
+        if not isinstance(value, dict):
+            return value
+        private = {"models", "attempts", "consultations", "disputes", "knownAttempts", "meters"}
+        if "attempts" in value and "consultations" in value:
+            private.update(("coverage", "delivery"))
+        if value.get("schemaVersion") == "model-observations/1":
+            private.update(("schemaVersion", "expected", "coverage", "pending", "conflicts"))
+        return {key: fact for key, fact in value.items() if key not in private}
+    selected = {key: public_run(value) for key, value in runs.items() if key in named}
     # Remove private links before narration and link discovery. A quoted fragment in confirmation evidence
     # can otherwise look like a commit id and get its own forge link, even after the text has been cleaned.
     sources = dict(document=document, runs=selected, config=config, plan=plan, needs=needs, files=files,
