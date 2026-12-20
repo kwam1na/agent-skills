@@ -88,9 +88,10 @@ def round_detail(outcomes: list[dict], commits: dict[int, str] | None = None) ->
     `filed` keeps how its lens filed it, `deferred` or `open`, whatever its `state` became; a deferred one carries its
     recorded `detail` when it has any, and a later closure of it by the same lens keeps the word it was closed with
     as `closedAs` where that differs from its `state`. A finding's state is its own lens's: another lens reporting
-    the same id never settles it."""
+    the same id never settles it, and a closure counts once: the same lens listing it again, with no raise of it
+    since, adds no note and changes no state."""
     plan = commits is not None
-    rounds, states, severities, deferrals = [], {}, {}, set()
+    rounds, states, severities, deferrals, closed = [], {}, {}, set(), set()
     for outcome in outcomes:
         raised, settled, verdicts = [], [], {}
         candidate, complete = None, True
@@ -105,6 +106,7 @@ def round_detail(outcomes: list[dict], commits: dict[int, str] | None = None) ->
             for finding in result["findings"]:
                 state = "deferred" if finding.get("state") == "deferred" else "unresolved"
                 states[(lens, finding["id"])] = state
+                closed.discard((lens, finding["id"]))
                 # A filed severity is a floor: the strongest filing stands, as the delivery state keeps it.
                 severities[(lens, finding["id"])] = min(finding["severity"], severities.get((lens, finding["id"]), finding["severity"]))
                 if plan:
@@ -123,8 +125,12 @@ def round_detail(outcomes: list[dict], commits: dict[int, str] | None = None) ->
                         note["detail"] = detail
                 raised.append(note)
             for closure in result.get("resolvedFindings", result.get("resolutions", [])):
+                if (lens, closure["id"]) in closed:
+                    continue
                 state = CLOSURE_STATES[closure["state"]]
                 states[(lens, closure["id"])] = "resolved" if state in ("fixed", "dropped") else "deferred" if state == "deferred" else "unresolved"
+                if states[(lens, closure["id"])] == "resolved":
+                    closed.add((lens, closure["id"]))
                 said = closure.get("resolution", closure.get("reason", ""))
                 if plan:
                     settled.append({"id": closure["id"], "lens": lens, "state": state,
