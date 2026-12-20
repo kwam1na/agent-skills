@@ -2768,7 +2768,8 @@
             },
             {
               "label": "tests.test_lead_plan_changes",
-              "state": "pending"
+              "startedAt": "2026-12-20T13:09:41.565154Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 98,
@@ -16818,7 +16819,7 @@
         },
         {
           "id": "tests.test_lead_plan_changes",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
