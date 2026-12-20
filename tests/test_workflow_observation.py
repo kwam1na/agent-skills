@@ -849,6 +849,80 @@ class ModelComparisonTests(unittest.TestCase):
             row.update(startedAt=0, endedAt=self.day * 14 - 1)
         self.assertEqual(self.result()["verdict"], "recommend")
 
+    def test_shared_attempt_is_excluded_from_both_arms(self):
+        for index in (0, 1):
+            self.work[index].update(attempts=["shared"], receipts=[self.cost("shared", 20)])
+        report = self.result()
+        for arm, amount in (("inherited", 10), ("selected", 7)):
+            self.assertEqual(report[arm]["gaps"], {"conflictingAttempts": 1})
+            self.assertIn("conflict", report[arm]["reasons"])
+            self.assertEqual((report[arm]["metered"], report[arm]["attempts"]), (1, 1))
+            self.assertEqual(report[arm]["totals"], {"USD": amount})
+            self.assertIsNone(report[arm]["perAccepted"])
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertIsNone(report["savings"])
+
+    def test_unknown_dimensions_reduce_matches(self):
+        for field in ("host", "policy", "risk"):
+            for unknown in (None, "unknown", ""):
+                with self.subTest(field=field, unknown=unknown):
+                    self.setUp()
+                    for item in [self.group, *self.work]:
+                        item[field] = unknown
+                    report = self.result()
+                    self.assertEqual((report["matched"], report["unmatched"]), (0, 2))
+                    self.assertIn("unmatched", report["reasons"])
+                    self.assertEqual(report["verdict"], "inconclusive")
+                    self.assertIsNone(report["savings"])
+
+    def test_report_time_and_observation_window_are_independent(self):
+        self.study["asOf"] = 200
+        self.work[3]["endedAt"] = 180
+        for row in self.work:
+            row["defectsThrough"] = 200
+        report = self.result()
+        self.assertEqual(report["matched"], 2)
+        self.assertEqual(report["selected"]["medianElapsedMs"], 90)
+        self.assertEqual(report["selected"]["gaps"], {})
+        self.work[1]["endedAt"] = 201
+        report = self.result()
+        self.assertEqual((report["matched"], report["unmatched"]), (1, 1))
+        self.assertIn("window", report["selected"]["reasons"])
+        self.assertEqual(report["selected"]["gaps"], {"elapsed": 1})
+        self.assertEqual(report["selected"]["medianElapsedMs"], 80)
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertIsNone(report["savings"])
+
+    def test_earliest_start_and_unfinished_window_endpoint(self):
+        self.work[3]["endedAt"] = 180
+        for row in [self.group, *self.work]:
+            row["windowStart"] = 100
+        self.study["asOf"] += 100
+        report = self.result()
+        self.assertEqual(report["verdict"], "recommend")
+        self.assertEqual(report["matched"], 2)
+        self.assertEqual(report["selected"]["medianElapsedMs"], 90)
+        self.work[1]["startedAt"] = 99
+        report = self.result()
+        self.assertEqual((report["matched"], report["unmatched"]), (1, 1))
+        self.assertIn("window", report["selected"]["reasons"])
+        self.assertEqual(report["selected"]["gaps"], {"elapsed": 1})
+        self.assertEqual(report["selected"]["medianElapsedMs"], 80)
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertIsNone(report["savings"])
+        end = 100 + 14 * self.day
+        self.work[1].update(status="unresolved", startedAt=end - 1)
+        self.work[1].pop("endedAt")
+        report = self.result()
+        self.assertEqual(report["matched"], 2)
+        self.assertNotIn("window", report["reasons"])
+        self.work[1]["startedAt"] = end
+        report = self.result()
+        self.assertEqual((report["matched"], report["unmatched"]), (1, 1))
+        self.assertIn("window", report["selected"]["reasons"])
+        self.assertEqual(report["selected"]["gaps"], {"elapsed": 1})
+        self.assertEqual(report["selected"]["medianElapsedMs"], 80)
+
     def test_one_sided_and_cross_role_critical_misses(self):
         for index in (8, 9, 16, 17):
             self.setUp()
@@ -980,7 +1054,12 @@ class ModelComparisonTests(unittest.TestCase):
                 self.assertNotIn(marker, json.dumps(scoring))
             links = json.loads(mapping.read_text())
             self.assertEqual(len(links), 2)
+            self.assertCountEqual([item["code"] for item in scoring], links.keys())
+            self.assertCountEqual([item["answer"] for item in scoring],
+                                  [item["answer"] for item in json.loads(original)])
             for item in scoring:
+                self.assertEqual(set(item), {"code", "role", "task", "input", "instruction", "expected", "answer"})
+                self.assertEqual(item["expected"], self.cases[1]["expected"])
                 source = next(row for row in json.loads(original) if row["answer"] == item["answer"])
                 self.assertEqual(links[item["code"]], {"case": 1, "arm": source["arm"]})
             self.assertEqual(mapping.stat().st_mode & 0o077, 0)
