@@ -3751,7 +3751,8 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
         data = json.loads(delivery.read_text())
         data["stories"]["FX-2"]["inApp"] = "none"
         delivery.write_text(json.dumps(data, indent=2))
-        commit(m, "FX-2 needs no in-app check")
+        (m / "src/shared.txt").write_text("".join(f"shared {n}\n" for n in range(1, 11)))
+        commit(m, "FX-2 needs no in-app check; lanes share a file by lines")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         record = fx.tmp / "record"
 
@@ -3770,6 +3771,7 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
             sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
             return head_of(m)
 
+        flow("lead-own", "--lane", "lane-1", "--region", "src/shared.txt", "--base", head_of(m), "--start", 2, "--end", 4)
         wt = fx.lane("FX-2")
         fork = head_of(wt)
         (wt / "src/one.txt").write_text("one\n")
@@ -3797,6 +3799,7 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
         merged = head_of(wt)
         reviewed_round(2)
         self.assertIn("round 2: aligned", reduce(2))
+        self.assertIn("round 2: aligned", reduce(2))  # reduced already: the re-run reads the same base
         # A base the lane merges with no authorization counts as the story's own change; so does one the lead
         # authorized for another story of the delivery.
         again = base_gains("src/unowned-again.txt")
@@ -3815,18 +3818,30 @@ class LeadAuthorizedMergeTests(CharacterizationCase):
                 out = reduce(3, ok=False)
                 self.assertIn("writer_not_owned: FX-2 changes files outside lane-1's: ['src/unowned-again.txt']", out)
         journal.write_text("\n".join(rows) + "\n")
-        # A resolution in a file the lane doesn't own, in a merge the lead authorized: refused, naming the merge.
+        # Authorized as a second merge, the newer merged-in base is the one the story is judged from.
         sh("git", "reset", "-q", "--hard", merged, cwd=wt)
-        sh("git", "merge", "-q", "--no-ff", "--no-commit", again, cwd=wt)
+        out = flow("lead-authorize-base-merge", "FX-2", "--reviewed", merged, "--base", again)
+        sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=wt)
+        twice = head_of(wt)
+        flow("review-prepare", "FX-2", "--round", 3, "--restart", cwd=wt)
+        write_results(review, 3, "FX-2", fx.lenses(wt))
+        self.assertIn("round 3: aligned", reduce(3))
+        # Resolutions in a file the lane doesn't own and outside its lines of a shared one, in a merge the lead
+        # authorized: each refused path names the merge.
+        third = base_gains("src/unowned-third.txt")
+        sh("git", "merge", "-q", "--no-ff", "--no-commit", third, cwd=wt)
         (wt / "src/unowned.txt").write_text("resolved by the lane\n")
+        (wt / "src/shared.txt").write_text("".join(f"shared {n}\n" for n in range(1, 8)) + "resolved\nshared 9\nshared 10\n")
         sh("git", "add", "-A", cwd=wt)
         sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--no-edit", cwd=wt)
         resolved = head_of(wt)
         sh("git", "push", "-q", "--force", "origin", "HEAD:feature/FX-2", cwd=wt)
-        flow("lead-authorize-base-merge", "FX-2", "--reviewed", merged, "--base", again, "--merge", resolved)
-        out = flow("review-prepare", "FX-2", "--round", 3, "--restart", cwd=wt, ok=False)
+        flow("lead-authorize-base-merge", "FX-2", "--reviewed", twice, "--base", third, "--merge", resolved)
+        out = flow("review-prepare", "FX-2", "--round", 4, "--grace", cwd=wt, ok=False)
         self.assertIn("writer_not_owned: FX-2 changes files outside lane-1's", out)
         self.assertIn(f"src/unowned.txt (changed by the base merge {resolved}'s resolution)", out)
+        self.assertIn("src/shared.txt: [8, 9) is outside a single owned span [(2, 4)] at", out)
+        self.assertIn(f"Revise the claim before review (changed by the base merge {resolved}'s resolution)", out)
 
     def test_a_conflicted_authorized_base_merge_finished_as_printed_carries_the_review(self) -> None:
         """The authorization prints the command that finishes a conflicted merge. The trailer is read with every `#`
