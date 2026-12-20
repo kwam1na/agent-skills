@@ -13,6 +13,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -2097,6 +2098,171 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         for host in (".agents", ".claude"):
             self.assertEqual(invoke(host, "read")["requests"][0]["landings"][0]["commit"], "a" * 40)
         self.assertEqual(len(posts.read_bytes().splitlines()), 1)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class AdoptionExamplesTests(unittest.TestCase):
+    """Execute the shipped setup examples with only the fixture's GitHub reader on PATH."""
+
+    def setUp(self):
+        from tests.test_run_delivery import GUIDE_BLOCK
+
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.folder = folder = Path(scratch.name).resolve()
+        self.repo = repo = folder / "repo"
+        sh("git", "init", "-q", repo)
+        quieten(repo)
+        for name in ("home", "tmp", "bin"):
+            (folder / name).mkdir()
+        self.env = dict(HOME=str(folder / "home"), TMPDIR=str(folder / "tmp"),
+                        PATH=str(folder / "bin"), GIT_CONFIG_NOSYSTEM="1")
+        (folder / "bin/python3").symlink_to(sys.executable)
+        (folder / "bin/git").symlink_to(shutil.which("git"))
+        installed = installed_release()
+        relative = Path("skills/run-delivery/references/adopting.md")
+        guide = (installed.generation / relative).read_text()
+        self.assertEqual(guide, (ROOT / relative).read_text())
+        for path in (".agent-skills/current", ".agents/skills", ".claude/skills"):
+            (repo / path).parent.mkdir()
+            (repo / path).symlink_to(installed.install / path)
+        for root in (".agents", ".claude"):
+            self.assertEqual((repo / root / relative).resolve(), installed.generation / relative)
+        self.section = guide.partition("### Preview a strategy and check a handoff\n")[2].partition("\n## 4.")[0]
+        blocks = list(GUIDE_BLOCK.finditer(self.section))
+        self.assertEqual([block["kind"] for block in blocks], ["repo", "outline", "repo", "outline"])
+        self.default, self.explicit, self.demo, self.read = [block["body"] for block in blocks]
+
+    def test_limits_and_recovery_stay_near_the_examples(self):
+        prose = " ".join(self.section.split())
+        for phrase in ("Changing a preference grants no authority", "Only the trusted originating lead",
+                       "Never copy these sample grants into a live checkout", "unconfirmed-inheritance",
+                       "Ten comments can yield eight routed `messages`", "a program name is self-declared",
+                       "Find the matching `reply` permalink", "An ACK confirms timing only",
+                       "Leave sending disabled", "preconfigured GitHub CLI environment",
+                       "Silence or an incomplete read leaves the answer unknown"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, prose)
+        policy = ".agent-skills/current/skills/compound-delivery-kernel/references/model-policy.md"
+        self.assertIn(policy, prose)
+        self.assertIn("### Supply private facts", (self.repo / policy).read_text())
+        self.assertIn("](lead-coordination.md)", prose)
+        self.assertTrue((installed_release().generation / "skills/run-delivery/references/lead-coordination.md").is_file())
+        self.assertIn('{"codex": ".agents", "claude-code": ".claude"}', self.demo)
+        for command in (self.default, self.explicit, self.read):
+            self.assertIn("python3 -B .agent-skills/current/skills/", command)
+
+    def example(self, body, projection=".agent-skills/current", *, code=0):
+        command = body.replace(".agent-skills/current/", projection + "/")
+        result = subprocess.run(["/bin/sh", "-ec", command], cwd=self.repo, env=self.env, text=True,
+                                capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, code, result)
+        return result.stdout.splitlines() if body == self.demo else json.loads(result.stdout)
+
+    def snapshot(self):
+        return {p: p.read_bytes() for place in ("repo", "home", "tmp")
+                for p in (self.folder / place).rglob("*") if p.is_file()}
+
+    def test_clean_defaults_and_disposable_previews_preserve_other_work(self):
+        before = self.snapshot()
+        for projection in (".agent-skills/current", ".agents", ".claude"):
+            default = self.example(self.default, projection)
+            self.assertEqual((default["mode"], default["status"], default["execution"]), ("off", "inherited", "inherited"))
+            self.assertEqual(default["unknown"], ["cost", "effort", "model", "notification"])
+            explicit = self.example(self.explicit, projection, code=1)
+            self.assertEqual(explicit["status"], "held")
+            self.assertTrue(any(issue.startswith("facts:") for issue in explicit["issues"]))
+            self.assertEqual(explicit["choices"], {
+                key: {"value": value, "source": "delivery"} for key, value in
+                (("intelligence", "economy"), ("autonomy", "guided"), ("assurance", "thorough"))})
+            for proposal in (default, explicit):
+                self.assertEqual(proposal["roles"], [])
+                self.assertFalse(any(item["eligible"] for item in proposal["decisions"].values()))
+        self.assertEqual(self.example(self.demo), [
+            f"{host} observe inherited {choice} advanced sample-careful checks {checks} needs {approvals} "
+            "unknown ['cost', 'effort', 'model', 'notification']"
+            for host in ("codex", "claude-code")
+            for choice, checks, approvals in (("balanced", ["tests"], ["strategy", "assignment"]),
+                                               ("economy", ["tests", "independent"], ["strategy"]))])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_verified_policy_and_missing_controls_give_different_advice(self):
+        data = json.loads((ROOT / "tests/fixtures/model-selection/strategy.json").read_text())
+        data["model"]["mode"] = "observe"
+        for name in ("model", "strategy"):
+            path = ".agents/model-policy.json" if name == "model" else ".agents/delivery-strategy.json"
+            (self.repo / path).write_text(json.dumps(data[name]))
+        commit(self.repo, "Trusted example")
+        common = self.repo / ".git"
+        for name in ("model-selection", "delivery-strategy"):
+            (common / name).mkdir(mode=0o700)
+        head = sh("git", "rev-parse", "HEAD", cwd=self.repo).stdout.strip()
+        source = common / "model-selection/source.json"
+        source.write_text(json.dumps({"commit": head}))
+        source.chmod(0o600)
+        facts = data["credit"]["facts"]
+        path = common / "delivery-strategy/balance.json"
+        for projection, host in ((".agents", "codex"), (".claude", "claude-code")):
+            for control in (False, True):
+                facts["live"][0].update(host=host, modelControl=control, effortControl=control)
+                path.write_text(json.dumps(facts))
+                path.chmod(0o600)
+                before = self.snapshot()
+                preview = self.example(self.explicit, projection, code=0 if control else 1)
+                self.assertEqual(self.snapshot(), before)
+                self.assertEqual((preview["mode"], preview["execution"]), ("observe", "inherited"))
+                role, = preview["roles"]
+                if not control:
+                    self.assertEqual((preview["status"], role["status"]), ("held", "handoff"))
+                    self.assertIn("unconfirmed-inheritance", role["rejected"])
+                    self.assertNotIn("model", role)
+                    continue
+                self.assertEqual(preview["status"], "eligible")
+                self.assertEqual((role["host"], role["floor"], role["model"], role["effort"], role["reason"]),
+                                 (host, "advanced", "sample-careful", "deep", "required-minimum"))
+                self.assertEqual(preview["decisions"]["assignment"]["missing"], ["strategy"])
+                self.assertEqual(preview["decisions"]["integration"]["missing"],
+                                 ["strategy", "integration", "tests", "smoke", "independent"])
+
+    def test_read_both_directions_and_distinguish_thread_size_from_receipts(self):
+        forge = Discussion()
+        for n in range(1, 5):
+            forge.add(f"REQUEST blue → red · credit-{n}", "alex")
+            forge.add(f"ACK red → blue · credit-{n}", "sam")
+        forge.add("Ordinary discussion", "sam")
+        forge.add("CONFLICT red → blue · credit-1", "stranger")
+        gh = self.folder / "bin/gh"
+        gh.write_text("#!" + sys.executable + "\n" + r'''
+import json, sys
+from pathlib import Path
+base = Path(__file__).parent
+with (base / "calls").open("a") as log:
+    print(*sys.argv[1:], file=log)
+print(json.dumps(json.loads((base / "responses").read_text())[sys.argv[-1]]))
+''')
+        gh.chmod(0o700)
+        responses = gh.with_name("responses")
+        responses.write_text(json.dumps({
+            forge.endpoint: dict(html_url=forge.link, number=73, comments=10, updated_at="2026-12-02T10:12:34Z"),
+            forge.endpoint + "/comments?per_page=100&page=1": forge.visible}))
+        self.assertEqual(self.example(self.read, code=1)["status"], "held")
+        self.assertFalse(gh.with_name("calls").exists())
+        (self.repo / ".agents/run-delivery.json").write_text(json.dumps(
+            {"forge": {"adapter": "github", "repository": "example/app"}}))
+        before = self.snapshot()
+        reverse = self.read.replace("--lead blue=alex --peer red=sam", "--lead red=sam --peer blue=alex")
+        self.assertNotEqual(reverse, self.read)
+        for command, root in ((self.read, ".agent-skills/current"), (self.read, ".agents"), (reverse, ".claude")):
+            result = self.example(command, root)
+            self.assertEqual((result["status"], result["commentCount"], len(result["messages"]), len(result["requests"])),
+                             ("complete", 10, 8, 4))
+            first = result["requests"][0]
+            self.assertEqual((first["request"], first["timing"]), ("credit-1", "acknowledged"))
+            self.assertEqual((first["permalink"], first["reply"]), tuple(row["html_url"] for row in forge.visible[:2]))
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(gh.with_name("calls").read_text().splitlines(),
+                         ["api --hostname github.com --method GET " + forge.endpoint + suffix
+                          for suffix in ("", "/comments?per_page=100&page=1", "")] * 3)
 
 
 if __name__ == "__main__":
