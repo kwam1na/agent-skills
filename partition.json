@@ -1874,7 +1874,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 588
+        "seq": 644
       },
       "path": "laneOwnership",
       "value": {
@@ -1907,7 +1907,6 @@
           "skills/run-delivery/adapters/tracker_jira.py",
           "skills/run-delivery/adapters/tracker_linear.py",
           "skills/orchestrate-work/references/journal-kinds.json",
-          "skills/orchestrate-work/references/orchestration-guide.md",
           "tests/test_run_delivery_tracker.py",
           "tests/test_journal_kinds.py",
           "tests/test_journal_shape.py",
@@ -1923,7 +1922,8 @@
           "skills/orchestrate-work/scripts/merge_queue.py",
           "tests/test_merge_queue.py",
           "tests/test_orchestration_state.py",
-          "tests/test_waits.py"
+          "tests/test_waits.py",
+          "skills/orchestrate-work/references/orchestration-guide.md"
         ]
       }
     },
@@ -21400,5 +21400,5 @@
       "removed": true
     }
   ],
-  "through": 631
+  "through": 645
 }
