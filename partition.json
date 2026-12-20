@@ -2803,7 +2803,8 @@
             {
               "expectedSeconds": 125,
               "label": "tests.test_run_delivery_lens_request",
-              "state": "pending"
+              "startedAt": "2026-12-20T12:59:48.879059Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_plan_review",
@@ -16844,7 +16845,7 @@
         },
         {
           "id": "tests.test_run_delivery_lens_request",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_plan_review",
