@@ -621,7 +621,7 @@ class ExchangeTests(SharedFixture):
         _, capture = self.reviewed_on_b()
         digest = capture["data"]["digest"]
         path = self.artifact(self.b, digest)
-        path.write_bytes(path.read_bytes().replace(b'"aligned"', b'"ALIGNED"', 1))
+        path.write_bytes(path.read_bytes() + b" ")
         self.exchange(self.b, self.a)
         self.assertEqual(self.artifact(self.a, digest).read_bytes(), path.read_bytes())
         with self.assertRaises(state_tool.StateError) as refused:
