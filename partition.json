@@ -1819,7 +1819,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 400
+        "seq": 401
       },
       "path": "knownFailures",
       "value": [
@@ -1834,6 +1834,19 @@
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+          ]
+        },
+        {
+          "baseHead": "b8cff1d684880563d616d65ea2921c54226ccd65",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-60313bdcf9cd",
+            "seq": 401
+          },
+          "reason": "LiveViewAddressTests rows fail under load and pass alone at the base (V26-3599 at 549a8535, epic 6 at af48df7a); V26-3599 changes only the wait between passes. Decision 192.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*LiveViewAddressTests\\.test_.*"
           ]
         }
       ]
@@ -14979,5 +14992,5 @@
       "removed": true
     }
   ],
-  "through": 400
+  "through": 401
 }
