@@ -1788,7 +1788,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 256
+        "seq": 283
       },
       "path": "knownFailures",
       "value": [
@@ -1803,6 +1803,15 @@
           "repair": "V26-4264",
           "tests": [
             ".*EventTests\\.test_each_event_ends_a_running_wait_and_is_named.*"
+          ]
+        },
+        {
+          "baseHead": "e23836613eb04d3aeddf9fcbaf0ca8e8b997aaa2",
+          "check": "tests.test_run_delivery_peers",
+          "reason": "Decision 192: the row's real lead-wait reads the machine's live swap and wakes on pressure (V26-4273); no wave-2 story reaches lead-wait's pressure reading.",
+          "repair": "V26-4273",
+          "tests": [
+            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
           ]
         }
       ]
@@ -12213,5 +12222,5 @@
       "removed": true
     }
   ],
-  "through": 283
+  "through": 284
 }
