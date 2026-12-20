@@ -1605,7 +1605,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 55
+        "seq": 56
       },
       "path": "laneOwnership",
       "value": {
@@ -1623,7 +1623,8 @@
           "tests/test_own_deliveries.py",
           ".agents/orchestration.json",
           "profiles/core.json",
-          "profiles/delivery-views.json"
+          "profiles/delivery-views.json",
+          "profiles/jira.json"
         ],
         "lane-2": [
           "skills/run-delivery/scripts/tracker_publisher.py",
@@ -3811,5 +3812,5 @@
       "removed": true
     }
   ],
-  "through": 56
+  "through": 57
 }
