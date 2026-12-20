@@ -1,0 +1,255 @@
+"""The merge check: a hand-resolved conflict keeps both sides' changes, and brings no moved test back twice.
+
+`merge-check` runs on a small repository where one side moves a test into a new class and the other adds a line inside
+it. `lead-integrate merged --conflict` and the lane's `base-merge --finish` run the same check before they record the
+merge, on the fixtures the run-delivery tests build."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.quiet_git import quieten
+from tests.test_run_delivery import CharacterizationCase, IntegrationStepTests, commit, sh, write_results
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / "skills/run-delivery/scripts/run_delivery.py"
+
+BASE = """import unittest
+
+
+class Slow(unittest.TestCase):
+    def test_one(self):
+        self.assertTrue(True)
+
+    def test_two(self):
+        for n in range(3):
+            self.assertEqual(n, n)
+"""
+
+# One side moves test_two into a new class, above the one it was in.
+FAST = """class Fast(unittest.TestCase):
+    def test_two(self):
+        for n in range(3):
+            self.assertEqual(n, n)
+
+
+"""
+SLOW = BASE[BASE.index("class Slow"):]
+MOVED = "import unittest\n\n\n" + FAST + SLOW[:SLOW.index("\n    def test_two")] + "\n"
+
+# The other adds a line inside test_two, where it was.
+LINE = "            self.assertGreaterEqual(n, 0)\n"
+ADDED = BASE.replace("        for n in range(3):\n", "        for n in range(3):\n" + LINE)
+
+# The resolution that keeps both: the moved layout, carrying the added line into the moved test.
+BOTH = MOVED.replace("        for n in range(3):\n", "        for n in range(3):\n" + LINE)
+
+# Both sides of the conflict kept whole: the moved test, and the old one back in its old class.
+TWICE = "import unittest\n\n\n" + FAST + ADDED[ADDED.index("class Slow"):]
+
+
+def line_of(text: str, line: str, after: int = 0) -> int:
+    return text.splitlines().index(line, after) + 1
+
+
+class MergeCheckTests(unittest.TestCase):
+    """`merge-check` during a conflicted merge, on a repository of its own: no record, nothing written."""
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="merge-check-"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.git("init", "-q", "-b", "main")
+        quieten(self.root)
+        self.write(BASE)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
+        self.git("checkout", "-q", "-b", "added")
+        self.write(ADDED)
+        self.git("commit", "-q", "-am", "add a line inside test_two")
+        self.git("checkout", "-q", "main")
+        self.write(MOVED)
+        self.git("commit", "-q", "-am", "move test_two into Fast")
+        merged = subprocess.run(["git", "merge", "-q", "added"], cwd=self.root, capture_output=True, text=True)
+        self.assertNotEqual(merged.returncode, 0, "the fixture's merge should conflict")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-c", "user.name=fx", "-c", "user.email=fx@example.test", "-c",
+                               "commit.gpgsign=false", *args], cwd=self.root, check=True, capture_output=True,
+                              text=True).stdout
+
+    def write(self, text: str) -> None:
+        (self.root / "tests_mod.py").write_text(text)
+
+    def check(self, *paths: str) -> tuple[int, str]:
+        done = subprocess.run([sys.executable, "-B", str(TOOL), "merge-check", *paths], cwd=self.root,
+                              capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def refused(self, *said: str) -> str:
+        code, out = self.check()
+        self.assertEqual(code, 2, out)
+        self.assertIn("merge-check: the merge doesn't keep both sides", out)
+        for text in said:
+            self.assertIn(text, out)
+        return out
+
+    def test_taking_either_side_whole_is_refused_naming_the_lost_hunk(self) -> None:
+        self.write(MOVED)
+        out = self.refused("tests_mod.py:10 (theirs's hunk, 1 lines) is not in the result",
+                           "self.assertGreaterEqual(n, 0)")
+        self.assertNotIn("ours's hunk", out)
+        self.write(ADDED)
+        out = self.refused("(ours's hunk", "class Fast(unittest.TestCase):")
+        self.assertNotIn("theirs's hunk", out)
+
+    def test_the_resolution_that_keeps_both_passes_before_and_after_git_add(self) -> None:
+        # The moved test holds the other side's line, so its own hunk matches only once that line is set aside.
+        self.write(BOTH)
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                if staged:
+                    self.git("add", "tests_mod.py")
+                code, out = self.check()
+                self.assertEqual(code, 0, out)
+                self.assertIn("both sides survive in tests_mod.py", out)
+        self.assertEqual(self.git("status", "--porcelain"), "M  tests_mod.py\n")  # the check wrote nothing
+
+    def test_keeping_both_sides_of_a_moved_test_names_each_test_defined_twice_or_the_parse_error(self) -> None:
+        self.write(TWICE)
+        first = line_of(TWICE, "    def test_two(self):")
+        self.refused(f"tests_mod.py: test_two is defined 2 times, in Fast (line {first}), Slow (line "
+                     f"{line_of(TWICE, '    def test_two(self):', first)})")
+        self.write(TWICE + "<<<<<<< HEAD\n")
+        self.refused("tests_mod.py doesn't parse:")
+
+    def test_a_path_named_is_checked_alone_and_no_merge_is_refused(self) -> None:
+        (self.root / "other.py").write_text("x = 1\n")
+        self.write(MOVED)
+        code, out = self.check("other.py")
+        self.assertEqual(code, 0, out)
+        self.assertIn("both sides survive in other.py", out)
+        self.git("merge", "--abort")
+        code, out = self.check()
+        self.assertEqual(code, 2, out)
+        self.assertIn("no merge is in progress here", out)
+
+
+class MergeCheckCommandTests(CharacterizationCase):
+    """The check where a merge is recorded: the lead's `lead-integrate merged --conflict`, which records a hunk named
+    with `--keep` for the integration review to read first, and the lane's `base-merge --finish`."""
+
+    run_quietly = True
+    BUDGET = IntegrationStepTests.BUDGET
+    build_fixture = IntegrationStepTests.build_fixture
+    landed = IntegrationStepTests.landed
+    move_target = IntegrationStepTests.move_target
+
+    def integration_fixture(self):
+        from tests.test_run_delivery import kept_fixture
+        return kept_fixture(self, self.build_fixture)
+
+    def shown(self, fx) -> dict:
+        return json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+                             "--dir", fx.tmp / "record", "show").stdout)
+
+    def test_lead_integrate_merged_checks_each_conflict_and_records_a_named_hunk_for_the_review(self) -> None:
+        fx = self.integration_fixture()
+        m, path = fx.main, "src/tests_mod.py"
+        self.landed(fx)
+        (m / path).write_text(BASE)
+        commit(m, "FX-1: a test module")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", "HEAD:main", cwd=m)
+        self.move_target(fx, path, ADDED)
+        (m / path).write_text(MOVED)
+        commit(m, "FX-1: move test_two")
+        sh("git", "fetch", "-q", "origin", "main", cwd=m)
+        sh("git", "merge", "-q", "origin/main", cwd=m, check=False)
+        (m / path).write_text(MOVED)  # the integration's side whole: the target's line is lost
+        sh("git", "add", path, cwd=m)
+        sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--no-edit", cwd=m)
+        merge = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        before = len(self.shown(fx)["journal"])
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", path, cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"the merge {merge[:10]}: the merge doesn't keep both sides", out)
+        self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
+        self.assertEqual(len(self.shown(fx)["journal"]), before)
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", path, "--keep", f"{path}:10",
+                            cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--keep needs --why", out)
+        why = "the target's assertion is covered by test_one"
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", path, "--keep", f"{path}:10",
+                            "--why", why, cwd=m)
+        self.assertEqual(code, 0, out)
+        journal = self.shown(fx)["journal"]
+        merged, decided = journal[-2:]
+        self.assertEqual((merged["kind"], merged["data"]["conflicts"]), ("integration.merged", [path]))
+        self.assertEqual((decided["kind"], decided["because"], decided["data"]),
+                         ("decision.recorded", [merged["id"]],
+                          {"text": f"the merge {merge} leaves out {path}:10", "why": why}))
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=m)
+        code, out = fx.flow("lead-integrate", "review-prepare", "--round", 1, cwd=m)
+        self.assertEqual(code, 0, out)
+        brief = next((m / ".orchestration/review/FX-1/integration").glob("brief-r1-*.md")).read_text()
+        context = brief.split("The subject is delivery FX-1's integration candidate", 1)[0]
+        self.assertIn(f"- `{merge}` merged main, resolving {path} by hand", context)
+        self.assertIn(f"named as left out: the merge {merge} leaves out {path}:10, because {why}", context)
+
+    def test_base_merge_finish_commits_only_a_resolution_that_keeps_both_sides(self) -> None:
+        fx = self.assigned_fixture()
+        m, path = fx.main, "src/one_mod.py"
+        delivery = m / ".agents/deliveries/FX-1.json"
+        data = json.loads(delivery.read_text())
+        data["stories"]["FX-2"]["inApp"] = "none"
+        delivery.write_text(json.dumps(data, indent=2))
+        (m / path).write_text(BASE)
+        commit(m, "A test module")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+
+        def flow(*args, cwd=m, code=0):
+            done, out = fx.flow(*args, cwd=cwd)
+            self.assertEqual(done, code, out)
+            return out
+
+        wt = fx.lane("FX-2")
+        (wt / path).write_text(MOVED)
+        commit(wt, "FX-2: move test_two")
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        flow("review-prepare", "FX-2", "--round", 1, cwd=wt)
+        write_results(review, 1, "FX-2", fx.lenses(wt))
+        flow("review-reduce", "FX-2", "--round", 1, cwd=wt)
+        (m / path).write_text(ADDED)
+        commit(m, "Add a line inside test_two")
+        flow("lead-push")
+        out = flow("base-merge", "FX-2", cwd=wt).splitlines()
+        self.assertIn("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:", out)
+        finish = out[out.index("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:") + 1]
+        self.assertTrue(finish.endswith("base-merge FX-2 --finish"), finish)
+        sh(*shlex.split(next(line for line in out if line.startswith("git merge "))), cwd=wt, check=False)
+        (wt / path).write_text(MOVED)
+        sh("git", "add", path, cwd=wt)
+        out = flow("base-merge", "FX-2", "--finish", cwd=wt, code=2)
+        self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
+        self.assertEqual(sh("git", "rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=wt, check=False).returncode, 0)
+        (wt / path).write_text(BOTH)
+        sh("git", "add", path, cwd=wt)
+        out = flow("base-merge", "FX-2", "--finish", cwd=wt)
+        self.assertIn("both sides kept", out)
+        parents = sh("git", "rev-list", "--parents", "-n", "1", "HEAD", cwd=wt).stdout.split()[1:]
+        self.assertEqual(len(parents), 2)
+        self.assertIn("Delivery-Base-Merge", sh("git", "log", "-1", "--format=%B", cwd=wt).stdout)
+        self.assertEqual((wt / path).read_text(), BOTH)
+
+
+if __name__ == "__main__":
+    unittest.main()
