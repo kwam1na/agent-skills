@@ -1231,7 +1231,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/rehearse.py",
-          "sha256": "3c811f0351aed436b06704fc1d391e2699e80afc9c568ea5099bbe8f717876dd"
+          "sha256": "930dda95ade7eda831179f41aab52f258715632d307f1d671c250b16e87c6dc1"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",

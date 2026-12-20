@@ -1911,6 +1911,8 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertEqual(view["outcome"]["summary"], "Sell on credit")
         self.assertEqual(view["gates"], ["lint"])
         self.assertEqual(view["approvals"][0]["text"], "A supervisor checks the totals.")
+        self.assertIn(view["finish"][0]["label"], ("The balance agrees with the ledger.",
+                                                  "The balance agrees with the ledger"))
         first, second, third = view["stories"]
         self.assertEqual([s["lane"] for s in view["stories"]], ["lane-1", "lane-2", "lane-1"])
         self.assertEqual(third["after"], ["SHOP-12"])
@@ -1975,6 +1977,26 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.shop.private.chmod(0o644)
         self.assertFalse(self.shop.read()["ready"])
 
+    def test_finish_names_come_from_the_preview_not_the_text_only_state_seed(self):
+        shop = self.shop
+        reader = shop.reader()
+        build = reader.flow.build_preview
+        text = "The balance agrees with the ledger."
+
+        def preview(*args):
+            result, seed = build(*args)
+            self.assertNotIn("label", seed["finish"][0])
+            result["finish"][0]["label"] = name
+            return result, seed
+
+        with contextlib.chdir(shop.root), unittest.mock.patch.object(reader.flow, "build_preview", preview):
+            for name, expected in (("Ledger verified", "Ledger verified"), ("Balance … ledger", "Balance … ledger"),
+                                   (" ", text), (None, text), ("Finish 1", text), ("Finish line 1", text),
+                                   ("finish-1", text)):
+                with self.subTest(label=name):
+                    project = reader.read_project("HEAD", shop.plan_path, None)
+                    self.assertEqual(project["finish"], [dict(label=expected, text=text)])
+
     def test_live_setup_and_active_work_survive_an_edit_and_discard(self):
         shop = self.shop
         (shop.config / "deliveries").mkdir()
@@ -1985,7 +2007,9 @@ class DeliveryRehearsalTests(unittest.TestCase):
                    "SHOP-13": {"title": "Show the receipt", "lane": "lane-1", "after": ["SHOP-12"]}}
         setup = dict(schemaVersion="delivery-flow-delivery/1", plan=shop.plan_path, delivery="SHOP-10",
                      approvals=[dict(text="Confirm the limit.", state="waiting", blocking=True)],
-                     headline="Live credit", stories=stories, finish=[dict(id="finish-1", text="The legacy goal.")])
+                     headline="Live credit", stories=stories,
+                     finish=[dict(id="finish-1", text="The legacy goal."),
+                             dict(id="finish-2", text="A confirmed sale.", label="Payment confirmed")])
         (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
         shop.register()
         planned = [dict(subject=key, stage="building" if key == "SHOP-11" else "planned", **value)
@@ -2001,7 +2025,8 @@ class DeliveryRehearsalTests(unittest.TestCase):
         baseline = shop.read(plan=target)
         self.assertEqual(baseline["outcome"]["summary"], "Live credit")
         self.assertCountEqual(baseline["guards"], ["registry", "smoke"])
-        self.assertEqual(baseline["finish"], [{"label": None, "text": "The legacy goal."}])
+        self.assertEqual(baseline["finish"], [{"label": "The legacy goal.", "text": "The legacy goal."},
+                                              {"label": "Payment confirmed", "text": "A confirmed sale."}])
         self.assertEqual(baseline["stories"][1]["lane"], "lane-3")
         shop.observe(baseline["source"])
         initial = shop.read(plan=target)

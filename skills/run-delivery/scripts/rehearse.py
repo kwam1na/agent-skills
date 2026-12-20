@@ -29,6 +29,16 @@ def committed(head, path):
     return model.git("cat-file", "blob", head + ":" + name).decode()
 
 
+def finish_summary(line):
+    """Keep the producer's name. Older plans may have only the outcome text and a numbered placeholder."""
+    text = line["text"]
+    label = line.get("label")
+    label = label.strip() if isinstance(label, str) else ""
+    if not label or label == line.get("id") or re.fullmatch(r"finish(?:[ ._-]+line)?[ ._-]+\d+", label, re.I):
+        label = text
+    return dict(text=text, label=label)
+
+
 def read_project(head, path, delivery):
     if delivery:
         model.token(delivery, "delivery")
@@ -63,7 +73,7 @@ def read_project(head, path, delivery):
                 for key, value in setup["stories"].items()}
     return dict(plan=plan.as_posix(), delivery=slug, outcome=outcome, rows=rows, setup=setup, target=head,
                 approvals=setup.get("approvals", built.get("approvals", [])),
-                finish=[dict(text=line["text"], label=line.get("label")) for line in setup.get("finish", seed["finish"])])
+                finish=[finish_summary(line) for line in setup.get("finish", built["finish"])])
 
 
 def record_directory(setup, own, binding):
