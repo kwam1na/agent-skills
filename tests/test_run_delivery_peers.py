@@ -2706,12 +2706,14 @@ print(json.dumps({**request, **reply, "debug": "unfiltered-service-output"}))
         self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
         self.grant("red")
         row, = json.loads(self.service.read_bytes())["comments"]
+        # A repeated request would independently block the reply and mask a missing history check.
+        note = dict(row, body="An unrelated note")
         same_link = row["permalink"].replace("discuss.example", "DISCUSS.example")
         failures = [dict(count=True), dict(count=2), dict(complete=False), dict(afterRevision="r2"),
                     dict(repository="other"), dict(issue="other"), dict(adapter="another"), dict(origin="https://other"),
-                    dict(count=2, comments=[row, {**row, "id": "new"}]),
-                    dict(count=2, comments=[row, {**row, "id": "new", "permalink": same_link}]),
-                    dict(count=2, comments=[row, {**row, "permalink": self.origin + "/other"}])]
+                    dict(count=2, comments=[row, {**note, "id": "new"}]),
+                    dict(count=2, comments=[row, {**note, "id": "new", "permalink": same_link}]),
+                    dict(count=2, comments=[row, {**note, "permalink": self.origin + "/other"}])]
         for change in (dict(issue="elsewhere"), dict(repository="elsewhere"), dict(author=None), dict(body=[]),
                        dict(id=""), dict(at="unknown"), dict(permalink="https://discuss.example/notes/row-0"),
                        dict(permalink=self.origin + "@other.example/x"), dict(permalink=self.origin + "/a?token=bad"),
