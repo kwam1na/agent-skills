@@ -49,7 +49,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_comparison.py",
-          "sha256": "3cf636e19334c4fb12cf9ef9c15b3f8d9bdf7ea0cc0fe70e102dc6c0159d7e21"
+          "sha256": "46c5c06cea3ddf50d2bef9d1898964b254594ac26b3717b40b65aa34cf797535"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_observation.py",

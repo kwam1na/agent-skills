@@ -134,11 +134,12 @@ def pilot(cases, scores):
                 reasons=["pilot-only", "no-live-cohort"], savings=None, changeDefaults=False)
 
 
-def costs(row, owners, reasons):
+def costs(row, owners, reasons, gaps):
     """The independent attempt roster supplies the denominator, including missing receipts."""
     ids = row.get("attempts")
     if not isinstance(ids, list) or not ids:
         reasons.add("attempt-gap")
+        gaps["attempts"] += 1
         return {}
     require(all(known(key) for key in ids))
     receipts = {}
@@ -152,10 +153,10 @@ def costs(row, owners, reasons):
             receipts[key] = receipt
     meters = {}
     for key in ids:
-        if key in owners:
+        if owners[key] != 1:
             reasons.add("conflict")
+            gaps["conflictingAttempts"] += 1
             continue
-        owners.add(key)
         cost = (receipts.get(key) or {}).get("cost")
         meters[key] = None
         if not isinstance(cost, dict) or cost.get("coverage") != "full":
@@ -170,7 +171,18 @@ def costs(row, owners, reasons):
     return meters
 
 
-def summarize(rows, expected, start, as_of, owners, reasons):
+def in_window(row, start, as_of):
+    begin = row.get("startedAt")
+    if not count(begin) or not start <= begin < start + FOLLOW_UP or begin > as_of:
+        return False
+    if row.get("status") != "accepted":
+        return True
+    end = row.get("endedAt")
+    return count(end) and begin <= end < start + FOLLOW_UP and end <= as_of
+
+
+def summarize(rows, expected, start, as_of, owners):
+    reasons = set()
     tally = Counter()
     totals = Counter()
     elapsed = []
@@ -190,14 +202,14 @@ def summarize(rows, expected, start, as_of, owners, reasons):
                 tally[field] += row[field]
             else:
                 gaps[field] += 1
-        meters = costs(row, owners, reasons)
+        meters = costs(row, owners, reasons, gaps)
         tally["attempts"] += len(meters)
         for meter in meters.values():
             if meter is not None:
                 tally["metered"] += 1
                 totals[meter["unit"]] += Fraction(str(meter["value"]))
         begin, end = row.get("startedAt"), row.get("endedAt")
-        if not count(begin) or not start <= begin < start + FOLLOW_UP or begin > as_of:
+        if not in_window(row, start, as_of):
             reasons.add("window")
             gaps["elapsed"] += 1
             continue
@@ -208,11 +220,6 @@ def summarize(rows, expected, start, as_of, owners, reasons):
             rounds.append(row["rounds"])
         else:
             gaps["rounds"] += 1
-        if not count(end) or not begin <= end <= as_of:
-            gaps["elapsed"] += 1
-            continue
-        if end >= start + FOLLOW_UP:
-            reasons.add("window")
         elapsed.append(end - begin)
         through = row.get("defectsThrough")
         defects = row.get("defects")
@@ -235,7 +242,7 @@ def summarize(rows, expected, start, as_of, owners, reasons):
             report[field] = None
     full = (tally["accepted"] == expected and tally["attempts"] == tally["metered"]
             and tally["attempts"] >= expected > 0 and not reasons.intersection({"conflict", "attempt-gap"}))
-    return dict(report, missing=expected - len(rows), gaps=dict(gaps), totals=dict(totals),
+    return dict(report, missing=expected - len(rows), gaps=dict(gaps), totals=dict(totals), reasons=sorted(reasons),
                 defects=tally["defects"] if tally["followed"] else None,
                 medianElapsedMs=median(elapsed) if elapsed else None,
                 medianRounds=median(rounds) if rounds else None,
@@ -259,16 +266,20 @@ def compare(cases, study):
         reasons.add("immature")
     if len(expected) < minimum:
         reasons.add("sparse")
-    if not all(known(cohort.get(k)) for k in DIMENSIONS[:-1]):
+    complete = all(known(cohort.get(k)) for k in DIMENSIONS[:-1])
+    if not complete:
         reasons.add("unmatched")
     indexed = {arm: {} for arm in ARMS}
-    matched = set(expected)
+    matched = set(expected) if complete else set()
+    owners = Counter()
     for row in study.get("outcomes", []):
         arm, key = row["arm"], row["pair"]
         require(arm in ARMS and key in expected and key not in indexed[arm])
         indexed[arm][key] = row
+        if isinstance(row.get("attempts"), list):
+            owners.update(row["attempts"])
         if (any(row.get(k) != cohort.get(k) for k in DIMENSIONS) or not count(row.get("windowStart"))
-                or not count(row.get("startedAt")) or not start <= row["startedAt"] < start + FOLLOW_UP):
+                or not in_window(row, start, as_of)):
             matched.discard(key)
     for rows in indexed.values():
         matched.intersection_update(rows)
@@ -276,8 +287,9 @@ def compare(cases, study):
         reasons.add("unmatched")
     if not expected:
         reasons.add("missing")
-    owners = set()
-    arms = {arm: summarize(indexed[arm].values(), len(expected), start, as_of, owners, reasons) for arm in ARMS}
+    arms = {arm: summarize(indexed[arm].values(), len(expected), start, as_of, owners) for arm in ARMS}
+    for report in arms.values():
+        reasons.update(report["reasons"])
     before, after = (arms[arm] for arm in ARMS)
     units = set(before["totals"]) | set(after["totals"])
     if len(units) != 1:

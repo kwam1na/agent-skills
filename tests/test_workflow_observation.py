@@ -802,6 +802,97 @@ class ModelComparisonTests(unittest.TestCase):
         item["receipts"] = item["receipts"][:3] + [last, self.cost("retry", 1)]
         self.assertIn("conflict", self.result()["reasons"])
 
+    def test_arm_specific_meter_gaps_and_window_boundaries(self):
+        for i, arm, other, value in ((0, "inherited", "selected", 7), (1, "selected", "inherited", 10)):
+            with self.subTest(arm=arm):
+                self.setUp()
+                self.work[i]["attempts"] = []
+                report = self.result()
+                self.assertEqual(report[arm]["gaps"]["attempts"], 1)
+                self.assertIsNone(report[arm]["perAccepted"])
+                self.assertEqual(report[other]["perAccepted"], {"USD": value})
+                self.assertIsNone(report["savings"])
+                self.assertEqual(report["verdict"], "inconclusive")
+                self.setUp()
+                self.work[i]["receipts"].append(self.cost(self.work[i]["attempts"][0], 17))
+                report = self.result()
+                self.assertIn("conflict", report[arm]["reasons"])
+                self.assertIsNone(report[arm]["perAccepted"])
+                self.assertEqual(report[other]["perAccepted"], {"USD": value})
+                self.assertIsNone(report["savings"])
+                self.assertEqual(report["verdict"], "inconclusive")
+                self.setUp()
+                self.work[i]["receipts"][0]["cost"]["coverage"] = "partial"
+                report = self.result()
+                self.assertIn("meter-gap", report["reasons"])
+                self.assertIsNone(report["savings"])
+                self.assertEqual(report["verdict"], "inconclusive")
+                self.setUp()
+                self.work[i]["receipts"].clear()
+                report = self.result()
+                self.assertIn("meter-gap", report[arm]["reasons"])
+                self.assertIsNone(report["savings"])
+                self.assertEqual(report["verdict"], "inconclusive")
+                for field in ("startedAt", "endedAt"):
+                    self.setUp()
+                    self.work[i][field] = self.day * 14
+                    report = self.result()
+                    self.assertIn("window", report["reasons"])
+                    self.assertEqual((report["matched"], report["unmatched"]), (1, 1))
+                    self.assertIsNone(report["savings"])
+                    self.assertEqual(report["verdict"], "inconclusive")
+                for end in (None, 99, self.study["asOf"] + 1):
+                    self.work[i]["endedAt"] = end
+                    self.assertEqual(self.result()["matched"], 1)
+        self.setUp()
+        for row in self.work:
+            row.update(startedAt=0, endedAt=self.day * 14 - 1)
+        self.assertEqual(self.result()["verdict"], "recommend")
+
+    def test_one_sided_and_cross_role_critical_misses(self):
+        for index in (8, 9, 16, 17):
+            self.setUp()
+            self.scores[index]["critical"] = 1
+            report = self.result()
+            self.assertIn("critical", report["reasons"])
+            self.assertIsNone(report["savings"])
+            self.assertEqual(report["verdict"], "inconclusive")
+        self.setUp()
+        del self.scores[17]["elapsedMs"]
+        self.assertIn("timing-gap", self.result()["reasons"])
+        self.assertEqual(self.result()["verdict"], "inconclusive")
+        self.assertIsNone(self.result()["savings"])
+
+    def test_live_work_regressions_and_skewed_medians(self):
+        for field in ("late", "repairs"):
+            self.setUp()
+            self.work[1][field] = 1
+            self.assertIn(field, self.result()["reasons"])
+            self.assertEqual(self.result()["verdict"], "inconclusive")
+            self.assertIsNone(self.result()["savings"])
+        self.setUp()
+        self.work[1]["defectsThrough"] += 1
+        self.assertIn("future-evidence", self.result()["reasons"])
+        self.assertEqual(self.result()["verdict"], "inconclusive")
+        self.setUp()
+        for row in self.work:
+            row["receipts"][0]["cost"]["value"] = 7
+        self.study["expected"].append("three")
+        for row in self.work[:2]:
+            key = row["arm"] + "-3"
+            self.work.append(dict(row, pair="three", rounds=20, endedAt=600 if row["arm"] == "selected" else 200,
+                                  attempts=[key], receipts=[self.cost(key, 7)]))
+        self.work[1].update(endedAt=180, rounds=2)
+        self.work[3].update(endedAt=190, rounds=3)
+        report = self.result()
+        self.assertEqual(report["selected"]["medianElapsedMs"], 90)
+        self.assertEqual(report["selected"]["medianRounds"], 3)
+        self.assertEqual(report["verdict"], "recommend")
+        self.work[1]["defects"] = [180, 180 + self.day * 14, 181 + self.day * 14]
+        self.assertEqual(self.result()["selected"]["defects"], 1)
+        self.assertIn("defects", self.result()["reasons"])
+        self.assertEqual(self.result()["verdict"], "inconclusive")
+
     def test_fractional_meter_totals_and_immature_follow_up(self):
         for row, value in zip(self.work, (0.1, 0.3, 0.2, 0)):
             row["receipts"][0]["cost"]["value"] = value
@@ -853,11 +944,13 @@ class ModelComparisonTests(unittest.TestCase):
         self.setUp()
         self.work[3].update(attempts=self.work[1]["attempts"], receipts=self.work[1]["receipts"])
         self.assertIn("conflict", self.result()["reasons"])
-        self.assertEqual(self.result()["selected"]["metered"], 1)
+        self.assertEqual(self.result()["selected"]["metered"], 0)
         self.setUp()
         self.work[1]["endedAt"] = 150
         self.work[1]["receipts"][0]["cost"]["value"] = 14
         self.assertIn("cost-regression", self.result()["reasons"])
+        self.assertEqual(self.result()["verdict"], "inconclusive")
+        self.assertIsNone(self.result()["savings"])
         self.setUp()
         self.work[1]["receipts"][0]["cost"]["value"] = 10
         self.work[3]["receipts"][0]["cost"]["value"] = 10
@@ -885,7 +978,11 @@ class ModelComparisonTests(unittest.TestCase):
             for marker in ("REPORT-MARKER", "LAUNCH-MARKER", "ARM-MARKER", "inherited", "selected"):
                 self.assertIn(marker, original)
                 self.assertNotIn(marker, json.dumps(scoring))
-            self.assertEqual(len(json.loads(mapping.read_text())), 2)
+            links = json.loads(mapping.read_text())
+            self.assertEqual(len(links), 2)
+            for item in scoring:
+                source = next(row for row in json.loads(original) if row["answer"] == item["answer"])
+                self.assertEqual(links[item["code"]], {"case": 1, "arm": source["arm"]})
             self.assertEqual(mapping.stat().st_mode & 0o077, 0)
             invoke("blind", mapping, valid=False)
             invoke("blind", folder / "bad", data=original.replace("The fallback", "REPORT-MARKER-A"), valid=False)
@@ -895,10 +992,37 @@ class ModelComparisonTests(unittest.TestCase):
                 self.assertEqual(*arms)
                 self.assertEqual(set(arms[0]), {"role", "task", "input", "instruction"})
                 self.assertNotIn(self.cases[case]["expected"], json.dumps(arms))
-            self.assertEqual(invoke("pilot", data=json.dumps(self.scores))["verdict"], "inconclusive")
+            self.scores[1].update(elapsedMs=999, confirmed=False)
+            self.scores[3].update(elapsedMs=200, missed=1)
+            self.scores[9].update(unsupported=2, correct=3)
+            self.scores[17].update(invalid=1, critical=1)
+            for i in range(8, 24, 2):
+                self.scores[i]["elapsedMs"] = 40 if i < 16 else 60
+                self.scores[i + 1]["elapsedMs"] = 200 if i < 16 else 300
+            report = invoke("pilot", data=json.dumps(self.scores))
+            self.assertEqual(report["verdict"], "inconclusive")
+            self.assertFalse(report["changeDefaults"])
+            self.assertIsNone(report["savings"])
+            roles = report["roles"]
+            for role, inherited, selected, extras in (
+                ("exploration", 100, 150, dict(confirmed=3, missed=1)),
+                ("plan-review", 40, 200, dict(correct=9, unsupported=2)),
+                ("implementation-review", 60, 300, dict(invalid=1, critical=1)),
+            ):
+                counts = dict(confirmed=4, observed=4, timed=4, correct=8, missed=0, unsupported=0,
+                              invalid=0, critical=0)
+                self.assertEqual(roles[role]["complete"], 4)
+                self.assertEqual(roles[role]["inherited"], dict(counts, medianElapsedMs=inherited))
+                self.assertEqual(roles[role]["selected"], dict(counts, medianElapsedMs=selected, **extras))
             copied = folder / "pilot"
             shutil.copytree(self.pilot, copied)
             (copied / "cases.json").write_text("[]")
+            with self.assertRaises(ValueError):
+                self.helper.frozen(copied)
+            import hashlib
+            manifest = copied / "SHA256SUMS"
+            manifest.write_text("".join(hashlib.sha256((copied / name).read_bytes()).hexdigest()
+                                        + "  " + name + "\n" for name in ("protocol.md", "cases.json", "scoring.json")))
             with self.assertRaises(ValueError):
                 self.helper.frozen(copied)
 

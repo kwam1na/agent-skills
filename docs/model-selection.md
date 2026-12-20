@@ -2,11 +2,25 @@
 
 Selection is opt-in. Start with the installed kernel's
 [policy guide](../skills/compound-delivery-kernel/references/model-policy.md)
-for registration, activation, host limits and rollback. When inspecting a
-run locally, compare the requested and observed pairing, then check the
-consultation outcome. Use `model_observation.py inspect SUBJECT` from the
-installed kernel scripts directory for the same private evidence. A missing
-receipt leaves execution unknown.
+for registration, activation, host limits and rollback. Use the installed
+kernel's `model_observation.py inspect SUBJECT` for attempt receipts.
+A missing receipt leaves execution unknown.
+
+With delivery views installed, replace PATH below with the rendered Runs
+or line-map HTML path from the same checkout.
+
+```sh
+python3 -B .agent-skills/current/skills/orchestrate-work/scripts/render_state.py models PATH
+```
+
+The private JSON includes consultation outcomes. With the local server
+running, append `--live` for a private link. Anyone on this machine holding
+the link can use it for 30 minutes or until the server stops. Never share,
+log or publish it. Reloading drops access. Expand the assignment on Runs
+or in Who's doing what. Compare requested and host-reported model and effort
+for substitutions. Check the story's consultations for timeouts, failures
+or stale results that return the decision to the lead. Only this clone
+contributes evidence. Hosted and archived views omit it.
 
 ## Reproduce the comparison
 
