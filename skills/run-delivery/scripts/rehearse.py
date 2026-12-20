@@ -27,18 +27,20 @@ class Descriptions(SimpleNamespace):
     state_of = flow.Config.state_of
 
 
-def regular_at(head, path):
-    """Require a regular file in this commit, never a working copy or a symlink."""
-    if path.is_absolute() or not path.parts or ".." in path.parts:
-        return False
-    entry = model.git("ls-tree", "--full-tree", head, "--", ":(literal)" + path.as_posix())
-    return entry.startswith((b"100644 blob ", b"100755 blob "))
+REGULAR_FILES = (b"100644 blob ", b"100755 blob ")
+
+
+def entry_at(head, path):
+    """Read only the committed entry. An absent charter and an unverifiable link are different cases."""
+    if path.is_absolute() or not path.parts or ".." in path.parts or "\0" in str(path):
+        return b""
+    return model.git("ls-tree", "--full-tree", head, "--", ":(literal)" + path.as_posix())
 
 
 def committed(head, path):
     model.require(not path.is_absolute() and ".." not in path.parts and path.suffix == ".md",
                   "plan", "use a repository-relative Markdown plan")
-    model.require(regular_at(head, path), "plan", "commit the plan first")
+    model.require(entry_at(head, path).startswith(REGULAR_FILES), "plan", "commit the plan first")
     return model.git("cat-file", "blob", head + ":" + path.as_posix()).decode()
 
 
@@ -57,6 +59,13 @@ def app_checks(requirements, story, source):
     checks = []
     for position, item in enumerate(requirements, 1):
         args = item.get("args")
+        # An app-check could never supply these arguments or match these requests. Keep refusals private.
+        flow.refuse_secrets(args or [])
+        if any(arg.split("=", 1)[0] in flow.SPEC_FLAGS or "\0" in arg for arg in args or []):
+            raise flow.Stop("Unavailable in-app arguments.")
+        if (item["mode"] in ("hold", "fail") and not story.get("pinned")
+                or item["mode"] == "loaded" and item.get("pattern")):
+            raise flow.Stop("Incompatible in-app request.")
         check = dict(mode=item["mode"], position=position, reference=model.digest([*source, position]),
                      arguments="unrestricted" if args is None else "specified" if args else "none")
         if item.get("pattern"):
@@ -65,12 +74,40 @@ def app_checks(requirements, story, source):
     return checks
 
 
+def missing_app_input(adapter, video):
+    """Check only the declarations used to build and run the evidence, never their paths or live state."""
+    def present(value):
+        return isinstance(value, str) and value.strip() and "\0" not in value
+
+    if not adapter or not isinstance(adapter, dict):
+        return "adapter"
+    for name in ("build", "serve", "check"):
+        command = adapter.get(name)
+        argv = command.get("argv") if isinstance(command, dict) else None
+        if (not isinstance(argv, list) or not argv or not present(argv[0])
+                or not all(isinstance(arg, str) and "\0" not in arg for arg in argv)):
+            return name + " command"
+    if not present(adapter["build"].get("artifact")):
+        return "build output location"
+    if not present(adapter.get("lock")):
+        return "lock"
+    if not flow.valid_port(adapter.get("port")):
+        return "port"
+    if video and not present(adapter.get("baseline")):
+        return "video baseline"
+    return None
+
+
 def fixed_requirements(rows, stories, own, head, delivery):
     """Read supporting declarations without loading a harness or running an in-app check."""
     review = own.get("review", {})
     available = list(flow.MANDATED_LENSES)
     requested_only = set()
+    charters = {}
     for name, spec in review.get("lenses", {}).items():
+        # Config checks for every declared charter before it picks reviews for individual stories.
+        charter = spec.get("charter")
+        charters[name] = entry_at(head, Path(charter)) if isinstance(charter, str) else b""
         use = review.get("use", {}).get(name, spec.get("use", ["story", "plan"]))
         if "story" in use and name not in available:
             available.append(name)
@@ -78,30 +115,29 @@ def fixed_requirements(rows, stories, own, head, delivery):
                 requested_only.add(name)
     # Ask what this setup would require with an adapter, even if the current installation lacks one.
     config = Descriptions(stories=stories, story_lenses=available, on_request=requested_only, in_app=True)
-    verified = {}
     for subject, row in rows.items():
         story = stories[subject]
         row["requestedLenses"] = story.get("lenses", [])
         try:
             row["lenses"] = flow.default_lenses(config, subject)[0]
-            for lens in row["lenses"]:
-                if lens in flow.MANDATED_LENSES:
-                    continue
-                if lens not in verified:
-                    charter = review["lenses"][lens].get("charter")
-                    verified[lens] = isinstance(charter, str) and regular_at(head, Path(charter))
-                if not verified[lens]:
-                    row["reviewProblem"] = "Ask the lead to verify the committed charter for this review."
+            if any(not charters[lens].startswith(REGULAR_FILES) for lens in row["lenses"] if lens in charters):
+                row["reviewProblem"] = "Ask the lead to verify the committed charter for this review."
         except flow.Stop:
             row["lenses"] = list(flow.MANDATED_LENSES)
             row["reviewProblem"] = "Ask the lead to verify the requested story reviews."
         try:
             row["proofs"] = flow.plan_proofs(config, subject)
             row["inApp"] = app_checks(config.requirements(subject), story, (head, delivery, subject))
-            if row["inApp"] and not own.get("inApp"):
-                row["reviewProblem"] = "Verify the in-app checks with the lead."
+            video = "clip" in row["proofs"]
+            if video or row["inApp"]:
+                missing = missing_app_input(own.get("inApp"), video)
+                if missing:
+                    row["reviewProblem"] = "Ask the lead to configure the in-app " + missing + "."
         except flow.Stop:
             row["reviewProblem"] = "Verify the in-app checks with the lead."
+    if not all(charters.values()):
+        return "A required review charter is missing. Ask the lead to restore the project setup."
+    return None
 
 
 def story_sections(sections):
@@ -111,7 +147,8 @@ def story_sections(sections):
     for level, name, body in flow.plan_sections(stories):
         heading = re.match(flow.STORY_HEADING, "### " + name) if level == 3 else None
         if heading:
-            indexed.setdefault(heading.group("key"), body)
+            key = heading.group("key")
+            indexed[key] = None if key in indexed else body
     return indexed
 
 
@@ -174,13 +211,19 @@ def read_project(head, path, delivery, own=None):
         for subject, row in rows.items():
             row.update(criteria=criteria[subject], after=row.get("after", []))
             section = indexed.get(subject, "")
+            if section is None:
+                row.update(lane=None, after=[], files=[], criteria=[],
+                           assignmentProblem="Ask the lead to resolve the duplicate story definitions.")
+                continue
             asked = flow.plan_sentence(flow.section_body(section), "Lenses:") or ""
             row["lenses"] = re.findall(r"`([^`\n]+)`", asked)
             # A table alone doesn't supply the opening lane sentence required by setup.
             if not flow.story_plan(section):
                 row["lane"] = None
     stories = setup["stories"] if setup else {subject: row.copy() for subject, row in rows.items()}
-    fixed_requirements(rows, stories, own or {}, head, delivery)
+    problem = fixed_requirements(rows, stories, own or {}, head, delivery)
+    if problem:
+        problems.append(problem)
     return dict(plan=plan.as_posix(), text=text, delivery=slug, outcome=outcome, rows=rows, setup=setup, target=head,
                 problems=problems, approvals=approvals, finish=finish)
 
@@ -329,6 +372,10 @@ def read_context(plan, host, *, delivery=None, risks=()):
     strategy.settings({}, {}, policy, rules)
     own, binding, gates = settings(head)
     project = read_project(head, plan, delivery, own)
+    # A conflicting lease stops Config for the entire project, including stories with no app checks.
+    adapter, leases = own.get("inApp"), binding.get("leases", [])
+    if adapter and leases and not any(adapter.get("lease") == lease["id"] for lease in leases):
+        project["problems"].append("Ask the lead to match the in-app lease to the project binding.")
     route = notification_route(own, commit)
     warnings = list(project["problems"])
     version = live_order(project, own, binding, warnings)

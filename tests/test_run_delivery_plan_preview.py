@@ -1809,6 +1809,14 @@ def rehearsal_vectors():
     return json.loads((Path(__file__).parent / "fixtures/model-selection/strategy.json").read_bytes())
 
 
+def rehearsal_adapter():
+    """Complete declarations. The adapter, lock, server and builds must stay untouched."""
+    return dict(lease="app-session", port=4201, lock="private-adapter.lock", baseline="private-baseline",
+                build=dict(argv=["unsafe", "private-build-command"], artifact="private-build-output"),
+                serve=dict(argv=["unsafe", "private-serve-command", "{dir}", "{port}"]),
+                check=dict(argv=["unsafe", "private-check-command", "{spec}", "{args}"]))
+
+
 class RehearsalCheckout:
     """One temporary clone, real host projections and private observations. Never write into the generation."""
 
@@ -1899,6 +1907,15 @@ class RehearsalCheckout:
         target = ("--delivery", "SHOP-10")
         self.observe(self.read(plan=target)["source"])
         return self.read("--autonomy", "autonomous", plan=target)
+
+    def lead_config(self, flow):
+        """Observe the real configuration checks against this fixture with all external effects disabled."""
+        with unittest.mock.patch.object(flow, "shelf_for", return_value=flow.Shelf(self.root)), \
+                unittest.mock.patch.object(flow, "main_checkout", return_value=self.root), \
+                unittest.mock.patch.object(flow, "setting", return_value=None), \
+                unittest.mock.patch.object(flow, "load_harness", return_value=(None, "inert fixture")), \
+                unittest.mock.patch.object(subprocess, "Popen", side_effect=AssertionError):
+            return flow.Config(self.root, need_delivery=False, pick=False)
 
     def reader(self):
         """Load the installed command for fine-grained sensor cases, with no host process available."""
@@ -2223,6 +2240,11 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertEqual(approvals["approvals"][-1], dict(text="Authorize item 100.", state="waiting"))
         self.assertEqual(approvals["finish"][-1]["text"], "Recorded outcome 31.")
         setup.pop("finish")
+        both = shop.compare_setup(setup)
+        self.assertEqual(len(both["approvals"]), 101)
+        self.assertEqual(both["approvals"][-1], dict(text="Authorize item 100.", state="waiting"))
+        self.assertEqual(len(both["finish"]), 31)
+        self.assertEqual(both["finish"][-1]["text"], "Confirm item 30.")
         setup["approvals"] = []
         outcomes = shop.compare_setup(setup)
         self.assertFalse(outcomes["warnings"])
@@ -2265,6 +2287,25 @@ class DeliveryRehearsalTests(unittest.TestCase):
             self.assertIn("lens.data", rows["SHOP-11"]["lenses"])
             self.assertNotIn("lens.data", rows["SHOP-9"]["lenses"])
             self.assertEqual("SHOP-11" in view["ready"], expected is not None)
+
+    def test_duplicate_story_definitions_hold_only_the_ambiguous_assignment_in_both_orders(self):
+        shop = self.shop
+        shop.register()
+        original = "### SHOP-11. Add a category filter\n\nLane 1, tier 1, not blocked."
+        other = "### SHOP-11. Show matching categories\n\nNo lane yet."
+        for definitions in ((original, other), (other, original), (original, original), (original,)):
+            shop.plan.write_text(REHEARSAL_PLAN.replace(original, "\n\n".join(definitions)))
+            commit(shop.root, "Resolve or introduce duplicate definitions")
+            shop.observe(shop.read()["source"])
+            view = shop.read("--autonomy", "autonomous")
+            first = view["stories"][0]
+            if len(definitions) > 1:
+                self.assertEqual(view["ready"], ["SHOP-12"])
+                self.assertIsNone(first["lane"])
+                self.assertIn("duplicate", first["readiness"]["reason"])
+            else:
+                self.assertEqual(view["ready"], ["SHOP-11", "SHOP-12"])
+                self.assertEqual(first["lane"], "lane-1")
 
     def test_live_setup_and_active_work_survive_an_edit_and_discard(self):
         shop = self.shop
@@ -2412,7 +2453,7 @@ class DeliveryRehearsalTests(unittest.TestCase):
         shop = self.shop
         shop.plan.write_text(REHEARSAL_PLAN.replace("Lane 1, tier 1, not blocked.",
                              "Lane 1, tier 1, not blocked. Lenses: `lens.data`."))
-        shop.flow.update(inApp={"build": {"argv": ["unsafe"]}},
+        shop.flow.update(inApp=rehearsal_adapter(),
                          review={"lenses": {"lens.data": {"short": "data", "charter": "data.md", "default": False},
                                             "lens.audit": {"short": "audit", "charter": "audit.md"},
                                             "lens.design": {"short": "design", "charter": "design.md", "use": ["plan"]}}})
@@ -2421,7 +2462,7 @@ class DeliveryRehearsalTests(unittest.TestCase):
         (shop.config / "run-delivery.json").write_text(json.dumps(shop.flow))
         (shop.config / "deliveries").mkdir()
         story = dict(title="Add a category filter", lane="lane-1", lenses=["lens.data"],
-                     pinned=["/api/item$"], evidence="video")
+                     pinned=["/api/item$", "/api/other$"], evidence="video")
         setup = dict(schemaVersion="delivery-flow-delivery/1", delivery="SHOP-10", plan=shop.plan_path,
                      headline="Delivery", stories={"SHOP-11": story})
         (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
@@ -2441,10 +2482,15 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertEqual(row["lenses"], flow.default_lenses(conf, "SHOP-11")[0])
         self.assertEqual(row["proofs"], flow.plan_proofs(conf, "SHOP-11"))
         self.assertEqual([req["mode"] for req in row["inApp"]], [r["mode"] for r in conf.requirements("SHOP-11")])
+        self.assertEqual([req.get("request") for req in row["inApp"]], [None, None, 1, 2])
+        self.assertTrue(all("request" not in item for item in row["inApp"][:2]))
         chat = shop.read(plan=target, plain=True).lower()
-        for word in ("data", "audit", "hold", "fail", "request 1", "clip"):
+        for word in ("data", "audit", "hold · any arguments", "fail · any arguments",
+                     "any · request 1", "any · request 2", "clip"):
             self.assertIn(word, chat)
-        self.assertNotIn("/api/item$", chat)
+        for pattern in story["pinned"]:
+            self.assertNotIn(pattern, chat)
+            self.assertNotIn(pattern, json.dumps(row))
         shop.plan.write_text(shop.plan.read_text().replace("lens.data", "lens.unknown"))
         commit(shop.root, "Unknown requested review")
         shop.observe(shop.read()["source"])
@@ -2460,6 +2506,7 @@ class DeliveryRehearsalTests(unittest.TestCase):
         shop.plan.write_text(REHEARSAL_PLAN.replace("Lane 1, tier 1, not blocked.",
                                                    "Lane 1, tier 1, not blocked. Lenses: `lens.data`."))
         charter = shop.root / "data.md"
+        flow = shop.reader().flow
         for kind in ("missing", "link", "restored"):
             if kind == "link":
                 charter.symlink_to(shop.plan)
@@ -2468,7 +2515,11 @@ class DeliveryRehearsalTests(unittest.TestCase):
                 charter.write_text("Review data handling.")
             live = shop.compare_setup(setup)
             if kind == "missing":
+                with self.assertRaisesRegex(flow.Stop, "charter"):
+                    shop.lead_config(flow)
                 charter.write_text("Uncommitted local draft.")
+            else:
+                self.assertIn("lens.data", shop.lead_config(flow).story_lenses)
             shop.observe(shop.read()["source"])
             planned = shop.read("--autonomy", "autonomous")
             if kind == "missing":
@@ -2479,37 +2530,125 @@ class DeliveryRehearsalTests(unittest.TestCase):
                 if kind == "restored":
                     self.assertEqual(view["ready"], ["SHOP-11", "SHOP-12"])
                     self.assertNotIn("reviewProblem", row)
-                else:
+                elif kind == "link":
                     self.assertEqual(view["ready"], ["SHOP-12"])
                     self.assertIn("charter", row["readiness"]["reason"])
+                else:
+                    self.assertFalse(view["ready"])
+                    self.assertEqual(view["status"], "blocked")
+                    self.assertIn("charter", view["firstDecision"])
+                    self.assertEqual([s["readiness"]["status"] for s in view["stories"][:2]], ["blocked"] * 2)
+
+    def test_a_missing_default_or_unrequested_charter_blocks_setup_but_preserves_active_work(self):
+        shop = self.shop
+        setup = shop.live_setup()
+        flow = shop.reader().flow
+        charter = shop.root / "private-review-location.md"
+        spec = dict(short="data", charter=charter.name)
+        shop.flow["review"] = {"lenses": {"lens.data": spec}}
+        for selection in ("default", "requested-only", "plan-only"):
+            if selection == "requested-only":
+                spec["default"] = False
+            elif selection == "plan-only":
+                spec.pop("default")
+                spec["use"] = ["plan"]
+            denied = shop.compare_setup(setup)
+            with self.assertRaisesRegex(flow.Stop, "charter"):
+                shop.lead_config(flow)
+            self.assertFalse(denied["ready"])
+            self.assertEqual(denied["status"], "blocked")
+            self.assertIn("charter", denied["firstDecision"])
+            self.assertNotIn(charter.name, json.dumps(denied))
+            for row in denied["stories"]:
+                self.assertEqual(row["requestedLenses"], [])
+                self.assertEqual("lens.data" in row["lenses"], selection == "default")
+                self.assertEqual(row["readiness"]["status"], "blocked")
+            if selection == "requested-only":
+                shop.observe(shop.read()["source"])
+                self.assertFalse(shop.read("--autonomy", "autonomous")["ready"])
+                path = shop.root / ".orchestration/lanes/SHOP-10/.orchestration/state/state.json"
+                original = path.read_bytes()
+                record = json.loads(original)
+                record["planned"][0]["stage"] = "building"
+                path.write_text(json.dumps(record))
+                active = shop.read(plan=("--delivery", "SHOP-10"))
+                self.assertEqual(active["stories"][0]["readiness"]["status"], "active")
+                self.assertIsNone(active["stories"][0]["proposal"])
+                self.assertEqual(active["stories"][1]["readiness"]["status"], "blocked")
+                path.write_bytes(original)
+            charter.write_text("Review the setup.")
+            restored = shop.compare_setup(setup)
+            self.assertIn("lens.data", shop.lead_config(flow).lenses)
+            self.assertEqual(restored["ready"], ["SHOP-11", "SHOP-12"])
+            charter.unlink()
+
+    def test_conflicting_in_app_lease_blocks_the_repository_only_when_the_binding_names_leases(self):
+        shop = self.shop
+        setup = shop.live_setup()
+        setup["stories"]["SHOP-11"]["inApp"] = "loaded"
+        flow = shop.reader().flow
+        adapter = shop.flow["inApp"] = rehearsal_adapter()
+        adapter.pop("lease")
+        self.assertEqual(shop.compare_setup(setup)["ready"], ["SHOP-11", "SHOP-12"])
+        self.assertEqual(shop.lead_config(flow).in_app, adapter)
+        (shop.config / "orchestration.json").write_text(json.dumps({"leases": [{"id": "app-session"}]}))
+        for which in (None, "wrong-private-lease", "app-session"):
+            if which:
+                adapter["lease"] = which
+            result = shop.compare_setup(setup)
+            if which == "app-session":
+                self.assertEqual(shop.lead_config(flow).in_app, adapter)
+                self.assertEqual(result["ready"], ["SHOP-11", "SHOP-12"])
+            else:
+                with self.assertRaisesRegex(flow.Stop, "lease"):
+                    shop.lead_config(flow)
+                self.assertEqual(result["status"], "blocked")
+                self.assertFalse(result["ready"])
+                self.assertEqual([r["readiness"]["status"] for r in result["stories"]], ["blocked"] * 2)
+                self.assertIn("lease", result["firstDecision"])
+                self.assertNotIn("wrong-private-lease", json.dumps(result))
 
     def test_live_checks_observe_disabled_and_unavailable_runners_and_keep_variants_private(self):
         shop = self.shop
         setup = shop.live_setup()
         subject = setup["stories"]["SHOP-11"]
         pattern = "https://example.invalid/private-sentinel"
+        rejected = "https://example.invalid/rejected-private-sentinel"
+        target = ("--delivery", "SHOP-10")
+
+        def check_privacy(view):
+            chat = shop.read(plan=target, plain=True)
+            for value in (pattern, rejected, "private-build", "private-serve", "private-check", "private-adapter",
+                          "shell-sentinel", "--fail-body", "private-argument", "other-private"):
+                self.assertNotIn(value, chat)
+                self.assertNotIn(value, json.dumps(view))
+            return chat
+
         subject["pinned"] = [pattern]
-        runner = dict(build={"argv": ["unsafe"]})
+        runner = rehearsal_adapter()
         shop.flow["inApp"] = runner
         self.assertEqual(shop.compare_setup(setup)["ready"], ["SHOP-11", "SHOP-12"])
         del shop.flow["inApp"]
         blocked = shop.compare_setup(setup)
         self.assertEqual(blocked["ready"], ["SHOP-12"])
         self.assertIn("in-app", blocked["stories"][0]["readiness"]["reason"])
+        self.assertIn("in-app", check_privacy(blocked))
         for disabled in ("none", []):
             subject["inApp"] = disabled
             free = shop.compare_setup(setup)
             self.assertEqual(free["ready"], ["SHOP-11", "SHOP-12"])
             self.assertEqual(free["stories"][0]["inApp"], [])
         shop.flow["inApp"] = runner
-        subject["inApp"] = [dict(mode="fail", pattern="unlisted")]
+        subject["inApp"] = [dict(mode="fail", pattern=rejected, args=["private-argument"])]
         invalid = shop.compare_setup(setup)
         self.assertEqual(invalid["ready"], ["SHOP-12"])
         self.assertIn("in-app", invalid["stories"][0]["readiness"]["reason"])
+        self.assertIn("in-app", check_privacy(invalid))
         check = dict(mode="fail", pattern=pattern)
         args = ["--fail-body", "", "shell-sentinel &", "private-argument"]
         subject["inApp"] = [check, dict(check, args=[]), dict(check, args=args), dict(check, args=["other-private"])]
         setup["stories"]["SHOP-12"].update(pinned=[pattern], inApp=[check])
+        (shop.config / "deliveries/SHOP-20.json").write_text(json.dumps(setup | {"delivery": "SHOP-20"}))
         restored = shop.compare_setup(setup)
         self.assertEqual(restored["ready"], ["SHOP-11", "SHOP-12"])
         checks = restored["stories"][0]["inApp"]
@@ -2517,17 +2656,105 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertEqual([r["position"] for r in checks], [1, 2, 3, 4])
         self.assertEqual(len({r["reference"] for r in checks}), 4)
         self.assertNotEqual(checks[0]["reference"], restored["stories"][1]["inApp"][0]["reference"])
-        target = ("--delivery", "SHOP-10")
         self.assertEqual(shop.read("--intelligence", "quality", plan=target)["stories"][0]["inApp"], checks)
-        chat = shop.read(plan=target, plain=True)
-        for detail in ("request 1", "any arguments", "no arguments", "setup check 3", "setup check 4"):
+        reader = shop.reader()
+        head = restored["source"]["head"]
+        with contextlib.chdir(shop.root):
+            first, second = [reader.read_project(head, None, key, shop.flow)["rows"]["SHOP-11"]["inApp"]
+                             for key in ("SHOP-10", "SHOP-20")]
+        self.assertEqual(first, checks)
+        for a, b in zip(first, second, strict=True):
+            self.assertNotEqual(a["reference"], b["reference"])
+            self.assertEqual(a | {"reference": b["reference"]}, b)
+        chat = check_privacy(restored)
+        for detail in ("request 1", "any arguments", "no arguments", "setup check 3", "setup check 4",
+                       "setup check 3 · fail · request 1 · specified arguments"):
             self.assertIn(detail, chat)
-        for item in (pattern, "shell-sentinel", "--fail-body", "private-argument", "other-private"):
-            self.assertNotIn(item, chat)
-            self.assertNotIn(item, json.dumps(restored))
         subject["inApp"][-1]["args"] = ["different-private"]
         changed = shop.compare_setup(setup)
         self.assertNotEqual(changed["stories"][0]["inApp"][-1]["reference"], checks[-1]["reference"])
+
+    def test_required_video_and_loaded_checks_hold_only_the_story_missing_adapter_inputs(self):
+        shop = self.shop
+        setup = shop.live_setup()
+        first = setup["stories"]["SHOP-11"]
+        first.update(inApp="none", pinned=["private-request"])
+        self.assertEqual(shop.compare_setup(setup)["ready"], ["SHOP-11", "SHOP-12"])
+        first["evidence"] = "video"
+        without_adapter = shop.compare_setup(setup)
+        self.assertEqual(without_adapter["ready"], ["SHOP-12"])
+        self.assertIn("clip", without_adapter["stories"][0]["proofs"])
+        self.assertIn("in-app", without_adapter["stories"][0]["readiness"]["reason"])
+        runner = shop.flow["inApp"] = rehearsal_adapter()
+        baseline = runner.pop("baseline")
+        missing = shop.compare_setup(setup)
+        self.assertEqual(missing["ready"], ["SHOP-12"])
+        self.assertIn("baseline", missing["stories"][0]["readiness"]["reason"])
+        runner["baseline"] = baseline
+        self.assertEqual(shop.compare_setup(setup)["ready"], ["SHOP-11", "SHOP-12"])
+        del first["evidence"]
+        first["inApp"] = "loaded"
+        del runner["baseline"]
+        self.assertEqual(shop.compare_setup(setup)["ready"], ["SHOP-11", "SHOP-12"])
+        for name in ("serve", "check"):
+            command = runner.pop(name)
+            unavailable = shop.compare_setup(setup)
+            self.assertEqual(unavailable["ready"], ["SHOP-12"])
+            self.assertIn(name, unavailable["stories"][0]["readiness"]["reason"])
+            runner[name] = command
+        self.assertEqual(shop.compare_setup(setup)["ready"], ["SHOP-11", "SHOP-12"])
+
+    def test_each_required_in_app_input_is_descriptive_and_independently_restorable(self):
+        reader = self.shop.reader()
+        subject = "SHOP-11"
+
+        def describe(story, runner):
+            rows = {subject: {}}
+            reader.fixed_requirements(rows, {subject: story}, {"inApp": runner}, "HEAD", "SHOP-10")
+            return rows[subject]
+
+        cases = [("build.artifact", ""), ("port", 0), ("port", True), ("port", 65536), ("lock", " ")]
+        for command in ("build", "serve", "check"):
+            cases.append((command, {}))
+            cases.extend((command + ".argv", value) for value in ([], [""], ["unsafe", 7], "unsafe"))
+        with unittest.mock.patch.object(subprocess, "Popen", side_effect=AssertionError), \
+                unittest.mock.patch.object(socket, "socket", side_effect=AssertionError), \
+                unittest.mock.patch.object(reader.flow, "load_harness", side_effect=AssertionError), \
+                unittest.mock.patch.object(reader.flow, "stamped", side_effect=AssertionError):
+            def check_refusal(denied, restored):
+                runner = rehearsal_adapter()
+                with self.subTest(denied=denied):
+                    held = describe(denied, runner)
+                    self.assertIn("in-app", held.get("reviewProblem", ""))
+                    self.assertNotIn("private-", json.dumps(held))
+                    self.assertNotIn("reviewProblem", describe(restored, runner))
+
+            pin = "private-request"
+            check_refusal({"inApp": "checks"}, {"inApp": "checks", "pinned": [pin]})
+            check_refusal({"inApp": [dict(mode="loaded", pattern=pin)], "pinned": [pin]},
+                          {"inApp": [dict(mode="loaded")], "pinned": [pin]})
+            for arg in ("--spec=private-input", "--private-token", "private-\0"):
+                check_refusal({"inApp": [dict(mode="loaded", args=[arg])]},
+                              {"inApp": [dict(mode="loaded", args=["--private-choice"])]})
+            for story in ({"inApp": "loaded"}, {"inApp": "none", "evidence": "video"}):
+                runner = rehearsal_adapter()
+                complete = describe(story, runner)
+                self.assertNotIn("reviewProblem", complete)
+                for field, broken in cases:
+                    with self.subTest(story=story, field=field, broken=broken):
+                        parent, _, name = field.rpartition(".")
+                        collection = runner[parent] if parent else runner
+                        value = collection.pop(name)
+                        try:
+                            for case in ("missing", "invalid"):
+                                if case == "invalid":
+                                    collection[name] = broken
+                                held = describe(story, runner)
+                                self.assertIn("in-app", held.get("reviewProblem", ""))
+                                self.assertNotIn("private-", json.dumps(held))
+                        finally:
+                            collection[name] = value
+                        self.assertEqual(describe(story, runner), complete)
 
     def test_the_installed_setup_finds_its_record_and_refuses_ambiguity_and_redirects(self):
         release = self.shop.release
