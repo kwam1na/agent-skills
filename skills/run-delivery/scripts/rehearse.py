@@ -27,14 +27,19 @@ class Descriptions(SimpleNamespace):
     state_of = flow.Config.state_of
 
 
+def regular_at(head, path):
+    """Require a regular file in this commit, never a working copy or a symlink."""
+    if path.is_absolute() or not path.parts or ".." in path.parts:
+        return False
+    entry = model.git("ls-tree", "--full-tree", head, "--", ":(literal)" + path.as_posix())
+    return entry.startswith((b"100644 blob ", b"100755 blob "))
+
+
 def committed(head, path):
-    """Read a literal regular file at the fixed commit, ignoring edits, symlinks and replace refs."""
     model.require(not path.is_absolute() and ".." not in path.parts and path.suffix == ".md",
                   "plan", "use a repository-relative Markdown plan")
-    name = path.as_posix()
-    entry = model.git("ls-tree", "--full-tree", head, "--", ":(literal)" + name)
-    model.require(entry.startswith((b"100644 blob ", b"100755 blob ")), "plan", "commit the plan first")
-    return model.git("cat-file", "blob", head + ":" + name).decode()
+    model.require(regular_at(head, path), "plan", "commit the plan first")
+    return model.git("cat-file", "blob", head + ":" + path.as_posix()).decode()
 
 
 def finish_summary(line):
@@ -47,7 +52,20 @@ def finish_summary(line):
     return dict(text=text, label=label)
 
 
-def fixed_requirements(rows, stories, own):
+def app_checks(requirements, story, source):
+    """Refer to a requirement by its position in the committed setup, without exposing private values."""
+    checks = []
+    for position, item in enumerate(requirements, 1):
+        args = item.get("args")
+        check = dict(mode=item["mode"], position=position, reference=model.digest([*source, position]),
+                     arguments="unrestricted" if args is None else "specified" if args else "none")
+        if item.get("pattern"):
+            check["request"] = story["pinned"].index(item["pattern"]) + 1
+        checks.append(check)
+    return checks
+
+
+def fixed_requirements(rows, stories, own, head, delivery):
     """Read supporting declarations without loading a harness or running an in-app check."""
     review = own.get("review", {})
     available = list(flow.MANDATED_LENSES)
@@ -58,23 +76,61 @@ def fixed_requirements(rows, stories, own):
             available.append(name)
             if review.get("default", {}).get(name, spec.get("default")) is False:
                 requested_only.add(name)
-    config = Descriptions(stories=stories, story_lenses=available, on_request=requested_only, in_app=own.get("inApp"))
+    # Ask what this setup would require with an adapter, even if the current installation lacks one.
+    config = Descriptions(stories=stories, story_lenses=available, on_request=requested_only, in_app=True)
+    verified = {}
     for subject, row in rows.items():
         story = stories[subject]
         row["requestedLenses"] = story.get("lenses", [])
         try:
             row["lenses"] = flow.default_lenses(config, subject)[0]
+            for lens in row["lenses"]:
+                if lens in flow.MANDATED_LENSES:
+                    continue
+                if lens not in verified:
+                    charter = review["lenses"][lens].get("charter")
+                    verified[lens] = isinstance(charter, str) and regular_at(head, Path(charter))
+                if not verified[lens]:
+                    row["reviewProblem"] = "Ask the lead to verify the committed charter for this review."
         except flow.Stop:
             row["lenses"] = list(flow.MANDATED_LENSES)
             row["reviewProblem"] = "Ask the lead to verify the requested story reviews."
         try:
             row["proofs"] = flow.plan_proofs(config, subject)
-            row["inApp"] = [{k: v for k, v in req.items() if k in ("mode", "pattern")}
-                            for req in config.requirements(subject)]
-            if not config.in_app and (story.get("pinned") or story.get("inApp", "none") != "none"):
+            row["inApp"] = app_checks(config.requirements(subject), story, (head, delivery, subject))
+            if row["inApp"] and not own.get("inApp"):
                 row["reviewProblem"] = "Verify the in-app checks with the lead."
         except flow.Stop:
             row["reviewProblem"] = "Verify the in-app checks with the lead."
+
+
+def story_sections(sections):
+    """Match the preview's exact key and scope. A mention in another title isn't an assignment."""
+    stories = next((body for level, name, body in sections if level == 2 and name == "Stories"), "")
+    indexed = {}
+    for level, name, body in flow.plan_sections(stories):
+        heading = re.match(flow.STORY_HEADING, "### " + name) if level == 3 else None
+        if heading:
+            indexed.setdefault(heading.group("key"), body)
+    return indexed
+
+
+def commitments(setup, sections, built):
+    """A live setup owns each collection it supplies, including an empty one. Fill only absent collections."""
+    approvals = setup.get("approvals", built.get("approvals", []))
+    finish = setup.get("finish", built["finish"])
+    if setup and "approvals" not in setup:
+        body = next((body for level, name, body in sections if level == 2 and name == "Approval handoffs"), "")
+        approvals = [dict(text=item, state="waiting") for item in flow.plan_list_all(body)]
+    if setup and "finish" not in setup:
+        outcomes = flow.plan_finish_items(sections) or []
+        if len(outcomes) > len(finish):
+            # Older producers supply numbered placeholders. Newer ones can name the full set in one pass.
+            if hasattr(flow, "drafted_finish"):
+                finish = flow.drafted_finish(outcomes)
+            else:
+                finish = [*finish, *(dict(text=item) for item in outcomes[len(finish):])]
+    return approvals, [finish_summary(line) for line in finish]
 
 
 def read_project(head, path, delivery, own=None):
@@ -105,27 +161,28 @@ def read_project(head, path, delivery, own=None):
     if not setup and capped:
         problems.append("Incomplete comparison. The plan preview omits " + omissions + " Check the full plan with the lead.")
     outcome = setup.get("outcome") or flow.setup_outcome(title, None, text) or dict(summary=title)
-    rows = {item["subject"]: item for item in seed["planned"]}
-    criteria = {item["subject"]: item["criteria"] for item in built["units"]}
     sections = flow.plan_sections(text)
-    for subject, row in rows.items():
-        row.update(criteria=criteria[subject], after=row.get("after", []))
-        section = flow.story_section(sections, subject) or ""
-        asked = flow.plan_sentence(flow.section_body(section), "Lenses:") or ""
-        row["lenses"] = re.findall(r"`([^`\n]+)`", asked)
-        # The public plan preview can infer a lane from its table. Setup still needs the story's opening sentence.
-        if not flow.story_plan(section):
-            row["lane"] = None
+    approvals, finish = commitments(setup, sections, built)
     if setup:
         rows = {key: dict(subject=key, title=value["title"], lane=value.get("lane"), stage="unknown",
                           after=value.get("after", []), criteria=value.get("criteria", []))
                 for key, value in setup["stories"].items()}
+    else:
+        rows = {item["subject"]: item for item in seed["planned"]}
+        criteria = {item["subject"]: item["criteria"] for item in built["units"]}
+        indexed = story_sections(sections)
+        for subject, row in rows.items():
+            row.update(criteria=criteria[subject], after=row.get("after", []))
+            section = indexed.get(subject, "")
+            asked = flow.plan_sentence(flow.section_body(section), "Lenses:") or ""
+            row["lenses"] = re.findall(r"`([^`\n]+)`", asked)
+            # A table alone doesn't supply the opening lane sentence required by setup.
+            if not flow.story_plan(section):
+                row["lane"] = None
     stories = setup["stories"] if setup else {subject: row.copy() for subject, row in rows.items()}
-    fixed_requirements(rows, stories, own or {})
+    fixed_requirements(rows, stories, own or {}, head, delivery)
     return dict(plan=plan.as_posix(), text=text, delivery=slug, outcome=outcome, rows=rows, setup=setup, target=head,
-                problems=problems,
-                approvals=setup.get("approvals", built.get("approvals", [])),
-                finish=[finish_summary(line) for line in setup.get("finish", built["finish"])])
+                problems=problems, approvals=approvals, finish=finish)
 
 
 def record_directory(setup, own, binding):

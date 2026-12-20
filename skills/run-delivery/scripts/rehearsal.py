@@ -110,11 +110,15 @@ def obligations(result):
     return {key: item["approvals"] for key, item in decisions.items()}
 
 
-def pending_approvals(result):
+def pending_approvals(result, facts=None):
     required = obligations(result)
     if "scope" not in result:
         return required
-    return {action: [key for key in keys if key in result["decisions"][action]["missing"]]
+    # Integration's missing list includes checks that can share approval names.
+    # Reuse the resolver's approval predicate without touching the revision or the evidence digest.
+    decisions = (strategy.decisions(dict(result, checks=[]), facts, result["limits"])
+                 if facts is not None else result["decisions"])
+    return {action: [key for key in keys if key in decisions[action]["missing"]]
             for action, keys in required.items()}
 
 
@@ -203,7 +207,7 @@ def readiness(context, story, result, facts, unavailable):
     return answer("eligible", "Eligible for the lead to recheck before starting.")
 
 
-def changes(before, after):
+def changes(before, after, pending=None):
     """The differences that affect the operator, retaining the full decisions alongside."""
     changed = []
     if not ("choices" in before and "choices" in after):
@@ -219,7 +223,7 @@ def changes(before, after):
     for action in strategy.ACTIONS:
         if old[action] != new[action]:
             changed.append(dict(kind=action, before=old[action], after=new[action]))
-    old_pending, new_pending = pending_approvals(before), pending_approvals(after)
+    old_pending, new_pending = pending or (pending_approvals(before), pending_approvals(after))
     if old_pending != new_pending:
         changed.append(dict(kind="pendingApprovals", before=old_pending, after=new_pending))
     return changed
@@ -260,8 +264,10 @@ def describe_story(context, story, edit):
     live = (facts or {}).get("live", [])
     capabilities = [{k: item[k] for k in ("role", "host", "surface", "capabilities", "modelControl", "effortControl")}
                     for item in live]
-    return dict(story, before=before, proposal=result, changes=changes(before, result), asks=obligations(result),
-                pending=pending_approvals(result), raiseTo=task.get("raiseTo"), raiseReason=task.get("reason"),
+    prior = pending_approvals(before, facts)
+    pending = pending_approvals(result, facts) if edit else prior
+    return dict(story, before=before, proposal=result, changes=changes(before, result, (prior, pending)),
+                asks=obligations(result), pending=pending, raiseTo=task.get("raiseTo"), raiseReason=task.get("reason"),
                 coverage=coverage(result, facts), readiness=readiness(context, story, result, facts, missing),
                 riskFloor=risk, risks=task["risks"] if floor else None, observations=missing,
                 minimums=minimums(context, result, floor), riskVerified=facts is not None,
@@ -331,7 +337,8 @@ def choice_text(row):
 
 def requirements(row):
     old, new = obligations(row["before"]), row["asks"]
-    prior, pending = pending_approvals(row["before"]), row["pending"]
+    pending = row["pending"]
+    prior = next((change["before"] for change in row["changes"] if change["kind"] == "pendingApprovals"), pending)
 
     def approval(action, key, prompt):
         if key not in pending[action]:
@@ -371,6 +378,21 @@ def check_text(row):
             yield label + " — " + ", ".join(names.get(k, k) for k in checks)
 
 
+def in_app_text(item):
+    # Only a setup position identifies the private variant here. Never repeat an adapter argument or URL.
+    words = [item["mode"]]
+    if "position" in item:
+        words.insert(0, "setup check " + str(item["position"]))
+    if "request" in item:
+        words.append("request " + str(item["request"]))
+    elif item.get("pattern"):
+        words.append("pinned request")
+    if "arguments" in item:
+        words.append({"unrestricted": "any arguments", "none": "no arguments",
+                      "specified": "specified arguments"}[item["arguments"]])
+    return " · ".join(words)
+
+
 def describe(view):
     """A compact conversation, with detail available from the same private comparison."""
     lines = [view["outcome"]["summary"], "Advisory preview. Nothing started.", view["firstDecision"]]
@@ -400,8 +422,7 @@ def describe(view):
         reason = "" if state["reason"] == view["firstDecision"] else " — " + state["reason"]
         lines.append(lane + " · " + row["title"] + " · " + label + reason)
         extras = [name.removeprefix("lens.") for name in row.get("lenses", []) if name not in view["lenses"]]
-        proofs = [item["mode"] + (" " + item["pattern"] if item.get("pattern") else "")
-                  for item in row.get("inApp", [])]
+        proofs = [in_app_text(item) for item in row.get("inApp", [])]
         if "clip" in row.get("proofs", []):
             proofs.append("before/after clip")
         if extras:

@@ -1227,11 +1227,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/rehearsal.py",
-          "sha256": "1098114cff3c931ba65f2d925ca1dbcd95ddf8c6ce3cc8f3baf815326b12bd8d"
+          "sha256": "39ba556d58e042afbf054d57492d169a0af00fcf84e83e57bc9bdb8a5be59760"
         },
         {
           "path": "skills/run-delivery/scripts/rehearse.py",
-          "sha256": "69579c5a00dc7dd53465101e6044ead2086cf00d248c78b3d96761695e5da024"
+          "sha256": "8c74f29839f127efec1e24553f941ecaace30491168dfd44b6c4843399eb2b17"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
