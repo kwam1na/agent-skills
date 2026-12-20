@@ -1865,7 +1865,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 650
+        "seq": 651
       },
       "path": "knownFailures",
       "value": [
@@ -1880,6 +1880,19 @@
           "repair": "V26-4264",
           "tests": [
             ".*LiveViewAddressTests\\.test_.*"
+          ]
+        },
+        {
+          "baseHead": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 651
+          },
+          "reason": "Redeclared at the moved base (decision 452).",
+          "repair": "V26-4264",
+          "tests": [
+            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
           ]
         }
       ]
@@ -21445,5 +21458,5 @@
       "removed": true
     }
   ],
-  "through": 650
+  "through": 651
 }
