@@ -26,6 +26,7 @@ CORE_RUNTIME_PATHS = (
 CORE_SKILL_PATHS = (
     "skills/compound-delivery-kernel/SKILL.md",
     "skills/compound-delivery-kernel/references/model-policy.md",
+    "skills/compound-delivery-kernel/scripts/model_comparison.py",
     "skills/compound-delivery-kernel/scripts/model_observation.py",
     "skills/compound-delivery-kernel/scripts/model_policy.py",
     "skills/compound-learning/SKILL.md",

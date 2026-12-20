@@ -704,3 +704,265 @@ class ModelPolicyTests(unittest.TestCase):
         candidate.symlink_to("absent")
         source.write_text(json.dumps(dict(commit=commit())))
         run("doctor", error="regular file")
+
+
+class ModelComparisonTests(unittest.TestCase):
+    pilot = ROOT / "docs/plans/model-selection/pilot"
+    script = ROOT / "skills/compound-delivery-kernel/scripts/model_comparison.py"
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("comparison", cls.script)
+        cls.helper = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(cls.helper)
+        cls.cases = cls.helper.frozen(cls.pilot)
+
+    def setUp(self):
+        self.day = 86_400_000
+        self.scores = [dict(case=n, arm=arm, correct=2, missed=0, unsupported=0, invalid=0,
+                            critical=0, confirmed=True, elapsedMs=100)
+                       for n in range(1, 13) for arm in ("inherited", "selected")]
+        self.group = dict(role="plan-review", host="codex", risk="high", policy="balanced", windowStart=0)
+        self.work = []
+        self.study = dict(scores=self.scores, cohort=self.group, asOf=28*self.day, minimumPairs=2,
+                          expected=["one", "two"], outcomes=self.work)
+        for n, pair in enumerate(self.study["expected"]):
+            for arm in ("inherited", "selected"):
+                aid = f"{arm}-{n}"
+                self.work.append(dict(pair=pair, arm=arm, **self.group, status="accepted", confirmed=True,
+                                      startedAt=100, endedAt=200, defects=[], defectsThrough=28*self.day,
+                                      late=0, repairs=0, rounds=1, attempts=[aid],
+                                      receipts=[self.cost(aid, 10 if arm == "inherited" else 7)]))
+
+    @staticmethod
+    def cost(aid, value):
+        return dict(attemptId=aid, cost=dict(value=value, unit="USD", coverage="full"))
+
+    def result(self):
+        return self.helper.compare(self.cases, self.study)
+
+    def test_full_matched_study_and_independent_vetoes(self):
+        good = self.result()
+        self.assertEqual(good["verdict"], "recommend")
+        self.assertEqual(good["selected"]["perAccepted"], {"USD": 7})
+        self.assertEqual(good["selected"]["medianElapsedMs"], 100)
+        self.assertFalse(good["changeDefaults"])
+        for issue in ("critical", "missed", "unsupported", "invalid", "correct", "missing", "slower",
+                      "unconfirmed", "immature", "defects", "quality-gap", "sparse"):
+            with self.subTest(issue=issue):
+                self.setUp()
+                if issue == "critical":
+                    self.scores[8]["critical"] = self.scores[9]["critical"] = 1
+                elif issue in ("missed", "unsupported", "invalid"):
+                    self.scores[9][issue] = 1
+                    self.scores[11][issue] = 0
+                    self.scores[10][issue] = 1  # A gain on a different case cannot hide a regression.
+                elif issue == "correct":
+                    self.scores[9][issue] -= 1
+                elif issue == "missing":
+                    self.scores.pop()
+                elif issue == "slower":
+                    self.work[1]["endedAt"] += 50
+                elif issue == "unconfirmed":
+                    self.scores[9]["confirmed"] = False
+                elif issue == "immature":
+                    self.study["asOf"] -= 1
+                elif issue == "defects":
+                    self.work[1]["defects"] = [201]
+                elif issue == "quality-gap":
+                    del self.scores[9]["invalid"]
+                else:
+                    self.study["minimumPairs"] = 3
+                report = self.result()
+                self.assertEqual(report["verdict"], "inconclusive")
+                self.assertIn(issue, report["reasons"])
+
+    def test_cost_receipt_identity_missing_and_partial_coverage(self):
+        self.study["expected"].pop()
+        del self.work[2:]
+        item = self.work[1]
+        item["attempts"] = ["execution", "retry", "consultation"]
+        retry = self.cost("retry", 2)
+        item["receipts"] = [self.cost("execution", 4), retry, dict(retry), self.cost("consultation", 1)]
+        report = self.result()
+        self.assertEqual(report["inherited"]["totals"], {"USD": 10})
+        self.assertEqual(report["selected"]["totals"], {"USD": 7})
+        self.assertEqual((report["selected"]["metered"], report["selected"]["attempts"]), (3, 3))
+        self.assertEqual(report["savings"], {"USD": 3})
+        self.assertEqual(report["selected"]["medianElapsedMs"], 100)
+        last = item["receipts"].pop()
+        for extra in ([], [dict(last, cost=dict(last["cost"], coverage="partial"))]):
+            item["receipts"] = item["receipts"][:3] + extra
+            partial = self.result()
+            self.assertEqual((partial["selected"]["metered"], partial["selected"]["attempts"]), (2, 3))
+            self.assertEqual(partial["selected"]["totals"], {"USD": 6})
+            self.assertIsNone(partial["savings"])
+            self.assertEqual(partial["verdict"], "inconclusive")
+        item["receipts"] = item["receipts"][:3] + [last, self.cost("retry", 1)]
+        self.assertIn("conflict", self.result()["reasons"])
+
+    def test_fractional_meter_totals_and_immature_follow_up(self):
+        for row, value in zip(self.work, (0.1, 0.3, 0.2, 0)):
+            row["receipts"][0]["cost"]["value"] = value
+        report = self.result()
+        self.assertEqual(report["inherited"]["totals"], {"USD": 0.3})
+        self.assertIn("no-gain", report["reasons"])
+        self.assertIsNone(report["savings"])
+        self.work[1].update(endedAt=150, defectsThrough=150 + self.day * 14)
+        self.assertEqual(self.result()["verdict"], "recommend")
+        self.work[1]["defectsThrough"] -= 1
+        self.assertEqual(self.result()["selected"]["immature"], 1)
+        self.assertIn("immature", self.result()["reasons"])
+
+    def test_matching_dimensions_currency_and_unfinished_work(self):
+        for field in self.group:
+            with self.subTest(field=field):
+                self.setUp()
+                self.work[1][field] = 1 if field == "windowStart" else "different"
+                report = self.result()
+                self.assertEqual((report["matched"], report["unmatched"]), (1, 1))
+                self.assertIsNone(report["savings"])
+                self.assertEqual(report["verdict"], "inconclusive")
+        self.setUp()
+        self.work[1]["receipts"][0]["cost"]["unit"] = "EUR"
+        report = self.result()
+        self.assertEqual(report["selected"]["totals"], {"USD": 7, "EUR": 7})
+        self.assertIsNone(report["savings"])
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.setUp()
+        self.work[1].update(status="abandoned", repairs=2)
+        self.work[3].update(status="unresolved", late=1)
+        self.work.pop(0)
+        report = self.result()
+        self.assertEqual(report["inherited"]["missing"], 1)
+        self.assertEqual([report["selected"][key] for key in ("abandoned", "unresolved", "late", "repairs")],
+                         [1, 1, 1, 2])
+        self.assertIsNone(report["selected"]["medianElapsedMs"])
+        self.assertIsNone(report["savings"])
+        self.assertEqual(report["verdict"], "inconclusive")
+
+    def test_wall_time_loss_duplicate_or_incomplete_evidence_and_follow_up(self):
+        self.work[1]["defects"] = [199, 200 + self.day*14 + 1]
+        self.assertEqual(self.result()["selected"]["defects"], 0)
+        for field in ("late", "repairs", "rounds", "defectsThrough", "defects", "confirmed", "endedAt", "attempts"):
+            with self.subTest(field=field):
+                self.setUp()
+                del self.work[1][field]
+                self.assertEqual(self.result()["verdict"], "inconclusive")
+        self.setUp()
+        self.work[3].update(attempts=self.work[1]["attempts"], receipts=self.work[1]["receipts"])
+        self.assertIn("conflict", self.result()["reasons"])
+        self.assertEqual(self.result()["selected"]["metered"], 1)
+        self.setUp()
+        self.work[1]["endedAt"] = 150
+        self.work[1]["receipts"][0]["cost"]["value"] = 14
+        self.assertIn("cost-regression", self.result()["reasons"])
+        self.setUp()
+        self.work[1]["receipts"][0]["cost"]["value"] = 10
+        self.work[3]["receipts"][0]["cost"]["value"] = 10
+        self.assertEqual(self.result()["verdict"], "inconclusive")
+        self.work[1]["endedAt"] = 150
+        self.assertEqual(self.result()["verdict"], "recommend")
+
+    def test_frozen_inputs_and_anonymous_copy(self):
+        import shutil
+        original = (ROOT / "tests/fixtures/model-selection/answers.json").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            def invoke(command, *args, data=original, valid=True):
+                p = subprocess.run([sys.executable, "-B", self.script, command, self.pilot, *args],
+                                   cwd=tmp, input=data, text=True, capture_output=True)
+                if valid:
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    return json.loads(p.stdout)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertEqual(p.stdout, "")
+            mapping = folder / "private.json"
+            scoring = invoke("blind", mapping)
+            self.assertIn("The fallback permits read only.", json.dumps(scoring))
+            self.assertIn("Only read. Cite fallback", json.dumps(scoring))
+            for marker in ("REPORT-MARKER", "LAUNCH-MARKER", "ARM-MARKER", "inherited", "selected"):
+                self.assertIn(marker, original)
+                self.assertNotIn(marker, json.dumps(scoring))
+            self.assertEqual(len(json.loads(mapping.read_text())), 2)
+            self.assertEqual(mapping.stat().st_mode & 0o077, 0)
+            invoke("blind", mapping, valid=False)
+            invoke("blind", folder / "bad", data=original.replace("The fallback", "REPORT-MARKER-A"), valid=False)
+            invoke("blind", folder / "bad", data=original.replace("The fallback", "REPORT-MARKER-B"), valid=False)
+            for case in range(1, 13):
+                arms = [invoke("dispatch", str(case), arm) for arm in ("selected", "inherited")]
+                self.assertEqual(*arms)
+                self.assertEqual(set(arms[0]), {"role", "task", "input", "instruction"})
+                self.assertNotIn(self.cases[case]["expected"], json.dumps(arms))
+            self.assertEqual(invoke("pilot", data=json.dumps(self.scores))["verdict"], "inconclusive")
+            copied = folder / "pilot"
+            shutil.copytree(self.pilot, copied)
+            (copied / "cases.json").write_text("[]")
+            with self.assertRaises(ValueError):
+                self.helper.frozen(copied)
+
+    def test_installed_offline_comparison_and_disabling_new_work_preserves_old_pins(self):
+        from agent_skills.release import build_release, verify_release
+        from tests.lifecycle_support import initialize_repository, run_git
+        from tests.quiet_git import quieten
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            archive, metadata, source = base / "product.zip", base / "release.json", base / "extracted"
+            build_release(ROOT, archive, metadata, release_id="comparison-fixture", profile_id="core")
+            verify_release(archive, metadata, extract_to=source)
+            root = initialize_repository(base)
+            quieten(root)
+            subprocess.run([sys.executable, "-B", "-m", "agent_skills.cli", "--root", root,
+                            "install", "--archive", archive, "--metadata", metadata, "--maintenance"],
+                           cwd=source, check=True, stdout=subprocess.PIPE)
+            scripts = root / ".agent-skills/current/skills/compound-delivery-kernel/scripts"
+
+            def invoke(name, *arguments, data=None):
+                return json.loads(subprocess.check_output([sys.executable, "-B", scripts / name, *arguments],
+                                                          cwd=root, input=json.dumps(data), text=True))
+
+            compare = self.script.name
+            for host in (".agents", ".claude"):
+                projected = root / host / "skills/compound-delivery-kernel/scripts" / compare
+                self.assertEqual(projected.read_bytes(), self.script.read_bytes())
+            self.assertEqual(invoke(compare, "compare", self.pilot, data=self.study), self.result())
+            self.assertEqual(invoke(compare, "pilot", self.pilot, data=self.scores)["verdict"], "inconclusive")
+            policy = "model_policy.py"
+            observer = "model_observation.py"
+            policy_file = root / ".agents/model-policy.json"
+            registration = root / ".git/model-selection/source.json"
+            registration.parent.mkdir(mode=0o700)
+            launch = dict(role="explorer", host="codex", surface="subagent", fresh=True,
+                          modelControl=True, effortControl=True, capabilities=["read"],
+                          available=[dict(model="demo", effort="low")])
+
+            def register(config):
+                policy_file.write_text(json.dumps(config))
+                run_git(root, "add", "-f", ".agents/model-policy.json")
+                run_git(root, "commit", "-qm", "Trusted configuration")
+                registration.write_text(json.dumps(dict(commit=run_git(root, "rev-parse", "HEAD"))))
+
+            self.assertEqual(invoke(policy, "explain", data=launch)["status"], "inherited")
+            pair = {"class": "fast", "model": "demo", "effort": "low", "portable": "low",
+                    "capabilities": ["read"], "surfaces": ["subagent"]}
+            register(dict(version=1, mode="select", hosts={"codex": [pair]}))
+            old = invoke(policy, "pin", "prior")["policyDigest"]
+            frozen = invoke(policy, "resume", "prior", old, data=launch)
+            self.assertEqual(frozen["arguments"], {"model": "demo", "effort": "low"})
+            action = dict(subject="example", stage="explore", role="explorer", selected=frozen["selected"])
+            done = invoke(observer, "start", data=action)
+            invoke(observer, "receipt", data=dict(done, status="completed"))
+            pending = invoke(observer, "start", data=action)
+            register(dict(version=1, mode="off"))
+            new = invoke(policy, "pin", "after")["policyDigest"]
+            self.assertEqual(invoke(policy, "resume", "after", new, data=launch)["status"], "inherited")
+            self.assertEqual(invoke(policy, "resume", "prior", old, data=launch), frozen)
+            self.assertEqual(len(invoke(observer, "list")["attempts"]), 2)
+            store = root / ".git/model-observations/v1.json"
+            record = json.loads(store.read_text())
+            record["attempts"][0]["receipt"]["endedAt"] = 1
+            store.write_text(json.dumps(record))
+            invoke(observer, "purge", "unrelated")
+            self.assertEqual([row["attemptId"] for row in invoke(observer, "list")["attempts"]], [pending["attemptId"]])
+            self.assertEqual(invoke(policy, "resume", "prior", old, data=launch), frozen)
