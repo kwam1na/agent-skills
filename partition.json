@@ -2465,133 +2465,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 181
+        "seq": 182
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "ded0dcbe83748f223f9d899c358c9de35ecf0fca",
-            "ref": "integrate/forge-tracker"
-          },
-          "startedAt": "2026-12-20T04:55:02.988602Z",
-          "steps": [
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T05:28:42.557940Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-20T05:28:35.452494Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1953,
-              "finishedAt": "2026-12-20T05:20:26.935532Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-20T04:59:23.461770Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 483,
-              "finishedAt": "2026-12-20T05:25:38.506146Z",
-              "label": "tests.test_run_delivery_tracker",
-              "startedAt": "2026-12-20T05:20:32.534429Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T05:29:49.805243Z",
-              "label": "tests.test_waits",
-              "startedAt": "2026-12-20T05:29:30.129382Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 177,
-              "finishedAt": "2026-12-20T04:57:34.011818Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-20T04:55:33.491521Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 93,
-              "finishedAt": "2026-12-20T04:59:15.504407Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-20T04:57:41.367966Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 9,
-              "finishedAt": "2026-12-20T05:28:06.291151Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-20T05:27:59.628344Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 2,
-              "finishedAt": "2026-12-20T05:28:28.086127Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-20T05:28:21.094881Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T05:28:56.791207Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-20T05:28:49.308616Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T05:29:10.530279Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-20T05:29:04.008086Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 7,
-              "finishedAt": "2026-12-20T05:28:16.343542Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-20T05:28:10.098021Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 18,
-              "finishedAt": "2026-12-20T05:27:56.026329Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-20T05:27:45.346901Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 25,
-              "finishedAt": "2026-12-20T05:27:19.603835Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-20T05:27:02.501886Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 167,
-              "finishedAt": "2026-12-20T05:26:56.729672Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-20T05:25:42.234761Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T05:29:23.934628Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T05:29:17.467987Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 22,
-              "finishedAt": "2026-12-20T05:27:40.706178Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T05:27:24.502321Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4242",
-          "title": "Hold a follow-up the tracker refuses to create, name the field it asked for, and check for it at setup"
-        }
+        "now": null
       }
     },
     {
@@ -7516,5 +7395,5 @@
       "removed": true
     }
   ],
-  "through": 181
+  "through": 182
 }
