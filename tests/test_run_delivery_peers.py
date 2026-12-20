@@ -2493,6 +2493,8 @@ class AdoptionExamplesTests(unittest.TestCase):
             forge.add(f"ACK red → blue · credit-{n}", "sam")
         forge.add("Ordinary discussion", "sam")
         forge.add("CONFLICT red → blue · credit-1", "stranger")
+        # The shared forge budget keeps its ledger and lock in the machine folder: keep them out of the repository.
+        self.env["AGENT_SKILLS_MACHINE_DIR"] = str(self.folder / "machine")
         gh = self.folder / "bin/gh"
         gh.write_text(r'''#!/usr/bin/env python3
 import json, sys
