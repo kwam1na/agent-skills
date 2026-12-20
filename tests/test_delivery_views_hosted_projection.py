@@ -217,12 +217,26 @@ class ProjectionTests(unittest.TestCase):
         for argument in ('--output=/tmp/wait.json', '--output /tmp/wait.json', '--output="/tmp/wait.json"',
                          "--output '/tmp/wait.json'", '"--output=/tmp/wait.json"', '--output=/tmp/status.json',
                          '--output "/tmp/wait.json".', '--output="/tmp/example.json" --help',
+                         '--after 12 --output /tmp/wait.json', '--output=/tmp/wait.json).',
+                         "--output='/tmp/example.json', then wait", '--output /tmp/status.json; continue',
                          '--output tests/fixtures/wait.json', '--help https://docs.example.org/Users/help'):
             with self.subTest(public=argument):
                 example = dict(original, text=original['text'].replace('--output=/tmp/wait.json', argument))
                 self.assertEqual(self.project(needs=dict(items=[example]))['needs']['items'], [example])
+        for words in ('lead-wait --output=/tmp/wait.json',
+                      original['text'].replace('lead-wait', '--delivery SHOP-1 lead-wait --after 12')):
+            example = dict(original, text=words)
+            self.assertEqual(self.project(needs=dict(items=[example]))['needs']['items'], [example])
         for private in ('--output=/builds/PRIVATE-CHECKOUT/run/log.json', 'trace:/builds/PRIVATE-CHECKOUT/log',
-                        'log=/data/PRIVATE-CHECKOUT/check.log', 'trace:/PRIVATE-CHECKOUT',
+                        'log=/data/PRIVATE-CHECKOUT/check.log', 'trace:/PRIVATE-CHECKOUT', '--log=/PRIVATE-CHECKOUT',
+                        '--output=/tmp/wait.json --log=/tmp/PRIVATE-CHECKOUT.log', '--output=/home/PRIVATE-CHECKOUT',
+                        '--output=/tmp/PRIVATE-CHECKOUT.json',
+                        '--output=/tmp/tmp.PRIVATE-CHECKOUT/wait.json', '--output /tmp/tmp.PRIVATE-CHECKOUT/wait.json',
+                        '--output=/tmp/v2,PRIVATE-CHECKOUT/folder', '--output=/tmp/wait.json!/PRIVATE-CHECKOUT',
+                        '--output=/tmp/wait.json;/tmp/PRIVATE-CHECKOUT', '--output=/tmp/wait.json)./PRIVATE-CHECKOUT',
+                        '--output=/tmp/wait.json./PRIVATE-CHECKOUT', '--output=/tmp/wait.json,PRIVATE-CHECKOUT',
+                        '--output="/tmp/wait.json"/PRIVATE-CHECKOUT', '--output "/tmp/wait.json PRIVATE-CHECKOUT/file"',
+                        '--output=/tmp/wait.json"PRIVATE-CHECKOUT"', '"--output=/tmp/wait.json"/PRIVATE-CHECKOUT',
                         '--output="/tmp/PRIVATE-CHECKOUT/wait.json"',
                         '--output /tmp/wait.json --log=/builds/PRIVATE-CHECKOUT/run/log.json'):
             with self.subTest(private=private):
@@ -231,6 +245,13 @@ class ProjectionTests(unittest.TestCase):
                 cut = self.project(needs=dict(items=[example, notice]))
                 self.assertNotIn(b'PRIVATE-CHECKOUT', public.encode(cut))
                 self.assertEqual(cut['needs']['items'][1]['text'], 'Confirm the totals')
+        for words in ('--output=/tmp/wait.json', 'other --output /tmp/wait.json', 'Review --output="/tmp/status.json".',
+                      'other lead-wait --output=/tmp/example.json',
+                      'lead-wait --log=/tmp/wait.json', 'lead-wait --output=/home/wait.json',
+                      'unrelated-lead-wait --output=/tmp/wait.json', 'lead-wait --output=/tmp/wait.json/extra'):
+            with self.subTest(unrelated=words):
+                cut = self.project(needs=dict(items=[dict(original, text=words)]))
+                self.assertNotIn('/', cut['needs']['items'][0]['text'])
 
     def test_a_failed_health_check_keeps_its_action_without_the_runners_truncated_output(self):
         from tests.test_run_delivery import load_tool
@@ -1298,31 +1319,63 @@ class ProgramProjectionTests(unittest.TestCase):
         Draft202012Validator(self.SCHEMA).validate(value)
 
     def test_a_private_program_headline_keeps_the_asking_line_after_a_ship_request(self) -> None:
-        sheet = render._program_model().program_state
+        builder = render._program_model()
+        sheet = builder.program_state
         closed = dict(row=1, state='Closed', release=dict(waiting=True))
         doc = self.doc()
         doc['lines'][0]['state'] = 'Closed'
-        doc['lines'][1]['state'] = 'Needs you'
+        doc['lines'][1].update(row=12, state='Needs you')
+
+        def draw(notices):
+            facts = sheet.record_facts({}, [], dict(running=True, items=notices), live=True)
+            lines = [closed, dict(row=12, state='Needs you', needs=facts['needs'])]
+            doc['program'].update(**sheet.program_state(lines), **builder.attention(lines))
+            self.assertTrue(doc['program']['headline'].startswith('Line 12 needs you'))
+            cut = public.project_program(doc, {}, {}, source_fingerprint='a' * 64)
+            self.assertNotIn(b'PRIVATE-HUB', public.encode(cut))
+            ship, *needs = cut['program']['attention']['needs']
+            self.assertEqual(ship, doc['program']['attention']['needs'][0])
+            self.assertEqual((ship['kind'], ship['rows']), ('shipPullRequest', [1]))
+            self.assertEqual([row['rows'] for row in needs], [[12]] * len(notices))
+            return cut['program']['headline'], needs
+
+        public_question = dict(kind='question', holding=True, who='operator', text='Confirm the totals.')
         for words in ('Inspect log=/builds/PRIVATE-HUB/project/supervisor.log', 'Inspect /Users/PRIVATE-HUB/work',
-                      'fullHealth failed at aabbccddee: PRIVATE-HUB/project/pytest.log'):
+                      'lead-wait --output=/tmp/tmp.PRIVATE-HUB/wait.json',
+                      'fullHealth failed at aabbccddee: PRIVATE-HUB/project/pytest.log',
+                      'fullHealth failed at aabbccddee: PRIVATE-HUB/project/pytest.log\n  after    midnight',
+                      'fullHealth failed: PRIVATE-HUB/project/pytest.log...\n'):
             with self.subTest(words=words):
                 kind = None if words.startswith('fullHealth') else 'question'
                 notice = dict(kind=kind, holding=True, who='operator', text=words)
-                facts = sheet.record_facts({}, [], dict(running=True, items=[notice]), live=True)
-                lines = [closed, dict(row=2, state='Needs you', needs=facts['needs'])]
-                doc['program'].update(**sheet.program_state(lines), attention=sheet.attention(lines))
-                self.assertTrue(doc['program']['headline'].startswith('Line 2 needs you'))
-                cut = public.project_program(doc, {}, {}, source_fingerprint='a' * 64)
-                self.assertNotIn(b'PRIVATE-HUB', public.encode(cut))
-                self.assertEqual(cut['program']['headline'], 'Line 2 needs your attention.')
-                ship, question = cut['program']['attention']['needs']
-                self.assertEqual(ship, doc['program']['attention']['needs'][0])
-                self.assertEqual((ship['kind'], ship['rows']), ('shipPullRequest', [1]))
-                self.assertEqual((question['kind'], question['rows']), (kind, [2]))
+                headline, (clean, other) = draw([notice, public_question])
+                self.assertEqual(headline, 'Line 12 needs your attention.')
+                self.assertEqual(clean['kind'], kind)
+                if kind is None:
+                    self.assertIn('investigate', clean['text'])
+                original, reversed_rows = draw([public_question, notice])
+                self.assertEqual(original, 'Line 12 needs you: Confirm the totals.')
+                self.assertEqual(reversed_rows, [other, clean])
+                self.assertEqual(other['text'], 'Confirm the totals.')
+        # The headline and the shortened attention row need not hold identical text.
+        clipped = dict(kind='healthFailed', who='operator', text='Failed at PRIVATE-HUB/pytest.log ' + 'x' * 1970)
+        lines = [closed, dict(row=12, state='Needs you', needs=[clipped])]
+        doc['program'].update(**sheet.program_state(lines), **builder.attention(lines))
+        doc['program']['headline'] = doc['program']['headline'][:780] + '…'
+        shortened = public.project_program(doc, {}, {}, source_fingerprint='a' * 64)
+        self.assertNotIn(b'PRIVATE-HUB', public.encode(shortened))
+        self.assertEqual(shortened['program']['headline'], 'Line 12 needs your attention.')
         doc['program']['headline'] = 'Line 1 needs you: Inspect /Users/PRIVATE-HUB/work'
         unknown = public.project_program(doc, {}, {}, source_fingerprint='a' * 64)
         self.assertNotIn(b'PRIVATE-HUB', public.encode(unknown))
         self.assertNotIn('Line ', unknown['program']['headline'])
+        # A retained headline can outlast the active row and its attention list.
+        doc['program'].pop('attention')
+        doc['program']['headline'] = 'Line 12 needs you: fullHealth failed:\n PRIVATE-HUB/project/pytest.log'
+        doc['lines'][1]['state'] = 'Idle'
+        old = public.project_program(doc, {}, {}, source_fingerprint='a' * 64)
+        self.assertNotIn(b'PRIVATE-HUB', public.encode(old))
+        self.assertNotIn('Line ', old['program']['headline'])
 
     def test_the_fixture_and_a_projected_cut_hold_to_the_schema_with_no_local_path_or_address(self) -> None:
         Draft202012Validator(self.SCHEMA).validate(json.loads(self.FIXTURE.read_text()))

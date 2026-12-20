@@ -402,10 +402,15 @@ def _without_merge_nonces(document: dict) -> dict:
 
 # Attention is assembled on the supervisor's machine. Its status is public.
 # A diagnostic can be repeated in a role's words or a program's derived headline.
-# A command may show --output writing a file directly in /tmp. Ignore that
-# argument alone when looking for diagnostics, never another argument beside it.
+# Only the documented lead-wait examples may name these temporary files.
+# Match a whole argument, including paired quotes. Sentence punctuation
+# cannot excuse the prefix of a directory, a suffix or another command.
+_WAIT_EXAMPLE = r'/tmp/(?:wait|status|example)\.json'
 _TEMP_OUTPUT = re.compile(
-    r'''(?<![\w-])--output(?:[ \t]*=[ \t]*|[ \t]+)(["']?)/tmp/\w[\w.-]*\1(?=$|[\s.,;:!?)\]}"'\x60])''')
+    r'(?:^|:[ \t]+)(?:python3 -B \.agent-skills/current/skills/run-delivery/scripts/run_delivery\.py '
+    r'(?:--delivery [\w.-]+ )?)?lead-wait(?:[ \t]+--follow)?(?:[ \t]+--after(?:=|[ \t]+)[0-9]+)?[ \t]+'
+    rf'''(?:(["'])--output={_WAIT_EXAMPLE}\1|--output(?:=|[ \t]+)(["']?){_WAIT_EXAMPLE}\2)'''
+    r'(?=[.,;:!?)\]}\x60]*(?:\s|\Z))')
 # A slash after a colon starts a path. Two after a colon introduce a URL.
 _LOCAL_DETAIL = re.compile(
     r'(?:^|[\s(\[{\x60\'"=])/{1,2}[^/\s]+/|[:=][\'"]?/[^/\s]|'
@@ -523,22 +528,30 @@ def _public_needs(needs):
 def _public_program_attention(program, lines):
     """The hub copies a need into its own headline and waiting parties onto the member lines."""
     attention = program['attention']
-    headline = program['headline']
-    replace_headline = _local_detail(headline)
+    headline = ' '.join(program['headline'].split())
+    # Mirror program_state's first question on a running line. A closed line's
+    # ship request may come first in attention. The two copies of the question
+    # may differ because only the list normalizes whitespace and clips the text.
+    first = {}
+    for row in attention['needs']:
+        for number in row['rows']:
+            first.setdefault(number, row)
+    asking = next((line['row'] for line in lines if line['state'] == 'Needs you' and line['row'] in first), None)
+    prefix = re.match(r'Line ([1-9][0-9]*) needs you:\s*', headline)
+    known = prefix and prefix[1] == str(asking)
+    # Older cuts may only have the headline, without the attention list.
+    question = headline[prefix.end():] if prefix else headline
+    replace_headline = _local_detail(headline) or _notice_kind({'text': question}) == 'healthFailed'
     for row in attention['needs']:
         if _local_detail(row['text']) or _notice_kind(row) == 'healthFailed':
-            if row['text'].strip().rstrip('.') in headline:
+            if row is first.get(asking):
                 replace_headline = True
             row['text'] = _public_need(row)['text']
         for key in ('since', 'kind'):
             if _local_detail(row[key]):
                 row[key] = None
     if replace_headline:
-        # A ship request on an already closed line can precede the active
-        # question in attention. Only retain a matching, still asking line.
-        asking = re.match(r'Line ([1-9][0-9]*) needs you: ', headline)
-        known = asking and any(str(line['row']) == asking[1] and line['state'] == 'Needs you' for line in lines)
-        program['headline'] = (f"Line {asking[1]} needs your attention." if known else
+        program['headline'] = (f"Line {asking} needs your attention." if known else
                                'Check the local program for the next decision.')
     if _local_detail(program['note']):
         program['note'] = None
