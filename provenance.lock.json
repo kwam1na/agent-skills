@@ -1171,7 +1171,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "2698d9578f86845c4f5841899e4a26cb1e54c67845aee245c01a79512d117446"
+          "sha256": "62b93d07fd67b89948b9aacd5028145ae08a9c8ae08e90eb906e7ec692b17778"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1187,11 +1187,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/pr_review_gates.py",
-          "sha256": "aa5b0cd1c6fb9cb52d89aabce8d9882ae431e5ba349fa27e0f6a5a8051739d7b"
+          "sha256": "ede70c97c5dc122f39416a96b4e426f2e30ed3623499439fe588691e17b54153"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "b059f29ebdbbde585a967766b4820594ac71f96f2232440dd28fb748d9b9af2d"
+          "sha256": "a01bd2682c8cafbdcb747cc72e2d06581ea804ccc613d2161aafa03339ff8961"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

@@ -6162,9 +6162,20 @@ def pr_review_config() -> dict | None:
             raise bad("id", "must be lowercase letters, digits and hyphens, starting with a letter")
         if any(r["id"] == rid for r in reviewers):
             raise bad("id", "is another reviewer's too: each reviewer's id is its own")
-        for member in ("account", "author", "signature", "report"):
+        for member in ("signature", "report"):
             if member in entry and not (isinstance(entry[member], str) and entry[member]):
                 raise bad(member, "must be a non-empty string")
+        for member in ("account", "author"):
+            # One identity, or several the reviewer may post under: any one of them counts.
+            value = entry.get(member)
+            if member not in entry or (isinstance(value, str) and value):
+                continue
+            if not isinstance(value, list) or not value:
+                raise bad(member, "must be a non-empty string, or a non-empty list of them")
+            if not all(isinstance(v, str) and v for v in value):
+                raise bad(member, f"must list non-empty strings, not {value!r}")
+            if len(set(value)) != len(value):
+                raise bad(member, f"lists {sorted(v for v in set(value) if value.count(v) > 1)[0]!r} twice")
         if not entry.get("account") and not entry.get("author"):
             raise bad("account", "or `author` is needed: the forge account id, or the display name, it posts as")
         if "required" in entry and not isinstance(entry["required"], bool):
@@ -6194,15 +6205,17 @@ def instant(stamp: object) -> float:
 
 
 def reviewer_matches(reviewer: dict, found: dict, legacy: bool) -> bool:
-    """By account when the reviewer names one, else by author; and by signature, as plain text, when set.
+    """By account when the reviewer names one (any of a list), else by author (any of a list); and by signature, as
+    plain text, when set.
     The list never matches an empty body, which a bodiless approval has; the legacy shape matches as it always did."""
     body = found.get("body") or ""
     if not legacy and not body:
         return False
-    if reviewer.get("account"):
-        if found.get("account") != reviewer["account"]:
+    accounts = pr_review_gates.identities(reviewer, "account")
+    if accounts:
+        if found.get("account") not in accounts:
             return False
-    elif found.get("author") != reviewer.get("author"):
+    elif found.get("author") not in pr_review_gates.identities(reviewer, "author"):
         return False
     return reviewer.get("signature", "") in body
 
@@ -23567,8 +23580,8 @@ class Doctor:
             for member in ("account", "author"):
                 by: dict[str, list[str]] = {}
                 for r in unsigned:
-                    if r.get(member):
-                        by.setdefault(r[member], []).append(r["id"])
+                    for value in pr_review_gates.identities(r, member):
+                        by.setdefault(value, []).append(r["id"])
                 for value, ids in by.items():
                     if len(ids) > 1:
                         warnings_.append(f"{' and '.join(ids)} share the {member} {value!r} with no `signature`, so "
