@@ -13,14 +13,24 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from collections import defaultdict
 from pathlib import Path
+
+# Earlier workflow generations have no shared account budget. Only load the installed sibling.
+ORCHESTRATION = Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts"
+if (ORCHESTRATION / "forge_budget.py").is_file():
+    sys.path.insert(0, str(ORCHESTRATION))
+    import forge_budget
+else:
+    forge_budget = None
 
 LIMIT = 64
 COMMENT_LIMIT = 5000
 TOKEN = r"[a-z0-9][a-z0-9_-]{0,63}"
 KINDS = ("REQUEST", "ACK", "CONFLICT", "LANDED")
 HEADER = re.compile(rf"({'|'.join(KINDS)}) ({TOKEN}) → ({TOKEN}) · ({TOKEN})")
+GROUP_REPLY = re.compile(rf"(ACK|CONFLICT) ({TOKEN}) → ({TOKEN}) · ({TOKEN}(?:, {TOKEN})+)")
 SHA = r"[a-f0-9]{40}(?:[a-f0-9]{24})?"
 ACCESS_FIELD = r"(?:password|passwd|token|secret|(?:api|private|access)[-_ ]?key|credential|authorization|cookie)"
 PRIVATE = re.compile(
@@ -121,6 +131,34 @@ def outbound(args, sender, peer):
     return "\n".join(lines)
 
 
+class NotCalled(Uncertain):
+    """The transport never ran because admission was refused."""
+
+
+def call_github(argv, data, env):
+    budget = None
+    if forge_budget is not None:
+        # --hostname selects github.com even if the default GitHub CLI host is different.
+        account = forge_budget.github_account({**env, "GH_HOST": "github.com"})
+        budget = forge_budget.Budget(*account, environ=env)
+        if not budget.acquire("review", time.time() + 30).admitted:
+            raise NotCalled("The GitHub request budget is on hold. Read again later.")
+    try:
+        result = subprocess.run(argv, input=data, capture_output=True, timeout=30, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        if budget is not None:
+            budget.report()
+        raise
+    if budget is not None:
+        if result.returncode:
+            limited = re.search(rb"\bHTTP 429\b|API rate limit exceeded|secondary rate limit",
+                                result.stderr, re.IGNORECASE)
+            budget.report(limited=bool(limited))
+        else:
+            budget.report(status=200)
+    return result
+
+
 def api(endpoint, body=None, *, env=None):
     """Use the GitHub adapter's gh sign-in. Never print its diagnostics, retry a write or select another account."""
     argv = ["gh", "api", "--hostname", "github.com", "--method", "POST" if body else "GET", endpoint]
@@ -129,7 +167,7 @@ def api(endpoint, body=None, *, env=None):
         argv.extend(["--input", "-"])
         data = json.dumps({"body": body}, ensure_ascii=False).encode("utf-8")
     try:
-        result = subprocess.run(argv, input=data, capture_output=True, timeout=30, env=env)
+        result = call_github(argv, data, env if env is not None else os.environ.copy())
         if result.returncode:
             raise Uncertain("GitHub failed or limited this request. Check access and read again.")
         return json.loads(result.stdout)
@@ -162,10 +200,14 @@ def history(scope, *, env=None):
                         row["issue_url"] != f"https://api.github.com/{endpoint}"):
                     raise Uncertain("Duplicate or misplaced comment. Read again.")
                 seen.add(number)
-                header = HEADER.fullmatch(body.partition("\n")[0].removesuffix("\r"))
+                first = body.partition("\n")[0].removesuffix("\r")
+                header = HEADER.fullmatch(first) or GROUP_REPLY.fullmatch(first)
                 if not header:
                     continue
                 kind, sender, recipient, request = header.groups()
+                ids = request.split(", ")
+                if len(set(ids)) != len(ids):
+                    continue
                 if {sender, recipient} != set(authors) or author.lower() != authors[sender]:
                     continue
                 commits = re.findall(rf"^Commit: ({SHA})\r?$", body, re.MULTILINE)
@@ -184,16 +226,19 @@ def requests(messages):
     """Only replies following a request in the opposite direction can answer it. Keep corrections in history."""
     groups = defaultdict(list)
     for message in messages:
-        pair = (message["sender"], message["recipient"])
-        if message["kind"] != "REQUEST":
-            pair = pair[::-1]
-        groups[(*pair, message["request"])].append(message)
+        sender, recipient = message["sender"], message["recipient"]
+        if message["kind"] == "REQUEST":
+            groups[(sender, recipient, message["request"])].append(message)
+        else:
+            # A shared reply is one comment. Route it only to earlier requests in the opposite direction.
+            for request in message["request"].split(", "):
+                prior = groups.get((recipient, sender, request))
+                if prior:
+                    prior.append(message)
     found = []
     for (sender, recipient, request), rows in groups.items():
         originals = [m for m in rows if m["kind"] == "REQUEST"]
-        if not originals:
-            continue
-        following = rows[rows.index(originals[0]) + 1:]
+        following = rows[1:]
         responses = [m for m in following if m["kind"] in ("ACK", "CONFLICT")]
         landings = [dict(commit=m["commit"], permalink=m["permalink"]) for m in following if m["kind"] == "LANDED"]
         commits = {row["commit"] for row in landings}
@@ -282,6 +327,10 @@ def send(path, grant, args):
         persist(path, grant)
         try:
             api(f"repos/{scope['repository']}/issues/{scope['issue']}/comments", body, env=env)
+        except NotCalled:
+            del pending[key]  # No post was attempted.
+            persist(path, grant)
+            raise
         except Uncertain:
             pass  # Even a success response needs the same independent, complete read.
         _, observed = history(scope, env=env)

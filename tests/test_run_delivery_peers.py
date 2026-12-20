@@ -1403,6 +1403,8 @@ class LeadCoordinationTests(unittest.TestCase):
     def setUp(self):
         import lead_coordination
         self.command = lead_coordination
+        # Synthetic transport failures must never throttle the machine’s real account.
+        self.enterContext(mock.patch.object(lead_coordination, "forge_budget", None))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
@@ -1426,6 +1428,149 @@ class LeadCoordinationTests(unittest.TestCase):
         path.write_text(json.dumps(template or identity["template"]))
         path.chmod(0o600)
         return path
+
+    def test_budget_denials_do_not_call_the_forge_or_leave_a_phantom_post(self):
+        path = self.grant("blue")
+        budget = mock.Mock()
+        calls = []
+        def admit(cls, deadline):
+            self.assertEqual(cls, "review")
+            self.assertGreater(deadline, time.time())
+            self.assertLessEqual(deadline, time.time() + 31)
+            self.assertEqual(len(calls), len(self.forge.args))
+            calls.append(cls)
+            return types.SimpleNamespace(admitted=not json.loads(path.read_text())["pending"])
+        budget.acquire.side_effect = admit
+        service = mock.Mock()
+        service.github_account.return_value = ("github.com", "controlled-fixture")
+        service.Budget.return_value = budget
+        os.environ["GH_HOST"] = "elsewhere.example"
+        with mock.patch.object(self.command, "forge_budget", service):
+            result = self.client("blue", *self.request)
+            self.assertEqual(result["status"], "uncertain")
+            self.assertEqual(json.loads(path.read_text())["pending"], {})
+            self.assertGreater(len(self.forge.args), 0)
+            self.assertEqual(len(self.forge.args) + 1, len(calls))
+            self.assertEqual(self.forge.posts, [])
+            self.assertEqual(budget.report.call_count, len(self.forge.args))
+            for args, kwargs in service.github_account.call_args_list:
+                self.assertEqual(args[0]["GH_HOST"], "github.com")
+            for args, kwargs in service.Budget.call_args_list:
+                self.assertEqual(args, ("github.com", "controlled-fixture"))
+            budget.acquire.side_effect = None
+            budget.acquire.return_value = types.SimpleNamespace(admitted=True)
+            self.forge.failure = "delay"
+            self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+            self.assertEqual(len(self.forge.posts), 1)
+            self.assertIn("REQUEST op-1", json.loads(path.read_text())["pending"])
+            self.assertEqual(budget.report.call_count, len(self.forge.args))
+            self.forge.reveal()
+            self.forge.page = "rate"
+            self.assertEqual(self.client("blue", "read")["status"], "uncertain")
+            budget.report.assert_called_with(limited=True)
+            before = len(self.forge.args)
+            budget.acquire.return_value = types.SimpleNamespace(admitted=False)
+            self.assertEqual(self.client("blue", "read")["status"], "uncertain")
+            self.assertEqual(len(self.forge.args), before)
+            self.assertIn("REQUEST op-1", json.loads(path.read_text())["pending"])
+            self.forge.page = None
+            budget.acquire.return_value = types.SimpleNamespace(admitted=True)
+            self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
+            self.assertEqual(len(self.forge.posts), 1)
+            self.assertEqual(json.loads(path.read_text())["pending"], {})
+            self.forge.failure = "after"
+            second = ["send", "REQUEST", "op-2", "--timing", "before release"]
+            self.assertEqual(self.client("blue", *second)["status"], "confirmed")
+            self.assertEqual(json.loads(path.read_text())["pending"], {})
+            self.assertEqual(len(self.forge.posts), 2)
+            self.assertEqual(budget.acquire.call_count, len(self.forge.args) + 2)
+            self.assertEqual(budget.report.call_count, len(self.forge.args))
+
+    def test_each_admitted_call_reports_the_actual_github_outcome_to_the_same_budget(self):
+        service = mock.Mock()
+        service.github_account.return_value = ("github.com", "fixture")
+        budget = service.Budget.return_value
+        budget.acquire.return_value = types.SimpleNamespace(admitted=True)
+        env = {"GITHUB_TOKEN": "fixture", "GH_HOST": "elsewhere.example"}
+        with mock.patch.object(self.command, "forge_budget", service), mock.patch.object(
+                self.command, "time", time=mock.Mock(return_value=100)), mock.patch.object(
+                self.command.subprocess, "run") as run:
+            for code, error, report in (
+                (0, b"", mock.call(status=200)),
+                (1, b"HTTP 429", mock.call(limited=True)),
+                (1, b"HTTP 403: API RATE LIMIT EXCEEDED", mock.call(limited=True)),
+                (1, b"secondary rate limit", mock.call(limited=True)),
+                (1, b"HTTP 403: access denied", mock.call(limited=False)),
+            ):
+                with self.subTest(error=error):
+                    service.reset_mock()
+                    run.reset_mock()
+                    run.return_value = subprocess.CompletedProcess(["gh"], code, b"{}", error)
+                    result = self.command.call_github(["gh"], None, env)
+                    self.assertIs(result, run.return_value)
+                    service.github_account.assert_called_once_with(dict(env, GH_HOST="github.com"))
+                    service.Budget.assert_called_once_with("github.com", "fixture", environ=env)
+                    budget.acquire.assert_called_once_with("review", 130)
+                    run.assert_called_once_with(["gh"], input=None, capture_output=True, timeout=30, env=env)
+                    self.assertEqual(budget.report.call_args_list, [report])
+            for error in (OSError(), subprocess.TimeoutExpired("gh", 30)):
+                service.reset_mock()
+                run.side_effect = error
+                with self.assertRaises(type(error)):
+                    self.command.call_github(["gh"], None, env)
+                budget.report.assert_called_once_with()
+
+    def test_one_human_reply_covers_only_the_requests_it_names(self):
+        self.forge.add("REQUEST blue → red · op-1")
+        self.forge.add("REQUEST blue → red · op-2")
+        self.forge.add("REQUEST blue → red · op-3")
+        self.forge.add("REQUEST red → blue · op-1")
+        reply = self.forge.add("ACK red → blue · op-1, op-2, later\r\n\r\nDetails below. op-3 is next.")
+        self.forge.add("REQUEST blue → red · later")
+        for side in ("blue", "red"):
+            view = self.client(side, "read")
+            self.assertEqual(view["commentCount"], 6)
+            self.assertEqual(len(view["messages"]), 6)
+            self.assertEqual(view["messages"][4]["body"], reply["body"])
+            self.assertEqual(view["messages"][4]["request"], "op-1, op-2, later")
+            self.assertEqual({(r["sender"], r["request"]): (r["timing"], r["reply"]) for r in view["requests"]}, {
+                ("blue", "op-1"): ("acknowledged", reply["html_url"]),
+                ("blue", "op-2"): ("acknowledged", reply["html_url"]),
+                ("blue", "op-3"): ("unanswered", None),
+                ("blue", "later"): ("unanswered", None),
+                ("red", "op-1"): ("unanswered", None),
+            })
+        self.grant("red")
+        for request in ("op-1", "op-2"):
+            self.assertEqual(self.client("red", "send", "ACK", request, "--timing", "now")["status"], "uncertain")
+        self.assertEqual(self.forge.posts, [])
+        conflict = self.forge.add("CONFLICT red → blue · op-2, op-3")
+        view = self.client("blue", "read")
+        states = {r["request"]: (r["timing"], r["reply"]) for r in view["requests"] if r["sender"] == "blue"}
+        self.assertEqual(states["op-1"], ("acknowledged", reply["html_url"]))
+        self.assertEqual(states["op-2"], ("uncertain", None))
+        self.assertEqual(states["op-3"], ("conflict", conflict["html_url"]))
+
+    def test_malformed_groups_never_route_and_cannot_reconcile_a_lost_send(self):
+        self.forge.add("REQUEST blue → red · op-1")
+        self.forge.add("REQUEST blue → red · op-2")
+        self.forge.add("ACK red → blue · op-1, op-2", login="unrelated")
+        for header in ("ACK red → blue · op-1, op-1", "CONFLICT red → blue · op-1, op-2, op-2",
+                       "ACK red → blue · op-1, op-2 extra", "ACK red → blue · op-1, ",
+                       "REQUEST blue → red · op-3, op-4", "LANDED red → blue · op-1, op-2"):
+            self.forge.add(header + "\nCommit: " + "a" * 40)
+        view = self.client("blue", "read")
+        self.assertEqual(len(view["messages"]), 2)
+        self.assertEqual([r["timing"] for r in view["requests"]], ["unanswered", "unanswered"])
+        self.assertEqual([r["landing"] for r in view["requests"]], ["unreported", "unreported"])
+        path = self.grant("red")
+        self.forge.failure = "delay"
+        self.assertEqual(self.client("red", *self.ack)["status"], "uncertain")
+        self.assertEqual(len(self.forge.posts), 1)
+        self.forge.add("ACK red → blue · op-1, op-2\n\nTiming: after the checks")
+        self.assertEqual(self.client("red", *self.ack)["status"], "uncertain")
+        self.assertIn("ACK op-1", json.loads(path.read_bytes())["pending"])
+        self.assertEqual(len(self.forge.posts), 1)
 
     def test_only_an_authorized_reverse_reply_on_the_selected_issue_changes_the_inbox(self):
         from tests.test_delivery_views_hosted_projection import FORGE, public, source
@@ -2028,8 +2173,9 @@ class InstalledCoordinationTests(unittest.TestCase):
         forge.add("REQUEST blue → red · op-1")
         comments = folder / "comments.json"
         comments.write_text(json.dumps(forge.visible))
+        (folder / "python3").symlink_to(sys.executable)
         gh = folder / "gh"
-        gh.write_text("#!" + sys.executable + "\n" + r'''
+        gh.write_text(r'''#!/usr/bin/env python3
 import json, sys
 from pathlib import Path
 base = Path(__file__).parent
