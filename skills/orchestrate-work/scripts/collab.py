@@ -320,9 +320,12 @@ def delivery_taken(directory: Path, journal: list[dict] | None = None) -> bool |
     """On a shared record: whether this seat holds delivery and has taken what the seat that passed it here carried,
     so its publishers may run; None on an unshared record."""
     tool = _state_tool()
-    collab = tool.collab_of(tool.read_state(directory))
+    current = tool.read_state(directory)
+    collab = tool.collab_of(current)
     if collab is None:
         return None
+    if tool.private_recovery_pending(directory, current):
+        return False
     journal = tool.read_journal(directory) if journal is None else journal
     seat = tool.local_seat(directory, collab["key"])
     if seat is None or not tool.holds(journal, seat, "delivery"):
@@ -904,13 +907,8 @@ def _journal_hold(directory: Path, current: dict, journal: list[dict], seat: str
 
 def _new_record(directory: Path, key: str) -> None:
     """An empty shared record for a checkout with none, for its first ingest to fill."""
-    tool = _state_tool()
-    tool.init(directory, "")
-    with tool.file_lock(directory / tool.STATE_LOCK), _as_sync():
-        current = tool.read_state(directory)
-        shared = copy.deepcopy(current)
-        shared["meta"]["collab"] = {"key": key, "seats": {}, "peers": {}}
-        tool._with_state(directory, current, shared)
+    with _as_sync():
+        _state_tool()._init(directory, "", shared_key=key)
 
 
 def ingest(directory: Path, *, key: str | None = None) -> dict:

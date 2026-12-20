@@ -419,7 +419,7 @@ class Loop:
         # On a shared record: whether this seat holds delivery and has taken what was carried to it, read under the
         # ledger's lock on every pass, so a pass that reaches the lock after a handover posts and fetches nothing; and
         # this seat, whose own `seat:`-scoped items are the only ones it posts.
-        self.runs_here = runs_here or (lambda: True)
+        self.runs_here = runs_here
         self.seat = seat
         self.secrets = list(secrets or [])
         self.clock = clock
@@ -462,7 +462,8 @@ class Loop:
         with ledger_lock(self.state_dir, wait=False) as taken:
             if not taken:
                 return "another holds the ledger"
-            if not self.runs_here():
+            ready = self.runs_here() if self.runs_here is not None else runs_here(self.state_dir)
+            if not ready:
                 return NOT_HERE
             try:
                 self.publish(journal, quiet)

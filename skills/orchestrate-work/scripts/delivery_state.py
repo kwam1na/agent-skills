@@ -1789,6 +1789,11 @@ def initial_state(headline: str) -> dict:
 
 
 def init(directory: Path, headline: str, seed: dict | None = None) -> dict:
+    return _init(directory, headline, seed)
+
+
+def _init(directory: Path, headline: str, seed: dict | None = None, *, shared_key: str | None = None) -> dict:
+    """Only ingest creates the empty shared record. A public seed cannot confer shared authority."""
     directory.mkdir(parents=True, exist_ok=True)
     with file_lock(directory / STATE_LOCK):
         if (directory / STATE_FILE).exists():
@@ -1797,6 +1802,10 @@ def init(directory: Path, headline: str, seed: dict | None = None) -> dict:
         generation = writer_generation()
         if generation is not None:
             state["meta"]["writerGeneration"] = generation
+        if shared_key is not None:
+            if not getattr(_COLLAB, "sync", False) or seed is not None:
+                raise StateError("writer_not_owned", "only synchronization can initialize a fetched record")
+            state["meta"]["collab"] = {"key": shared_key, "seats": {}, "peers": {}}
         if seed is not None:
             allowed = {"meta", "planned", "finish", "lanes", "laneOwnership", "regionsSettled"}
             if not isinstance(seed, dict) or set(seed) - allowed:
@@ -1808,10 +1817,14 @@ def init(directory: Path, headline: str, seed: dict | None = None) -> dict:
                 raise StateError("state_invalid",
                                  "init seed meta may set only trackerParent, handoffsNeedAcceptance and integration")
             state = merge_patch(state, seed)
+        if seed is not None or shared_key is not None:
             errors = state_errors(state)
             if errors:
                 raise StateError("state_invalid", "; ".join(errors))
         _require_unicode(state, "state_invalid")
+        if shared_key is not None:
+            # Hold the published private chain before even the first state becomes visible.
+            _private_recovery(directory, shared_key, local_seat(directory, shared_key), [], begin=True)
         _write_atomically(directory / STATE_FILE, dumps(state))
         (directory / JOURNAL_FILE).touch()
         _note_change(directory, "init", version=state["version"], journal=0)

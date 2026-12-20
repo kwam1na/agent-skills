@@ -622,11 +622,11 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
-          "sha256": "e50a57c77863fca2e06f9593bfd663fb2d2a53e7a683b0a95af60b09bc6236c2"
+          "sha256": "8ba1a1ba3a3b0aa119fbd560ef73f15602b70c3db6459de5d17453d2319f2fa7"
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "680532bf061c6fce138a5cbb0c70cbdd198678aca1b27e4742386d8cf0c2b9eb"
+          "sha256": "add268cbf801793a57a3bb06e16ac5a49bf61718833be352aed227659ec77dd2"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -1239,7 +1239,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/messaging.py",
-          "sha256": "bd5c824e101b28e30cb203f7d43955a1aa6bdda1575588c7a32a88c774cd26f9"
+          "sha256": "2b7be147b538709e0426f831843a33b36ea671bc740c32509bfa84a103a914ef"
         },
         {
           "path": "skills/run-delivery/scripts/model_review.py",

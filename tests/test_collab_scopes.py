@@ -47,6 +47,90 @@ class ScopeFixture(partitions.SharedFixture):
 
 
 class PrivateAnswerScopeTests(ScopeFixture):
+    def assert_publishers(self, directory, ready):
+        from tests import test_run_delivery_messaging as receiver
+        messaging = receiver.messaging
+        config = SimpleNamespace(state=directory, release=partitions.PRODUCT_ROOT)
+        doc = {"state": state_tool.read_state(directory), "journal": state_tool.read_journal(directory)}
+        self.assertIs(messaging.runs_here(directory), ready)
+        self.assertIs(messaging.tracker_publisher.ready_to_publish(directory), ready)
+        self.assertIs(messaging.tracker_publisher.posts_here(doc, directory), ready)
+        self.assertIs(receiver.run_delivery.delivery_publishes(config), ready)
+
+    def paused_channel(self):
+        from tests import test_run_delivery_messaging as receiver
+        import decisions
+        messaging = receiver.messaging
+        conf = messaging.settings({"messaging": receiver.block()})["conf"]
+        channel = receiver.fake.FakeChannel(self.a.repo / "receiver.json")
+        trusted = dict(self.authority, root=str(self.a.repo.resolve()), route=conf)
+        self.enterContext(mock.patch.object(decisions, "source", return_value=trusted))
+        directory = self.a.directory
+        adapter = receiver.InProcessAdapter(channel)
+        service = messaging.Loop(directory, KEY, conf, adapter, seat=self.first,
+                                 runs_here=lambda: messaging.runs_here(directory))
+        direct = messaging.Loop(directory, KEY, conf, adapter, seat=self.first)
+        for loop in (service, direct):
+            with self.subTest(service=loop is service):
+                result = loop.pass_once()
+                self.assertEqual(channel.calls("post"), [])
+                self.assertEqual(result, messaging.NOT_HERE)
+        self.assertIs(collab.delivery_taken(directory), False)
+        self.assert_publishers(directory, False)
+
+        def resumed():
+            self.assertIs(collab.delivery_taken(directory), True)
+            self.assert_publishers(directory, True)
+            service.pass_once()
+            posts = channel.calls("post")
+            self.assertEqual(len(posts), 3, "home, question and answer")
+            self.assertNotIn("private-answer", json.dumps(posts))
+            self.assertNotEqual(direct.pass_once(), messaging.NOT_HERE)
+            self.assertEqual(channel.calls("post"), posts)
+        return resumed
+
+    def test_first_write_is_shared_and_can_resume_before_the_journal_exists(self):
+        from tests import test_run_delivery_questions as questions
+        # Neither the public seed nor a legacy unshared record acquires a seat.
+        legacy = self.root / "legacy"
+        with self.assertRaisesRegex(state_tool.StateError, "init seed meta"):
+            state_tool.init(legacy, "Forged", seed={"meta": {"collab": self.a.state()["meta"]["collab"]}})
+        with self.assertRaisesRegex(state_tool.StateError, "only synchronization"):
+            state_tool._init(legacy, "Forged", shared_key=KEY)
+        state_tool.init(legacy, "Legacy")
+        state_tool.append_journal(legacy, kind="record.started", data={"base": self.base})
+        state_tool.append_journal(legacy, kind="question.asked", data={
+            "text": "Continue?", "reason": "ambiguous-intent", "recommendation": "Wait.", "holding": True})
+        self.assertIsNone(collab.delivery_taken(legacy))
+        self.assert_publishers(legacy, True)
+        self.assert_publishers(self.a.directory, True)
+        owner = questions.private_lead(self, self.a.directory, delivery=KEY)
+        number = owner.ask(questions.private_question())
+        receipt = owner.answer(number, owner.read(number)["revision"], "session", "wait")
+        self.a.push()
+        shutil.rmtree(self.a.directory)
+        write = state_tool._write_atomically
+
+        def interrupted(path, text):
+            write(path, text)
+            if path.name == state_tool.STATE_FILE:
+                raise OSError("first atomic write")
+
+        with mock.patch.object(state_tool, "_write_atomically", side_effect=interrupted), \
+                self.assertRaisesRegex(OSError, "first atomic write"):
+            self.a.take()
+        self.assertEqual(state_tool.read_journal(self.a.directory), [])
+        self.assertEqual(state_tool.collab_of(self.a.state()), {"key": KEY, "seats": {}, "peers": {}})
+        self.assertTrue(state_tool.private_recovery_pending(self.a.directory, self.a.state()))
+        self.assertIs(collab.delivery_taken(self.a.directory), False)
+        self.assert_publishers(self.a.directory, False)
+        self.refused("collab.seat_not_admitted", self.a.decide, self.a)
+        self.refused("writer_not_owned", self.a.push, self.a)
+        self.assertEqual(self.a.take()["held"], {})
+        self.assertEqual(owner.read(number)["receipt"], receipt)
+        self.assertEqual(collab.sync_once(self.a.directory, remote=partitions.REMOTE)["held"], {})
+        self.assert_publishers(self.a.directory, True)
+
     def test_recovery_keeps_the_published_fields_until_origins_and_state_are_installed(self):
         from tests import test_run_delivery_questions as questions
         owner = questions.private_lead(self, self.a.directory, delivery=KEY)
@@ -85,6 +169,7 @@ class PrivateAnswerScopeTests(ScopeFixture):
                     self.a.take()
                 self.assertEqual(self.a.journal()[-1]["kind"], "question.answered")
                 self.assertEqual("laneOwnership" in self.a.state(), boundary == "installed")
+                resume = self.paused_channel() if boundary == "slice" else None
                 if boundary == state_tool.STATE_FILE:
                     self.assertIn("laneOwnership", state_tool.read_field_origins(self.a.directory))
                 self.refused("writer_not_owned", lambda: collab.build_partition(self.a.directory), self.a)
@@ -97,6 +182,8 @@ class PrivateAnswerScopeTests(ScopeFixture):
                 self.assertEqual(owner.read(number)["receipt"], receipt)
                 self.assertEqual(collab.sync_once(self.a.directory, remote=partitions.REMOTE)["held"], {})
                 self.assertEqual(collab.read_partition(self.remote, ref), expected)
+                if resume:
+                    resume()
 
     def test_reordered_origins_keep_the_operator_receipt_and_all_its_local_references(self):
         from tests import test_run_delivery_questions as questions
@@ -224,6 +311,7 @@ class PrivateAnswerScopeTests(ScopeFixture):
         with mock.patch.object(state_tool, "_append_journal_locked", side_effect=pause), self.assertRaises(OSError):
             self.a.take()
         self.assertFalse(state_tool.private_questions(self.a.journal()))
+        resume = self.paused_channel()
         flow = questions.run_delivery
         here = SimpleNamespace(release=questions.PRODUCT_ROOT, state=self.a.directory)
         with mock.patch.object(flow, "cfg", return_value=here):
@@ -273,6 +361,7 @@ class PrivateAnswerScopeTests(ScopeFixture):
         self.assertEqual(self.a.journal(), expected)
         self.assertEqual(owner.read(number)["receipt"], receipt)
         self.assertEqual(collab.sync_once(self.a.directory, remote=partitions.REMOTE)["held"], {})
+        resume()
 
     def test_the_originating_seat_recovers_its_own_private_history_without_opening_a_public_route(self):
         from tests import test_run_delivery_questions as questions
