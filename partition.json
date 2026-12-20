@@ -8268,10 +8268,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 218
+        "seq": 237
       },
       "path": "queue[subject=V26-4227]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -9373,10 +9373,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 222
+        "seq": 237
       },
       "path": "queue[subject=V26-4241]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -9553,5 +9553,5 @@
       "removed": true
     }
   ],
-  "through": 237
+  "through": 238
 }
