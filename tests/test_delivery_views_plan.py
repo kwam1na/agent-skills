@@ -1193,6 +1193,7 @@ class PairedPreviewTests(unittest.TestCase):
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(self.server.shutdown)
+        self.addCleanup(self.server.revoke)
         self.headers = {"Origin": self.server.origin, "Content-Type": "application/json",
                         "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty"}
 
@@ -1216,14 +1217,30 @@ class PairedPreviewTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def allow(self, pair=None):
-        pair = pair or self.request("/pair", {})
+    def begin(self):
+        connection = http.client.HTTPConnection(*self.server.server_address, timeout=5)
+        self.addCleanup(connection.close)
+        connection.request("POST", "/pair", "{}", self.headers)
+        reply = connection.getresponse()
+        self.addCleanup(reply.close)
+        self.assertEqual(reply.status, 200)
+        self.assertIn("application/x-ndjson", reply.getheader("Content-Type"))
+        self.assertIn("no-store", reply.getheader("Cache-Control"))
+        self.assertIsNone(reply.getheader("Set-Cookie"))
+        code = json.loads(reply.readline())
+        self.assertEqual(set(code), {"code"})
+        self.assertRegex(code["code"], "^[A-F0-9]{4}-[A-F0-9]{4}$")
+        return code, reply
+
+    def allow(self):
+        pair, reply = self.begin()
         self.assertTrue(self.server.authorize(pair["code"]))
         self.assertFalse(self.server.authorize(pair["code"]))
-        approved = self.request("/claim", pair)
+        approved = json.loads(reply.read())
+        self.assertEqual(approved.pop("status"), "approved")
         self.assertGreater(approved.pop("ttl"), 0)
         self.request("/claim", pair, 403)
-        return dict(approved, proof=pair["proof"])
+        return approved
 
     def test_explicit_origin_tab_scope_lifetime_and_no_browser_authority(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
@@ -1237,24 +1254,26 @@ class PairedPreviewTests(unittest.TestCase):
                         {"Sec-Fetch-Dest": "iframe"}, {"Sec-Fetch-Mode": "cors"}, {"Content-Type": "text/plain"}):
             self.request("/pair", {}, 403, headers=self.headers | altered)
         self.request("/pair", {}, 403, headers={})
-        pair, other = self.request("/pair", {}), self.request("/pair", {})
-        self.request("/claim", pair, 202)
-        self.request("/read", pair, 403)
-        for path in ("/allow", "/approve", "/issue", "/start", "/revoke"):
+        pair, first = self.begin()
+        other, second = self.begin()
+        self.assertNotEqual(pair, other)
+        for path in ("/pair", "/claim", "/read", "/allow", "/approve", "/issue", "/start", "/revoke"):
             self.request(path, pair, 403)
-        self.request("/claim", pair | {"approved": True}, 403)
-        self.request("/claim", pair, 202)
+        self.assertFalse(self.server.grants)
         self.assertTrue(self.server.authorize(pair["code"]))
-        self.request("/claim", pair | {"proof": other["proof"]}, 403)
-        access = self.request("/claim", pair)
-        access.pop("ttl")
-        auth = access | {"proof": pair["proof"]}
+        # Only the original pending reply delivers approval, even if a second tab has the whole message.
+        for path in ("/pair", "/claim", "/read", "/access"):
+            self.request(path, pair, 403)
+        auth = json.loads(first.read())
+        self.assertEqual(auth.pop("status"), "approved")
+        self.assertGreater(auth.pop("ttl"), 0)
+        self.assertEqual(len(self.server.grants), 1)
         body = auth | {"serial": 1, "edit": {}}
         for key in (*auth, "actor", "repo", "delivery", "revision", "action"):
             self.request("/read", body | {key: SECRET}, 403)
         for key in ("Origin", "Host"):
             self.request("/read", body, 403, headers=self.headers | {key: "http://127.0.0.1:7"})
-        self.request("/read", body | {"proof": other["proof"]}, 403)
+        self.request("/read", body | {"proof": other["code"]}, 403)
         self.request("/read", body | {"edit": {"preferences": {"permissions": ["assign"]}}}, 403)
         self.assertEqual(self.request("/read", body)["view"]["outcome"]["summary"], "Sell on credit")
         self.request("/read", body, 403)
@@ -1263,10 +1282,11 @@ class PairedPreviewTests(unittest.TestCase):
         self.request("/access", auth, 403)
         self.request("/read", body | {"serial": 2}, 403)
         self.assertFalse(self.server.authorize(other["code"]))
-        expired = self.request("/pair", {})
+        self.assertEqual(json.loads(second.read()), {"status": "denied"})
+        expired, pending = self.begin()
         self.clock += 100
         self.assertFalse(self.server.authorize(expired["code"]))
-        self.request("/claim", expired, 403)
+        self.assertEqual(json.loads(pending.read()), {"status": "denied"})
         again = self.allow()
         self.clock += 301
         self.request("/read", again | {"serial": 1, "edit": {}}, 403)
@@ -1282,10 +1302,10 @@ class PairedPreviewTests(unittest.TestCase):
             self.assertFalse(another.authorize(pair["code"]))
 
     def test_current_proposal_only_and_revoke_during_read(self):
-        pair = self.request("/pair", {})
-        self.assertTrue(self.server.authorize(pair["code"]))
+        pair, pending = self.begin()
         self.context["sourceRevision"] = SECRET
-        self.request("/claim", pair, 409)
+        self.assertTrue(self.server.authorize(pair["code"]))
+        self.assertEqual(json.loads(pending.read()), {"status": "stale"})
         self.context = copy.deepcopy(self.before)
         self.request("/claim", pair, 403)
         # A second committed proposal with the same review slug still needs a separate grant.
@@ -1295,6 +1315,7 @@ class PairedPreviewTests(unittest.TestCase):
         self.assertEqual(self.context["source"]["head"], self.before["source"]["head"])
         self.assertEqual(self.context["source"]["delivery"], self.before["source"]["delivery"])
         self.assertNotEqual(self.context["source"]["identity"], self.before["source"]["identity"])
+        self.assertFalse(self.context["observed"])
         self.request("/read", first | {"serial": 1, "edit": {}}, 409)
         self.context = copy.deepcopy(self.before)
         for field in ("identity", "plan", "record", "delivery", "host", "head", "target", "version"):
@@ -1307,6 +1328,19 @@ class PairedPreviewTests(unittest.TestCase):
         self.context["sourceRevision"] = SECRET
         self.request("/read", auth | {"serial": 1, "edit": {}}, 409)
         self.context = copy.deepcopy(self.before)
+        # An earlier read might still be in flight. A valid TTL cannot make its old facts current.
+        auth = self.allow()
+        prior = self.request("/read", auth | {"serial": 1, "edit": {}})
+        self.assertIn(self.private_reason, json.dumps(prior))
+        self.assertEqual(self.request("/access", auth)["sourceRevision"], prior["view"]["sourceRevision"])
+        self.context["sourceRevision"] = "observation-expired"
+        self.request("/access", auth, 409)
+        self.context = copy.deepcopy(self.before)
+        self.request("/access", auth, 403)
+        auth = self.allow()
+        with mock.patch.object(self.server, "read", side_effect=ValueError("registration changed")):
+            self.request("/access", auth, 503)
+        self.request("/access", auth, 403)
         auth = self.allow()
         engine = self.reader.rehearsal
         original = engine.compare

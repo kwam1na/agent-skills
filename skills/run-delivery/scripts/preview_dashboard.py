@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import select
 import socketserver
 import sys
 import threading
@@ -43,8 +44,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def send_error(self, code, *args, **kwargs):
         self.answer(*DENIED)
 
-    def answer(self, status, body, kind="application/json"):
-        raw = body if isinstance(body, bytes) else json.dumps(body, allow_nan=False).encode()
+    def start_reply(self, status, kind, length=None):
         self.close_connection = True
         self.send_response_only(status)
         self.send_header("Content-Type", kind + "; charset=utf-8")
@@ -57,10 +57,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Connection", "close")
-        self.send_header("Content-Length", str(len(raw)))
+        if length is not None:
+            self.send_header("Content-Length", str(length))
         self.end_headers()
+
+    def answer(self, status, body, kind="application/json"):
+        raw = body if isinstance(body, bytes) else json.dumps(body, allow_nan=False).encode()
+        self.start_reply(status, kind, len(raw))
         if self.command != "HEAD":
             self.wfile.write(raw)
+
+    def pair(self):
+        # Both messages go down this one response. The code can never be exchanged for access.
+        code, request = self.server.begin()
+        if not request:
+            return self.answer(*UNAVAILABLE)
+        try:
+            self.start_reply(200, "application/x-ndjson")
+            self.write_record({"code": code})
+            while not request["answer"].wait(.5):
+                if select.select([self.connection], [], [], 0)[0]:
+                    return  # The reader left. Do not retain a request for a different tab.
+                if self.server.clock() >= request["until"]:
+                    return self.write_record(DENIED[1])
+            try:
+                result = self.server.complete(code, request)
+            except Exception:
+                result = UNAVAILABLE[1]
+            self.write_record(result)
+        finally:
+            self.server.withdraw(code, request)
+
+    def write_record(self, record):
+        self.wfile.write(json.dumps(record, allow_nan=False).encode() + b"\n")
+        self.wfile.flush()
 
     def local(self):
         return (self.client_address[0] == "127.0.0.1"
@@ -93,6 +123,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.answer(*DENIED)
         except (ValueError, TypeError, RecursionError):
             return self.answer(*DENIED)
+        if self.path == "/pair" and not data:
+            return self.pair()
         try:
             status, result = self.server.request(self.path, data)
         except Exception:
@@ -144,59 +176,68 @@ class Dashboard(http.server.ThreadingHTTPServer):
         now = self.clock()
         for group in (self.pending, self.grants):
             for key in [key for key, item in group.items() if item["until"] <= now]:
+                if group is self.pending:
+                    group[key]["answer"].set()
                 del group[key]
+
+    def begin(self):
+        with self.lock:
+            self.prune()
+            if len(self.pending) + len(self.grants) >= 32:
+                return None, None
+            while True:
+                code = "-".join(secrets.token_hex(2).upper() for _ in range(2))
+                if code not in self.pending:
+                    break
+            request = dict(answer=threading.Event(), until=self.clock() + CHALLENGE_SECONDS)
+            self.pending[code] = request
+            return code, request
+
+    def withdraw(self, code, request):
+        with self.lock:
+            if self.pending.get(code) is request:
+                del self.pending[code]
 
     def authorize(self, code):
         """Called only from the original operator terminal. Answer one live request once."""
         with self.lock:
             self.prune()
             request = self.pending.get(code)
-            if not request or request["approved"]:
+            if not request or request["answer"].is_set():
                 return False
-            request["approved"] = True
+            request["answer"].set()
             return True
 
     def revoke(self):
         with self.lock:
+            for request in self.pending.values():
+                request["answer"].set()
             self.pending.clear()
             self.grants.clear()
 
-    def claim(self, code, proof):
+    def complete(self, code, request):
+        """Check the request again after reading. A revocation or timeout always wins."""
         with self.lock:
             self.prune()
-            pending = self.pending.get(code)
-            if not pending or pending["proof"] != proof:
-                return DENIED
-            if not pending["approved"]:
-                return 202, {"status": "waiting"}
+            if self.pending.get(code) is not request or not request["answer"].is_set():
+                return DENIED[1]
         valid = self.identity(self.read()) == self.scope
         with self.lock:
             self.prune()
-            if self.pending.pop(code, None) is not pending:
-                return DENIED
+            if self.pending.get(code) is not request:
+                return DENIED[1]
+            del self.pending[code]
             if not valid:
-                return STALE
-            grant = secrets.token_urlsafe(32)
+                return STALE[1]
+            grant, proof = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
             self.grants[grant] = dict(proof=proof, serial=0, until=self.clock() + SESSION_SECONDS)
-            return 200, dict(grant=grant, scope=self.scope, ttl=SESSION_SECONDS)
+            return dict(status="approved", grant=grant, proof=proof, scope=self.scope, ttl=SESSION_SECONDS)
 
     def request(self, path, body):
         if not all(isinstance(v, str) for k, v in body.items() if k not in ("edit", "serial")):
             return DENIED
-        if path == "/claim" and set(body) == {"code", "proof"}:
-            return self.claim(body["code"], body["proof"])
         with self.lock:
             self.prune()
-            if path == "/pair" and not body:
-                if len(self.pending) + len(self.grants) >= 32:
-                    return UNAVAILABLE
-                while True:
-                    code = "-".join(secrets.token_hex(2).upper() for _ in range(2))
-                    if code not in self.pending:
-                        break
-                proof = secrets.token_urlsafe(32)
-                self.pending[code] = dict(proof=proof, approved=False, until=self.clock() + CHALLENGE_SECONDS)
-                return 200, dict(code=code, proof=proof)
             keys = {"grant", "proof", "scope"}
             if path == "/read":
                 keys.update(("serial", "edit"))
@@ -205,25 +246,34 @@ class Dashboard(http.server.ThreadingHTTPServer):
             grant = self.grants.get(body["grant"])
             if not grant or grant["proof"] != body["proof"]:
                 return DENIED
-            if path == "/access":
-                return 200, {"ttl": max(0, grant["until"] - self.clock())}
-            serial = body["serial"]
-            edit = self.initial if body["edit"] is None else body["edit"]
-            if type(serial) is not int or not grant["serial"] < serial < 2**53 or not valid_edit(self.engine, edit):
-                return DENIED
-            grant["serial"] = serial
+            if path == "/read":
+                serial = body["serial"]
+                edit = self.initial if body["edit"] is None else body["edit"]
+                if type(serial) is not int or not grant["serial"] < serial < 2**53 or not valid_edit(self.engine, edit):
+                    return DENIED
+                grant["serial"] = serial
 
-        # No lock during a source read. A revocation or a newer comparison can still win.
-        context = self.read()
+        # The pre-display check must re-read registration and observations, even for a delayed valid response.
+        try:
+            context = self.read()
+        except Exception:
+            with self.lock:
+                self.grants.pop(body["grant"], None)
+            return UNAVAILABLE
         if self.identity(context) != self.scope:
             with self.lock:
                 self.grants.pop(body["grant"], None)
             return STALE
-        view = self.engine.compare(context, edit)
-        response = dict(view=view, presentation=self.engine.presentation(view))
+        if path == "/read":
+            view = self.engine.compare(context, edit)
+            response = dict(view=view, presentation=self.engine.presentation(view))
         with self.lock:
             self.prune()
-            if grant is not self.grants.get(body["grant"]) or serial != grant["serial"]:
+            if grant is not self.grants.get(body["grant"]):
+                return DENIED
+            if path == "/access":
+                return 200, dict(ttl=max(0, grant["until"] - self.clock()), sourceRevision=context["sourceRevision"])
+            if serial != grant["serial"]:
                 return DENIED
         return 200, response
 

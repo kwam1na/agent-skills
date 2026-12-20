@@ -364,15 +364,19 @@ def requirements(row):
              else "Autonomous work needs explicit delegation."]
     lines.extend(approval("acceptance", key, "Checkpoint — " + approval_name(key) + ".")
                  for key in new["acceptance"] if key.startswith("checkpoint:"))
-    for action in ("assignment", "integration"):
-        previous, required = (action in asks[action] for asks in (old, new))
-        label = "Each assignment" if action == "assignment" else "Integration"
-        if required:
-            lines.append(approval(action, action, label + (" needs approval." if previous else " now needs approval.")))
-        elif previous:
-            lines.append(label + " no longer needs separate approval.")
-        else:
-            lines.append("No extra " + action + " approval.")
+    actions = ("assignment", "integration")
+    if all(action in pending[action] and (action not in old[action] or action in prior[action]) for action in actions):
+        lines.append("Approval needed for each assignment and the final merge.")
+    else:
+        for action in actions:
+            previous, required = (action in asks[action] for asks in (old, new))
+            label = "Each assignment" if action == "assignment" else "The final merge"
+            if required:
+                lines.append(approval(action, action, label + (" needs approval." if previous else " now needs approval.")))
+            elif previous:
+                lines.append(label + " no longer needs separate approval.")
+            else:
+                lines.append("No extra " + action + " approval.")
     if "human" in new["integration"]:
         lines.append(approval("integration", "human", "A person must review the evidence before integration."))
     return " ".join(lines)
@@ -481,6 +485,16 @@ def presentation(view):
     if rules.startswith("Approve the strategy first.") and any(decision.endswith(" — " + ask) for ask in prompts):
         decision = "Approve the strategy first."
         rules = rules.removeprefix(decision).strip()
+    signoffs = []
+    first_blocker = True
+    for item in view["approvals"]:
+        if item["state"] == "done":
+            continue
+        if item.get("blocking") is True and first_blocker and decision.endswith(" — Sign-off required — " + item["text"]):
+            first_blocker = False
+            continue
+        label = "Required before starting" if item.get("blocking") is True else "Sign-off pending"
+        signoffs.append(label + " — " + item["text"])
     choices = common(choice_text(row) for row in proposals)
     rows = []
     for row in view["stories"]:
@@ -497,7 +511,7 @@ def presentation(view):
         rows.append(dict(reason=reason, checks=checks, fixed=fixed,
                          choices=choice_text(row) if proposed and not choices else "",
                          rules=requirements(row) if proposed and not rules else ""))
-    return dict(first=decision, rules=rules, choices=choices, effects=assignment_effects(proposals),
+    return dict(first=decision, rules=rules, signoffs=signoffs, choices=choices, effects=assignment_effects(proposals),
                 checks=list(shared.values()), stories=rows)
 
 
@@ -505,6 +519,7 @@ def describe(view):
     """A compact conversation, with detail available from the same private comparison."""
     display = presentation(view)
     lines = [view["outcome"]["summary"], "Advisory preview. No work will start.", display["first"]]
+    lines.extend(display["signoffs"])
     if view["ready"]:
         lines.append("Ready for the lead to recheck — " + ", ".join(
             row["title"] for row in view["stories"] if row["subject"] in view["ready"]) + ".")
@@ -569,7 +584,6 @@ def describe(view):
     if view["gates"] or view["guards"]:
         lines.append("Fixed checks — " + ", ".join(dict.fromkeys([*view["gates"], *view["guards"]])) + ".")
     lines.append("Independent correctness and adversarial review still apply.")
-    lines.extend("Sign-off — " + item["text"] for item in view["approvals"] if item["state"] != "done")
     cost = view["cost"]
     estimate = cost["estimate"]
     if estimate:

@@ -24,7 +24,7 @@
   const say = text => { byId("spoken").textContent = text; };
   let access = null, expires = 0, pending = null, epoch = 0, serial = 0, reading = false;
   let draft = null, revision = null, timer = null, checking = false, hidden = false;
-  let selected = {}, expanded = new Set();
+  let selected = {}, visit = 0;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -36,20 +36,15 @@
   function button(id, text) {
     const b = element("button", "link", text);
     b.id = id;
-    b.dataset.key = page.key("action", id);
+    b.setAttribute("data-key", page.key("action", id));
     return b;
   }
   function details(key, text, lines) {
     const part = element("details"), toggle = element("summary", "", text);
-    toggle.dataset.key = page.key("fold", key);
-    part.open = expanded.has(key);
-    part.addEventListener("toggle", () => {
-      if (part.isConnected) part.open ? expanded.add(key) : expanded.delete(key);
-    });
     const list = element("div", "detail");
     for (const line of lines.filter(Boolean)) list.append(element("p", "", line));
     part.append(toggle, list);
-    return part;
+    return page.fold(part, {key: page.key("preview-" + visit, key)});
   }
   function comparison(before, now) {
     const p = paragraph("");
@@ -79,7 +74,7 @@
         input.name = key;
         input.value = value;
         input.checked = choice === value;
-        input.dataset.key = page.key(key, value);
+        input.setAttribute("data-key", page.key(key, value));
         label.append(input, element("span", "", title(value)));
         pick.append(label);
       }
@@ -95,7 +90,7 @@
     const status = element("span", "meta", discard.disabled ? "Inherited settings" : "This draft only");
     status.id = "draft-state";
     status.tabIndex = -1;
-    status.dataset.key = page.key("state", "draft");
+    status.setAttribute("data-key", page.key("state", "draft"));
     bar.append(status, discard);
     panel.append(bar, paragraph("Other deliveries keep their settings. Close this tab to leave without starting work."));
     return panel;
@@ -127,7 +122,7 @@
     }
     for (const criterion of row.criteria || []) lines.push(criterion.text || criterion);
     for (const check of words.fixed) lines.push(check);
-    return details(row.subject, "Why this step", lines);
+    return details(page.key("story", row.subject), "Why this step", lines);
   }
 
   function story(row, words) {
@@ -137,10 +132,10 @@
     const step = element("li", "step");
     const direct = row.asks.assignment?.includes("assignment");
     const then = row.changes.find(change => change.kind === "assignment")?.before.includes("assignment") ?? direct;
-    const mode = ask => ask ? "Asks first" : "Runs on its own";
-    const waitingOnApproval = status === "asks" && row.pending.assignment.some(key => key !== "strategy");
-    const decision = direct && status === "eligible" ? "Assignment approved" :
-      waitingOnApproval ? mode(true) : status === "asks" ? "Runs on its own after approval" : mode(direct);
+    const mode = ask => ask ? "Needs assignment approval" : "No separate assignment approval";
+    const decision = status === "eligible" ? (direct ? "Assignment approved · recheck before starting" : "Eligible for recheck") :
+      row.pending.assignment?.includes("assignment") ? mode(true) :
+      row.pending.assignment?.includes("strategy") ? "Waiting for strategy approval" : "Waiting for approval";
     const marker = comparison(label || then === direct ? null : mode(then), label || decision);
     marker.classList.add("mark");
     step.classList.add(["blocked", "unavailable"].includes(status) ? "held" :
@@ -175,9 +170,15 @@
     const first = element("li", "step " + (view.status === "asks" ? "ask" : "wait"));
     first.id = "first-step";
     first.tabIndex = -1;
-    first.dataset.key = page.key("step", "first");
-    first.append(element("h3", "", display.first), element("p", "mark", view.status === "asks" ? "Asks first" : "Next step"));
+    first.setAttribute("data-key", page.key("step", "first"));
+    first.append(element("h3", "", display.first));
+    if (view.status !== "asks") first.append(element("p", "mark", "Next step"));
     if (display.rules) first.append(paragraph(display.rules));
+    const outstanding = display.signoffs;
+    for (const line of outstanding.slice(0, 2)) first.append(paragraph(line));
+    if (outstanding.length > 2) {
+      first.append(details("signoffs", (outstanding.length - 2) + " more pending", outstanding.slice(2)));
+    }
     track.append(first);
     view.stories.forEach((row, index) => track.append(story(row, display.stories[index])));
     const fixed = element("li", "step fixed");
@@ -196,8 +197,8 @@
     const evidence = ["Installation " + view.installation + " · Sign-in " + view.signIn,
       "Host · " + view.source.host, "Selection advice " + view.advice, display.choices,
       "Source revision · " + view.sourceRevision, "Strategy revision · " + view.revision,
-      ...view.warnings, ...view.approvals.map(item => "Sign-off · " + item.text + " — " + item.state),
-      ...view.finish.map(item => item.label === item.text ? item.text : item.label + " — " + item.text)];
+      ...view.warnings, ...view.approvals.filter(item => item.state === "done").map(item => "Sign-off recorded — " + item.text),
+      ...view.finish.map(item => "Goal — " + (item.label === item.text ? item.text : item.label + " — " + item.text))];
     if (meter.status === "measured") evidence.push("Measured " + meter.value + " " + meter.unit + " · " + meter.coverage);
     else evidence.push("Meter " + meter.status);
     if (!estimate) evidence.push("Missing estimate details — " + cost.missing.join(", "));
@@ -251,8 +252,7 @@
     app.hidden = true;
     app.removeAttribute("aria-busy");
     byId("identity").textContent = "Private preview";
-    byId("conversation").hidden = true;
-    byId("back").setAttribute("aria-expanded", "false");
+    page.open(byId("conversation"), false);
     byId("request").textContent = "";
     byId("copy").disabled = false;
     byId("code").hidden = true;
@@ -261,10 +261,11 @@
   }
   function leave(kind) {
     hide();
+    pending?.controller.abort();
     access = pending = revision = null;
     expires = 0;
     clearTimeout(timer);
-    expanded.clear();
+    visit++;
     selected = {};
     if (kind !== "stale") draft = null;
     const reason = {
@@ -279,30 +280,39 @@
     byId("instruction").textContent = reason;
     say(reason);
   }
+  async function request(path, body, signal) {
+    const reply = await fetch(path, {method: "POST", mode: "same-origin", credentials: "omit",
+      referrer: location.origin + "/", referrerPolicy: "same-origin", cache: "no-store", redirect: "error", signal,
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    if (reply.redirected || reply.status !== 200) {
+      throw new Error(reply.status === 409 ? "stale" : reply.status === 403 ? "denied" : "unavailable");
+    }
+    return reply;
+  }
   async function post(path, body) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
-      const reply = await fetch(path, {method: "POST", mode: "same-origin", credentials: "omit",
-        referrer: location.origin + "/", referrerPolicy: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal,
-        headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-      if (reply.redirected || ![200, 202].includes(reply.status)) {
-        throw new Error(reply.status === 409 ? "stale" : reply.status === 403 ? "denied" : "unavailable");
-      }
+      const reply = await request(path, body, controller.signal);
       return await reply.json();
     } finally { clearTimeout(timeout); }
   }
   function failure(error) {
     leave(["denied", "stale"].includes(error.message) ? error.message : "unavailable");
   }
-  async function current(version) {
+  async function current(version, expected = revision) {
     if (epoch !== version || !access || hidden) return false;
     if (Date.now() >= expires) {
       leave("denied");
       return false;
     }
-    const remaining = await post("/access", access);
+    const requested = Date.now(), remaining = await post("/access", access);
     if (epoch !== version) return false;
+    if (!remaining.sourceRevision || (expected && remaining.sourceRevision !== expected)) {
+      leave("stale");
+      return false;
+    }
+    expires = Math.min(expires, requested + remaining.ttl * 1000);
     if (Date.now() >= expires || !(remaining.ttl > 0)) {
       leave("denied");
       return false;
@@ -319,7 +329,7 @@
       const result = await post("/read", {...access, serial: id, edit: draft});
       if (version !== epoch || id !== serial) return;
       // A valid response may have spent time in transit while the operator revoked this tab.
-      if (!await current(version) || id !== serial || epoch !== version) return;
+      if (!await current(version, result.view.sourceRevision) || id !== serial || epoch !== version) return;
       if (revision && revision !== result.view.sourceRevision) return leave("stale");
       revision = result.view.sourceRevision;
       draft = result.view.draft;
@@ -334,26 +344,6 @@
       }
     }
   }
-  async function poll(version) {
-    if (epoch !== version || !pending || hidden) return;
-    try {
-      const requested = Date.now();
-      const response = await post("/claim", pending);
-      if (epoch !== version) return;
-      if (response.status === "waiting") {
-        setTimeout(() => poll(version), 900);
-        return;
-      }
-      access = {grant: response.grant, scope: response.scope, proof: pending.proof};
-      pending = null;
-      expires = requested + response.ttl * 1000;
-      if (Date.now() >= expires) return leave("denied");
-      timer = setTimeout(() => leave("denied"), expires - Date.now());
-      await refresh("first");
-    } catch (error) {
-      if (epoch === version) failure(error);
-    }
-  }
   function showCode() {
     byId("gate-title").textContent = "Confirm this tab";
     byId("instruction").textContent = "In the original terminal, allow the code below. It expires in 90 seconds. Never use a code from someone else.";
@@ -363,17 +353,43 @@
   }
   pair.addEventListener("click", async () => {
     if (access || pending || hidden || pair.disabled || pair.hidden) return;
-    const version = ++epoch;
+    const attempt = {controller: new AbortController()};
+    pending = attempt;
     pair.disabled = true;
+    const timeout = setTimeout(() => attempt.controller.abort(), 95000);
     try {
-      const result = await post("/pair", {});
-      if (version !== epoch) return;
-      pending = result;
-      showCode();
-      poll(version);
+      // The public code and the decision arrive on a single response. A new request starts over.
+      const reply = await request("/pair", {}, attempt.controller.signal);
+      const stream = reply.body.getReader(), decoder = new TextDecoder();
+      let buffer = "";
+      while (pending === attempt) {
+        const {value, done} = await stream.read();
+        if (pending !== attempt) return;
+        if (done) throw new Error("unavailable");
+        buffer += decoder.decode(value, {stream: true});
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+        for (const line of lines) {
+          const result = JSON.parse(line);
+          if (!attempt.code) {
+            if (!/^[0-9A-F]{4}-[0-9A-F]{4}$/.test(result.code)) throw new Error("unavailable");
+            attempt.code = result.code;
+            if (!hidden) showCode();
+            continue;
+          }
+          if (result.status !== "approved") throw new Error(result.status);
+          if (!result.grant || !result.scope || !result.proof || !(result.ttl > 0)) throw new Error("denied");
+          access = {grant: result.grant, scope: result.scope, proof: result.proof};
+          pending = null;
+          expires = Date.now() + result.ttl * 1000;
+          timer = setTimeout(() => leave("denied"), result.ttl * 1000);
+          await refresh("first");
+          return;
+        }
+      }
     } catch (error) {
-      if (version === epoch) failure(error);
-    }
+      if (pending === attempt) failure(error);
+    } finally { clearTimeout(timeout); }
   });
   app.addEventListener("change", event => {
     const item = event.target;
@@ -397,12 +413,7 @@
     const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     root.dataset.theme = dark ? "light" : "dark";
   });
-  byId("back").addEventListener("click", () => {
-    const panel = byId("conversation");
-    panel.hidden = !panel.hidden;
-    byId("back").setAttribute("aria-expanded", String(!panel.hidden));
-    updateRequest();
-  });
+  page.fold({button: byId("back"), region: byId("conversation")}, {key: "preview-back", onSettle: updateRequest});
   function updateRequest() {
     byId("copy").disabled = reading;
     if (byId("conversation").hidden || reading) {
@@ -434,13 +445,20 @@
       refresh("read");
     } else {
       gate.hidden = false;
-      if (pending) {
-        showCode();
-        poll(epoch);
-      } else pair.disabled = false;
+      if (pending?.code) showCode();
+      else if (!pending) pair.disabled = false;
     }
   }
-  window.addEventListener("pagehide", suspend);
+  window.addEventListener("pagehide", () => {
+    if (pending) {
+      pending.controller.abort();
+      pending = null;
+      pair.hidden = false;
+      byId("gate-title").textContent = "Pair this tab again";
+      byId("instruction").textContent = "The earlier request ended. Confirm a new code in the original terminal.";
+    }
+    suspend();
+  });
   window.addEventListener("pageshow", resume);
   document.addEventListener("visibilitychange", () => document.hidden ? suspend() : resume());
   setInterval(async () => {

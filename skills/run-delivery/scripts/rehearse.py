@@ -352,10 +352,8 @@ def observations(source, now):
             if snapshot["source"] != source["identity"] or not rehearsal.current(snapshot, now):
                 return {}, "Refresh stale observations for this plan, host and revision."
             return snapshot, None
-        # Original strategy snapshots concern exactly one subject. Never apply it to another story.
-        facts = strategy.private_facts(slug)
-        if facts is not None:
-            return dict(subjects={facts["scope"]["subject"]: facts}, actor=facts.get("grant", {}).get("operator")), None
+        # A standalone strategy file names a subject but has no proposal identity or observation time.
+        # Only the strategy command can use it. A rehearsal never borrows it, even for one story.
     except (KeyError, ValueError, TypeError, AttributeError, OSError, RecursionError):
         return {}, "Ask the lead to verify the owner-private observations."
     return {}, None

@@ -2028,6 +2028,41 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertEqual(self.shop.read("--risk", "SHOP-12=financial")["stories"][1]["riskFloor"], "advanced")
         self.assertEqual(self.shop.read()["stories"][1]["riskFloor"], "advanced")
 
+    def test_a_strategy_subject_cannot_supply_the_missing_identity_of_a_private_preview(self):
+        shop = self.shop
+        other = shop.plan.with_name("another-credit-plan.md")
+        other.write_text(shop.plan.read_text().replace("Sell on credit", "Another proposal"))
+        setup = shop.live_setup()
+        (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
+        commit(shop.root, "Set up the original proposal alongside another with the same subject")
+        reader = shop.reader()
+        with contextlib.chdir(shop.root):
+            def contexts():
+                return (reader.read_context(shop.plan_path, "codex"),
+                        reader.read_context(str(other.relative_to(shop.root)), "codex"),
+                        reader.read_context(None, "codex", delivery="SHOP-10"))
+
+            source = contexts()[0]["source"]
+            snapshot = shop.observe(source)
+            credit = snapshot["subjects"]["SHOP-12"]
+            original, sibling, live = contexts()
+            self.assertEqual(original["observed"]["subjects"]["SHOP-12"], credit)
+            for candidate in (sibling, live):
+                for key in ("head", "delivery", "version"):
+                    self.assertEqual(candidate["source"][key], source[key])
+                self.assertNotEqual(candidate["source"]["identity"], source["identity"])
+                self.assertFalse(candidate["observed"])
+
+            # The standalone command still owns this exact subject, but it has no observation envelope.
+            shop.private.unlink()
+            standalone = shop.private.with_name("customer-credit.json")
+            standalone.write_text(json.dumps(credit))
+            standalone.chmod(0o600)
+            self.assertEqual(reader.strategy.private_facts("customer-credit"), credit)
+            for context in contexts():
+                self.assertFalse(context["observed"])
+                self.assertFalse(reader.rehearsal.compare(context)["stories"][1]["proposal"]["roles"])
+
     def test_program_project_and_named_preset_on_the_installed_command(self):
         shop = self.shop
         shop.register()
