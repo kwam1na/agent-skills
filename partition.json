@@ -1853,7 +1853,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 600
+        "seq": 601
       },
       "path": "knownFailures",
       "value": [
@@ -1895,6 +1895,19 @@
           "tests": [
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish",
             ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity"
+          ]
+        },
+        {
+          "baseHead": "83bbcfdea560bb2f7ad1c3cf25fb63a0f5c18ea8",
+          "check": "tests.test_collab_two_machines",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 601
+          },
+          "reason": "Load-only: passed on rerun; decision 213.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*test_a_delivery_two_machines_share_from_its_first_draft"
           ]
         }
       ]
@@ -19944,5 +19957,5 @@
       "removed": true
     }
   ],
-  "through": 600
+  "through": 601
 }
