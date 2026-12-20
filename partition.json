@@ -2415,7 +2415,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 538
+        "seq": 556
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2425,8 +2425,8 @@
             "seconds": [
               13,
               13,
-              13,
               9,
+              8,
               8
             ]
           },
@@ -2443,11 +2443,11 @@
           "tests.test_collab_partitions": {
             "flakes": 0,
             "seconds": [
-              57,
               74,
               54,
               68,
-              43
+              43,
+              31
             ]
           },
           "tests.test_collab_two_machines": {
@@ -2455,16 +2455,17 @@
             "seconds": [
               149,
               164,
-              147
+              147,
+              150
             ]
           },
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
-              4,
               3,
               3,
               3,
+              2,
               2
             ]
           },
@@ -2520,26 +2521,27 @@
           "tests.test_handoff_listing": {
             "flakes": 0,
             "seconds": [
-              52
+              52,
+              50
             ]
           },
           "tests.test_journal_kinds": {
             "flakes": 0,
             "seconds": [
-              3,
               1,
               2,
               2,
-              2
+              2,
+              1
             ]
           },
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              5,
               6,
               7,
               8,
+              5,
               5
             ]
           },
@@ -2549,7 +2551,7 @@
               1,
               1,
               1,
-              1,
+              0,
               0
             ]
           },
@@ -2565,7 +2567,8 @@
               112,
               103,
               88,
-              77
+              77,
+              72
             ]
           },
           "tests.test_lead_plan_changes": {
@@ -2578,17 +2581,18 @@
             "flakes": 0,
             "seconds": [
               37,
-              34
+              34,
+              33
             ]
           },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              85,
               101,
               85,
               119,
-              57
+              57,
+              39
             ]
           },
           "tests.test_live_address_corpus": {
@@ -2604,7 +2608,8 @@
           "tests.test_merge_check": {
             "flakes": 0,
             "seconds": [
-              23
+              23,
+              18
             ]
           },
           "tests.test_merge_queue": {
@@ -2612,7 +2617,8 @@
             "seconds": [
               1967,
               1037,
-              928
+              928,
+              683
             ]
           },
           "tests.test_narrator": {
@@ -2626,7 +2632,7 @@
           "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
-              1,
+              0,
               0,
               0,
               0,
@@ -2636,7 +2642,8 @@
           "tests.test_orchestration_adopter": {
             "flakes": 0,
             "seconds": [
-              53
+              53,
+              62
             ]
           },
           "tests.test_orchestration_render": {
@@ -2644,27 +2651,28 @@
             "seconds": [
               57,
               67,
-              45
+              45,
+              47
             ]
           },
           "tests.test_orchestration_state": {
             "flakes": 0,
             "seconds": [
               64,
-              64,
               70,
               60,
-              46
+              46,
+              47
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              73,
               60,
               64,
               44,
-              40
+              40,
+              37
             ]
           },
           "tests.test_planning_record": {
@@ -2676,34 +2684,36 @@
           "tests.test_program_state": {
             "flakes": 0,
             "seconds": [
+              1,
               1
             ]
           },
           "tests.test_region_claims": {
             "flakes": 0,
             "seconds": [
-              128,
               156,
               120,
               165,
-              103
+              103,
+              112
             ]
           },
           "tests.test_region_grants": {
             "flakes": 0,
             "seconds": [
               82,
-              55
+              55,
+              53
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              48,
               78,
               72,
               75,
-              62
+              62,
+              31
             ]
           },
           "tests.test_release_integration": {
@@ -2726,20 +2736,20 @@
             "flakes": 0,
             "seconds": [
               2,
+              3,
+              3,
               2,
-              3,
-              3,
-              2
+              1
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1074,
               906,
               1106,
               1033,
-              643
+              643,
+              635
             ]
           },
           "tests.test_run_delivery_compounding": {
@@ -2757,7 +2767,8 @@
           "tests.test_run_delivery_hooks": {
             "flakes": 0,
             "seconds": [
-              63
+              63,
+              61
             ]
           },
           "tests.test_run_delivery_lens_request": {
@@ -2765,7 +2776,14 @@
             "seconds": [
               125,
               109,
-              76
+              76,
+              74
+            ]
+          },
+          "tests.test_run_delivery_peers": {
+            "flakes": 0,
+            "seconds": [
+              89
             ]
           },
           "tests.test_run_delivery_plan_review": {
@@ -2777,23 +2795,25 @@
           "tests.test_run_delivery_pr_review": {
             "flakes": 0,
             "seconds": [
-              148
+              148,
+              151
             ]
           },
           "tests.test_run_delivery_pr_review_gates": {
             "flakes": 0,
             "seconds": [
-              92
+              92,
+              87
             ]
           },
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1263,
               1411,
               1156,
               1174,
-              891
+              891,
+              690
             ]
           },
           "tests.test_run_delivery_tool_commits": {
@@ -2806,16 +2826,17 @@
             "flakes": 0,
             "seconds": [
               219,
-              188
+              188,
+              185
             ]
           },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
               5,
-              5,
               6,
               6,
+              4,
               4
             ]
           },
@@ -2830,7 +2851,8 @@
             "flakes": 0,
             "seconds": [
               73,
-              55
+              55,
+              56
             ]
           },
           "tests.test_waits": {
@@ -2853,19 +2875,19 @@
             "flakes": 0,
             "seconds": [
               0,
-              0,
               1,
+              0,
               0,
               0
             ]
           }
         },
         "runs": [
-          4400,
           4045,
           442,
           2765,
-          3176
+          3176,
+          3752
         ]
       }
     },
@@ -3008,9 +3030,10 @@
               "state": "passed"
             },
             {
+              "finishedAt": "2026-12-20T18:55:21.510270Z",
               "label": "tests.test_run_delivery_peers",
               "startedAt": "2026-12-20T18:53:49.058300Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 148,
@@ -20915,8 +20938,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "tests.test_run_delivery_peers",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -23499,8 +23554,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "tests.test_run_delivery_peers",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
