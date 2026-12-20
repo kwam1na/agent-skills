@@ -14494,10 +14494,10 @@ def lead_assign(args) -> None:
     keys = [c.require(k) for k in args.keys]
     require_lead_checkout(c)
     require_scope(c, "delivery", "assigns stories to lanes")
-    pending = queued_assignments(c)
-    if args.withdraw:
+    if getattr(args, "withdraw", False):
         if args.lane or args.title or args.note or args.after or args.grant or args.force or args.own_co_changed:
             raise Stop("--withdraw takes the stories alone")
+        pending = queued_assignments(c)
         missing = [key for key in keys if key not in pending]
         if missing:
             raise Stop(f"{', '.join(missing)} has no queued assignment to withdraw; nothing was withdrawn")
@@ -14513,7 +14513,7 @@ def lead_assign(args) -> None:
     if problems:
         raise Stop("; ".join(problems))
     merged_after = False
-    if args.after:
+    if getattr(args, "after", None):
         if args.own_co_changed:
             raise Stop("--after with --own-co-changed is refused: that option commits the delivery file, which the "
                        "supervisor never does when it gives the assignment. Assign with --own-co-changed once "
@@ -14534,7 +14534,7 @@ def lead_assign(args) -> None:
     grants = list(dict.fromkeys(args.grant or []))
     if grants and "laneOwnership" not in c.record_state():
         raise Stop("--grant claims files in the record: seed this record with lead-own --seed first")
-    if args.after and not merged_after:
+    if getattr(args, "after", None) and not merged_after:
         # Decision 10: queued, not assigned; the supervisor's assignments step gives it when the blocker merges.
         for key in keys:
             data = {"lane": args.lane, "title": args.title, "after": args.after,
@@ -14549,6 +14549,7 @@ def lead_assign(args) -> None:
         print(f"{args.after} has merged already, so {', '.join(keys)} {'are' if len(keys) > 1 else 'is'} assigned now")
     plan_root = lead_plan_checkout(c) if args.own_co_changed else None
     # A plain assignment of a story with one queued ends that queued one: its lane.assigned answers it.
+    pending = queued_assignments(c)
     answering = {key: pending[key]["id"] for key in keys if key in pending}
     message = assign_stories(c, keys, args.lane, args.title, args.note, grants, args.force, plan_root=plan_root,
                              answers=answering)
@@ -18131,6 +18132,8 @@ def stranded_assignments(c, doc: dict) -> list[tuple[str, dict]]:
     blocker left the delivery's stories, settled with no change, or the tracker snapshot reads its item completed or
     canceled while no merged queue row names it. A blocker stopped or put back in the queue leaves its assignment
     waiting."""
+    if not any(entry["kind"] == "assignment.queued" for entry in doc["journal"]):
+        return []
     merged = {item["subject"] for item in doc["state"]["queue"] if item["stage"] == "merged"}
     # A blocker settled with no change never merges either: nothing would ever give the assignment.
     settled = {item["subject"] for item in doc["state"].get("planned", []) if item["stage"] == "settled"}

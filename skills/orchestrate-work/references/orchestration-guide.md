@@ -164,6 +164,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
 
   | An entry of this kind | may answer one of this kind |
   | --- | --- |
+  | `lane.assigned` | `assignment.queued` |
   | `review.round` | `review.started` |
   | `candidate.handed` | `candidate.stopped` |
   | `handoff.requeued` | `candidate.stopped` |
@@ -174,7 +175,6 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   | `lease.released` | `lease.granted` |
   | `story.unheld` | `story.held` |
   | `assignment.withdrawn` | `assignment.queued` |
-  | `lane.assigned` | `assignment.queued` |
   | `seat.admitted` | `seat.requested` |
   | `partition.resumed` | `partition.held` |
   | `scope.declined` | `scope.requested` |
