@@ -2314,7 +2314,8 @@
             },
             {
               "label": "tests.test_review_bound_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-20T04:12:20.610054Z",
+              "state": "running"
             },
             {
               "label": "tests.test_round_brief_template_corpus",
@@ -4228,7 +4229,7 @@
         },
         {
           "id": "tests.test_review_bound_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_round_brief_template_corpus",
