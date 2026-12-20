@@ -249,7 +249,12 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
     - A new supervisor step, `assignments`, after `reconcile`, delivery-scoped in `SHARED_STEPS`, fires each pending
       assignment whose blocker has a `candidate.merged` entry. It resolves the blocker's merge commit with
       `merge_commit(c.root, c.base_ref, head)` from that entry's `head`, as `settle_landings` does, and while that
-      returns None it waits and fires nothing. Otherwise it runs the assignment through the same function
+      returns None it waits and fires nothing. A merge the queue landed beside a commit from outside it carries
+      `data.beside` on its `candidate.merged`; its landed commit is the first-parent commit on `c.base_ref` whose first
+      parent is `beside[-1]` and whose tree equals `git merge-tree --write-tree beside[-1] head`, the test
+      `landed_beside` used to accept it. `merge_commit` takes that as an optional `onto` argument, and both
+      `settle_landings` and this step pass `entry["data"].get("beside", [None])[-1]`, so a beside landing neither
+      stalls a queued assignment nor stops the landing carry. Otherwise it runs the assignment through the same function
       `lead_assign` now calls, `assign_stories`, and journals `lane.assigned` answering the `assignment.queued`, with
       `data.base`, the merge commit. It writes the assignment message to the lead's files as
       `assignments/<KEY>.md`.
@@ -491,7 +496,9 @@ Lane 2, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
 `skills/orchestrate-work/SKILL.md`, `skills/run-delivery/SKILL.md`, `skills/delivery-views/assets/line-map.js`,
 `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_waits.py`, `tests/test_lead_wait.py`,
 `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`,
-`tests/delivery_views_page/`, `catalog.json`, `profiles/` and `provenance.lock.json`.
+`tests/delivery_views_page/`, `catalog.json`, `profiles/` and `provenance.lock.json`, and a region grant from lane 1
+on `merge_commit` in `skills/orchestrate-work/scripts/region_ownership.py` and on `LandingTests` in
+`tests/test_region_claims.py`.
 
 **Design.** Decisions 10 and 11.
 
@@ -524,6 +531,10 @@ through the supervisor's pass; `waits` rows in `tests/test_waits.py`; the wake r
   stays pending.
 - The blocker's `candidate.merged` journalled before `c.base_ref` holds its merge commit: the pass assigns nothing and
   the assignment stays pending; once the base holds it, the next pass assigns it with `base` the merge commit.
+- The blocker merges beside a base commit from outside the queue (`candidate.merged` with `beside`): one pass assigns
+  it with `base` the landed commit. This row fails at the current base, where `merge_commit` returns None for good.
+- In `LandingTests`: a story that lands beside a base commit settles, and its lane's claim carries to the landed
+  commit. This row fails at the current base, where `settle_landings` never advances past that merge.
 - The blocker stopped, then re-queued: still pending. The blocker removed from the plan: one `assignmentStranded` item;
   `--withdraw` clears it.
 - The tracker snapshot `story_readiness` reads shows the blocker canceled (a completed or canceled state type) with no
