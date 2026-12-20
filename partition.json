@@ -1983,17 +1983,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T03:52:51.515898Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4192",
-          "title": "Reduce and carry a lane's review when a landing or a regrant moves its claims to a newer base"
-        }
+        "now": null
       }
     },
     {
