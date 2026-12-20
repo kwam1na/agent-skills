@@ -2778,7 +2778,8 @@
             },
             {
               "label": "tests.test_release_integration",
-              "state": "pending"
+              "startedAt": "2026-12-20T13:45:30.906414Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -19238,7 +19239,7 @@
         },
         {
           "id": "tests.test_release_integration",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
