@@ -5370,6 +5370,12 @@ class SupervisorTrackerTests(unittest.TestCase):
         ledger = [json.loads(line) for line in (fx.tmp / "record/tracker-published.jsonl").read_text().splitlines()]
         self.assertIn("the story is already in review",
                       [line.get("reason") for line in ledger if line["journal"] == assigned[1]["id"]])
+        # Its lane starting it again changes nothing: the start before the late assignment is its start.
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("already started; nothing to do", out)
+        starts = (fx.tmp / "flow-log/FX-1.lane-starts.jsonl").read_text().splitlines()
+        self.assertEqual([json.loads(line)["subject"] for line in starts], ["FX-2"])
 
     def test_a_failing_publisher_never_holds_the_close_and_tracker_retry_posts_what_it_lacked_once(self) -> None:
         fx, backend = self.fixture(JiraBackend)

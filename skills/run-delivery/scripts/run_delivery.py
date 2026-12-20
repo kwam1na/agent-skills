@@ -5760,6 +5760,10 @@ def start_owed(c, doc: dict, key: str) -> bool:
     assigned = [e for e in journal if e["kind"] == "lane.assigned" and e.get("subject") == key]
     if not assigned:
         return False
+    if (assigned[-1].get("data") or {}).get("backfilled") and not any(
+            s.get("subject") == key for s in tracker_publisher.read_flow(c.flow_log, c.delivery, tracker_publisher.LANE_STARTS)):
+        # Recorded late, for a story with no start recorded: its start move may never come, so it holds nothing back.
+        return False
     init = tracker_publisher.init_id(journal)
     return not any(line["journal"] == assigned[-1]["id"] and line.get("init") == init
                    for line in tracker_publisher.read_ledger(c.state))
