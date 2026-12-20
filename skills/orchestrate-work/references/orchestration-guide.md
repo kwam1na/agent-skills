@@ -200,6 +200,12 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
 - **A person's decision says why.** `decision.recorded` needs `data.text` and
   `data.why`, and `blocker.recorded` needs `data.text`; none may be empty or
   only spaces. Give them with `--text` and `--why`.
+- **A lens returns once to each start of a round.** A `review.lens.returned`
+  whose subject, `round` and `lens` match one journaled since that subject's
+  latest `review.started` is refused with `lens_return_duplicate`, and nothing
+  is written. run-delivery's supervisor pass and `review-reduce` both journal a
+  lens's return, whichever sees it first, and each reads that refusal as already
+  journaled. A restart's new start takes each lens's return afresh.
 - **Every kind has an altitude.** `headline` is what a stakeholder reads: what
   landed, each setback and each decision. `story` adds each step an engineer
   follows: rounds, hand-offs, checks. `bookkeeping` is the rest, and a
