@@ -1691,10 +1691,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 12
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T00:17:23.572036Z"
+      "value": "2026-12-20T00:22:26.377911Z"
     },
     {
       "origin": {
@@ -1709,10 +1709,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 12
       },
       "path": "lanes[id=lane-2]/title",
-      "value": "lane-2"
+      "value": "Hold a follow-up the tracker refuses to create, name the field it asked for, and check for it at setup"
     },
     {
       "origin": {
@@ -1754,10 +1754,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 13
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T00:17:23.572036Z"
+      "value": "2026-12-20T00:22:30.788938Z"
     },
     {
       "origin": {
@@ -1772,10 +1772,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 13
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "lane-3"
+      "value": "Read a duplicate Linear child as canceled, so setup goes on"
     },
     {
       "origin": {
@@ -2804,5 +2804,5 @@
       }
     }
   ],
-  "through": 11
+  "through": 14
 }
