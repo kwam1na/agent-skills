@@ -1758,46 +1758,46 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 112
+        "seq": 115
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4192 handed off (PR #738); waiting for the lead's acceptance and next story"
+      "value": "assigned V26-4241"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 112
+        "seq": 115
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T03:47:19.599841Z"
+      "value": "2026-12-20T03:48:20.958699Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 112
+        "seq": 115
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T03:47:19.593330Z"
+      "value": "2026-12-20T03:48:17.021608Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 112
+        "seq": 115
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "working"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 12
+        "seq": 115
       },
       "path": "lanes[id=lane-1]/title",
-      "value": "Reduce and carry a lane's review when a landing or a regrant moves its claims to a newer base"
+      "value": "Count only a story's own changes and its resolutions after an authorized base merge"
     },
     {
       "origin": {
