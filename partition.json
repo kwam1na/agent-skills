@@ -6961,6 +6961,10 @@
         "V26-4241": {
           "summary": "After a lead-authorized base merge, review-reduce counts the files the merge brought in as the story's own changes and refuses writer_not_owned on them. It should judge only the story's own changes and its merge resolutions, reading the base from the record's authorization and the head's history.",
           "title": "review-reduce: don't count files that arrived through a lead-authorized base merge as the story's own changes"
+        },
+        "V26-4326": {
+          "summary": "When a lead or a lane resolves a merge conflict by hand, check that each side's changes against the merge base survive in the result, and that no moved test comes back twice, before the merge is recorded.",
+          "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
         }
       }
     },
