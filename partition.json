@@ -1,7 +1,9 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [],
+      "checkoutsLeft": [
+        "V26-4260"
+      ],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -1939,50 +1941,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 648
+        "seq": 705
       },
       "path": "laneRegions",
       "value": [
-        {
-          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
-          "end": 18087,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 18053,
-          "story": "V26-4260"
-        },
-        {
-          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
-          "end": 18333,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 18317,
-          "story": "V26-4260"
-        },
-        {
-          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
-          "end": 21218,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 21216,
-          "story": "V26-4260"
-        },
-        {
-          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
-          "end": 694,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 690,
-          "story": "V26-4260"
-        },
-        {
-          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
-          "end": 1111,
-          "lane": "lane-3",
-          "path": "skills/orchestrate-work/SKILL.md",
-          "start": 1110,
-          "story": "V26-4260"
-        },
         {
           "baseHead": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45",
           "end": 5631,
@@ -2009,6 +1971,10 @@
           "end": 3126,
           "lane": "lane-2",
           "path": "tests/test_run_delivery_supervisor.py",
+          "regrant": {
+            "merge": "aae4fe777b235070173b688c269b958980395561",
+            "reason": "tests/test_run_delivery_supervisor.py [102, 3126) at 800478c2f0c6: repeated lines make the span's mapping ambiguous. Regrant it against the current base"
+          },
           "start": 102
         },
         {
@@ -2016,31 +1982,11 @@
           "end": 3869,
           "lane": "lane-2",
           "path": "tests/test_run_delivery_supervisor.py",
+          "regrant": {
+            "merge": "aae4fe777b235070173b688c269b958980395561",
+            "reason": "tests/test_run_delivery_supervisor.py [3128, 3869) at 800478c2f0c6: repeated lines make the span's mapping ambiguous. Regrant it against the current base"
+          },
           "start": 3128
-        },
-        {
-          "baseHead": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45",
-          "end": 3128,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_supervisor.py",
-          "start": 3126,
-          "story": "V26-4260"
-        },
-        {
-          "baseHead": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45",
-          "end": 3870,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_supervisor.py",
-          "start": 3869,
-          "story": "V26-4260"
-        },
-        {
-          "baseHead": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45",
-          "end": 328,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 327,
-          "story": "V26-4260"
         }
       ]
     },
@@ -25027,12 +24973,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 621
+        "seq": 705
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-b99736ab18b3",
-        "seq": 617
+        "seq": 705
       }
     },
     {
@@ -25417,5 +25363,5 @@
       "removed": true
     }
   ],
-  "through": 705
+  "through": 708
 }
