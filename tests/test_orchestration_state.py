@@ -3471,6 +3471,34 @@ class SourceRefreshTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, "binding_invalid")
         self.assertEqual(state_tool.refresh_interval({"refreshSeconds": 86400}), 86400)
 
+    def test_the_parked_interval_is_checked_with_the_refresh_and_read_from_the_parked_file(self) -> None:
+        schema = state_tool.load_schema("orchestration-binding/1")
+        member = {**schema["properties"]["state"], "$defs": schema["$defs"]}
+        good = {"directory": "s", "renderers": [], "publishers": [], "parkedRefreshSeconds": 0}
+        self.assertEqual(state_tool.validate(good, member), [])
+        self.assertTrue(state_tool.validate({**good, "parkedRefreshSeconds": -1}, member))
+        self.assertEqual(state_tool.parked_refresh_seconds({}), 1800)
+        for bad in (-1, True, "60", 1.5, 86401):
+            with self.subTest(bad=bad):
+                path = self.root / "bad.json"
+                path.write_text(json.dumps({"state": {"directory": "state", "renderers": [], "publishers": [],
+                                                      "parkedRefreshSeconds": bad}}), encoding="utf-8")
+                with self.assertRaises(state_tool.StateError) as caught:
+                    state_tool.binding_state(path)
+                self.assertEqual(caught.exception.code, "binding_invalid")
+                self.assertIn("parkedRefreshSeconds", str(caught.exception))
+        # Parked while the file stands and the journal has moved only by snapshot notes past its `through`.
+        self.assertIsNone(state_tool.parked_interval(self.directory, {}))
+        through = max((entry["id"] for entry in state_tool.read_journal(self.directory)), default=0)
+        (self.directory / state_tool.PARKED_FILE).write_text(json.dumps(
+            {"schemaVersion": "parked/1", "since": "2026-10-21T10:00:00Z", "through": through, "why": ["a question"]}))
+        self.assertEqual(state_tool.parked_interval(self.directory, {"parkedRefreshSeconds": 900}), 900)
+        self.assertIsNone(state_tool.parked_interval(self.directory, {"parkedRefreshSeconds": 0}))
+        state_tool.append_journal(self.directory, kind="snapshot.retaken", data={"source": "forge"}, writer="runner")
+        self.assertEqual(state_tool.parked_interval(self.directory, {}), 1800)
+        state_tool.append_journal(self.directory, kind="decision.recorded", data={"text": "go on", "why": "asked"})
+        self.assertIsNone(state_tool.parked_interval(self.directory, {}))
+
     def test_a_command_that_never_stops_printing_is_stopped_at_the_limit(self) -> None:
         import tracemalloc
         tracemalloc.start()
@@ -6198,7 +6226,9 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "peer-waits.json", "live.json", "supervisor.json", "evidence-page.json",
                            "evidence-notes.json", "friction.md", "supervisor.blockers.json", "supervisor.jsonl",
                            "wait.json", "lead-wait.json", "lead-woke.json", "wakes.jsonl", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
-                           "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json"})
+                           "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json",
+                           # the supervisor's mark beside the record that the delivery is parked, which serve reads
+                           "parked.json"})
 
 
 def review_round(number: int, candidate: str, *, finding: bool = False, resolved: bool = False) -> dict:

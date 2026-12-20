@@ -5453,7 +5453,9 @@ def serve(
     a serve killed outright is cleared by the next one's recovery. Between
     turns, on the binding's state.refreshSeconds, serve reads the declared
     forge and tracker snapshots and reconciles them, whether or not it is
-    held; a run in progress delays the read. With
+    held; a run in progress delays the read. While the supervisor has the
+    delivery parked, the interval is state.parkedRefreshSeconds instead, and
+    the loop that finds it unparked reads them at once. With
     until_idle, serving ends once nothing more can be taken and returns every
     result; without it, serving never returns, so each result goes to
     on_result as it is written and none is kept.
@@ -5479,12 +5481,26 @@ def serve(
     member = (binding or {}).get("state", {})
     interval = delivery_state.refresh_interval(member)
     due = clock()
+    # While the supervisor has the delivery parked, the sources are read on the parked interval instead; moved is the
+    # journal's last entry, snapshot notes aside, as the loop that found it parked saw it.
+    parked: int | None = None
+    moved = 0
     # A turn that merged lets a command waiting for the base's merge slot go first on the next.
     merged_last = False
 
     def pause() -> None:
         # An idle wait ends when the next read of the sources is due, so it is never late by a poll.
         sleep(poll if not interval else max(0.0, min(poll, due - clock())))
+
+    def parking() -> tuple[int | None, int]:
+        if not interval:
+            return None, 0
+        try:
+            return (delivery_state.parked_interval(state_directory, member),
+                    delivery_state.last_moved(state_directory))
+        except (delivery_state.StateError, OSError) as error:
+            print(f"serve: whether the delivery is parked wasn't read: {error}", file=sys.stderr, flush=True)
+            return None, 0
 
     # A turn's machine claim, kept only across a retry after its turn found the merge slot or the queue held.
     kept_claim: machine.Claim | None = None
@@ -5501,10 +5517,16 @@ def serve(
             require_queue(state_directory)
             # A killed serve or run leaves live state behind; clear it first, even when nothing is queued.
             Runner(repository, state_directory, remote=remote, base=base, lead=lead).recover()
+            was, seen = parked, moved
+            parked, moved = parking()
+            if was and (not parked or moved > seen):
+                # Something happened: the loop that finds it reads the sources, even when a supervisor pass between
+                # the two loops parked the delivery again past it.
+                due = clock()
             if interval and clock() >= due:
                 # Before the queue is read, so a merge the forge reports is never taken again.
                 _refresh(repository, state_directory, member)
-                due = clock() + interval
+                due = clock() + (parked or interval)
             state = delivery_state.read_state(state_directory)
             journal = delivery_state.read_journal(state_directory)
             waiting = takeable(state, journal)

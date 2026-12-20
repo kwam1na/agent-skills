@@ -4161,6 +4161,11 @@
             "type": "integer",
             "minimum": 0
           },
+          "parkedRefreshSeconds": {
+            "description": "Optional. How often serve reads them instead while the supervisor has parked the delivery, because only the operator can move it, in seconds, at most 86400; 1800 when absent, and 0 never parks it.",
+            "type": "integer",
+            "minimum": 0
+          },
           "liveHome": {
             "description": "Optional. The id of a declared argv renderer whose HTML view the live server serves at its front page, as it serves /view/<output>; the built-in page when absent.",
             "type": "string",

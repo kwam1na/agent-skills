@@ -18106,6 +18106,61 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     return say_needs(c, doc, items + waits_needing(c, doc, items))
 
 
+# A queue row at one of these stages, or a lane in one of these states, can move without a person.
+MOVING_STAGES = ("queued", "syncing", "synced", "checking", "checked", "merging")
+MOVING_LANE_STATES = ("assigned", "working", "reviewing", "handed")
+
+
+def parked_by(doc: dict, needs: list[dict]) -> list[str]:
+    """The texts of the "Needs you" items holding the close when only the operator can move the delivery: nothing in
+    the queue to take or under way, no hand-off waiting for the lead's acceptance, no lane assigned, at work or handed
+    off, and at least one holding item, every one of them the operator's. Empty when anything else can move it."""
+    state = doc.get("state") or {}
+    if any(item.get("stage") in MOVING_STAGES or item.get("pending") for item in state.get("queue", [])):
+        return []
+    if any(row.get("state") in MOVING_LANE_STATES for row in state.get("lanes", [])):
+        return []
+    holding = [item for item in needs if item.get("holding")]
+    if not holding or any(item.get("who") != "operator" for item in holding):
+        return []
+    return [item["text"] for item in holding]
+
+
+def park_step(c, doc: dict, needs: list[dict]) -> dict | None:
+    """Park the delivery while only the operator can move it: write parked.json beside the record, so serve reads the
+    forge and tracker on the binding's parkedRefreshSeconds until the journal moves, and return the "parked" item for
+    "Needs you". Anything else able to move it, or a binding that never parks, removes the file and returns None."""
+    delivery_state = _validator(c.release)
+    path = c.state / delivery_state.PARKED_FILE
+    member = (c.shelf.json(".agents/orchestration.json") or {}).get("state")
+    try:
+        seconds = delivery_state.parked_refresh_seconds(member if isinstance(member, dict) else {})
+    except delivery_state.StateError:
+        seconds = 0  # serve refuses this binding itself, and says why
+    why = parked_by(doc, needs) if seconds else []
+    if not why:
+        path.unlink(missing_ok=True)
+        return None
+    try:
+        since = json.loads(path.read_text(encoding="utf-8"))["since"]
+    except (OSError, ValueError, TypeError, KeyError):
+        since = now()
+    try:
+        # The local journal's last entry, as serve reads it: any later entry but a snapshot note unparks the delivery.
+        through = delivery_state.last_moved(c.state)
+    except (delivery_state.StateError, OSError):
+        path.unlink(missing_ok=True)
+        return None
+    replace_file(path, json.dumps({"schemaVersion": "parked/1", "since": since, "through": through, "why": why},
+                                  indent=2) + "\n")
+    item = {"holding": False, "source": delivery_state.PARKED_FILE,
+            "text": f"Parked: only the operator can move the delivery, so serve reads the forge and tracker every "
+            f"{seconds} seconds until something happens",
+            "clears": "any journal entry but a snapshot note", "kind": "parked", "who": "lead", "since": since,
+            "fields": {"seconds": seconds}}
+    return say_needs(c, doc, [item])[0]
+
+
 def question_needs(doc: dict) -> list[dict]:
     """The operator's open questions, each holding the close unless asked not to, until its answer is recorded; and
     the recorded messages no answer, decision or reply of the lead's names, the lead's to read, holding nothing. An
@@ -18375,7 +18430,7 @@ NEED_SCOPES = {
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
-    "stale": "queue", "suiteRunning": "queue",
+    "stale": "queue", "suiteRunning": "queue", "parked": "delivery",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
     "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
     "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
@@ -21269,6 +21324,10 @@ class Supervisor:
             # After the publishers, so their ledger is current; before the views, so the line map shows this list.
             derived["doc"] = load_state()
             derived["needs"] = needs_you(c, derived["doc"], self.flapping())
+            # Parked or not is decided from this same list, so the list it writes says which.
+            parked = park_step(c, derived["doc"], derived["needs"])
+            if parked is not None:
+                derived["needs"].append(parked)
             write_needs(c, derived["needs"], number, started, derived["doc"])
             return f"{len(derived['needs'])} item(s)"
 
