@@ -23,6 +23,9 @@ A caller asks before each call (``Budget.acquire``) and tells the budget what th
 A budget that can't be used (an unwritable folder, say) is said once, and the call goes ahead, as the machine ledger
 never stops a run.
 
+Beside the budget, ``forge/cache/`` keeps a forge snapshot's answers (``Cache``): one file per account and address, so
+deliveries reading one repository's listing within the cache's age share one call, and no account is served another's.
+
 Subcommands: ``status`` prints every account on the machine; ``budget --host H [--token-env NAME] --calls N
 --window-seconds S`` sets an operator's budget for an account the forge publishes no limit for, and ``budget --host H
 [--token-env NAME] --clear`` removes it.
@@ -70,6 +73,13 @@ POLL_SECONDS = 1.0
 # How far back a call is kept: `status` shows the last hour's.
 KEPT_SECONDS = 3600.0
 LOCK_SECONDS = 5.0
+CACHE_SCHEMA = "forge-cache/1"
+CACHE_FOLDER = "cache"
+# A snapshot's answers are kept this long by default, and at most this long.
+CACHE_SECONDS = 60.0
+CACHE_MOST = 600.0
+# A reader removes any kept answer older than this many times its own age.
+CACHE_KEPT_TIMES = 10
 
 
 def machine_directory(environ: dict | None = None) -> Path:
@@ -381,6 +391,90 @@ class Budget:
     def clear_budget(self) -> None:
         with self._document() as document:
             document.pop("set", None)
+
+
+class Cache:
+    """One account's kept forge answers, by address, for ``seconds``: a read within that age is served from the file
+    without a call, and a reader removes any answer more than ten times that age. An age of 0 reads nothing and still
+    keeps what it is given. Kept beside the budget under ``forge/cache/``, one file per account and address, named by
+    the digest of both; files are mode 0600 in a folder of mode 0700, since an answer holds pull-request text."""
+
+    def __init__(self, host: str, token: str | None, seconds: float, *, directory: Path | None = None,
+                 clock: Callable[[], float] = time.time, environ: dict | None = None) -> None:
+        self.key = key(host, token)
+        self.seconds = float(seconds)
+        self.folder = (directory or machine_directory(environ)) / FOLDER / CACHE_FOLDER
+        self.clock = clock
+        self.broken = False
+
+    def _unusable(self, error: Exception) -> None:
+        if not self.broken:
+            print(f"forge cache: can't use {self.folder}: {error}; the forge is read instead", file=sys.stderr)
+        self.broken = True
+
+    def _path(self, address: str) -> Path:
+        return self.folder / (hashlib.sha256(f"{self.key}\n{address}".encode("utf-8")).hexdigest()[:32] + ".json")
+
+    @staticmethod
+    def _stored(path: Path) -> dict | None:
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(document, dict) or document.get("schemaVersion") != CACHE_SCHEMA \
+                or _number(document.get("storedAt")) is None or not isinstance(document.get("body"), str):
+            return None
+        return document
+
+    def prune(self, now: float) -> None:
+        """Remove every kept answer more than ten times this reader's age; a file that can't be read is left."""
+        oldest = now - CACHE_KEPT_TIMES * self.seconds
+        for path in self.folder.glob("*.json"):
+            document = self._stored(path)
+            if document is not None and float(document["storedAt"]) < oldest:
+                with contextlib.suppress(FileNotFoundError):
+                    path.unlink()
+
+    def read(self, address: str) -> tuple[bytes, str | None] | None:
+        """The kept answer's body and ``link`` header, when one within this cache's age is kept; else None."""
+        if self.seconds <= 0 or self.broken:
+            return None
+        now = self.clock()
+        try:
+            self.prune(now)
+        except OSError as error:
+            self._unusable(error)
+            return None
+        document = self._stored(self._path(address))
+        if document is None or not 0 <= now - float(document["storedAt"]) <= self.seconds:
+            return None
+        link = document.get("link")
+        return document["body"].encode("utf-8"), link if isinstance(link, str) else None
+
+    def write(self, address: str, body: bytes, headers: dict) -> None:
+        """Keep a successful answer for ``address``: its body and its ``link`` header, which pages by."""
+        if self.broken:
+            return
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            return
+        link = headers.get("link")
+        document = {"schemaVersion": CACHE_SCHEMA, "storedAt": self.clock(), "link": link if isinstance(link, str)
+                    else None, "body": text}
+        path = self._path(address)
+        temporary = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+        try:
+            self.folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.folder.mkdir(mode=0o700, exist_ok=True)
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(document, sort_keys=True) + "\n")
+            os.replace(temporary, path)
+        except OSError as error:
+            with contextlib.suppress(OSError):
+                temporary.unlink()
+            self._unusable(error)
 
 
 def described(document: dict, now: float) -> tuple[bool, str]:
