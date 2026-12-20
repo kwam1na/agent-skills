@@ -2125,37 +2125,37 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 447
+        "seq": 504
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4326 review round 3"
+      "value": "V26-4326 handed off (PR #757); V26-3928 next once V26-4185 lands"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 447
+        "seq": 504
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T12:06:00.989969Z"
+      "value": "2026-12-20T14:06:31.709849Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 503
+        "seq": 504
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T14:06:13.607603Z"
+      "value": "2026-12-20T14:06:31.704140Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 503
+        "seq": 504
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
