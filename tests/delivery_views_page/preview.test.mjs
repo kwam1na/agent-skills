@@ -35,7 +35,7 @@ function privateTab({w, d}) {
   assert.equal(w.localStorage.length + w.sessionStorage.length, 0);
 }
 
-function proposal(edit, {label, program, mode, reviewerOnly, approved, notifications, cost, rejected}) {
+function proposal(edit, {label, program, mode, reviewerOnly, reviewer, approved, notifications, cost, rejected}) {
   const inherited = {...project, ...program};
   const chosen = edit?.useRepositorySettings ? project : {...inherited, ...edit?.preferences};
   const result = values => ({
@@ -43,7 +43,7 @@ function proposal(edit, {label, program, mode, reviewerOnly, approved, notificat
     choices: Object.fromEntries(Object.entries(values).map(([axis, value]) => [axis, {value, source: "repository"}])),
     roles: [{role: "executor", class: !reviewerOnly && values.intelligence === "quality" ? "frontier" : "standard",
       model: "writer", floor: "standard", reason: "Eligible", rejected},
-      {role: "reviewer", class: values.intelligence === "quality" ? "frontier" : "advanced",
+      reviewer ?? {role: "reviewer", class: values.intelligence === "quality" ? "frontier" : "advanced",
        model: "reader", floor: "advanced", reason: "Eligible"}],
     permissions: approved ? ["assign"] : [], issues: approved ? [] : ["grant: missing"]
   });
@@ -287,6 +287,12 @@ test("the roster shows a reviewer-only change and qualifies inherited execution 
       assert.doesNotMatch(field(), /The usual model settings still apply/);
       assert.equal(step().querySelector(".change").textContent, "Standard reasoning → Frontier reasoning");
     }
+    ui.reviewer = {role: "reviewer", status: "handoff", floor: "advanced", reason: "no-eligible-binding"};
+    ui.refresh();
+    await tick();
+    const roster = step().querySelector("details").textContent;
+    assert.match(roster, /Reviewer · Handoff · effort unknown · minimum Advanced/);
+    assert.doesNotMatch(roster, /Reviewer · Eligible|Recommended · Reviewer|· reader/);
   }
 });
 
@@ -461,6 +467,27 @@ test("project settings settle before any override can inherit the wrong program 
   }
 });
 
+test("the Guided project removes assignment approval but still needs strategy approval", async t => {
+  const ui = await tab(t, {program: {autonomy: "supervised"}}), {d, el} = ui;
+  const step = () => d.querySelector(".track > li:nth-child(2)");
+  function inherited() {
+    assert.equal(el("draft-state").textContent, "Inherited settings");
+    assert.equal(d.querySelector('input[name="autonomy"]:checked').value, "supervised");
+    assert.equal(step().querySelector(".mark").textContent, "Needs assignment approval");
+    assert.doesNotMatch(step().textContent, /No separate assignment approval/);
+  }
+  inherited();
+  ui.click("project");
+  await tick();
+  assert.equal(el("draft-state").textContent, "Project settings");
+  assert.equal(d.querySelector('input[name="autonomy"]:checked').value, "guided");
+  assert.equal(step().querySelector(".mark").textContent, "Needs assignment approval → No separate assignment approval");
+  assert.match(step().textContent, /Waiting for strategy approval/);
+  ui.click("discard");
+  await tick();
+  inherited();
+});
+
 test("the copied request distinguishes inherited, project and explicit settings even when labels match", async t => {
   const ui = await tab(t, {pair: false, approved: true});
   const assignment = () => ui.d.querySelector(".track > li:nth-child(2) .mark").textContent;
@@ -534,6 +561,39 @@ for (const path of ["/read", "/access"]) test("discard invalidates a comparison 
   await tick();
   baseline();
   assert.deepEqual(ui.requests.filter(r => r.url === "/read").at(-1).body.edit, {});
+});
+
+test("a refused older edit cannot close a newer draft under the same grant", async t => {
+  const ui = await tab(t), {d, el} = ui;
+  const release = ui.delay("/read");
+  ui.status = 403;
+  ui.choose("quality");
+  await tick();
+  assert.equal(ui.requests.at(-1).url, "/read");
+  ui.status = 200;
+  ui.choose("thorough");
+  await tick();
+  function currentDraft() {
+    assert.equal(el("app").hidden, false);
+    assert.equal(el("draft-state").textContent, "This draft only");
+    assert.deepEqual([...d.querySelectorAll("input:checked")].map(n => n.value), ["quality", "guided", "thorough"]);
+    assert.match(el("app").textContent, /Standard reasoning → Frontier reasoning/);
+    assert.match(el("app").textContent, /Extra review/);
+  }
+  currentDraft();
+  release();
+  await tick();
+  currentDraft();
+  ui.refresh();
+  await tick();
+  currentDraft();
+  assert.deepEqual(ui.requests.filter(r => r.url === "/read").at(-1).body.edit,
+    {preferences: {intelligence: "quality", assurance: "thorough"}});
+  ui.status = 403;
+  ui.refresh();
+  await tick();
+  assert.equal(el("app").textContent, "");
+  assert.match(el("instruction").textContent, /refused/);
 });
 
 test("stale wins over denied in either response order, only within the original pairing", async t => {

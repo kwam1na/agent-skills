@@ -3261,6 +3261,21 @@ class PairedPresentationTests(unittest.TestCase):
         context["policy"] = reader.model.OFF
         self.assertEqual(check_reviews(engine.compare(context, edit)),
                          "Model selection is off. The usual model settings still apply.")
+
+        context["policy"] = dict(policy, mode="select")
+        context["observed"]["subjects"]["SHOP-11"]["live"][0]["ceiling"] = "frontier"
+        both = engine.compare(context, edit)
+        row = both["stories"][0]
+        self.assertEqual({item["role"]: item["class"] for item in row["before"]["roles"]},
+                         {"executor": "standard", "reviewer": "advanced"})
+        self.assertEqual({item["role"]: item["class"] for item in row["proposal"]["roles"]},
+                         {"executor": "frontier", "reviewer": "frontier"})
+        self.assertEqual(check_reviews(both), "Reasoning changes for 1 task.")
+
+        context["observed"] = {}
+        missing = engine.compare(context, edit)
+        self.assertFalse(missing["stories"][0]["proposal"]["roles"])
+        self.assertEqual(check_reviews(missing), "Some reasoning levels are unverified.")
         self.assertFalse(shop.marker.exists())
 
     def test_review_scope_decisions_cost_and_dependency_names_are_shared_only_where_equivalent(self):
