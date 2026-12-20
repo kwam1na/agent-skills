@@ -1403,7 +1403,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 157
+        "seq": 158
       },
       "path": "laneRegions",
       "value": [
@@ -1763,6 +1763,13 @@
           "lane": "lane-3",
           "path": "tests/test_orchestration_state.py",
           "start": 1
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 8757,
+          "lane": "lane-3",
+          "path": "tests/test_orchestration_state.py",
+          "start": 6202
         }
       ]
     },
@@ -4685,5 +4692,5 @@
       "removed": true
     }
   ],
-  "through": 158
+  "through": 159
 }
