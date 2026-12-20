@@ -1946,7 +1946,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 574
+        "seq": 581
       },
       "path": "laneRegions",
       "value": [
@@ -2115,6 +2115,10 @@
           "end": 5574,
           "lane": "lane-2",
           "path": "tests/test_run_delivery_supervisor.py",
+          "regrant": {
+            "merge": "83bbcfdea560bb2f7ad1c3cf25fb63a0f5c18ea8",
+            "reason": "tests/test_run_delivery_supervisor.py [3907, 5574) at 142865580767: repeated lines make the span's mapping ambiguous. Regrant it against the current base"
+          },
           "start": 3907
         },
         {
@@ -2130,14 +2134,6 @@
           "lane": "lane-2",
           "path": "tests/test_run_delivery_supervisor.py",
           "start": 5687
-        },
-        {
-          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
-          "end": 5607,
-          "lane": "lane-1",
-          "path": "tests/test_run_delivery_supervisor.py",
-          "start": 5574,
-          "story": "V26-4135"
         },
         {
           "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
@@ -17588,12 +17584,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 574
+        "seq": 581
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-b99736ab18b3",
-        "seq": 571
+        "seq": 578
       }
     },
     {
@@ -17924,5 +17920,5 @@
       "removed": true
     }
   ],
-  "through": 581
+  "through": 582
 }
