@@ -2576,7 +2576,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 190
+        "seq": 194
       },
       "path": "meta/checking",
       "value": {
@@ -2585,12 +2585,6 @@
           "base": {
             "head": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
             "ref": "integrate/reviewed-work"
-          },
-          "baseRerun": {
-            "checks": [
-              "tests.test_run_delivery"
-            ],
-            "startedAt": "2026-12-20T06:16:40.152525Z"
           },
           "startedAt": "2026-12-20T05:33:15.880049Z",
           "steps": [
@@ -8118,5 +8112,5 @@
       "removed": true
     }
   ],
-  "through": 194
+  "through": 195
 }
