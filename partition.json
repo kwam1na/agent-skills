@@ -1950,19 +1950,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 291
+        "seq": 295
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T07:48:49.733276Z"
+      "value": "2026-12-20T07:49:40.973766Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 291
+        "seq": 295
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -1977,10 +1977,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 236
+        "seq": 295
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "V26-4259"
     },
     {
       "origin": {
@@ -8963,6 +8963,17 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 295
+      },
+      "path": "queue[subject=V26-4259]/acceptedRegionPaths",
+      "value": [
+        "skills/run-delivery/references/config.md"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 291
       },
       "path": "queue[subject=V26-4259]/after",
@@ -9605,6 +9616,287 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 292
+      },
+      "path": "queue[subject=V26-4259]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_forge_budget.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_forge_budget",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_forge_budget.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_snapshots.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_snapshots",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_snapshots.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_adopter.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_adopter",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_adopter.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_declared_mechanics_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_declared_mechanics_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_declared_mechanics_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_needs_kinds_docs.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_needs_kinds_docs",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_needs_kinds_docs.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_lane_ruling_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lane_ruling_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lane_ruling_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_live_address_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_live_address_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_live_address_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_review_bound_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_review_bound_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_review_bound_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_round_brief_template_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_round_brief_template_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_round_brief_template_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_event_emission_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_event_emission_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_event_emission_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_tracker.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_tracker",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_tracker.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_forge_adapters.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_forge_adapters",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_forge_adapters.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
+        "reason": "A shared forge answer cache under the forge budget. The lane's thirteen checks plus test_run_delivery_tracker and test_forge_adapters, which run the snapshot script whose reads now go through the cache.",
+        "recordedAt": "2026-12-20T07:49:36.718807Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 291
       },
       "path": "queue[subject=V26-4259]/namedChecks",
@@ -9632,15 +9924,6 @@
       },
       "path": "queue[subject=V26-4259]/order",
       "value": 5
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 291
-      },
-      "path": "queue[subject=V26-4259]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -9868,7 +10151,16 @@
       },
       "path": "queue[subject=V26-4242]/pending",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 295
+      },
+      "path": "queue[subject=V26-4259]/pending",
+      "removed": true
     }
   ],
-  "through": 292
+  "through": 295
 }
