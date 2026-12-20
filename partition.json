@@ -2143,7 +2143,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 181
+        "seq": 184
       },
       "path": "meta/checking",
       "value": {
@@ -2169,7 +2169,8 @@
             },
             {
               "label": "tests.test_run_delivery_lens_request",
-              "state": "pending"
+              "startedAt": "2026-12-20T05:45:36.712730Z",
+              "state": "running"
             },
             {
               "finishedAt": "2026-12-20T05:35:34.796405Z",
@@ -4840,7 +4841,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 181
+        "seq": 184
       },
       "path": "queue[subject=V26-4194]/checks",
       "value": [
@@ -4918,7 +4919,7 @@
         },
         {
           "id": "tests.test_run_delivery_lens_request",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
