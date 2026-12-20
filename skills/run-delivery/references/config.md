@@ -116,6 +116,9 @@ checks may need no file at all.
                                               // its --site, else https://api.linear.app
     "project": "APP",                         // where follow-ups are filed; default: the delivery key's prefix
     "followupType": "Task",                   // the issue type a follow-up is filed as
+    "createFields": {"Task": {"components": [{"name": "Core"}]}},
+                                              // per issue type, fields a create sets as given (Jira's `fields`,
+                                              // Linear's IssueCreateInput); never one the adapter sets itself
     "transitions": {                          // every status move; absent: none
       "source": "https://wiki/workflow",      // the team's workflow page
       "start": ["Refined", "Start work"],     // a story's start, in order: the publisher makes it on lane.assigned
@@ -888,7 +891,8 @@ can't be read stops the run until it is repaired.
 **The ledger.** The publisher keeps `tracker-published.jsonl` beside the record, one JSON line per journal id and
 outcome: `{"journal", "init", "outcome", "writer", "at", "ticket"?, "action"?, "move"?, "transition"?, "reason"?, "error"?,
 "final"?}`. The outcomes are `comment`, `transition` and `create` for an action taken, `skip` for an entry with nothing
-to post, `handled` for a move not offered from the ticket's status, and `failed` for a permanent rejection. Every entry
+to post, `handled` for a move not offered from the ticket's status, `failed` for a permanent rejection, and `held` for a
+follow-up's create the tracker refused for good, which is never final. Every entry
 gets at least one line; the ledger covers an entry once a command's line names it or the publisher's line for it is
 `final`. `init` is the record's init id (below): a ledger left beside a replaced record covers none of the new
 record's entries. A lane or lead command that posts or moves for an entry it journals takes the ledger's lock
@@ -899,7 +903,14 @@ and the publisher posts it later. A run that finds the lock held exits 0 at once
 **What is posted.** Entries are taken in id order. A transient failure stops the run, and the next retries from there:
 a network error, a timeout, a 5xx, 409, 423, 429 or 401, or a 403 that the status read of the epic (or, with no epic or
 an unreadable one, of the project) also gets. Any other 4xx writes `failed` and the run goes on; nothing is journalled,
-and the failure shows in "Needs you". Each comment is cut to the adapter's `commentLimit`, with a pointer to the record.
+and the failure shows in "Needs you". A follow-up's create is the exception, the one write whose loss loses work: a
+create refused so is `held`, with the `error`, the `fields` its refusal named (`[{"id", "name"}]`), the `followup` and
+its `type`, and `settings`, a digest of what the create sends: the project, the epic it files under, the follow-up type
+and that type's `createFields`. The whole entry waits, and a later one goes on. A run skips a held entry while that
+digest is unchanged and files it on the first run after it changes; `tracker-retry --archive` always tries it again.
+"Needs you" shows it as the `trackerHeld` item, holding nothing: the field the tracker named and the
+`tracker.createFields.<type>.<field id>` key that gives it, or the tracker's refusal when it named none. A comment or
+move refused permanently is `failed`, as before. Each comment is cut to the adapter's `commentLimit`, with a pointer to the record.
 Where each kind posts, and under what heading, is its `tracker` in the registry of kinds
 (`skills/orchestrate-work/references/journal-kinds.json`), which the publisher reads each run and keeps no copy of: a
 kind with none gets a `skip` line. An entry is posted in its kind's words, its head and then its line, as the
@@ -945,7 +956,8 @@ it is never inferred from `review.pr`.
 `trackerLag` item, naming the unposted entries and its last error, and it holds nothing; the close-out files its
 follow-ups into the record and journals `delivery.closed` without waiting for the publisher. What the ledger didn't
 cover when the close archived the record goes into `closed.json` as `tracker`: `{"unposted": [journal ids],
-"unfiled": [follow-up ids], "error"}`, absent when the tracker had everything. The same `closed.json` is written at the
+"unfiled": [follow-up ids], "held": [{"followup", "type", "fields": [field ids]}], "error"}`, absent when the tracker had
+everything; `held` lists the follow-ups whose create was held, and the close's words name the key each field needs. The same `closed.json` is written at the
 archive's top, and the close-out summary and the archived friction note's "What the close-out left to you" list them
 with the command that posts them: `tracker-retry --archive PATH`. It runs the publisher over the archived record, its
 ledger, its marks and its delivery, with the tracker settings of the checkout it runs in, and needs no lead checkout.
@@ -1000,13 +1012,21 @@ The command is called with one of these, and prints one JSON object on stdout:
   `markers --project P --marker LABEL` prints `{"items": [{"key"}]}`, the project's items carrying that label.
 - `comment --ticket KEY --marker M --body-file F` posts the file as a comment, storing the marker with it.
 - `transition --ticket KEY --name NAME --marker M` makes the move, storing the marker with it.
-- `create --project P --title T --body-file F --marker LABEL [--parent KEY] [--type TYPE]` files an item carrying the
-  label, and prints `{"key"}`.
+- `create --project P --title T --body-file F --marker LABEL [--parent KEY] [--type TYPE] [--fields-file F]` files an
+  item carrying the label, and prints `{"key"}`. `--fields-file` is a JSON object of fields the create sets as given,
+  the type's `createFields`; the publisher passes it only when the type has some.
+- `fields --project P --type TYPE` prints `{"required": [{"id", "name"}]}`: the fields a create of that type requires
+  that have no default and that the adapter doesn't set itself. Doctor's `tracker-fields` row asks it. It is optional:
+  an adapter that doesn't answer it leaves that row skipped.
 
-A failure exits non-zero and prints `{"error", "httpStatus"}`, `httpStatus` null when the tracker wasn't reached. The
+A failure exits non-zero and prints `{"error", "httpStatus"}`, `httpStatus` null when the tracker wasn't reached. A
+failed `create` may add `fields`, the fields the tracker's refusal named, as ids or as `{"id", "name"}`; it is optional,
+and the contract stays `tracker-adapter/1`. The
 shipped Jira adapter, `tracker_jira.py` in the skill's adapters folder, takes `--site`, `--user-env` and `--token-env` before the operation,
 as the delivery-views Jira snapshot does; it stores markers as issue properties and on the comment or move itself,
-and labels follow-ups, which it finds by JQL within the project.
+and labels follow-ups, which it finds by JQL within the project. Its `fields` reads the type's create metadata
+(`issue/createmeta/{project}/issuetypes`, then the type's), and a refused create names each key of Jira's `errors`,
+with its name from that metadata.
 
 The shipped Linear adapter, `tracker_linear.py` beside it, takes `--token-env` (default `LINEAR_API_KEY`) before the
 operation, and sends that personal key to Linear's GraphQL API as it is, as the delivery-views Linear snapshot does.
@@ -1022,7 +1042,8 @@ It keeps this contract exactly:
   leaves the ticket in its target status with no marker, which the publisher reads as made by someone else.
 - `--project` is the team key; `create` labels the item with its marker, reusing a workspace label or the team's own
   of that name and making one otherwise, cuts its title to 255 characters, and ignores `--type`, as Linear has no
-  issue types.
+  issue types. `--fields-file` sets its keys in the IssueCreateInput, and `fields` names none: Linear's create
+  requires nothing of the caller.
 - `commentLimit` is 99,000 UTF-16 code units: Linear refuses a body over 100,000, and the rest is the marker's room.
 - Linear reports a failure as GraphQL `errors`, at HTTP 200 or otherwise. The adapter maps it whatever the HTTP status:
   `RATELIMITED` to 429, `AUTHENTICATION_ERROR` to 401 and `FORBIDDEN` to 403, in that order when an answer carries

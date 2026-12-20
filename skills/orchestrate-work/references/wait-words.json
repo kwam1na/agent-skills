@@ -172,6 +172,7 @@
         "cases": {
           "trackerLag": "The tracker is behind the record",
           "trackerLedger": "A tracker update needs a hand",
+          "trackerHeld": "A follow-up the tracker refused is held",
           "messagingLedger": "A post to the messaging channel needs a hand",
           "healthRunning": "The full health run is under way[ at {head:commit}]",
           "suiteRunning": "The lead's suite run is under way[ at {head:commit}]",
@@ -217,6 +218,7 @@
         "cases": {
           "trackerLag": "{detail}.",
           "trackerLedger": "{detail}.",
+          "trackerHeld": "{detail}.",
           "messagingLedger": "{detail}.",
           "healthRunning": "The close waits for its result.",
           "suiteRunning": "It holds nothing: the merge queue runs beside its checkout.",
@@ -262,6 +264,7 @@
         "cases": {
           "trackerLag": "Clears when the publisher posts them on a later pass.",
           "trackerLedger": "Stays listed for the friction note.",
+          "trackerHeld": "Clears when the follow-up is filed, on the pass after what it needs is set.",
           "messagingLedger": "Stays listed for the friction note.",
           "healthRunning": "Clears when the run ends, or when the lead stops it.",
           "suiteRunning": "Clears when the run ends.",
