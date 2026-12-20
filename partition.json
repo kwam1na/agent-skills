@@ -2724,17 +2724,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T20:34:28.392548Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4260",
-          "title": "Read the forge and tracker slowly while a delivery waits only on people"
-        }
+        "now": null
       }
     },
     {
