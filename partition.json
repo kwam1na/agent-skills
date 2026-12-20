@@ -2274,37 +2274,37 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 449
+        "seq": 465
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-3928: started"
+      "value": "V26-3928 review round 1"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 449
+        "seq": 465
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-20T12:07:35.745597Z"
+      "value": "2026-12-20T12:27:19.494657Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 449
+        "seq": 465
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T12:07:35.743629Z"
+      "value": "2026-12-20T12:27:19.486211Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 449
+        "seq": 465
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -18317,5 +18317,5 @@
       "removed": true
     }
   ],
-  "through": 464
+  "through": 465
 }
