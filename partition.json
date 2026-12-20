@@ -4,6 +4,18 @@
       "checkoutsLeft": [],
       "closedEntry": null,
       "logs": {
+        "acceptance": {
+          "V26-3702": [
+            {
+              "at": "2026-12-20T00:37:24.633745Z",
+              "blocked": {},
+              "by": "s-b99736ab18b3",
+              "head": "05d153b4ccd29396829edba7db0d15aac5a0aa9a",
+              "ready": true,
+              "tenure": null
+            }
+          ]
+        },
         "lane-starts": {
           "V26-4252": [
             {
@@ -1800,19 +1812,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 17
+        "seq": 25
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3702 review round 1"
+      "value": "assigned V26-4217"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 17
+        "seq": 25
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T00:29:45.397833Z"
+      "value": "2026-12-20T00:37:39.934069Z"
     },
     {
       "origin": {
@@ -1821,7 +1833,7 @@
         "seq": 25
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T00:37:24.581513Z"
+      "value": "2026-12-20T00:37:35.486819Z"
     },
     {
       "origin": {
@@ -1830,16 +1842,16 @@
         "seq": 25
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 13
+        "seq": 25
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "Read a duplicate Linear child as canceled, so setup goes on"
+      "value": "Let a required PR reviewer post under any one of several accounts"
     },
     {
       "origin": {
@@ -1848,7 +1860,7 @@
         "seq": 25
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-3702"
+      "value": null
     },
     {
       "origin": {
@@ -3220,10 +3232,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 21
+        "seq": 26
       },
       "path": "queue[subject=V26-3702]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
@@ -3342,5 +3354,5 @@
       "removed": true
     }
   ],
-  "through": 25
+  "through": 26
 }
