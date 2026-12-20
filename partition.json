@@ -2263,7 +2263,8 @@
             },
             {
               "label": "tests.test_run_delivery",
-              "state": "pending"
+              "startedAt": "2026-12-20T05:48:07.029110Z",
+              "state": "running"
             },
             {
               "label": "tests.test_delivery_posture_vectors",
@@ -5426,7 +5427,7 @@
         },
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_posture_vectors",
