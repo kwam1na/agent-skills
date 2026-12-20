@@ -22689,6 +22689,19 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 538
+      },
+      "path": "queue[subject=V26-3928]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "c4b7ca79150b4ff3b3043ff8408de3e9b7a586b8",
+        "reason": "The hand-off refuses a named check with no record, so every module that runs handoff is a reader: the plan missed the supervisor module's rows once already. The lane's fifteen checks plus every test module that runs the handoff command."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 533
       },
       "path": "queue[subject=V26-3928]/checks",
@@ -24258,5 +24271,5 @@
       "removed": true
     }
   ],
-  "through": 537
+  "through": 538
 }
