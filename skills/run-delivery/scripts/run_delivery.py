@@ -60,7 +60,6 @@ import collections
 import fnmatch
 import hashlib
 import importlib.util
-import io
 import json
 import platform
 import posixpath
@@ -14220,6 +14219,7 @@ def assignments_step(c) -> str:
             said.append(f"{key} waits for {data['after']}'s merge to reach {c.base_ref}")
             continue
         # What the assignment warns of, the files outside the lane, goes to the lead with the lane's message.
+        import io
         warned = io.StringIO()
         with contextlib.redirect_stdout(warned):
             message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"),
