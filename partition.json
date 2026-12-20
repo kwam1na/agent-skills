@@ -2906,7 +2906,8 @@
             {
               "expectedSeconds": 64,
               "label": "tests.test_orchestration_state",
-              "state": "pending"
+              "startedAt": "2026-12-20T16:36:41.400523Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 60,
@@ -22931,7 +22932,7 @@
         },
         {
           "id": "tests.test_orchestration_state",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_own_deliveries",
