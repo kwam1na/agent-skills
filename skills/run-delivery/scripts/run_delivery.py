@@ -6969,6 +6969,32 @@ def made_base_merge(c, key: str, lane: str, reviewed: str, base: str, ref: str) 
     return merge
 
 
+def finish_base_merge(c, key: str, lane: str, keeps: list[str], why: str | None) -> None:
+    """Commit the authorized base merge in progress once every conflict is staged and the resolution keeps both sides,
+    or each hunk it leaves out is named; the named hunks and why are written in the merge's message."""
+    ours, theirs = merging()
+    if git("diff", "--name-only", "--diff-filter=U"):
+        raise Stop("conflicts remain unresolved: resolve them and `git add` the files, then finish again")
+    grants = [entry for entry in load_state()["journal"] if entry.get("kind") == "base.merge.authorized"
+              and entry.get("subject") == key and theirs in (entry["data"].get("baseCommits") or [])]
+    if not grants:
+        raise Stop(f"no base merge authorized for {key} names {theirs[:10]}, the commit being merged: run base-merge "
+                   f"{key}, or ask the lead to authorize it")
+    # The staged text, which the commit records, rather than the working tree's.
+    checked = [path for path in both_changed(ours, theirs) if path not in regenerated_listings(c)]
+    missing, problems = merge_check(checked, ours, theirs, lambda path: side_text("", path))
+    merge_check_refusal(missing, problems, keeps, f"{key}'s base merge of {theirs[:10]}")
+    message = base_merge_message(key, grants[-1]["data"]["token"])
+    if keeps:
+        # A lane journals no decision: the named hunks and why go in the merge's own message, before its trailer,
+        # where the hand-off's reviewer reads them with the merge.
+        message[2:2] = ["-m", f"Leaves out {', '.join(keeps)}, which the merge check names: {why.strip()}"]
+    run(["git", "commit", "-q", *message])
+    merge = git("rev-parse", "HEAD")
+    print(f"{key}: committed the base merge {merge} of {theirs[:10]}; both sides kept"
+          + (f", except {', '.join(keeps)}, as named" if keeps else ""))
+
+
 def merge_resolutions(merge: str) -> list[str]:
     """The paths a merge commit changed beyond what git merges its two parents to: its conflict resolutions and any
     other edit made in the merge."""
@@ -6980,19 +7006,179 @@ def merge_resolutions(merge: str) -> list[str]:
     return [path for path in git("diff", "--name-only", "--no-renames", tree, merge).splitlines() if path]
 
 
+def side_text(commit: str, path: str) -> str | None:
+    """``path`` at ``commit`` as text, or None where it is absent there or isn't text."""
+    shown = run(["git", "show", f"{commit}:{path}"], check=False, errors="surrogateescape")
+    return None if shown.returncode != 0 or "\0" in shown.stdout else shown.stdout
+
+
+def added_hunks(base: str | None, side: str | None) -> list[tuple[int, list[str]]]:
+    """Each inserted or replaced run of ``side``'s lines against ``base``, with its first line's number in ``side``."""
+    import difflib
+    before, after = (base or "").splitlines(), (side or "").splitlines()
+    return [(start + 1, after[start:end])
+            for op, _, _, start, end in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+            if op in ("insert", "replace") and any(line.strip() for line in after[start:end])]
+
+
+def test_owners(path: str, text: str | None) -> dict[str, list[str]] | str:
+    """For a Python file: each test name with where it is defined, in a top-level class or the module, or why the
+    file doesn't parse."""
+    import ast
+    try:
+        tree = ast.parse(text or "", filename=path)
+    except SyntaxError as error:
+        return f"{path} doesn't parse: {error.msg} at line {error.lineno}"
+    owners: dict[str, list[str]] = {}
+    for node in tree.body:
+        scope = [(node.name, item) for item in node.body] if isinstance(node, ast.ClassDef) else [("the module", node)]
+        for owner, item in scope:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
+                owners.setdefault(item.name, []).append(f"{owner} (line {item.lineno})")
+    return owners
+
+
+def defined_twice(path: str, text: str, sides: list[str | None]) -> list[str]:
+    """For a Python result: why it doesn't parse, or each test name it defines more times than either side does, so
+    a moved test brought back is named and names two classes already share are not."""
+    owners = test_owners(path, text)
+    if isinstance(owners, str):
+        return [owners]
+    counts = [found if isinstance(found := test_owners(path, side), dict) else {} for side in sides]
+    return [f"{path}: {name} is defined {len(where)} times, in {', '.join(where)}"
+            for name, where in owners.items() if len(where) > max(len(side.get(name, [])) for side in counts)]
+
+
+def merge_check(paths: list[str], ours: str, theirs: str, result) -> tuple[dict[str, str], list[str]]:
+    """Whether a merge of ``ours`` and ``theirs`` kept both sides, for each of ``paths`` as ``result(path)`` reads its
+    resolved text (None where the merge deletes it). Each inserted or replaced hunk of each side, against their merge
+    base, must appear verbatim in the result once the other side's additions are taken out of it; a Python file must
+    parse and define no test twice. Returns the missing hunks, by `PATH:LINE` (the side's line), each with its side and
+    first lines, and the other problems."""
+    base = git("merge-base", ours, theirs)
+    missing: dict[str, str] = {}
+    problems: list[str] = []
+    for path in paths:
+        original, resolved = side_text(base, path), result(path)
+        texts = {name: side_text(commit, path) for name, commit in (("ours", ours), ("theirs", theirs))}
+        sides = {name: added_hunks(original, text) for name, text in texts.items()}
+        for name, hunks in sides.items():
+            other = sides["theirs" if name == "ours" else "ours"]
+            for line, hunk in hunks:
+                block = "\n".join(hunk)
+                if resolved is not None and block in resolved:
+                    continue
+                apart = resolved or ""
+                for _, theirs_hunk in other:
+                    apart = apart.replace("\n".join(theirs_hunk) + "\n", "", 1)
+                if block in apart:
+                    continue
+                first = "\n".join(f"    {text}" for text in hunk[:3]) + (f"\n    ... {len(hunk) - 3} more" if len(hunk) > 3 else "")
+                gone = ", which the merge deletes" if resolved is None else ""
+                missing[f"{path}:{line}"] = (f"{path}:{line} ({name}'s hunk, {len(hunk)} lines) is not in the "
+                                             f"result{gone}:\n{first}")
+        if resolved is not None and path.endswith(".py"):
+            problems += defined_twice(path, resolved, list(texts.values()))
+    return missing, problems
+
+
+def kept_hunks(keeps: list[str] | None, why: str | None) -> list[str]:
+    keeps = list(dict.fromkeys(keeps or []))
+    if keeps and not (why or "").strip():
+        raise Stop("--keep needs --why: say why each named hunk may stay out of the merge")
+    if why and not keeps:
+        raise Stop("--why goes with --keep: it gives the reason a named hunk stays out of the merge")
+    for keep in keeps:
+        path, _, line = keep.rpartition(":")
+        if not path or not line.isdigit():
+            raise Stop(f"--keep {keep} names no hunk: give PATH:LINE as the check prints it")
+    return keeps
+
+
+def merge_check_refusal(missing: dict[str, str], problems: list[str], keeps: list[str], what: str) -> None:
+    """Refuse what the merge check found, less the hunks --keep names; a --keep naming no missing hunk is refused."""
+    stray = [keep for keep in keeps if keep not in missing]
+    left = [said for name, said in missing.items() if name not in keeps]
+    if not (stray or left or problems):
+        return
+    lines = [f"{what}: the merge doesn't keep both sides"]
+    lines += left + problems
+    lines += [f"--keep {keep} names no missing hunk" for keep in stray]
+    if left:
+        lines.append("Carry each missing hunk into the resolution; where the other side's change sits inside it, it "
+                     "passes once that change is set aside. A hunk the resolution leaves out on purpose is named with "
+                     "--keep PATH:LINE --why TEXT, which is journalled with the merge.")
+    raise Stop("\n".join(lines))
+
+
+def merging() -> tuple[str, str]:
+    """HEAD and MERGE_HEAD of the merge in progress here."""
+    theirs = run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], check=False).stdout.strip()
+    if not theirs:
+        raise Stop("no merge is in progress here: run this during a conflicted merge, before you commit it")
+    return git("rev-parse", "HEAD"), theirs
+
+
+def both_changed(ours: str, theirs: str) -> list[str]:
+    """The paths both sides of a merge changed against their merge base: where a hand resolution can lose a side."""
+    base = git("merge-base", ours, theirs)
+    changed = [set(git("diff", "--name-only", "--no-renames", base, side).splitlines()) for side in (ours, theirs)]
+    return sorted(changed[0] & changed[1])
+
+
+def worktree_text(path: str) -> str | None:
+    target = repo() / path
+    if not target.is_file():
+        return None
+    text = target.read_bytes().decode("utf-8", "surrogateescape")
+    return None if "\0" in text else text
+
+
+def regenerated_listings(c) -> set[str]:
+    """The listings the base binding declares regenerable. Each is recomputed from the merged tree, as the merge queue
+    regenerates it, so neither side's digests survive by design: the merge check leaves them to the regenerator."""
+    return {entry["path"] for entry in ((c.binding or {}).get("regenerable") or {}).get("listings") or []}
+
+
+def merge_check_command(args) -> None:
+    """Check, during a conflicted merge, that the resolution so far keeps both sides of each path both changed, or of
+    each PATH named; writes nothing."""
+    ours, theirs = merging()
+    try:
+        listed = regenerated_listings(cfg())
+    except (Stop, SystemExit):  # a repository with no delivery: nothing it declares is regenerated
+        listed = set()
+    asked = list(args.paths or both_changed(ours, theirs))
+    paths = [path for path in asked if path not in listed]
+    missing, problems = merge_check(paths, ours, theirs, worktree_text)
+    merge_check_refusal(missing, problems, [], "merge-check")
+    left = [path for path in asked if path in listed]
+    print(f"both sides survive in {', '.join(paths) if paths else 'every path (no path changed on both sides)'}"
+          + (f"; {', '.join(left)} {'is a listing' if len(left) == 1 else 'are listings'} the regenerator writes, "
+             "not checked" if left else ""))
+
+
 def print_base_merge(key: str, token: str, bases: list[str]) -> None:
     """The authorized merge commands, in order, then how to finish one that stops on a conflict."""
     for base in bases:
         print(shlex.join(["git", "merge", "--no-ff", "--no-log", *base_merge_message(key, token), base]))
     print("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:")
+    print(f"{flow_command()} base-merge {key} --finish")
+    print("which checks that the resolution keeps both sides, then commits it as:")
     print(shlex.join(["git", "commit", *base_merge_message(key, token)]))
 
 
 def base_merge(args) -> None:
-    """Decision 3: the lane authorizes its own merge of the base head, before hand-off, and gets its commands."""
+    """Decision 3: the lane authorizes its own merge of the base head, before hand-off, and gets its commands. With
+    --finish, it checks a conflicted authorized merge keeps both sides, then commits it with its trailer."""
     c = cfg()
     key = c.require(args.key)
     lane = c.lane_of(key)
+    if args.finish:
+        finish_base_merge(c, key, lane, kept_hunks(args.keep, args.why), args.why)
+        return
+    if args.keep or args.why:
+        raise Stop("--keep and --why go with --finish, which checks the merge")
     head = clean_head()
     git("fetch", "-q", c.remote, c.base_branch)
     doc = load_state()
@@ -22299,8 +22485,19 @@ def lead_integrate(args) -> None:
         parents = git("rev-list", "--parents", "-n", "1", head).split()[1:]
         if len(parents) != 2:
             raise Stop(f"{args.head} is no merge of {target}: it has {len(parents)} parents, and a merge has two")
+        keeps = kept_hunks(args.keep, args.why)
+        if keeps and not args.conflict:
+            raise Stop("--keep names a hunk of a hand-resolved conflict: name its path with --conflict")
+        # Each hand-resolved path keeps both sides, unless the lead names a hunk it leaves out.
+        missing, problems = merge_check([path for path in args.conflict or [] if path not in regenerated_listings(c)],
+                                        parents[0], parents[1], lambda path: side_text(head, path))
+        merge_check_refusal(missing, problems, keeps, f"the merge {head[:10]}")
         done = state_tool("journal", "--kind", "integration.merged", "--subject", c.delivery, "--data", json.dumps(
             {"target": target, "targetHead": parents[1], "head": head, "conflicts": list(args.conflict or [])}))
+        if keeps:
+            state_tool("journal", "--kind", "decision.recorded", "--subject", c.delivery, "--because",
+                       str(journal_id(done)), "--data", json.dumps(
+                           {"text": f"the merge {head} leaves out {', '.join(keeps)}", "why": args.why.strip()}))
     elif args.fact == "requested":
         done = state_tool("journal", "--kind", "integration.requested", "--subject", c.delivery, "--data", json.dumps(
             {"changeRequest": args.change_request, "head": head}))
@@ -22384,9 +22581,28 @@ INTEGRATION_CHECKS = ("- scoped sensor commands: none named here, and no reader 
 INTEGRATION_IN_APP = "None: an integration review has no in-app evidence."
 
 
+def resolved_conflicts(candidate: str, start: str | None) -> str:
+    """For an integration brief, first: each recorded merge of the target in the candidate since ``start`` that the lead
+    resolved by hand, its paths and any hunk named as left out, with why; empty when there is none."""
+    journal = load_state()["journal"]
+    lines = []
+    for entry in journal:
+        data = entry.get("data") or {}
+        if (entry.get("kind") != "integration.merged" or not data.get("conflicts") or not is_ancestor(data["head"], candidate)
+                or (start and is_ancestor(data["head"], start))):
+            continue
+        lines.append(f"- `{data['head']}` merged {data['target']}, resolving {', '.join(data['conflicts'])} by hand")
+        lines += [f"  - named as left out: {kept['data']['text']}, because {kept['data']['why']}" for kept in journal
+                  if kept.get("kind") == "decision.recorded" and entry["id"] in (kept.get("because") or [])]
+    if not lines:
+        return ""
+    return ("Read these hand-resolved conflicts first, each with `git show --cc`: the lead checked each side's changes "
+            "survive in them, except any hunk named here.\n" + "\n".join(lines) + "\n\n")
+
+
 def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, checkout: Path, prior: list[dict],
                       prior_candidate: str | None, start: str | None, start_said: str,
-                      scope: list[tuple[str, bool, str]], target: str) -> str:
+                      scope: list[tuple[str, bool, str]], target: str, conflicts: str = "") -> str:
     """One lens's brief for an integration round, from the round-brief template, as a story's is filled. Round 1
     reviews the lead's changes from `start`; a later round, the delta from the previous candidate, listed alike."""
     short, charter_file = c.lenses[lens]
@@ -22414,7 +22630,7 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
         later = verification_rules(prior)
     if getattr(c, "no_deferrals", False):
         later += f"\n- {NO_DEFERRALS_EVIDENCE}"
-    context = (f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
+    context = (conflicts + f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
                f"{c.base_branch} since the last story landed, before it merges into {target}. Each story was reviewed "
                "on its own; review the changes listed under Round kind and scope, against the plan "
                f"`{c.plan}` in your checkout.")
@@ -22521,6 +22737,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
                 remove_lens_checkout(checkout)
                 lens_removed(c, checkout, "lead-integrate review-prepare")
     briefs = []
+    conflicts = resolved_conflicts(candidate, start if n == 1 else None)
     for lens in lenses:
         short = c.lenses[lens][0]
         checkout = lens_checkout(f"{c.delivery}-integration", short)
@@ -22533,7 +22750,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
         path = folder / f"brief-r{n}-{short}.md"
         path.write_text(integration_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate,
-                                          start if n == 1 else None, start_said, scope, target))
+                                          start if n == 1 else None, start_said, scope, target, conflicts))
         briefs.append((lens, path, result_path(folder, n, short)))
     # The round in flight, journalled before its meta: a failed write leaves the round unprepared, to prepare again.
     started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
@@ -25824,7 +26041,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--findings"); p.add_argument("--blocked", action="append", default=[]); p.set_defaults(fn=handoff)
     p = command(sub, "base-merge", help="before hand-off: authorize your own merge of the moved base head, and print "
                 "the merge and its finishing command")
-    p.add_argument("key"); p.set_defaults(fn=base_merge)
+    p.add_argument("key")
+    p.add_argument("--finish", action="store_true", help="during the conflicted merge it printed: check the resolution "
+                   "keeps both sides, then commit it")
+    p.add_argument("--keep", action="append", metavar="PATH:LINE", help="with --finish: a hunk the check names that the "
+                   "resolution leaves out on purpose; repeatable, needs --why, and journalled")
+    p.add_argument("--why", help="with --keep: why each named hunk stays out")
+    p.set_defaults(fn=base_merge)
+    p = command(sub, "merge-check", help="during a conflicted merge: check the resolution keeps both sides' changes "
+                "of each path both changed, or of each PATH; writes nothing")
+    p.add_argument("paths", nargs="*", metavar="PATH"); p.set_defaults(fn=merge_check_command)
     p = command(sub, "lead-hints", help="print the delivery's work-hints/1: each story's plan files and its after keys")
     p.set_defaults(fn=lead_hints)
     p = command(sub, "lead-setup"); p.add_argument("key"); p.add_argument("--plan", required=True)
@@ -26014,7 +26240,11 @@ def main(argv: list[str] | None = None) -> None:
     facts = q.add_subparsers(dest="fact", required=True)
     one = facts.add_parser("merged", help="the target merged into the integration candidate at --head")
     one.add_argument("--head", required=True, help="the merge commit, whose second parent is the target's head")
-    one.add_argument("--conflict", action="append", help="a path whose conflict was resolved by hand; repeat for each")
+    one.add_argument("--conflict", action="append", help="a path whose conflict was resolved by hand; repeat for each. "
+                     "Each is checked to keep both sides' changes before the merge is recorded")
+    one.add_argument("--keep", action="append", metavar="PATH:LINE", help="a hunk the check names that the resolution "
+                     "leaves out on purpose; repeatable, needs --why, and journalled with the merge")
+    one.add_argument("--why", help="with --keep: why each named hunk stays out")
     one = facts.add_parser("review-prepare", help="prepare an integration review round at the clean HEAD: one "
                            "checkout and one brief per lens")
     one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
