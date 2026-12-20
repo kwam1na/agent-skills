@@ -109,7 +109,7 @@
       const choice = report.recommendation;
       const button = el("button", "primary", "Draft " + choice[0].toUpperCase() + choice.slice(1));
       button.id = "choose";
-      button.dataset.key = page.key("draft", choice);
+      button.setAttribute("data-key", page.key("draft", choice));
       button.setAttribute("aria-controls", "save");
       const save = el("div");
       save.id = "save";
@@ -192,7 +192,7 @@
       refresh.hidden = false;
     }, why);
     if (resumeFocus && document.activeElement === document.body) {
-      const target = [...app.querySelectorAll("[data-key]")].find(node => node.dataset.key === resumeFocus);
+      const target = [...app.querySelectorAll("[data-key]")].find(node => node.getAttribute("data-key") === resumeFocus);
       (target || app.querySelector("summary") || refresh).focus();
     } else if (restore && !byId("choose")) (app.querySelector("summary") || refresh).focus({preventScroll:true});
     resumeFocus = null;
@@ -202,7 +202,7 @@
 
   function clear(preserveFocus = false) {
     epoch++;
-    resumeFocus = preserveFocus && app.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    resumeFocus = preserveFocus && app.contains(document.activeElement) ? document.activeElement.getAttribute("data-key") : null;
     app.replaceChildren();
     app.hidden = refresh.hidden = true;
     app.removeAttribute("aria-busy");
