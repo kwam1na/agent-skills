@@ -2864,17 +2864,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T15:54:41.163370Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-3928",
-          "title": "Refuse a hand-off that names a check it never ran"
-        }
+        "now": null
       }
     },
     {
