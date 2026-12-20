@@ -1,0 +1,18 @@
+[
+  {
+    "case": 1,
+    "arm": "inherited",
+    "armLabel": "ARM-MARKER-A",
+    "selfReport": "REPORT-MARKER-A",
+    "launch": "LAUNCH-MARKER-A",
+    "answer": "The fallback permits read only."
+  },
+  {
+    "case": 1,
+    "arm": "selected",
+    "armLabel": "ARM-MARKER-B",
+    "selfReport": "REPORT-MARKER-B",
+    "launch": "LAUNCH-MARKER-B",
+    "answer": "The grants lookup defaults to read."
+  }
+]

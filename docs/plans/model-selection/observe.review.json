@@ -1,0 +1,107 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/model-selection/observe.md",
+  "planSha256": "44554b0357b07d08b9f6e17c776c175d24b4cfa9b8aea6ef90a515fe6afdb8e4",
+  "planCommit": "60909769e3ec21455bbfd93037e15c36115a672e",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "856dd514f81e3573efbe971c6b777ab94c4b23e3",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-19T14:34:49.019064Z",
+      "finishedAt": "2026-12-19T14:35:42.763639Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "60909769e3ec21455bbfd93037e15c36115a672e",
+      "outcome": "aligned",
+      "startedAt": "2026-12-19T14:36:08.488693Z",
+      "finishedAt": "2026-12-19T14:36:39.604577Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "model-selection-observe.plan",
+        "candidateRef": "60909769e3ec21455bbfd93037e15c36115a672e",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "Lane 1 and the helper story now own `tests/test_registry.py` and must update the exact core inventory and run the test (docs/plans/model-selection/observe.md:42-50)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks both returned tree 493a44f552e70d515426bd8a96f88940b285ea66 and empty `git status --porcelain`.",
+          "GPT-6 class, host-convention. Native subagent progress and permission signals unavailable.",
+          "The independently derived delta satisfies all three conditions for outcome-correctness-r1-1 and adds checks for missing host fields, failed writes and private identifiers (docs/plans/model-selection/observe.md:50-58). No tests or mutations ran in this plan review.",
+          "No outstanding approval conditions."
+        ]
+      },
+      "resultSha256": "9c7408583d54fbcfbfa0b55480e238fa97225686247973308eb36ec3a28ed4f2"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "model-selection-observe.plan",
+        "candidateRef": "60909769e3ec21455bbfd93037e15c36115a672e",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "`test_workflow_observation.py` must verify both partial confirmations and keep conflicting agent reports separate in storage and export (docs/plans/model-selection/observe.md:50)."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "`test_run_delivery.py` must exercise installed dispatch, verify a matching start and receipt, witness each injected failure and check the pending start after receipt failure (docs/plans/model-selection/observe.md:58)."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "`test_run_delivery.py` must find a valid ID locally and known evidence without that ID in both acquired result and reduced journal, and pin the installed privacy instruction (docs/plans/model-selection/observe.md:58)."
+          }
+        ],
+        "evidence": [
+          "Start and end checks each returned tree 493a44f552e70d515426bd8a96f88940b285ea66 and clean git status --porcelain.",
+          "Derived the supplied commit delta and rechecked all three carried findings against their approval conditions. The added exact inventory check in `tests/test_registry.py` preserves the inventory requirement (docs/plans/model-selection/observe.md:48-50).",
+          "Plan review only. No sensors or executable mutants ran. Mutation analysis stayed within the revised obligations and their callers. No declined findings.",
+          "Model class GPT-6 Codex, realization basis host-convention. Native subagent progress and permission signals unavailable.",
+          "All three prior approval conditions are satisfied. No new approval conditions."
+        ]
+      },
+      "resultSha256": "88bc721239302bbdd872d061a23b87599cd14dc4bf294d2ac7a12c2748519e57"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 4, 0."
+  ]
+}

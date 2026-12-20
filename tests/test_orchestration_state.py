@@ -7109,6 +7109,9 @@ class SkillTextTests(unittest.TestCase):
                     self.assertTrue(name in names or name in ADOPTER_FILES, name)
             for name in re.findall(r"`([^`\s]*/[^`\s]*\.(?:json|jsonl|py|md|mjs|yaml|html))`", text):
                 with self.subTest(path=path.name, name=name):
+                    if name == "$compound-delivery-kernel/references/model-policy.md":
+                        self.assertTrue((SKILL.parent / name.removeprefix("$")).is_file(), name)
+                        continue
                     self.assertTrue(name.removeprefix("<skill>/") in shipped or name in ADOPTER_FILES, name)
             # A versioned format name is one of the skill's own schemas.
             schemas = set(json.loads(SCHEMA_FILE.read_text(encoding="utf-8")))

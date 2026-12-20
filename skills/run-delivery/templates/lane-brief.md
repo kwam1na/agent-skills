@@ -81,6 +81,24 @@ assemble briefs, round files or records by hand, and don't edit what they write.
 The review must see the final code, and the gates and in-app checks must have run on it. If anything changes after a
 round, run another round; re-run the gates at the new head, and the in-app checks if shipped files changed.
 {{in_app}}
+## Private observation
+
+The lead records the lane assignment. Reuse it across stages. For reviewers and
+explorers you actually dispatch, apply the installed kernel’s private model
+observation in your originating checkout. Run `start` before each launch or
+resume and `receipt` after return. If the lead dispatches for you, only the
+lead records those attempts. Preserve inherited arguments and outcomes even
+on failure. Keep the private fields out of prompts, results and evidence.
+
+## Focused advice
+
+For selected work follow run-delivery's Focused advice before seeking help
+with an unresolved design choice, conflicting conclusions or two distinct
+failed repairs of the same obligation. Use
+`{{flow}} consult KEY OBLIGATION WORK DIGEST`. Only launch on `launch`.
+Keep the consultant read-only and separate from reviewers. The owner keeps
+authority. Never repeat the consultation on a later candidate.
+
 ## Review
 
 The story's lenses, through `obtain-review`/`review-work`, realized by host convention as reviewers the lane starts and
@@ -93,6 +111,12 @@ round 1 with `--lenses <ids> --lenses-reason "<why>"`, naming the mandated pair 
 lens above runs. The set and its reason are fixed at round 1: later rounds keep them, a different `--lenses` is
 refused, and the lead sees both at hand-off and at acceptance. A lens declared for plan review only is never a story
 lens. If the lead asks for a set in the delivery notes, choose it.
+
+When preparation prints `review-model dispatch`, the actual dispatcher (including a lead acting for a lane)
+must first follow the installed run-delivery skill's Selected reviewer dispatch instructions. Use the returned
+prompt and arguments, add `--attempt ID` to save, and qualify the final host response with `review-model qualify`
+before counting the result. Resume only after rechecking the same reviewer with `--resume` and fresh permissions.
+Hand off on refusal to resume. Observation failure never substitutes for qualification.
 
 1. Before round 1, fill in "Evidence so far" in `{{work}}/review/<key>/context.md`. `review-prepare` seeds it
    from the plan the first time it runs and refuses until you replace the TODO line. Update it before each later round.

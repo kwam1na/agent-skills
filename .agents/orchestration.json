@@ -2,7 +2,7 @@
   "schemaVersion": "orchestration-binding/1",
   "base": {
     "remote": "origin",
-    "ref": "integrate/reviewed-work"
+    "ref": "main"
   },
   "bases": [
     "main",

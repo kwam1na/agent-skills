@@ -1,0 +1,139 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/operator-experience/preview.md",
+  "planSha256": "99348429fef34605c7f6313db70653c11ef03843a6cc5312c404e2d9001f17d6",
+  "planCommit": "479dc9c860633c51e7fac3a4e0c1c93bde37301d",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "3b43af6d9c98317866984c74673ba40f4b92d81c",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T06:52:50.282033Z",
+      "finishedAt": "2026-12-20T06:54:48.233854Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "479dc9c860633c51e7fac3a4e0c1c93bde37301d",
+      "outcome": "aligned",
+      "startedAt": "2026-12-20T06:55:27.123989Z",
+      "finishedAt": "2026-12-20T06:56:39.365855Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "operator-experience-preview.plan",
+        "candidateRef": "479dc9c860633c51e7fac3a4e0c1c93bde37301d",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "The installed `test_delivery_views_plan` case scopes the first read to a trusted repository, proposal and revision before a delivery exists. It denies a second proposal, a changed revision and reuse for live access (docs/plans/operator-experience/preview.md:37)."
+          },
+          {
+            "id": "outcome-correctness-r1-2",
+            "state": "fixed",
+            "resolution": "The `test_run_delivery_plan_preview` and installed cases require current evidence for the intended recipient and route. Missing, stale or mismatched evidence yields manual monitoring guidance and no unattended recommendation. Rehearsal sends nothing (docs/plans/operator-experience/preview.md:38)."
+          },
+          {
+            "id": "outcome-correctness-r1-3",
+            "state": "fixed",
+            "resolution": "Both `test_delivery_views_plan` and `test_delivery_views_page` now discard under a valid grant and release a delayed comparison before refreshing. They require the original values and obligations, an absent draft and zero execution effects (docs/plans/operator-experience/preview.md:39)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks succeeded in the assigned private checkout. Both returned HEAD 479dc9c860633c51e7fac3a4e0c1c93bde37301d, tree a934dd78ed770a409531fdc098099399cecb8fe0 and empty `git status --porcelain`.",
+          "Model class GPT-6 Codex. Realization basis host-convention. Native subagent with no exposed progress or permission signals.",
+          "Derived the delta from 3b43af6d9c98317866984c74673ba40f4b92d81c to 479dc9c860633c51e7fac3a4e0c1c93bde37301d. Only `preview.md` changed. Rechecked outcome-correctness-r1-1, outcome-correctness-r1-2 and outcome-correctness-r1-3 against their approval conditions (docs/plans/operator-experience/preview.md:37-39).",
+          "The added relay, estimate, stale response, inert markup and private marker cases preserve the read-only boundary (docs/plans/operator-experience/preview.md:37-40). The explicit pre-start rule resolves the general delivery wording in the story. No additional finding. No tests, mutations or fault injection ran in this plan-only review.",
+          "Approval conditions are met for all three carried findings. No new findings or further changes required."
+        ]
+      },
+      "resultSha256": "4241093a7b903219b4979d2b10e79ea919dc726c691bc8988f3dc1341923f1d4"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "operator-experience-preview.plan",
+        "candidateRef": "479dc9c860633c51e7fac3a4e0c1c93bde37301d",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "`test_delivery_views_plan` holds the valid requester and scope fixed, denies pending and relayed approval, and requires a successful read after direct trusted approval (docs/plans/operator-experience/preview.md:37)."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "`test_delivery_views_snapshots` and `test_delivery_views_plan` distinguish three markers, verify the populated public and authorized private records, inspect archived and shared outputs and both log paths, and plant a leak in each sink independently (docs/plans/operator-experience/preview.md:40)."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "`test_delivery_views_page` checks the candidate's exact literal label and absence of the marked element both initially and after changing the label on refresh (docs/plans/operator-experience/preview.md:39)."
+          },
+          {
+            "id": "adversarial-testing-r1-4",
+            "state": "fixed",
+            "resolution": "`test_delivery_views_plan` and `test_delivery_views_page` deliver a late comparison after discard under a valid grant, require the original obligations to remain, and separately preserve an edited draft and its stale warning across refresh (docs/plans/operator-experience/preview.md:39)."
+          },
+          {
+            "id": "adversarial-testing-r1-5",
+            "state": "fixed",
+            "resolution": "`test_run_delivery_plan_preview` and the installed comparison isolate the recipient mismatch, require manual monitoring and no unattended recommendation, restore verified coverage with matching evidence and observe zero sends (docs/plans/operator-experience/preview.md:38)."
+          },
+          {
+            "id": "adversarial-testing-r1-6",
+            "state": "fixed",
+            "resolution": "`test_run_delivery_plan_preview` and the installed comparison require a valid estimate with exact source, range and coverage, then withhold it and explain each missing field independently (docs/plans/operator-experience/preview.md:38)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks succeeded. HEAD was 479dc9c860633c51e7fac3a4e0c1c93bde37301d, git rev-parse HEAD^{tree} returned a934dd78ed770a409531fdc098099399cecb8fe0 and git status --porcelain was empty both times.",
+          "Derived the full delta from 3b43af6d9c98317866984c74673ba40f4b92d81c to 479dc9c860633c51e7fac3a4e0c1c93bde37301d. Only docs/plans/operator-experience/preview.md changed. Rechecked adversarial-testing-r1-1 through adversarial-testing-r1-6 against their approval conditions and reviewed the complete delta.",
+          "Declined a further scope finding. The installed case permits a specific unstarted proposal, denies another proposal and another revision, and rejects reuse for a live delivery. The incorporated program separately requires a permitted live read with a current identity (docs/plans/operator-experience/preview.md:37) (docs/plans/operator-experience/plan.md:202).",
+          "Plan review specified no test files or sensor commands. No tests or physical mutations ran. Prospective mutations stayed within the changed plan scenarios and their callers.",
+          "Model class GPT-6 Codex. Realization basis host-convention. Native subagent with no run ID or exposed progress or permission signals.",
+          "Approval conditions satisfied for all six carried findings. No new findings or outstanding conditions."
+        ]
+      },
+      "resultSha256": "247efaa79c5e84869bb169c43366657c34b65893486a2594097224aaf72e0181"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 9, 0."
+  ]
+}

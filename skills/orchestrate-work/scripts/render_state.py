@@ -92,11 +92,14 @@ import argparse
 import contextlib
 import datetime
 import html
+import hmac
 import http.server
+import importlib.util
 import ipaddress
 import json
 import os
 import re
+import secrets
 import socket
 import socketserver
 import subprocess
@@ -1305,6 +1308,8 @@ def _page_embed(document: object) -> str:
 _LIVE_ADAPTER = """
 (function () {
   "use strict";
+  var grant = typeof location === "object" && /^#local-models=([0-9]+-[a-f0-9]{64})$/.exec(location.hash);
+  if (grant) { history.replaceState(null, "", location.pathname); }
   var listeners = [];
   var statuses = [];
   var runs = [];
@@ -1329,6 +1334,41 @@ _LIVE_ADAPTER = """
     onStatus: function (fn) { statuses.push(fn); },
     onRuns: function (fn) { runs.push(fn); }
   };
+  if (grant) {
+    /* Keep the bearer in this closure only. Never send it to a redirected URL. */
+    var store = globalThis.deliveryStateStore, clear = [], request = 0, connected = true;
+    var expires = Number(grant[1].split("-")[0]) * 1000;
+    function revoke() {
+      if (!grant) { return; }
+      grant = null;
+      clear.forEach(function (fn) { fn(); });
+    }
+    function current() {
+      if (Date.now() >= expires) { revoke(); }
+      return connected && Boolean(grant);
+    }
+    store.onLocalAccessLost = function (fn) { if (!current()) { fn(); } clear.push(fn); };
+    store.localAccess = current;
+    store.readLocalPage = function () {
+      var number = ++request;
+      return fetch(location.pathname, { cache: "no-store", mode: "same-origin", redirect: "error",
+        headers: current() ? { "X-Local-Models": grant[1] } : {} }).then(function (answer) {
+          if (number === request && (answer.status === 401 || answer.status === 403)) { revoke(); }
+          return answer;
+        });
+    };
+    /* Drop the old cut synchronously, even if no more requests complete. */
+    statuses.push(function (live) {
+      connected = live;
+      if (!live) { clear.forEach(function (fn) { fn(); }); }
+    });
+    window.addEventListener("pagehide", revoke);
+    document.addEventListener("visibilitychange", current);
+    setTimeout(current, Math.min(2147483647, Math.max(0, expires - Date.now())));
+    function update() { runs.forEach(function (fn) { fn({}); }); }
+    document.addEventListener("DOMContentLoaded", update);
+    setInterval(update, 10000);
+  }
 })();
 """.strip()
 
@@ -2119,6 +2159,128 @@ def peers_markup(directory: Path, repository: Path | None) -> str:
             f"<p>{html.escape(slot)}</p>\n</section>\n")
 
 
+def _model_grant(secret: bytes, name: str, expires: int) -> str:
+    signature = hmac.digest(secret, f"{expires}:{name}".encode(), "sha256")
+    return f"{expires}-{signature.hex()}"
+
+
+def _model_link(common: Path, page: Path) -> dict:
+    """Only an owner can read a server's key. Use the address it recorded, never a caller's URL."""
+    page = page.resolve(strict=True)
+    for entry in verified_entries(common):
+        folder = Path(entry["stateDirectory"])
+        if not page.is_relative_to(folder) or not _is_loopback(entry["host"]):
+            continue
+        path = Path(entry["entry"]).with_suffix(".models")
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+            info = os.fstat(stream.fileno())
+            if info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+                continue
+            server = json.load(stream)
+        if not all(server[k] == entry[k] for k in ("pid", "host", "port", "stateDirectory")):
+            continue
+        name = page.relative_to(folder).as_posix()
+        address = _address(server["host"], server["port"])
+        grant = _model_grant(bytes.fromhex(server["key"]), name, int(time.time()) + 1800)
+        url = urllib.parse.urlsplit("http://localhost/")._replace(
+            netloc=address, path="/view/" + urllib.parse.quote(name), fragment="local-models=" + grant)
+        return {"local": url.geturl()}
+    raise ValueError("No local server")
+
+
+def _consultations(common, observer, deliveries):
+    folder = common / "model-selection"
+    if not deliveries or folder.is_symlink():
+        return
+    for path in sorted(folder.glob("consult-*.json")):
+        try:
+            if not path.is_file() or path.is_symlink() or path.stat().st_size > 262144:
+                continue
+            data = json.loads(path.read_bytes())
+            binding = data["binding"]
+            delivery, story = binding["delivery"], observer.token(binding["story"])
+            if delivery not in deliveries or data["phase"] not in ("pending", "closed"):
+                continue
+            outcome = "pending"
+            if data["phase"] == "closed":
+                outcome = observer.choice(data.get("outcome", "unknown"),
+                                          "unknown advice timeout failed disagreement interrupted unqualified stale no-stronger-pair")
+                if "endedAt" in data and observer.integer(data["endedAt"]) <= time.time_ns() // 1000000 - observer.MONTH:
+                    continue
+            decision = data.get("decision", {})
+            yield dict(delivery=delivery, story=story, obligation=observer.token(binding["obligation"]),
+                       assessment=observer.choice(decision.get("assessment", "unknown"), observer.CLASSES + " unknown"),
+                       outcome=outcome)
+        except (OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError):
+            continue
+
+
+def _local_models(common: Path, page: str) -> dict:
+    """The live response only. The record, rendered files, run summaries and archive never hold this block."""
+    def embedded(name):
+        match = re.search('<script type="application/json" id="delivery-' + name + '">([^<]*)</script>', page)
+        return json.loads(match[1]) if match else {}
+
+    state = embedded("state").get("state", {})
+    meta = state.get("meta", {})
+    shared = meta.get("collab")
+    parent = meta.get("trackerParent") or (shared.get("key") if isinstance(shared, dict) else None)
+    run_ids = {row.get("runId") for row in embedded("run-page").get("runs", [])}
+    if state:
+        run_ids.update(embedded("runs"))
+        for key in ("planned", "queue", "lanes"):
+            run_ids.update(row.get("runId") for row in state.get(key, []))
+    run_ids.discard(None)
+    if not (parent or run_ids or isinstance(shared, dict)):
+        return {}
+    spec = importlib.util.spec_from_file_location("model_observation", Path(__file__).resolve().parents[2]
+                                                 / "compound-delivery-kernel/scripts/model_observation.py")
+    observer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(observer)
+    rows = {}
+    try:
+        directory = os.open(common / "model-observations", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        pass
+    else:
+        try:
+            observer.private(directory, observer.stat.S_ISDIR)
+            rows = observer.read_store(directory)
+        finally:
+            os.close(directory)
+    cutoff = time.time_ns() // 1000000 - observer.MONTH
+    attempts = []
+    for row in rows.values():
+        if row["receipt"] and row["receipt"]["endedAt"] <= cutoff:
+            continue
+        if state and row.get("delivery"):
+            if parent != row["delivery"]:
+                continue
+        elif row.get("run") not in run_ids:
+            continue
+        attempts.append(row)
+    pairs = {(row.get("delivery"), row.get("story") or row["subject"]) for row in attempts}
+    deliveries = {parent} if parent else {delivery for delivery, _ in pairs if delivery}
+    advice = [row for row in _consultations(common, observer, deliveries)
+              if parent or (row["delivery"], row["story"]) in pairs]
+    if not attempts and not advice and not isinstance(shared, dict):
+        return {}
+    return dict(**observer.evidence(attempts), consultations=advice, delivery=parent, coverage="incomplete")
+
+
+def _with_local_models(common: Path | None, page: str) -> str:
+    if common is not None and ('id="delivery-run-page"' in page or 'id="delivery-runs"' in page):
+        try:
+            models = _local_models(common, page)
+            if models:
+                encoded = json.dumps(models, ensure_ascii=True).replace("<", "\\u003c")
+                block = f'<script type="application/json" id="delivery-models">{encoded}</script>'
+                return page.replace("</head>", block + "\n</head>", 1)
+        except Exception:  # Optional evidence must never prevent a live page from opening.
+            pass
+    return page
+
+
 class LiveView:
     """The latest valid document, re-read and re-rendered when the record or the run store changes."""
 
@@ -2143,6 +2305,7 @@ class LiveView:
         self.store_seen: object = None
         # The git common directory whose entries name the plan previews the runs page lists; None lists none.
         self.common = common
+        self.model_key = secrets.token_bytes(32)
         self.previews_seen: list | None = None
         # What a program member's crumb was last drawn from (`program_key`).
         self.program_seen: object = None
@@ -2481,6 +2644,11 @@ def _live_handler(view: LiveView, accepts: Callable[[str], bool], flags: tuple[s
                 self._plain(404, b"this view does not opt in to the live stream\n")
                 return
             page = page.replace(LIVE_OPT_IN, LIVE_OPT_IN + f"\n<script>\n{_LIVE_ADAPTER}\n</script>", 1)
+            grant = self.headers.get("X-Local-Models", "")
+            match = re.fullmatch(r"([0-9]{1,12})-[a-f0-9]{64}", grant)
+            if (match and _is_loopback(self.server.server_address[0]) and int(match[1]) > time.time()
+                    and hmac.compare_digest(grant, _model_grant(view.model_key, name, int(match[1])))):
+                page = _with_local_models(view.common, page)
             banner = _banner_markup(view.status_file)
             if banner:
                 opened = re.search(r"<body[^>]*>", page, re.I)
@@ -2793,6 +2961,10 @@ def serve_live(directory: Path, config: object, *, host: str, port: int, announc
                     {"pid": os.getpid(), "host": host, "port": bound, "stateDirectory": health["stateDirectory"],
                      "liveRuns": health["liveRuns"], **({"preview": True} if preview else {})},
                     indent=2, sort_keys=True) + "\n").encode("utf-8"))
+                if _is_loopback(host) and _is_loopback(server.server_address[0]):
+                    grant = dict(pid=os.getpid(), host=host, port=bound, stateDirectory=health["stateDirectory"],
+                                 key=view.model_key.hex())
+                    _write_atomically(entry.with_suffix(".models"), json.dumps(grant).encode())
         # The address alone: a browser opens it as it is.
         announce(f"{shown_host}:{bound}")
         while serving.is_alive() and not view.stopping.is_set():
@@ -2805,6 +2977,8 @@ def serve_live(directory: Path, config: object, *, host: str, port: int, announc
         if entry is not None:
             with contextlib.suppress(OSError):
                 entry.unlink()
+            with contextlib.suppress(OSError):
+                entry.with_suffix(".models").unlink()
         view.stop()
         server.shutdown()
         server.server_close()
@@ -2914,6 +3088,20 @@ def _render_from_args(argv: list[str] | None) -> tuple[int, dict | None]:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["live"]:
         return _live_from_args(argv[1:])
+    if argv[:1] == ["models"]:
+        parser = argparse.ArgumentParser(description="Inspect local decisions for a rendered runs page or line map.")
+        parser.add_argument("page", type=Path)
+        parser.add_argument("--live", action="store_true", help="print a private link for 30 minutes")
+        args = parser.parse_args(argv[1:])
+        try:
+            common = _common_directory(Path.cwd())
+            if common:
+                if args.live:
+                    return 0, _model_link(common, args.page)
+                return 0, _local_models(common, args.page.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        return 2, {"ok": False, "error": "Local model observations unavailable."}
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dir", type=Path, required=True, help="the state directory")
     source = parser.add_mutually_exclusive_group()

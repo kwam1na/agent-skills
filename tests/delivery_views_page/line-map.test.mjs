@@ -145,7 +145,7 @@ test("draws the run as a line map, chapter by chapter", async () => {
 
   // Who: each lane, its state and what it is on, and the leases held.
   const who = chapter("who");
-  expect(who.querySelector("h2")?.textContent).toBe("3 of 4 lanes are working right now.");
+  expect(who.querySelector("h2")?.textContent).toBe("1 working, 1 stopped, 2 inactive.");
   expect([...who.querySelectorAll(".chip")].map((chip) => chip.textContent)).toEqual(["In merge queue", "In review", "Blocked", "Standing by"]);
   expect(who.textContent).toContain("waiting on the dev backend lease");
   expect(who.querySelector(".leases")?.textContent).toBe("dev-backend held by lead for 25m");
@@ -173,6 +173,24 @@ test("draws the run as a line map, chapter by chapter", async () => {
 
   // Parked: the follow-ups.
   expect(chapter("parked").textContent).toContain("Measure checkout drop-off by payment state");
+});
+
+test("Who counts assigned lanes as reservations and reports every recorded state without implying a launch", async () => {
+  const doc = fixtureDocument();
+  doc.state.queue = [];
+  doc.state.meta.checking = {};
+  doc.journal = [];
+  const lanes = doc.state.lanes.slice(0, 2);
+  doc.state.lanes = lanes.map((lane) => ({ ...lane, focus: "", state: "assigned" }));
+  const mixed = structuredClone(doc);
+  mixed.state.lanes = ["assigned", "working", "reviewing", "waiting", "blocked", "done", "idle", "handed", "new"].map(
+    (state, n) => ({ id: "lane-" + n, title: "Group " + n, state }));
+  const [initial, next] = await open(doc, { store: { read: "pending" }, steps: [{ push: mixed }] });
+  expect(initial.app.querySelector("#who h2").textContent).toBe("2 assigned.");
+  expect(initial.app.querySelector("#who").textContent).not.toMatch(/working|running/i);
+  expect(initial.app.querySelector("#now a[href='#who']").textContent).toContain("2 assigned");
+  expect(next.app.querySelector("#who h2").textContent).toBe("2 working, 1 assigned, 1 waiting, 1 stopped, 3 inactive, 1 unknown.");
+  expect(next.app.querySelectorAll("#who .person")).toHaveLength(9);
 });
 
 test("What's left lists eight pieces and counts the rest, and a row picks its piece on the line", async () => {

@@ -1,0 +1,148 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4294",
+  "headline": "Compare model outcomes and display decisions",
+  "outcome": {
+    "summary": "Compare model outcomes and display decisions",
+    "text": "See which model handled each assignment and why, without sharing private details in hosted views. Compare quality, time and measured cost against inherited defaults and verify rollback."
+  },
+  "baseBranch": "integrate/model-selection",
+  "plan": "docs/plans/model-selection/evaluate.md",
+  "laneBrief": "docs/plans/model-selection/evaluate.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/delivery-views/*",
+        "skills/orchestrate-work/*",
+        "tests/test_delivery_views_render.py",
+        "tests/test_delivery_views_page.py",
+        "tests/delivery_views_page/*",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_delivery_views_snapshots.py",
+        "skills/compound-delivery-kernel/*",
+        "docs/*",
+        "tests/test_workflow_observation.py",
+        "tests/fixtures/model-selection/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4295": {
+      "title": "Show local model choices in runs and delivery views",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4295-1",
+          "text": "Render complete and incomplete records on narrow and wide pages. Exclude local data from hosted and archived outputs."
+        },
+        {
+          "id": "v26-4295-2",
+          "text": "Preserve current behavior for adopters without selection."
+        }
+      ]
+    },
+    "V26-4296": {
+      "title": "Compare paired outcomes and document adopter activation and rollback",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4296-1",
+          "text": "Reproduce quality, cost and duration comparisons, including unknown meters. Document host limitations and rehearse rollback."
+        },
+        {
+          "id": "v26-4296-2",
+          "text": "Preserve current behavior for adopters without selection."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "Render complete and incomplete records on narrow and wide pages. Exclude local data from hosted and archived outputs.",
+      "covers": {
+        "criteria": [
+          "v26-4295-1",
+          "v26-4295-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Model choices are visible locally"
+    },
+    {
+      "id": "finish-2",
+      "text": "Reproduce quality, cost and duration comparisons, including unknown meters. Document host limitations and rehearse rollback.",
+      "covers": {
+        "criteria": [
+          "v26-4296-1",
+          "v26-4296-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Pilot results and rollback verified"
+    },
+    {
+      "id": "finish-3",
+      "text": "Both stories land with aligned correctness and testing review and their required checks at the accepted candidates.",
+      "covers": {
+        "criteria": "all",
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Both changes reviewed and merged"
+    },
+    {
+      "id": "finish-4",
+      "text": "The integration branch preserves the preceding work and the program's compatibility boundaries.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Existing workflows still work"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized end-to-end delivery",
+    "grantedOn": "2026-12-19"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/model-selection",
+      "state": "done",
+      "who": "Operator approved integrate/model-selection"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "Changes to review authority, new providers, hosted model disclosure and automatic changes to policy defaults."
+  ],
+  "integrationTarget": "main"
+}

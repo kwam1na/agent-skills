@@ -1,0 +1,110 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/operator-experience/decisions.md",
+  "planSha256": "0fdef8702b954bbd34e400383962970b186121daabebfe27f5432eb2a86ac3aa",
+  "planCommit": "5d21a75d920e33ec4281173bfef3c84f681bfff1",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "a343f29b0f31db28bbb09eddd890fa65382aab63",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T07:05:29.961276Z",
+      "finishedAt": "2026-12-20T07:28:27.432471Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "b77c7b5038321e4cf6cab8d2d7bc93ea609e9a57",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T07:29:22.346948Z",
+      "finishedAt": "2026-12-20T07:36:34.934065Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "5d21a75d920e33ec4281173bfef3c84f681bfff1",
+      "outcome": "aligned",
+      "startedAt": "2026-12-20T07:37:08.938496Z",
+      "finishedAt": "2026-12-20T07:42:43.770858Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "operator-experience-decisions.plan",
+        "candidateRef": "5d21a75d920e33ec4281173bfef3c84f681bfff1",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Start and end checks confirmed HEAD 5d21a75d920e33ec4281173bfef3c84f681bfff1, tree 47302b7997bb8c374bcece730e5e147c036c7b77 and empty `git status --porcelain` in the private checkout.",
+          "Verified both commit resolutions and derived the delta from b77c7b5038321e4cf6cab8d2d7bc93ea609e9a57 to 5d21a75d920e33ec4281173bfef3c84f681bfff1. No findings remained open. All four conditions closed in round 2 remain satisfied (docs/plans/operator-experience/decisions.md:41-45).",
+          "The sole change strengthens `test_run_delivery_supervisor`. It keeps the same Guided assignment pending with no retry, requires fresh consent for its current revision, counts one accepted decision and one retry at the receiver, and forbids another call on replay. The Autonomous delegation and mandatory checkpoint cases remain intact (docs/plans/operator-experience/decisions.md:44).",
+          "Model class GPT-6, realization basis host-convention. Native subagent progress and permission signals were unavailable. No sensors, tests, mutations or fault injection ran in this plan-only review.",
+          "No new findings or outstanding approval conditions."
+        ]
+      },
+      "resultSha256": "e6087e7a66520c03470ee53c9c7dee6105c0e2842088310e68d43abda487a4bd"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "operator-experience-decisions.plan",
+        "candidateRef": "5d21a75d920e33ec4281173bfef3c84f681bfff1",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "`test_run_delivery_supervisor` now keeps the same Guided assignment pending with zero retries, grants fresh consent for its current revision, requires one accepted decision and one retry at the receiver, and replays the answer without another call (docs/plans/operator-experience/decisions.md:44)."
+          }
+        ],
+        "evidence": [
+          "Start identity check passed. HEAD was 5d21a75d920e33ec4281173bfef3c84f681bfff1, `git rev-parse HEAD^{tree}` returned 47302b7997bb8c374bcece730e5e147c036c7b77 and `git status --porcelain` was empty.",
+          "Derived `git diff b77c7b5038321e4cf6cab8d2d7bc93ea609e9a57..5d21a75d920e33ec4281173bfef3c84f681bfff1` using the supplied reference resolutions. Only the Guided retry scenario changed (docs/plans/operator-experience/decisions.md:44).",
+          "Rechecked adversarial-testing-r2-1. A permanent consent wait now fails the required receiver observation. A premature retry or duplicate call on replay also fails. Declined a coverage regression finding because the Autonomous delegation and mandatory checkpoint cases remain intact (docs/plans/operator-experience/decisions.md:44).",
+          "This plan-only review assigned no sensor commands or test files. Mutation reasoning stayed within the changed scenario and its callers. No executable mutations, fault injection or tests ran.",
+          "Model class GPT-6 Codex. Realization basis host-convention. The native subagent had no exposed progress or permission signals and no run ID.",
+          "End identity check passed. HEAD remained 5d21a75d920e33ec4281173bfef3c84f681bfff1, `git rev-parse HEAD^{tree}` returned 47302b7997bb8c374bcece730e5e147c036c7b77 and `git status --porcelain` was empty.",
+          "The proposed change for adversarial-testing-r2-1 was adopted as written and satisfies its approval condition. No findings or approval conditions remain open."
+        ]
+      },
+      "resultSha256": "863802529f7efd7c26aae536fe21bd36411b461a2de06b35f59d382b2f33ef96"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 10, 1, 0."
+  ]
+}

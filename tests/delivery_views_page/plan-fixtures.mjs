@@ -121,6 +121,44 @@ export function finishLine(id, covers, { at = minute(0), label = null, text = nu
   return { id, label: label ?? `Line ${id}`, text: text ?? `The ${id} line is met`, at, covers };
 }
 
+/** A generated delivery. Its approved labels stay frozen even after a lead gives the current outcomes names. */
+export function fourOutcomes() {
+  const units = [
+    unit("SHOP-2", { title: "Protect account records", proofs: ["app"], criteria: [
+      { id: "SHOP-2.1", text: "Only the account holder can open the statement." },
+      { id: "SHOP-2.2", text: "Signing out hides the balance." },
+    ] }),
+    unit("SHOP-3", { title: "Publish statements", proofs: ["app"], criteria: [
+      { id: "SHOP-3.1", text: "Customers can open a recent statement." },
+      { id: "SHOP-3.2", text: "Older statements remain available." },
+    ] }),
+    unit("SHOP-4", { title: "Reconcile refunds", proofs: ["review"], criteria: [
+      { id: "SHOP-4.1", text: "Subtract each refund once." },
+      { id: "SHOP-4.2", text: "Include partial refunds in the closing balance." },
+    ] }),
+  ];
+  const lines = [
+    ["Account records stay private.", ["SHOP-2.1", "SHOP-2.2"]],
+    ["Customers can read their statements.", ["SHOP-3.1", "SHOP-3.2"]],
+    ["Statement totals include refunds.", ["SHOP-2.1", "SHOP-2.2", "SHOP-4.1", "SHOP-4.2"]],
+    ["Finance confirms the opening balance.", []],
+  ].map(([text, criteria], i) => finishLine(`finish-${i + 1}`, { criteria, proofs: [] },
+    { label: i % 2 ? `Finish ${i + 1}` : `finish-${i + 1}`, text }));
+  const plan = planFor(units, { kinds: [...RECORD_KINDS, APP_KIND], finish: lines, evidence: {
+    "SHOP-2": { app: { state: "done", head: headOf("SHOP-2"), items: ["Private account page"] } },
+    "SHOP-3": { app: { state: "todo", items: ["Open a statement"] } },
+  }, outcome: { summary: "Accurate customer statements", text: "Customers can check every balance." } });
+  plan.approved.snapshot.finish = structuredClone(lines);
+  const document = record({ meta: { headline: "Customer statements" },
+    finish: lines.map(({ id, text }, i) => ({ id, text, met: i === 0 })),
+    queue: [item("SHOP-2", "merged", { title: units[0].title })],
+    planned: units.slice(1).map(({ subject, title }, i) => ({ subject, title, lane: "lane-1", stage: ["planned", "building"][i] })),
+    journal: journal([[5, "candidate.handed", "SHOP-2"], [6, "candidate.merged", "SHOP-2"],
+      [7, "finish.met", "finish-1", { data: { finish: "finish-1", by: "supervisor" } }]]) });
+  document.state.lanes[0].title = "Statements";
+  return { document, plan };
+}
+
 /**
  * The golden delivery with in-app proofs, shaped like a long delivery: 20 units and 29 criteria, 7 changes since
  * approval, a finish line whose explicit list predates 15 added criteria, one open unit a change touched, and a

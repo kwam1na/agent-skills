@@ -729,13 +729,33 @@ def collect(inputs,arguments=None):
     deadline=time.monotonic()+CAPTURE_SECONDS-5
     trace={}
     argv=views.runs_argv(config,root)
+    def facts(args,answer):
+        # Only runs view computes these two display clocks on each read. Keep field
+        # presence, unknown starts, freshness and all other inputs in the fingerprint.
+        if args[:2]!=('runs','view') or not isinstance(answer,dict) or answer.get('spec')!='run-view/1':
+            return answer
+        view=copy.deepcopy(answer)
+        if (isinstance(view.get('asOf'),str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z',view['asOf'])
+                and render._milliseconds(view['asOf']) is not None):
+            view['asOf']='1970-01-01T00:00:00Z'
+        def rows(parent,key):
+            values=parent.get(key)
+            return (row for row in values if isinstance(row,dict)) if isinstance(values,list) else ()
+        for section in rows(view,'sections'):
+            if section.get('id')!='work':continue
+            for item in rows(section,'items'):
+                for field in rows(item,'fields'):
+                    if (field.get('label')=='Elapsed since start' and isinstance(field.get('value'),str)
+                            and re.fullmatch(r'[0-9]+s',field['value'])):
+                        field['value']='0s'
+        return view
     def run(*args):
         remaining=deadline-time.monotonic()
         if remaining<=0:raise PublishError('capture_deadline',transient=True)
         scrub=set(config['scrubEnv'])|({config['hosted']['tokenEnv']} if config['hosted'] else set())
         answer=views.run_json([*argv,*args],timeout=min(config['runs']['timeoutSeconds'],remaining),
                               scrub=list(scrub),cwd=root,new_session=False)
-        trace[args]=answer
+        trace[args]=facts(args,answer)
         return answer
     def cut():
         nonlocal config,argv
@@ -764,7 +784,8 @@ def collect(inputs,arguments=None):
         # payload construction, rather than verifying APIs before those reads.
         before=copy.deepcopy(trace)
         for args,answer in before.items():
-            if public.encode(run(*args))!=public.encode(answer):raise PublishError('source_changed',transient=True)
+            run(*args)
+            if public.encode(trace[args])!=public.encode(answer):raise PublishError('source_changed',transient=True)
         return value
     def inventory():
         names=[str((directory/name).relative_to(capture_root)) for name in selected_files(directory)]

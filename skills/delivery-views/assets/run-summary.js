@@ -35,6 +35,186 @@ function runEaseHeight(node, from) {
 function runFold(fold, options) {
   return page.fold(fold, options || {});
 }
+
+// Clear private nodes directly. A malformed public update can leave the last good drawing in place.
+function clearLocalChoices() {
+  document.querySelectorAll(".model-choices, .model-overview, #delivery-models").forEach(function (node) { node.remove(); });
+}
+
+// One keyed disclosure per assignment. A preference or a selected class is never
+// proof of execution. Older starts without a class keep that part unknown.
+function modelChoices(data, runId, contextFor) {
+  if (!data || !Array.isArray(data.attempts) || !Array.isArray(data.consultations)) { return null; }
+  var rows = data.attempts.concat(data.disputes || []).filter(function (row) { return !runId || row.run === runId; });
+  var advice = data.consultations.filter(function (item) {
+    return !runId || rows.some(function (row) {
+      return row.delivery === item.delivery && (row.story || row.subject) === item.story;
+    });
+  });
+  if (!rows.length && !advice.length) { return null; }
+  function element(tag, words, cls) {
+    var node = document.createElement(tag);
+    if (words) { node.textContent = words; }
+    if (cls) { node.className = cls; }
+    return node;
+  }
+  function name(word) { return word ? word.charAt(0).toUpperCase() + word.slice(1) : ""; }
+  function source(key) {
+    return { "host-response": "Reported by host", "host-session": "Host session", "host-metadata": "Host metadata",
+      account: "Account report" }[key] || "source unknown";
+  }
+  function risk(value) {
+    return { financial: "financial changes", security: "security", data: "data handling", contract: "contract changes",
+      design: "design", "cross-system": "changes across systems", "weak-verification": "limited verification",
+      "disputed-invariant": "a disputed assumption" }[value] || "other recorded risks";
+  }
+  function time(at) {
+    return Number.isFinite(at) && !isNaN(new Date(at)) ? new Date(at).toISOString().slice(0, 19).replace("T", " ") + " UTC" : "";
+  }
+  function state(row) {
+    var end = row.receipt || {}, host = end.observed || {};
+    if (row.conflict) { return "Conflicting reports"; }
+    if (end.status === "refused" || (row.selected || {}).disposition === "refused") { return "Refused"; }
+    if (!row.receipt) { return "Awaiting a host report"; }
+    var known = host.model && host.effort ? "Model and effort confirmed" :
+      host.model ? "Model confirmed · Effort unknown" : host.effort ? "Effort confirmed · Model unknown" : "Model and effort unconfirmed";
+    return (end.status === "interrupted" ? "Interrupted · " : "") + known;
+  }
+  function pair(value) {
+    return ((value && value.model) || "unknown") + " · effort " + ((value && value.effort) || "unknown");
+  }
+  function meter(value) { return value ? value.value + " " + value.unit + " · " + value.coverage : "unknown"; }
+  var box = element("section");
+  box.className = "model-choices";
+  if (runId || !data.overview) { box.appendChild(element("p", "This clone only · Incomplete coverage")); }
+  function attempt(fold, row) {
+    var ask = row.requested, pick = row.selected || {}, end = row.receipt || {}, host = end.observed;
+    var choice = { explicit: "Selected", inherited: "Inherited", refused: "Refused", substituted: "Substituted" }[pick.disposition];
+    var facts = element("dl", null, "model-facts");
+    function fact(key, value) {
+      facts.appendChild(element("dt", key));
+      facts.appendChild(element("dd", value || "unknown"));
+    }
+    if (row.conflict) {
+      fact("Evidence", "Conflicting reports · Excluded from confirmed totals");
+    } else {
+      fact("Requested", ask && (ask.floor + " minimum · effort " + ask.effort));
+      fact("Selected class", name(pick.class));
+      fact("Selected", (pick.host || "unknown") + " · " + pair(pick));
+      fact("Observed", pair(host));
+      if (end.reported) { fact("Self-report", pair(end.reported)); }
+      var added = row.supplements || {};
+      var base = host && ["model", "effort"].filter(function (key) { return host[key] && !added[key]; });
+      fact("Source", [ask && ask.preference + " requested", choice, base && base.length ? source(host.source) : "source unknown"].filter(Boolean).join(" · "));
+      if (ask) {
+        var reasons = (ask.reasons || []).map(function (code) { return code === "task-minimum" ? "task minimum" : code; });
+        fact("Reason", [ask.posture && name(ask.posture), reasons.join(", ")].filter(Boolean).join(" · "));
+      }
+      var confirmed = base && base.length ? [end.endedAt] : [];
+      Object.keys(added).forEach(function (field) {
+        var detail = added[field];
+        if (field === "model" || field === "effort") { confirmed.push(detail.at); }
+        fact(name(field) + " added", source(detail.source) + " · " + time(detail.at));
+      });
+      if (confirmed.length) { fact("Last confirmed", time(Math.max.apply(null, confirmed))); }
+      var changed = ["model", "effort"].filter(function (key) { return host && host[key] && pick[key] && pick[key] !== host[key]; });
+      var substitutions = [];
+      if (pick.disposition === "substituted") {
+        // Policy compares the requested class and portable effort. Native effort names alone cannot show a change.
+        if (ask && ask.preference && pick.class) {
+          if (ask.preference === pick.class) {
+            substitutions.push("Policy kept the " + name(pick.class) + " class" +
+              (pick.effort ? " and changed the effort setting" : " without an exact effort match"));
+            if (!host || !host.effort) { substitutions.push("Host effort unconfirmed"); }
+          } else {
+            substitutions.push("Policy selected " + name(pick.class) + " in place of " + name(ask.preference));
+          }
+        } else { substitutions.push("Policy substitution"); }
+      }
+      if (changed.length) { substitutions.push("Host used a different " + changed.join(" and ")); }
+      fact("Substitution", substitutions.join(" · ") ||
+        (host && host.model && pick.model && host.effort && pick.effort ? "None observed" : "unknown"));
+      fact("Outcome", end.status || "pending");
+      fact("Usage", meter(end.usage));
+      fact("Cost", meter(end.cost));
+      if (!end.cost) { fact("Billing", end.billing ? "Subscription · " + source(end.billing.source) : "unknown"); }
+      if (Number.isFinite(end.elapsedMs)) { fact("Elapsed", (end.elapsedMs / 1000) + " s"); }
+    }
+    if (row.startedAt) { fact("Start recorded", time(row.startedAt)); }
+    fact("Scope", [row.story || row.subject, row.lane, row.lens, row.round && "round " + row.round, row.candidate].filter(Boolean).join(" · "));
+    fact("Attempt", row.attemptId);
+    if (row.previous) { fact("Retry of", row.previous); }
+    fold.appendChild(facts);
+  }
+  var groups = new Map();
+  rows.forEach(function (row) {
+    var key = row.assignmentId || row.attemptId;
+    if (!groups.has(key)) { groups.set(key, []); }
+    groups.get(key).push(row);
+  });
+  groups.forEach(function (group, key) {
+    var previous = new Set(group.map(function (item) { return item.previous; }));
+    group.sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
+    var row = group.find(function (item) { return !previous.has(item.attemptId); }) || group[0];
+    var ask = row.requested, pick = row.selected || {}, context = contextFor ? contextFor(row) : {};
+    var role = { executor: "Implementation", reviewer: "Review", planner: "Planning", explorer: "Exploration" }[row.role] || name(row.role);
+    var fold = element("details"), head = element("summary");
+    var title = element("span", null, "model-title");
+    title.appendChild(element("strong", context.title || row.story || row.subject));
+    var status = (row.receipt || {}).status;
+    title.appendChild(element("small", [role, status === "completed" && "Attempt completed", context.next].filter(Boolean).join(" · ")));
+    head.appendChild(title);
+    head.appendChild(element("span", pick.class ? name(pick.class) + " selected" : "Class unknown", "model-class"));
+    head.appendChild(element("span", state(row), "model-state" + (row.conflict ? " disputed" : "")));
+    fold.appendChild(head);
+    if (context.wait) { fold.appendChild(element("p", context.wait, "model-wait")); }
+    if (context.outcomes && context.outcomes.length) {
+      var link = element("a", context.outcomes.join(" · "), "model-link");
+      link.setAttribute("href", "#plan");
+      link.setAttribute("data-key", page.key("model-outcome", key));
+      var impact = element("p", "Related outcome" + (context.outcomes.length === 1 ? "" : "s") + " · ");
+      impact.appendChild(link);
+      fold.appendChild(impact);
+    }
+    if (ask) {
+      var classes = ["fast", "standard", "advanced", "frontier"];
+      var raised = classes.indexOf(ask.roleFloor) >= 0 && classes.indexOf(ask.floor) > classes.indexOf(ask.roleFloor);
+      var why = raised ? "The minimum rose from " + name(ask.roleFloor) + " to " + name(ask.floor) + "." :
+        name(ask.floor) + " minimum · " + name(ask.preference) + " requested.";
+      if ((ask.reasons || []).indexOf("task-minimum") >= 0) { why += " The task requires this minimum."; }
+      if (ask.risks && ask.risks.length) { why += " This work involves " + ask.risks.map(risk).join(", ") + "."; }
+      fold.appendChild(element("p", why, "model-reason"));
+      if (raised) {
+        var rise = element("div", null, "model-rise");
+        rise.setAttribute("aria-hidden", "true");
+        var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 200 40");
+        svg.setAttribute("preserveAspectRatio", "none");
+        runDrawParts(svg, [{ d: "M2 32H198" }, { d: "M2 32H50C98 32 96 8 148 8H198" }]);
+        rise.append(element("span", name(ask.roleFloor)), svg, element("span", name(ask.floor)));
+        fold.appendChild(rise);
+      }
+    }
+    [row].concat(group.filter(function (item) { return item !== row; })).forEach(function (item) {
+      if (group.length > 1) { fold.appendChild(element("strong", item.previous ? "Retry" : "Original attempt")); }
+      attempt(fold, item);
+    });
+    box.appendChild(runFold(fold, { key: "model:" + key }));
+  });
+  advice.forEach(function (item) {
+    var fold = element("details");
+    var outcome = { "no-stronger-pair": "No stronger model available", advice: "Advice returned",
+      timeout: "Timed out", stale: "Candidate changed", unqualified: "Unconfirmed response" }[item.outcome] || item.outcome;
+    var context = contextFor ? contextFor(item) : {};
+    fold.appendChild(element("summary", (context.title || item.story) + " · Consultation · " + item.assessment + " · " + outcome));
+    fold.appendChild(element("p", "Obligation · " + item.obligation + " · Source · local dispatch"));
+    if (["timeout", "failed", "stale", "interrupted", "unqualified", "disagreement", "no-stronger-pair"].indexOf(item.outcome) >= 0) {
+      fold.appendChild(element("p", context.finished ? "Handed back to the lead" : "Lead · Resolve the outstanding question"));
+    }
+    box.appendChild(runFold(fold, { key: JSON.stringify(["consult", runId, item.delivery, item.story, item.obligation]) }));
+  });
+  return box;
+}
 /**
  * Draws icon parts on the 24px persona grid into an svg: { c: [cx, cy, r] } is a circle, { d } a path, and core: true
  * fills it, as an agent's core. The persona set, the lens icons and the marks drawn on that grid all go through here.
