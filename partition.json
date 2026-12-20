@@ -2893,7 +2893,8 @@
             },
             {
               "label": "tests.test_run_delivery_tool_commits",
-              "state": "pending"
+              "startedAt": "2026-12-20T13:20:44.756063Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 3,
@@ -17518,7 +17519,7 @@
         },
         {
           "id": "tests.test_run_delivery_tool_commits",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
