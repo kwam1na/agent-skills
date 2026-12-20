@@ -12365,6 +12365,20 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertIn("feature/FX-2 kept: no command of this delivery recorded making it", out)
         self.assertIn("git branch -D feature/FX-2", out)
         self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout)
+        # An unlisted checkout of FX-2 holding a review: its evidence is copied, the checkout stays, and no pass journals
+        # cleanup.done, since nothing was removed.
+        lane = m / "lanes/FX-2"
+        sh("git", "worktree", "add", "-q", lane, "feature/FX-2", cwd=m)
+        (lane / ".orchestration/review/FX-2").mkdir(parents=True)
+        (lane / ".orchestration/review/FX-2/gates.json").write_text("{}")
+        for _ in range(2):
+            code, out = fx.flow("lead-cleanup", "FX-2", cwd=m)
+            self.assertIn(f"{lane} kept: no command of this delivery recorded making it", out)
+            self.assertTrue((fx.tmp / "evidence/FX-2/gates.json").exists(), out)
+            self.assertTrue(lane.exists(), out)
+            self.assertFalse([e for e in map(json.loads, (fx.tmp / "record/journal.jsonl").read_text().splitlines())
+                              if e.get("kind") == "cleanup.done" and e.get("subject") == "FX-2"], out)
+        sh("git", "worktree", "remove", "--force", lane, cwd=m)
         # Another story's line, written after FX-3's assignment as a push's is, isn't FX-3's own: its patterns still decide.
         now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
         with (ledger / "FX-1.jsonl").open("a") as own:
