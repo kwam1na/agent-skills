@@ -1464,7 +1464,7 @@
         "seq": 16
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4227: started"
+      "value": "V26-4227: decision 11's readyToStart duplicates the existing Needs you 'free' item; asked the lead, building the rest meanwhile"
     },
     {
       "origin": {
@@ -1473,7 +1473,7 @@
         "seq": 16
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-20T00:23:56.220470Z"
+      "value": "2026-12-20T00:24:50.050791Z"
     },
     {
       "origin": {
