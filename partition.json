@@ -2736,7 +2736,8 @@
             {
               "expectedSeconds": 1118,
               "label": "tests.test_run_delivery",
-              "state": "pending"
+              "startedAt": "2026-12-20T11:28:49.533563Z",
+              "state": "running"
             },
             {
               "label": "tests.test_shared_outputs",
@@ -13237,7 +13238,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_shared_outputs",
@@ -14567,7 +14568,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_shared_outputs",
