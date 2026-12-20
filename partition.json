@@ -2133,125 +2133,12 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 134
+        "seq": 135
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
-            "ref": "integrate/reviewed-work"
-          },
-          "startedAt": "2026-12-20T03:54:46.192605Z",
-          "steps": [
-            {
-              "label": "tests.test_region_claims",
-              "reusedFrom": "7f1274094cfebc35a3ecc3eda954c8b68456d4a6",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_region_grants",
-              "reusedFrom": "7f1274094cfebc35a3ecc3eda954c8b68456d4a6",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery",
-              "reusedFrom": "7f1274094cfebc35a3ecc3eda954c8b68456d4a6",
-              "state": "reused"
-            },
-            {
-              "finishedAt": "2026-12-20T04:30:48.003397Z",
-              "label": "tests.test_merge_queue",
-              "startedAt": "2026-12-20T03:57:49.850973Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:33:28.860595Z",
-              "label": "tests.test_orchestration_state",
-              "startedAt": "2026-12-20T04:30:59.066203Z",
-              "state": "passed"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "7f1274094cfebc35a3ecc3eda954c8b68456d4a6",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "7f1274094cfebc35a3ecc3eda954c8b68456d4a6",
-              "state": "reused"
-            },
-            {
-              "finishedAt": "2026-12-20T04:33:58.397421Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-20T04:33:40.771272Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:34:19.761164Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-20T04:34:07.503984Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:34:42.045917Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-20T04:34:30.526140Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:35:00.477276Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-20T04:34:50.487509Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:35:22.764162Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-20T04:35:08.957718Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:35:54.986248Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-20T04:35:32.239878Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:36:34.629486Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-20T04:36:05.120005Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:36:52.066699Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-20T04:36:42.151895Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:39:12.733851Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-20T04:37:00.618665Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:39:29.647909Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T04:39:20.083743Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T04:40:09.160880Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T04:39:39.719539Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4192",
-          "title": "Reduce and carry a lane's review when a landing or a regrant moves its claims to a newer base"
-        }
+        "now": null
       }
     },
     {
