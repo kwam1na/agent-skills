@@ -1,9 +1,7 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [
-        "V26-4185"
-      ],
+      "checkoutsLeft": [],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -198,6 +196,17 @@
               "by": "s-60313bdcf9cd",
               "lane": "lane-3",
               "subject": "V26-4157",
+              "tenure": null
+            },
+            {
+              "assigned": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 448
+              },
+              "at": "2026-12-20T12:07:36.372595Z",
+              "by": "s-60313bdcf9cd",
+              "lane": "lane-2",
+              "subject": "V26-3928",
               "tenure": null
             }
           ]
