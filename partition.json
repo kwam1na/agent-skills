@@ -2803,7 +2803,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 515
+        "seq": 516
       },
       "path": "meta/checking",
       "value": {
@@ -2893,7 +2893,8 @@
             {
               "expectedSeconds": 131,
               "label": "tests.test_region_claims",
-              "state": "pending"
+              "startedAt": "2026-12-20T14:45:24.865948Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 62,
@@ -20120,7 +20121,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 515
+        "seq": 516
       },
       "path": "queue[subject=V26-4326]/checks",
       "value": [
@@ -20282,7 +20283,7 @@
         },
         {
           "id": "tests.test_region_claims",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_collab_partitions",
