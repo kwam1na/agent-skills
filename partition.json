@@ -1889,7 +1889,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 584
+        "seq": 588
       },
       "path": "laneOwnership",
       "value": {
@@ -1921,24 +1921,24 @@
           "skills/run-delivery/scripts/tracker_publisher.py",
           "skills/run-delivery/adapters/tracker_jira.py",
           "skills/run-delivery/adapters/tracker_linear.py",
-          "skills/orchestrate-work/scripts/merge_queue.py",
           "skills/orchestrate-work/references/journal-kinds.json",
           "skills/orchestrate-work/references/orchestration-guide.md",
           "tests/test_run_delivery_tracker.py",
-          "tests/test_merge_queue.py",
           "tests/test_journal_kinds.py",
           "tests/test_journal_shape.py",
           "tests/fixtures/journal-kinds/vectors.json",
-          "tests/test_needs_kinds_docs.py",
-          "tests/test_waits.py",
-          "tests/test_orchestration_state.py"
+          "tests/test_needs_kinds_docs.py"
         ],
         "lane-3": [
           "skills/run-delivery/scripts/pr_review_gates.py",
           "tests/test_run_delivery_pr_review_gates.py",
           "skills/orchestrate-work/references/schemas.json",
           "skills/orchestrate-work/references/wait-words.json",
-          "skills/orchestrate-work/scripts/delivery_state.py"
+          "skills/orchestrate-work/scripts/delivery_state.py",
+          "skills/orchestrate-work/scripts/merge_queue.py",
+          "tests/test_merge_queue.py",
+          "tests/test_orchestration_state.py",
+          "tests/test_waits.py"
         ]
       }
     },
@@ -17920,5 +17920,5 @@
       "removed": true
     }
   ],
-  "through": 585
+  "through": 588
 }
