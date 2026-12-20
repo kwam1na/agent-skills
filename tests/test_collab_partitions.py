@@ -548,6 +548,87 @@ class ExchangeTests(SharedFixture):
         code, woke = wait(self.a.directory, through)
         self.assertEqual((code, woke["woke"], [event["kind"] for event in woke["events"]]), (0, "event", ["blocker.recorded"]))
 
+    def reviewed_on_b(self) -> tuple[str, dict]:
+        """b, holding lane-1, journals APP-1's one aligned round and captures it; a holds the lead. b's seat and its
+        capture entry."""
+        self.open()
+        second = self.join(self.b)
+        self.a.patch({"lanes": [{"id": "lane-1", "title": "Lane lane-1", "focus": "", "state": "working",
+                                 "waitingOn": None, "since": "2026-10-21T09:00:00Z"}],
+                      "planned": [planned_element("APP-1", stage="review")]})
+        self.give("lane:lane-1", self.b)
+        lenses = ("lens.outcome-correctness", "lens.adversarial-testing")
+        state_tool.append_journal(self.b.directory, kind="review.round", subject="APP-1", lane="lane-1", writer="lane",
+                                  data={"round": 1, "startedAt": "2026-10-21T09:00:00Z", "finishedAt": "2026-10-21T09:10:00Z",
+                                        "verdicts": {lens: "approve" for lens in lenses},
+                                        "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}})
+        binding = {"subjectRef": "APP-1", "candidateRef": HEAD, "round": 1}
+        outcome = self.root / "round-1.json"
+        outcome.write_text(json.dumps({"round": 1, "outcome": "aligned", "entries": [
+            {"lens": lens, "state": "obtained", "binding": binding,
+             "result": {"schemaVersion": "review-lens-result/1", "lensId": lens, **binding, "outcome": "aligned",
+                        "findings": [], "resolvedFindings": [], "evidence": ["observed"]}} for lens in lenses]}),
+                           encoding="utf-8")
+        capture = state_tool.capture_review(self.b.directory, subject="APP-1", candidate=HEAD, outcomes=[outcome])
+        return second, capture
+
+    def authorize(self, machine: Machine) -> dict:
+        return state_tool.append_journal(machine.directory, kind="base.merge.authorized", subject="APP-1", lane="lane-1",
+                                         data={"reviewed": HEAD, "baseCommits": ["d" * 40]})
+
+    def artifact(self, machine: Machine, digest: str) -> Path:
+        return machine.directory / "review-artifacts" / f"{digest}.json"
+
+    def test_a_peers_captured_review_arrives_with_its_partition_and_the_lead_authorizes_its_base_merge(self) -> None:
+        _, capture = self.reviewed_on_b()
+        digest = capture["data"]["digest"]
+        self.exchange(self.b, self.a)
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), self.artifact(self.b, digest).read_bytes())
+        authorized = self.authorize(self.a)
+        self.assertEqual(authorized["data"]["reviewed"], HEAD)
+        # A second ingest writes nothing, and a seat that captured nothing carries no review-artifacts tree.
+        written = self.artifact(self.a, digest).stat().st_mtime_ns
+        self.assertEqual(self.a.take()["ingested"], [])
+        self.assertEqual(self.artifact(self.a, digest).stat().st_mtime_ns, written)
+        self.assertEqual(sorted(path.name for path in (self.a.directory / "review-artifacts").iterdir()), [f"{digest}.json"])
+        self.a.push()
+        tip = f"refs/agent-skills/{KEY}/{self.a.seat()}"
+        self.assertEqual(git(self.remote, "ls-tree", "--name-only", tip).split(), ["journal.jsonl", "partition.json"])
+        self.assertEqual(git(self.remote, "ls-tree", "--name-only", f"refs/agent-skills/{KEY}/{self.b.seat()}").split(),
+                         ["journal.jsonl", "partition.json", "review-artifacts"])
+
+    def test_a_peers_review_artifact_that_never_arrived_is_named_by_its_seat_and_digest_until_it_does(self) -> None:
+        second, capture = self.reviewed_on_b()
+        digest = capture["data"]["digest"]
+        kept = self.artifact(self.b, digest).read_bytes()
+        self.artifact(self.b, digest).unlink()
+        self.exchange(self.b, self.a)
+        self.assertTrue(any(entry["origin"] == capture["origin"] for entry in self.a.journal()))
+        self.assertFalse(self.artifact(self.a, digest).exists())
+        with self.assertRaises(state_tool.StateError) as refused:
+            self.authorize(self.a)
+        self.assertEqual(refused.exception.code, "review_artifact_invalid")
+        self.assertIn(f"review artifact {digest}, recorded by seat {second}, hasn't reached this record; it arrives with "
+                      "that seat's next partition push", str(refused.exception))
+        self.assertNotIn("not a regular file", str(refused.exception))
+        # The file reaches b's record again, and a's with b's next push.
+        self.artifact(self.b, digest).write_bytes(kept)
+        self.exchange(self.b, self.a)
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), kept)
+        self.assertEqual(self.authorize(self.a)["data"]["reviewed"], HEAD)
+
+    def test_a_peers_review_artifact_whose_bytes_dont_match_its_digest_is_refused_as_damaged(self) -> None:
+        _, capture = self.reviewed_on_b()
+        digest = capture["data"]["digest"]
+        path = self.artifact(self.b, digest)
+        path.write_bytes(path.read_bytes().replace(b'"aligned"', b'"ALIGNED"', 1))
+        self.exchange(self.b, self.a)
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), path.read_bytes())
+        with self.assertRaises(state_tool.StateError) as refused:
+            self.authorize(self.a)
+        self.assertEqual(refused.exception.code, "carry_invalid")
+        self.assertIn("the captured review artifact is damaged", str(refused.exception))
+
 
 # D4's two lists of the integer fields of delivery-state/1: the journal ids a shared record carries by origin or derives
 # on each machine, and every other integer, with the seq this story adds for each peer.
