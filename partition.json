@@ -3938,6 +3938,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 130
+      },
+      "path": "queue[subject=V26-4217]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "ef95a6f973b4a02dec9dd9b25c1c6741e067d24e",
+        "reason": "Reviewers may post under any one of several accounts. The lane's eleven checks plus tests.test_run_delivery, which reads the doctor's shared-identity loop this story changes, and the registry and qualification guards."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 120
       },
       "path": "queue[subject=V26-4217]/checks",
