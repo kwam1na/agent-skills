@@ -1190,8 +1190,16 @@
           "sha256": "2698d9578f86845c4f5841899e4a26cb1e54c67845aee245c01a79512d117446"
         },
         {
+          "path": "skills/run-delivery/references/lead-coordination.md",
+          "sha256": "75b8ded4a9d2da40d32369b322f480623e5b3d0265cc6ff4af439682cda644d9"
+        },
+        {
           "path": "skills/run-delivery/scripts/gaps.py",
           "sha256": "5737a6a012a99c7c7d4b74fe92bd0ac1c7ecb02cc630a1c2e0972153b4c42ee8"
+        },
+        {
+          "path": "skills/run-delivery/scripts/lead_coordination.py",
+          "sha256": "45d077cfe2a29241d089e8413179b93c9acc6acb6bc73a0e030dfba34ed6fa68"
         },
         {
           "path": "skills/run-delivery/scripts/messaging.py",
