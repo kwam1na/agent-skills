@@ -593,7 +593,7 @@
           "state": "aligned"
         },
         "preview": {
-          "approval": "agents-only",
+          "approval": "endorsed",
           "commit": "12a782dffa95a63866a99020511ec817a959f648",
           "decisions": [
             {
@@ -726,7 +726,13 @@
               "head": "Three lanes."
             }
           ],
-          "endorsements": [],
+          "endorsements": [
+            {
+              "commit": "12a782dffa95a63866a99020511ec817a959f648",
+              "label": "Kwamina",
+              "seat": "s-60313bdcf9cd"
+            }
+          ],
           "layout": "delivery",
           "plan": "docs/plans/workflow-hardening/reviewed-work.md"
         },
@@ -851,7 +857,7 @@
             "title": "Count a closure once when the same lens closes a finding again"
           }
         ],
-        "updated": "2026-12-20T00:04:53.709420Z"
+        "updated": "2026-12-20T00:08:15.038785Z"
       }
     }
   },
