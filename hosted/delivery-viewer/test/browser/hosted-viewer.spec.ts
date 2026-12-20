@@ -286,12 +286,15 @@ test("outcome names stay literal and keyboard focus follows the evidence across 
   await page.goto(`${origin}/d/${id}`);
   // A name at the right end of the opening line must not push the chapter menu off a phone.
   const stop = page.locator(".starting-stop").last();
+  const visibleHints = page.locator(".starting-name:visible");
   await expect(stop).toContainText(task);
+  await expect(visibleHints).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   expect(await stop.evaluate((node) => node.getBoundingClientRect().left > innerWidth / 2)).toBe(true);
   await stop.focus();
   const hint = stop.locator(".starting-name");
   await expect(hint).toBeVisible();
+  await expect(visibleHints).toHaveCount(1);
   await expect(hint).toHaveCSS("opacity", "1");
   expect(await hint.evaluate((node) => {
     const rect = node.getBoundingClientRect();
@@ -301,6 +304,8 @@ test("outcome names stay literal and keyboard focus follows the evidence across 
       node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1;
   })).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await stop.blur();
+  await expect(visibleHints).toHaveCount(0);
   await openChapter(page, "left");
   const left = page.locator("#left");
   const title = left.locator(".left-title").filter({ hasText: task });
