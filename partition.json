@@ -6608,10 +6608,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 130
+        "seq": 145
       },
       "path": "queue[subject=V26-4242]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
