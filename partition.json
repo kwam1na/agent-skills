@@ -1654,7 +1654,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 27
+        "seq": 28
       },
       "path": "laneRegions",
       "value": [
@@ -1688,6 +1688,14 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 18268,
+          "story": "V26-4242"
+        },
+        {
+          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
+          "end": 19914,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 19897,
           "story": "V26-4242"
         }
       ]
@@ -1910,12 +1918,26 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 27
+        "seq": 29
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
+            "ref": "integrate/forge-tracker"
+          },
+          "startedAt": "2026-12-20T00:39:32.806310Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3702",
+          "title": "Read a duplicate Linear child as canceled, so setup goes on"
+        }
       }
     },
     {
@@ -3383,5 +3405,5 @@
       "removed": true
     }
   ],
-  "through": 28
+  "through": 29
 }
