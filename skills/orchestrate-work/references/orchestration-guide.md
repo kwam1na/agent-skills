@@ -447,7 +447,8 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   that blocker, so it is never free to start. The queued assignment ends at the
   story's `lane.assigned`, given or the lead's own, or at
   `assignment.withdrawn`, which answers it. A blocker stopped or put back in the
-  queue leaves it waiting; one that leaves the delivery's stories, or whose
+  queue leaves it waiting; one that leaves the delivery's stories, settles with
+  no change, or whose
   tracker item the snapshot reads completed or canceled with no merged row,
   strands it, and "Needs you" lists it once, as `assignmentStranded`, until the
   story is assigned or the assignment withdrawn.

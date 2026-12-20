@@ -194,6 +194,13 @@ class QueuedTests(unittest.TestCase):
                          ("queued", "APP-2", "Lane 1 is next on APP-2, which starts on it when APP-1 merges."))
         self.assertNotIn("blocker", lane)
 
+    def test_queued_on_another_lane_its_planned_lane_says_nothing_of_it(self) -> None:
+        document = record()
+        self.queued(document, lane="lane-3")
+        self.assertEqual(shape(of(document, "APP-2")), [("queued", "APP-1")])
+        self.assertEqual(of(document, "APP-2")[0]["words"], "Starts on Lane 3 when APP-1 merges.")
+        self.assertEqual(of(document, "lane-1"), [])
+
     def test_its_other_after_keys_still_wait_by_order(self) -> None:
         document = record()
         planned(document, "APP-2")["after"] = ["APP-1", "APP-4"]
@@ -275,6 +282,10 @@ class StrandedAssignmentTests(unittest.TestCase):
                 self.assertEqual(self.stranded(), ["APP-2"])
         journal(self.document, "lane.assigned", "APP-2", {"title": "APP-2"}, lane="lane-1")
         self.assertEqual(self.stranded(), [])
+
+    def test_a_blocker_settled_with_no_change_strands_it(self) -> None:
+        planned(self.document, "APP-1")["stage"] = "settled"
+        self.assertEqual(self.stranded(), ["APP-2"])
 
     def test_a_blocker_stopped_put_back_or_completed_with_a_merged_row_leaves_it_waiting(self) -> None:
         self.snapshot(**{"APP-1": "started"})

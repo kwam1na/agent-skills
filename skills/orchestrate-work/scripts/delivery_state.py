@@ -5854,6 +5854,8 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
             continue
         following = next((entry for entry in planned if entry["lane"] == row["id"] and entry["stage"] == "planned"), None)
         for wait, fields in told.get(following["subject"], []) if following else []:
+            if wait["cause"] == "queued" and fields["lane"] != row["id"]:
+                continue  # it starts on the lane its queued assignment names, not this one
             said = wait_said(table, "lanes", wait["cause"], {**fields, "subject": row["id"], "next": following["subject"]})
             result.append({"subject": row["id"], "on": following["subject"], "cause": wait["cause"], "stage": "planned",
                            "frees": wait["frees"], **({"since": wait["since"]} if "since" in wait else {}),

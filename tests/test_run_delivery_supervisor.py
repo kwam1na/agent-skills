@@ -3882,17 +3882,34 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertEqual(last["assignments"], "none queued")
         self.assertEqual(len(self.given(fx)), 1)
 
-    def test_a_plain_assignment_or_a_withdrawal_ends_a_queued_one_and_the_step_then_gives_nothing(self) -> None:
+    def stranded(self, last: dict) -> list[dict]:
+        return [item for item in last["needsYou"] if item.get("kind") == "assignmentStranded"]
+
+    def test_a_queued_assignment_ends_at_a_withdrawal_or_a_plain_assignment_and_strands_on_a_canceled_blocker(self) -> None:
         fx = self.fixture()
         m = fx.main
         code, out = fx.flow("lead-assign", "FX-3", "--withdraw", cwd=m)
         self.assertEqual(code, 2, out)
         self.assertIn("FX-3 has no queued assignment to withdraw; nothing was withdrawn", out)
         first = self.queue_after(fx)
+        # The tracker reads the blocker canceled with no merged row: one item in Needs you, from the pass itself.
+        snapshot = fx.tmp / "record/snapshots/tracker.json"
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        snapshot.write_text(json.dumps({"source": "tracker", "takenAt": "2026-12-20T00:00:00Z",
+                                        "items": [{"subject": "FX-2", "state": "canceled"}]}))
+        [item] = self.stranded(self.once(fx))
+        self.assertEqual((item["subject"], item["holding"], item["text"]),
+                         ("FX-3", False, "FX-3 was to start on lane-2 when FX-2 merged, and FX-2 closed without merging"))
+        code, out = fx.flow("lead-assign", "FX-3", "--withdraw", "--lane", "lane-2", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--withdraw takes the stories alone", out)
+        self.assertIn("FX-3", delivery_state.pending_assignments(record(fx)))
         code, out = fx.flow("lead-assign", "FX-3", "--withdraw", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertIn("withdrew FX-3's queued assignment: it was to start on lane-2 when FX-2 merged", out)
         assert_facts(self, kinds(fx, "assignment.withdrawn")[-1], "assignment.withdrawn", {}, answers=(first,))
+        self.assertEqual(self.stranded(self.once(fx)), [])
+        snapshot.unlink()
         second = self.queue_after(fx)
         code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
         self.assertEqual(code, 0, out)
@@ -3903,6 +3920,13 @@ class SupervisorPassTests(unittest.TestCase):
         self.merged(fx, "FX-2", "lane-1")
         self.assertEqual(self.once(fx)["assignments"], "none queued")
         self.assertEqual(len(self.given(fx)), 1)
+        # --after a blocker that has merged already assigns at once, and queues nothing.
+        queued = len(kinds(fx, "assignment.queued"))
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", "--after", "FX-2", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("FX-2 has merged already, so FX-3 is assigned now", out)
+        self.assertEqual(len(kinds(fx, "assignment.queued")), queued)
+        self.assertEqual(len(self.given(fx)), 2)
 
     def test_a_blocker_landed_beside_two_outside_commits_gives_the_assignment_from_its_landed_commit(self) -> None:
         fx = self.fixture()
@@ -3915,6 +3939,11 @@ class SupervisorPassTests(unittest.TestCase):
             commit(m, f"FX-1: {name}, outside the queue")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
         beside = sh("git", "rev-list", "--reverse", "HEAD~2..HEAD", cwd=m).stdout.split()
+        # Another story's merge, already on the base, gives nothing: only the blocker's merge does.
+        state_tool(fx, "journal", "--kind", "candidate.merged", "--subject", "FX-4", "--data", json.dumps({"head": beside[0]}))
+        self.assertEqual(self.once(fx)["assignments"], "FX-3 waits for FX-2 to merge")
+        self.assertEqual(self.given(fx), [])
+        self.assertIn("FX-3", delivery_state.pending_assignments(record(fx)))
         state_tool(fx, "journal", "--kind", "candidate.merged", "--subject", "FX-2",
                    "--data", json.dumps({"head": head, "beside": beside}))
         # The base holds the outside commits, not the landing: nothing is given, and the pass says why.

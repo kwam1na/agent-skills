@@ -60,6 +60,7 @@ import collections
 import fnmatch
 import hashlib
 import importlib.util
+import io
 import json
 import platform
 import posixpath
@@ -14201,21 +14202,32 @@ def assignments_step(c) -> str:
     for key, queued in pending.items():
         data = queued["data"]
         merge = merges.get(data["after"])
+        if key not in c.stories:
+            said.append(f"{key} left the plan, so its queued assignment waits for the lead to withdraw it")
+            continue
         if merge is None:
             said.append(f"{key} waits for {data['after']} to merge")
             continue
         if not fetched:
             git("fetch", "-q", c.remote, c.base_branch)
             fetched = True
-        landed = helper.merge_commit(c.root, c.base_ref, merge["data"]["head"], landed_onto(merge))
+        try:
+            landed = helper.merge_commit(c.root, c.base_ref, merge["data"]["head"], landed_onto(merge))
+        except helper.RegionError as error:
+            raise Stop(f"can't find where {data['after']} landed on {c.base_ref}, for {key}'s queued assignment: "
+                       f"{error}") from error
         if landed is None:
             said.append(f"{key} waits for {data['after']}'s merge to reach {c.base_ref}")
             continue
-        message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"), list(data.get("grants") or []),
-                                 True, answers={key: queued["id"]}, base=landed)
+        # What the assignment warns of, the files outside the lane, goes to the lead with the lane's message.
+        warned = io.StringIO()
+        with contextlib.redirect_stdout(warned):
+            message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"),
+                                     list(data.get("grants") or []), True, answers={key: queued["id"]}, base=landed)
         path = lead_file(c, f"assignments/{key}.md")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(message + "\n")
+        warnings = warned.getvalue().strip()
+        path.write_text(message + "\n" + (f"\nFor the lead, as lead-assign would have said:\n\n{warnings}\n" if warnings else ""))
         said.append(f"assigned {key} to {data['lane']} from {landed[:12]}, where {data['after']} landed; its message is {path}")
     return "; ".join(said)
 
@@ -18116,13 +18128,17 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
 
 def stranded_assignments(c, doc: dict) -> list[tuple[str, dict]]:
     """The queued assignments whose blocker closed without merging, each ``(story, its assignment.queued)``: the
-    blocker left the delivery's stories, or the tracker snapshot reads its item completed or canceled while no merged
-    queue row names it. A blocker stopped or put back in the queue leaves its assignment waiting."""
+    blocker left the delivery's stories, settled with no change, or the tracker snapshot reads its item completed or
+    canceled while no merged queue row names it. A blocker stopped or put back in the queue leaves its assignment
+    waiting."""
     merged = {item["subject"] for item in doc["state"]["queue"] if item["stage"] == "merged"}
+    # A blocker settled with no change never merges either: nothing would ever give the assignment.
+    settled = {item["subject"] for item in doc["state"].get("planned", []) if item["stage"] == "settled"}
     tracked = tracker_snapshot_items(c) or {}
     return [(key, queued) for key, queued in queued_assignments(c, doc).items()
             if (after := queued["data"]["after"]) not in merged
-            and (after not in c.stories or (tracked.get(after) or {}).get("state") in ("completed", "canceled"))]
+            and (after not in c.stories or after in settled
+                 or (tracked.get(after) or {}).get("state") in ("completed", "canceled"))]
 
 
 def stranded_needs(c, doc: dict) -> list[dict]:

@@ -995,7 +995,7 @@
         "head": "{lane:lane} picked up {subject}",
         "line": "{title}[. {note}][. From {base:commit}, where its blocker merged]"
       },
-      "explain": "The lead gave a piece to a lane, which starts work on it; an assignment the lead queued on a blocker is given when that blocker merges, from its merge commit.",
+      "explain": "The lead gave a piece to a lane, which starts work on it.",
       "tracker": {
         "posts": "ticket",
         "heading": "Started"
