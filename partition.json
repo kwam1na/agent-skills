@@ -963,6 +963,15 @@
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 6
+      },
+      "path": "planned[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
         "seq": 1
       },
       "path": "queue[]",
