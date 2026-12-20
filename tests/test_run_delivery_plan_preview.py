@@ -2850,8 +2850,11 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertIn("Reviewer availability unverified", chat)
         segments = re.split(r"\nLane [12] · ", chat)
         self.assertEqual(len(segments), 4)
+        self.assertEqual(chat.count("independent review of the highest-risk change"), 1)
+        self.assertIn("Added — independent review", segments[0])
+        self.assertEqual(chat.count("Approve the strategy"), 1)
         for part in segments[1:]:
-            self.assertIn("Added — independent review", part)
+            self.assertIn("Still required — tests", part)
         self.assertIn("Authority unverified.", segments[-1])
         self.assertNotIn("smoke", segments[-1])
         self.assertIn("smoke", segments[1])
@@ -3069,6 +3072,136 @@ class DeliveryRehearsalTests(unittest.TestCase):
         view = shop.read("--autonomy", "autonomous")
         self.assertEqual(view["installation"], "missing")
         self.assertFalse(view["ready"])
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class PairedPresentationTests(unittest.TestCase):
+    def test_only_the_configured_lead_can_use_a_separate_install_of_the_same_generation(self):
+        shop = RehearsalCheckout(self)
+        setup = shop.live_setup()
+        (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
+        commit(shop.root, "Live lead setup")
+        lead = shop.root / ".orchestration/lanes/SHOP-10"
+        saved = shop.home / "saved"
+        lead.rename(saved)
+        base = "preview/credit"
+        sh("git", "worktree", "add", "-q", "-b", base, lead, "HEAD", cwd=shop.root)
+        (saved / ".orchestration").rename(lead / ".orchestration")
+        shutil.copytree(shop.root / ".agent-skills", lead / ".agent-skills", symlinks=True)
+        # Worktree preparation installs the same bytes independently at each root.
+        primary = shop.root / ".agent-skills/current"
+        generation = primary.parent / "generations" / shop.release.generation.name
+        shutil.copytree(primary, generation, symlinks=True)
+        primary.unlink()
+        primary.symlink_to(generation)
+        reader = shop.reader()
+        args, _ = reader.arguments(["--delivery", "SHOP-10", "--host", "codex", "--dashboard"])
+        registration = types.SimpleNamespace(root=lead, base_branch=base, delivery="SHOP-10",
+                                             state=lead / ".orchestration/state")
+        with contextlib.chdir(lead):
+            with self.assertRaisesRegex(ValueError, "dashboard"):
+                reader.dashboard_context(args)
+            reader.flow.register_delivery(registration, None)
+            self.assertEqual(reader.dashboard_context(args)["source"]["record"], "SHOP-10")
+            with self.assertRaisesRegex(ValueError, "record"):
+                reader.dashboard_context(types.SimpleNamespace(delivery="SHOP-20"))
+            with self.assertRaisesRegex(ValueError, "dashboard"):
+                reader.dashboard_context(types.SimpleNamespace(delivery=None))
+            receipt = primary.parent / "active.json"
+            receipt.write_text('{"generation": "different"}')
+            with self.assertRaisesRegex(ValueError, "installation"):
+                reader.dashboard_context(args)
+            shutil.copy2(shop.release.receipt, receipt)
+            asset = generation / "skills/delivery-views/assets/preview.js"
+            original = asset.read_bytes()
+            asset.write_bytes(original + b"// changed")
+            with self.assertRaisesRegex(ValueError, "installation"):
+                reader.dashboard_context(args)
+            asset.write_bytes(original)
+            self.assertEqual(reader.dashboard_context(args)["source"]["record"], "SHOP-10")
+            for field, wrong in (("base_branch", "lane/credit"), ("state", shop.root), ("root", shop.root)):
+                reader.flow.register_delivery(types.SimpleNamespace(**(vars(registration) | {field: wrong})), None)
+                with self.assertRaisesRegex(ValueError, "dashboard"):
+                    reader.dashboard_context(args)
+                reader.flow.register_delivery(registration, None)
+        lane = lead.with_name("SHOP-11")
+        sh("git", "worktree", "add", "-q", "-b", "lane/credit", lane, "HEAD", cwd=shop.root)
+        shutil.copytree(lead / ".agent-skills", lane / ".agent-skills", symlinks=True)
+        with contextlib.chdir(lane):
+            with self.assertRaisesRegex(ValueError, "record"):
+                reader.dashboard_context(args)
+            with self.assertRaisesRegex(ValueError, "dashboard"):
+                reader.dashboard_context(types.SimpleNamespace(delivery="SHOP-11"))
+        self.assertFalse(shop.marker.exists())
+
+    def test_review_scope_decisions_cost_and_dependency_names_are_shared_only_where_equivalent(self):
+        shop = RehearsalCheckout(self)
+        shop.register()
+        engine = shop.reader().rehearsal
+        shop.observe(shop.read()["source"])
+        with contextlib.chdir(shop.root):
+            context = shop.reader().read_context(shop.plan_path, "codex")
+        edit = {"preferences": {"autonomy": "supervised", "assurance": "thorough", "intelligence": "economy"}}
+        view = engine.compare(context, edit)
+        present = engine.presentation(view)
+        self.assertEqual(present["first"], "Approve the strategy first.")
+        self.assertEqual(engine.describe(view).count("Approve the strategy"), 1)
+        self.assertIn("3 assignments", present["effects"]["autonomy"])
+        self.assertIn("at least Advanced", present["effects"]["intelligence"])
+        self.assertIn("independent review", present["checks"][0])
+        self.assertIn("Wait for “Record credit on a balance”.", engine.describe(view))
+        self.assertIn("Cost unknown", engine.describe(view))
+        for change in ("source", "target", "actor", "evidence", "dismissal"):
+            with self.subTest(change=change):
+                altered = json.loads(json.dumps(view))
+                row = altered["stories"][0]
+                if change == "source":
+                    row["proposal"]["checks"][-1]["sources"].append("host")
+                elif change == "target":
+                    row["proposal"]["scope"]["target"] = "other"
+                elif change == "actor":
+                    row["proposal"]["checks"][-1]["role"] = "operator"
+                elif change == "evidence":
+                    row["coverage"]["checks"][-1]["status"] = "refused"
+                else:
+                    row["proposal"]["checks"][-1]["satisfied"] = True
+                words = engine.presentation(altered)
+                self.assertFalse(words["checks"])
+                self.assertIn("independent review", " ".join(words["stories"][1]["checks"]))
+        view["stories"][0]["pending"]["acceptance"].remove("strategy")
+        words = engine.presentation(view)
+        self.assertFalse(words["rules"])
+        self.assertIn("Strategy approved", words["stories"][0]["rules"])
+        self.assertIn("Approve the strategy", words["stories"][1]["rules"])
+        context["stories"][2]["waits"] = ["Waits for SHOP-12 to land."]
+        chat = engine.describe(engine.compare(context))
+        self.assertIn("Waits for “Record credit on a balance” to land.", chat)
+        self.assertNotIn("SHOP-12", chat)
+
+    def test_dashboard_requires_the_trusted_installation_and_direct_session(self):
+        shop = RehearsalCheckout(self)
+        shop.register()
+        reader = shop.reader()
+        args, _ = reader.arguments(["--plan", shop.plan_path, "--host", "codex", "--dashboard"])
+        with contextlib.chdir(shop.root):
+            self.assertEqual(reader.dashboard_context(args)["source"]["plan"], shop.plan_path)
+            with unittest.mock.patch.object(reader.preview_dashboard.sys.stdin, "isatty", return_value=False):
+                with self.assertRaisesRegex(ValueError, "terminal"):
+                    reader.preview_dashboard.serve(lambda: reader.dashboard_context(args), reader.rehearsal, {})
+            receipt = shop.root / ".agent-skills/active.json"
+            saved = receipt.read_bytes()
+            try:
+                for damaged in (None, b'{"generation": "different"}'):
+                    if damaged is None:
+                        receipt.unlink()
+                    else:
+                        receipt.write_bytes(damaged)
+                    with self.assertRaisesRegex(ValueError, "installation"):
+                        reader.dashboard_context(args)
+            finally:
+                receipt.write_bytes(saved)
+            self.assertEqual(reader.dashboard_context(args)["source"]["plan"], shop.plan_path)
+        self.assertFalse(shop.marker.exists())
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

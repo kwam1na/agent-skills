@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import preview_dashboard  # noqa: E402
 import rehearsal  # noqa: E402
 import run_delivery as flow  # noqa: E402
 
@@ -443,6 +444,8 @@ def arguments(argv):
     parser.add_argument("--risk", action="append", default=[], metavar="STORY=RISK", help="Add a risk for this preview")
     parser.add_argument("--preset")
     parser.add_argument("--concurrency", type=int)
+    parser.add_argument("--dashboard", action="store_true",
+                        help="Pair a private local comparison from this trusted interactive terminal")
     parser.add_argument("--json", action="store_true", help="Private comparison with sources and decision details")
     for axis, options in strategy.AXES.items():
         parser.add_argument("--" + axis, help=" / ".join(options))
@@ -457,16 +460,70 @@ def arguments(argv):
     return args, edit
 
 
+def dashboard_installation(root):
+    """Verify the active bytes with the installed lifecycle's own checks, even on a separate worktree."""
+    if str(flow.GENERATION) not in sys.path:
+        sys.path.insert(0, str(flow.GENERATION))
+    from agent_skills.generations import GenerationStore
+    from agent_skills.receipt import load_receipt, version_from_receipt
+
+    try:
+        receipt = root / flow.RECEIPT
+        generation = (receipt.parent / "current").resolve(strict=True)
+        version = version_from_receipt(load_receipt(receipt))
+        if (receipt.resolve() != receipt or generation.name != version["generation"]
+                or root == Path.cwd() and generation != flow.GENERATION):
+            raise ValueError()
+        GenerationStore(receipt.parent, model.store().parent / "agent-skills").verify_path(generation, version)
+        return version
+    except (OSError, ValueError, RuntimeError) as error:
+        raise ValueError("dashboard: check the installation") from error
+
+
+def dashboard_context(args):
+    """Verify the originating checkout independently of the plan or delivery being viewed."""
+    main = model.store().parent.resolve().parent
+    if Path.cwd() != main:
+        # The originating checkout and lead-init's private registration must agree. A lane cannot opt itself in.
+        if not args.delivery:
+            raise ValueError("dashboard: use the project root")
+        model.token(args.delivery, "delivery")
+        head = model.git("-C", str(main), "rev-parse", "--verify", "HEAD").decode().strip()
+        own, binding, _ = settings(head)
+        state = record_directory({"delivery": args.delivery}, own, binding)
+        path = flow.registry_path(main, args.delivery)
+        model.require(path.is_file() and path.resolve() == path, "dashboard", "verify the registered lead")
+        registered = model.read_json(path, "dashboard")
+        branch = model.git("branch", "--show-current").decode().strip()
+        if (registered.get("lead") != str(Path.cwd()) or registered.get("key") != args.delivery
+                or registered.get("state") != str(state) or not branch or registered.get("base") != branch):
+            raise ValueError("dashboard: verify the registered lead")
+        own, binding, _ = settings(model.git("rev-parse", "--verify", "HEAD").decode().strip())
+        if record_directory({"delivery": args.delivery}, own, binding) != state:
+            raise ValueError("dashboard: verify the registered state")
+        if dashboard_installation(Path.cwd()) != dashboard_installation(main):
+            raise ValueError("dashboard: check the installation")
+    else:
+        dashboard_installation(main)
+    return read_context(args.plan, args.host, delivery=args.delivery, risks=args.risk)
+
+
 def main(argv):
     args, edit = arguments(argv)
     # A partial clone must not fetch missing objects as a side effect of a read.
     os.environ.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
     try:
+        if args.dashboard:
+            if args.json:
+                raise ValueError("dashboard: choose one output")
+            return preview_dashboard.serve(lambda: dashboard_context(args), rehearsal, edit)
         context = read_context(args.plan, args.host, delivery=args.delivery, risks=args.risk)
         view = rehearsal.compare(context, edit)
     except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError, flow.Stop) as error:
         key = str(error).partition(":")[0].split(".")[0]
         reason = {
+            "dashboard": "Open the private preview in the original trusted project terminal with a verified installation. "
+                         "Use the three strategy choices or project settings. Chat rehearsal is still available.",
             "plan": "Choose a committed Markdown plan under this project root.",
             "delivery": "Choose the matching setup file from the delivery's lead checkout.",
             "risk": "Use a story from this plan and a recognized risk.",

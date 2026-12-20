@@ -21,6 +21,13 @@ risks and translates the operator's preferences. Keep missing evidence
 unknown. Show the outcome, first decision, changed work and manual monitoring
 path. Discard on request. Starting work needs a separate authorized request.
 
+When the operator asks “Open a private comparison for this plan,” offer the
+[paired dashboard](references/rehearsal.md#pair-a-private-tab) using the same
+command with `--dashboard`. Use the originating operator’s interactive terminal.
+They compare the local page with that terminal and approve the tab directly.
+Never accept a code by relay or approve on the operator’s behalf. If that
+terminal is unavailable, keep the comparison in the conversation.
+
 ## Private model observation
 
 Follow the installed kernel’s private model observation even without a run.

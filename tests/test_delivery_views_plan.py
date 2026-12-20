@@ -10,6 +10,7 @@ import contextlib
 import copy
 import http.client
 import importlib.util
+import io
 import json
 import os
 import re
@@ -18,9 +19,11 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import agent_skills
 from tests.quiet_git import quieten
@@ -1161,6 +1164,236 @@ class PrivateRehearsalContractTests(unittest.TestCase):
                     self.assertEqual(view["stories"][2]["proposal"]["roles"], [])
                     self.assertFalse(view["notifications"]["verified"])
                     self.assertNotIn("arguments", json.dumps(view))
+
+
+@unittest.skipIf(os.name == "nt", "The private terminal and installation use POSIX sessions.")
+class PairedPreviewTests(unittest.TestCase):
+    """One installed reader, local origin and isolated browser proofs. Never use the machine's project."""
+
+    def setUp(self):
+        from tests.test_run_delivery_plan_preview import RehearsalCheckout
+        self.shop = shop = RehearsalCheckout(self)
+        other = shop.plan.with_name("different-plan.md")
+        other.write_text(shop.plan.read_text().replace("Sell on credit", "An unrelated proposal"))
+        self.other_plan = str(other.relative_to(shop.root))
+        shop.register()
+        self.private_reason = "private-draft-marker"
+        observations = shop.observe(shop.read()["source"])
+        observations["subjects"]["SHOP-12"]["task"].update(raiseTo="advanced", reason=self.private_reason)
+        shop.save(observations)
+        self.reader = shop.reader()
+        with contextlib.chdir(shop.root):
+            self.context = self.reader.read_context(shop.plan_path, "codex")
+        self.before = copy.deepcopy(self.context)
+        self.clock = 10
+        self.server = self.reader.preview_dashboard.Dashboard(
+            lambda: self.context, self.reader.rehearsal, {}, clock=lambda: self.clock)
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever, args=(.02,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.shutdown)
+        self.headers = {"Origin": self.server.origin, "Content-Type": "application/json",
+                        "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "same-origin", "Sec-Fetch-Dest": "empty"}
+
+    def request(self, path, body, status=200, *, headers=None):
+        connection = http.client.HTTPConnection(*self.server.server_address, timeout=5)
+        try:
+            connection.request("GET" if body is None else "POST", path,
+                               None if body is None else json.dumps(body), self.headers if headers is None else headers)
+            reply = connection.getresponse()
+            raw = reply.read().decode()
+            self.assertEqual(reply.status, status, path)
+            self.assertIn("no-store", reply.getheader("Cache-Control"))
+            self.assertEqual(reply.getheader("Referrer-Policy"), "no-referrer")
+            self.assertIn("frame-ancestors 'none'", reply.getheader("Content-Security-Policy"))
+            self.assertIsNone(reply.getheader("Set-Cookie"))
+            self.assertIsNone(reply.getheader("Access-Control-Allow-Origin"))
+            if status != 200 or body is None:
+                for marker in ("Sell on credit", "SHOP-11", "sample-small", SECRET):
+                    self.assertNotIn(marker, raw)
+            return raw if body is None else json.loads(raw)
+        finally:
+            connection.close()
+
+    def allow(self, pair=None):
+        pair = pair or self.request("/pair", {})
+        self.assertTrue(self.server.authorize(pair["code"]))
+        self.assertFalse(self.server.authorize(pair["code"]))
+        approved = self.request("/claim", pair)
+        self.assertGreater(approved.pop("ttl"), 0)
+        self.request("/claim", pair, 403)
+        return dict(approved, proof=pair["proof"])
+
+    def test_explicit_origin_tab_scope_lifetime_and_no_browser_authority(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+        self.assertIn("Pair this tab", self.request("/", None, headers={"Sec-Fetch-Site": "none"}))
+        for path in ("/page.js", "/preview.js", "/preview.css", "/tokens.css"):
+            self.assertTrue(self.request(path, None))
+        for path in ("/?grant=" + SECRET, "/approval", "/read", "/.git/config"):
+            self.request(path, None, 403)
+        for altered in ({"Origin": "http://127.0.0.1:1"}, {"Origin": "https://" + self.server.origin[7:]},
+                        {"Origin": "null"}, {"Host": "other.invalid"}, {"Sec-Fetch-Site": "same-site"},
+                        {"Sec-Fetch-Dest": "iframe"}, {"Sec-Fetch-Mode": "cors"}, {"Content-Type": "text/plain"}):
+            self.request("/pair", {}, 403, headers=self.headers | altered)
+        self.request("/pair", {}, 403, headers={})
+        pair, other = self.request("/pair", {}), self.request("/pair", {})
+        self.request("/claim", pair, 202)
+        self.request("/read", pair, 403)
+        for path in ("/allow", "/approve", "/issue", "/start", "/revoke"):
+            self.request(path, pair, 403)
+        self.request("/claim", pair | {"approved": True}, 403)
+        self.request("/claim", pair, 202)
+        self.assertTrue(self.server.authorize(pair["code"]))
+        self.request("/claim", pair | {"proof": other["proof"]}, 403)
+        access = self.request("/claim", pair)
+        access.pop("ttl")
+        auth = access | {"proof": pair["proof"]}
+        body = auth | {"serial": 1, "edit": {}}
+        for key in (*auth, "actor", "repo", "delivery", "revision", "action"):
+            self.request("/read", body | {key: SECRET}, 403)
+        for key in ("Origin", "Host"):
+            self.request("/read", body, 403, headers=self.headers | {key: "http://127.0.0.1:7"})
+        self.request("/read", body | {"proof": other["proof"]}, 403)
+        self.request("/read", body | {"edit": {"preferences": {"permissions": ["assign"]}}}, 403)
+        self.assertEqual(self.request("/read", body)["view"]["outcome"]["summary"], "Sell on credit")
+        self.request("/read", body, 403)
+        self.request("/access", auth)
+        self.server.revoke()
+        self.request("/access", auth, 403)
+        self.request("/read", body | {"serial": 2}, 403)
+        self.assertFalse(self.server.authorize(other["code"]))
+        expired = self.request("/pair", {})
+        self.clock += 100
+        self.assertFalse(self.server.authorize(expired["code"]))
+        self.request("/claim", expired, 403)
+        again = self.allow()
+        self.clock += 301
+        self.request("/read", again | {"serial": 1, "edit": {}}, 403)
+        self.assertEqual(self.context, self.before)
+
+        # Even a fully paired client on a different loopback port cannot cross over.
+        current = self.allow()
+        self.request("/access", current)
+        with self.reader.preview_dashboard.Dashboard(lambda: self.context, self.reader.rehearsal, {}) as another:
+            self.assertNotEqual(another.origin, self.server.origin)
+            self.request("/pair", {}, 403, headers=self.headers | {"Origin": another.origin})
+            self.assertEqual(another.request("/access", current)[0], 403)
+            self.assertFalse(another.authorize(pair["code"]))
+
+    def test_current_proposal_only_and_revoke_during_read(self):
+        pair = self.request("/pair", {})
+        self.assertTrue(self.server.authorize(pair["code"]))
+        self.context["sourceRevision"] = SECRET
+        self.request("/claim", pair, 409)
+        self.context = copy.deepcopy(self.before)
+        self.request("/claim", pair, 403)
+        # A second committed proposal with the same review slug still needs a separate grant.
+        first = self.allow()
+        with contextlib.chdir(self.shop.root):
+            self.context = self.reader.read_context(self.other_plan, "codex")
+        self.assertEqual(self.context["source"]["head"], self.before["source"]["head"])
+        self.assertEqual(self.context["source"]["delivery"], self.before["source"]["delivery"])
+        self.assertNotEqual(self.context["source"]["identity"], self.before["source"]["identity"])
+        self.request("/read", first | {"serial": 1, "edit": {}}, 409)
+        self.context = copy.deepcopy(self.before)
+        for field in ("identity", "plan", "record", "delivery", "host", "head", "target", "version"):
+            auth = self.allow()
+            self.context["source"][field] = "a-different-proposal"
+            self.request("/read", auth | {"serial": 1, "edit": {}}, 409)
+            self.context = copy.deepcopy(self.before)
+            self.request("/read", auth | {"serial": 2, "edit": {}}, 403)
+        auth = self.allow()
+        self.context["sourceRevision"] = SECRET
+        self.request("/read", auth | {"serial": 1, "edit": {}}, 409)
+        self.context = copy.deepcopy(self.before)
+        auth = self.allow()
+        engine = self.reader.rehearsal
+        original = engine.compare
+        # A successful discard retires a comparison still in flight, without ending access.
+        baseline = self.request("/read", auth | {"serial": 1, "edit": {}})
+        edit = {"preferences": {"assurance": "thorough"}}
+        edited = self.request("/read", auth | {"serial": 2, "edit": edit})
+        self.assertNotEqual(edited["presentation"]["checks"], baseline["presentation"]["checks"])
+        self.assertEqual(self.request("/read", auth | {"serial": 3, "edit": edit}), edited)
+
+        def discard(context, choices):
+            result = original(context, choices)
+            if choices:
+                self.assertEqual(self.server.request("/read", auth | {"serial": 5, "edit": {}}), (200, baseline))
+            return result
+
+        with mock.patch.object(engine, "compare", side_effect=discard):
+            self.request("/read", auth | {"serial": 4, "edit": edit}, 403)
+        self.assertEqual(self.request("/read", auth | {"serial": 6, "edit": {}}), baseline)
+        self.assertEqual(self.context, self.before)
+        self.assertFalse(self.shop.marker.exists())
+
+        def revoke(*args, **kwargs):
+            result = original(*args, **kwargs)
+            self.server.revoke()
+            return result
+
+        with mock.patch.object(engine, "compare", side_effect=revoke):
+            self.request("/read", auth | {"serial": 7, "edit": {}}, 403)
+        self.request("/access", auth, 403)
+
+    def test_private_draft_and_tab_identity_stay_out_of_logs_shared_and_archived_records(self):
+        from tests.test_delivery_views_snapshots import preview_copies
+        session = self.allow()
+        stream = io.StringIO()
+        private = self.private_reason
+        with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
+            edit = {"preferences": {"intelligence": "quality", "assurance": "thorough"}}
+            result = self.request("/read", session | dict(edit=edit, serial=1))
+            self.assertIn(private, json.dumps(result["view"]))
+            self.assertEqual(result["view"]["draft"], edit)
+            success = stream.getvalue()
+            self.request("/?grant=" + session["grant"], None, 403)
+            self.request("/read", session | dict(edit=edit, serial=1), 403)
+            with mock.patch.object(self.server, "read", side_effect=OSError(private)):
+                self.request("/read", session | dict(edit=edit, serial=2), 503)
+            failure = stream.getvalue()[len(success):]
+        public = "visible-outcome-marker"
+        copies = preview_copies(self.reader.flow, self.shop.root, public)
+        for name, text in copies.items():
+            self.assertIn(public, text, name)
+        for name, text in {**copies, "successful log": success, "failed log": failure}.items():
+            for value in (private, result["view"]["revision"], session["grant"], session["proof"]):
+                with self.subTest(sink=name):
+                    self.assertNotIn(value, text)
+                    with self.assertRaises(AssertionError):
+                        self.assertNotIn(value, text + value)
+
+    def test_same_installed_comparison_and_discard_without_effects(self):
+        from tests.test_run_delivery_plan_preview import files_of
+        before = files_of(self.shop.root)
+        auth = self.allow()
+        serial = 0
+
+        def view(edit):
+            nonlocal serial
+            serial += 1
+            result = self.request("/read", auth | dict(serial=serial, edit=edit))
+            self.assertNotIn(auth["proof"], json.dumps(result))
+            self.assertNotIn(auth["grant"], json.dumps(result))
+            self.assertEqual(result["presentation"], self.reader.rehearsal.presentation(result["view"]))
+            return result["view"]
+
+        original = view(None)
+        self.assertEqual(original, self.shop.read())
+        for name, example in self.shop.examples["installed"].items():
+            prefs = example["preferences"]
+            reply = view({"preferences": prefs})
+            self.assertEqual(reply, self.shop.read(*[part for k, v in prefs.items() for part in ("--" + k, v)]))
+            story = reply["stories"][0 if name == "filter" else 1]
+            self.assertEqual(story["proposal"]["choices"], example["choices"])
+            self.assertEqual(story["asks"], example["approvals"])
+        self.assertEqual(view({"useRepositorySettings": True}), self.shop.read("--project"))
+        self.assertEqual(view({}), original)
+        self.assertEqual(self.context, self.before)
+        self.assertEqual(files_of(self.shop.root), before)
+        self.assertFalse(self.shop.marker.exists())
 
 
 if __name__ == "__main__":

@@ -40,6 +40,45 @@ checks, lane order and any unverified roles. If operator reachability is missing
 with the lead even when the lead has a working wake. For actual work, return to the existing authorized
 setup or assignment path and recheck every live condition. This command has no accept or start operation.
 
+## Pair a private tab
+
+Ask “Open a private comparison for this plan.” The lead identifies the committed plan and host.
+Use the original trusted project terminal on the operator’s machine. The interactive command
+keeps the comparison separate from the line map, hosted progress and model inspection.
+
+```sh
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --plan docs/plans/customer-credit.md --host codex --dashboard
+```
+
+For Claude Code use `--host claude-code`. For work in progress use `--delivery KEY` in place of
+`--plan PATH`. Use the main checkout for a plan. For a running delivery you can also use its
+registered lead checkout on the recorded branch, with the same verified installation as the
+main checkout. Keep the terminal open and check the local account, repository, scope,
+host, revision and address. If the operator lacks an interactive terminal, use chat.
+
+1. Open the bare local address shown in that terminal. Select **Pair this tab**.
+2. Look at the code in your own tab. Within 90 seconds type `allow`, a space and that code directly
+   in the same terminal. Never approve a code from a message, someone else’s page, a tool or a plan.
+   The public code alone grants nothing. The requesting tab keeps its separate proof in memory.
+3. Change **Intelligence**, **Autonomy** or **Assurance**. Follow **See the first decision** for
+   the effect on each task. **Use project settings** ignores optional program preferences.
+   Editing those settings requests the three chosen values together. The normal delivery limits
+   still apply. Check the sources and effective limits before relying on a change.
+4. Use **Refresh** to check the live source while keeping your draft. **Discard draft** restores
+   inherited settings. **Return to the lead** gives you a request to copy back into the original
+   conversation. No message is sent for you. Starting work requires a separate authorized request.
+
+A tab’s read access lasts up to five minutes. Type `revoke` in the original terminal to withdraw
+access and cancel outstanding requests, or `quit` to stop the service. Reloading or opening another
+tab needs a fresh pairing. A source change holds the draft as stale. Ask for a fresh preview in
+the trusted terminal. The page cannot authorize delivery work or recover a discarded draft.
+
+Keep sign-in and the approval in the originating session. Never pass a credential in the address.
+The page uses only its own loopback origin. The service keeps no saved comparison, grant, access log
+or private snapshot. The browser erases private content when hidden and checks access before showing
+it again. Shared links and archived copies confer no access. An unavailable or refused connection
+leaves the existing conversation and authorized workflow available.
+
 ## Private inputs for the originating lead
 
 Most comparisons need just the plan. Use `--json` for the structured result behind the conversation.

@@ -1,0 +1,455 @@
+// A tab owns its proof in memory. No session storage, cookie, URL or shared delivery state carries a proposal.
+(function () {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const app = byId("app"), gate = byId("gate"), pair = byId("pair");
+  const options = {
+    intelligence: {
+      economy: "Use the lowest reasoning level that meets each task’s requirements.",
+      balanced: "Match the reasoning level to the role and the risk.",
+      quality: "Use the strongest eligible option for each role."
+    },
+    autonomy: {
+      supervised: "Ask before each assignment, as well as the plan and the merge.",
+      guided: "Ask about exceptions between approval of the plan and the merge.",
+      autonomous: "Proceed only within explicit delegation. Required decisions still apply."
+    },
+    assurance: {
+      standard: "Keep the project’s required checks and reviews.",
+      thorough: "Add an independent assessment of the riskiest change.",
+      critical: "Also require an adversarial assessment and a person’s decision on the evidence."
+    }
+  };
+  const title = text => text ? text[0].toUpperCase() + text.slice(1) : "Unknown";
+  const say = text => { byId("spoken").textContent = text; };
+  let access = null, expires = 0, pending = null, epoch = 0, serial = 0, reading = false;
+  let draft = null, revision = null, timer = null, checking = false, hidden = false;
+  let selected = {}, expanded = new Set();
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+  function paragraph(text) { return element("p", "note", text); }
+  function button(id, text) {
+    const b = element("button", "link", text);
+    b.id = id;
+    b.dataset.key = page.key("action", id);
+    return b;
+  }
+  function details(key, text, lines) {
+    const part = element("details"), toggle = element("summary", "", text);
+    toggle.dataset.key = page.key("fold", key);
+    part.open = expanded.has(key);
+    part.addEventListener("toggle", () => {
+      if (part.isConnected) part.open ? expanded.add(key) : expanded.delete(key);
+    });
+    const list = element("div", "detail");
+    for (const line of lines.filter(Boolean)) list.append(element("p", "", line));
+    part.append(toggle, list);
+    return part;
+  }
+  function comparison(before, now) {
+    const p = paragraph("");
+    if (before && before !== now) {
+      p.classList.add("change");
+      p.append(element("del", "", before), " → ");
+    }
+    p.append(now);
+    return p;
+  }
+
+  function controls(view, display) {
+    const panel = element("section"), top = element("div", "heading");
+    panel.setAttribute("aria-label", "Strategy choices");
+    top.append(element("h2", "", "How it runs"), button("project", "Use project settings"));
+    panel.append(top);
+    selected = {};
+    for (const [key, choices] of Object.entries(options)) {
+      const proposed = new Set(view.stories.map(s => s.proposal?.choices?.[key]?.value).filter(Boolean));
+      const choice = view.draft.preferences?.[key] || (proposed.size === 1 ? [...proposed][0] : null);
+      if (choice) selected[key] = choice;
+      const field = element("fieldset"), pick = element("div", "pick");
+      field.append(element("legend", "", title(key)), pick);
+      for (const value of Object.keys(choices)) {
+        const label = element("label"), input = element("input");
+        input.type = "radio";
+        input.name = key;
+        input.value = value;
+        input.checked = choice === value;
+        input.dataset.key = page.key(key, value);
+        label.append(input, element("span", "", title(value)));
+        pick.append(label);
+      }
+      const held = choice && [...proposed].some(value => value !== choice);
+      const help = display.effects?.[key] || choices[choice] || (proposed.size ? "Current settings vary by task." : "No new assignment confirmed.");
+      if (key === "assurance" && display.checks.length) {
+        for (const check of display.checks) field.append(paragraph("For this delivery · " + check));
+      } else field.append(paragraph(held ? help + " A mandatory requirement overrides this choice." : help));
+      panel.append(field);
+    }
+    const bar = element("div", "actions"), discard = button("discard", "Discard draft");
+    discard.disabled = !Object.keys(view.draft).length;
+    const status = element("span", "meta", discard.disabled ? "Inherited settings" : "This draft only");
+    status.id = "draft-state";
+    status.tabIndex = -1;
+    status.dataset.key = page.key("state", "draft");
+    bar.append(status, discard);
+    panel.append(bar, paragraph("Other deliveries keep their settings. Close this tab to leave without starting work."));
+    return panel;
+  }
+
+  function extra(row, words) {
+    const proposed = row.proposal;
+    const lines = [row.subject + " · " + (row.lane || "Lane unknown"), ...row.waits];
+    if (proposed?.choices) {
+      lines.push(words.choices || Object.entries(proposed.choices).map(([key, choice]) =>
+        title(key) + " — " + title(choice.value) + " (" + choice.source + ")").join(" · "));
+      for (const role of proposed.roles) {
+        lines.push(title(role.role) + " · " + (role.model || role.status) + " · " + (role.effort || "effort unknown") +
+          " · minimum " + title(role.floor) + " · " + role.reason);
+        if (role.rejected?.length) lines.push("Ineligible options — " + role.rejected.join(", "));
+      }
+      for (const key of row.unverifiedRoles) lines.push(title(key) + " unverified · minimum " + title(row.minimums[key]));
+      for (const facts of row.capabilities) lines.push(title(facts.role) + " · " + facts.host + " · " + facts.surface +
+        " · " + (facts.capabilities.join(", ") || "capabilities unknown"));
+      lines.push("Current permissions — " + (proposed.permissions.join(", ") || "none confirmed"),
+        "Capacity — " + (row.capacity?.join(", ") || (row.capacity ? "none available" : "unknown")),
+        "Required evidence — " + row.coverage.status);
+      for (const check of row.coverage.checks) lines.push(check.name + " · " + check.status);
+      for (const issue of proposed.issues) lines.push(issue);
+      for (const item of row.changes.filter(c => ["permissions", "concurrency"].includes(c.kind))) {
+        const label = value => Array.isArray(value) ? value.join(", ") || "none" : value.value ?? "unknown";
+        lines.push(title(item.kind) + " — " + label(item.before) + " → " + label(item.after));
+      }
+    }
+    for (const criterion of row.criteria || []) lines.push(criterion.text || criterion);
+    for (const check of words.fixed) lines.push(check);
+    return details(row.subject, "Why this step", lines);
+  }
+
+  function story(row, words) {
+    const status = row.readiness.status, proposal = row.proposal;
+    const label = {waiting: "Waiting", unknown: "Needs verification", unavailable: "Unavailable",
+      blocked: "Blocked", active: "Already in progress", done: "Completed", draft: "Needs clarification"}[status];
+    const step = element("li", "step");
+    const direct = row.asks.assignment?.includes("assignment");
+    const then = row.changes.find(change => change.kind === "assignment")?.before.includes("assignment") ?? direct;
+    const mode = ask => ask ? "Asks first" : "Runs on its own";
+    const waitingOnApproval = status === "asks" && row.pending.assignment.some(key => key !== "strategy");
+    const decision = direct && status === "eligible" ? "Assignment approved" :
+      waitingOnApproval ? mode(true) : status === "asks" ? "Runs on its own after approval" : mode(direct);
+    const marker = comparison(label || then === direct ? null : mode(then), label || decision);
+    marker.classList.add("mark");
+    step.classList.add(["blocked", "unavailable"].includes(status) ? "held" :
+      ["unknown", "waiting", "draft"].includes(status) ? "wait" : label ? "active" : direct ? "ask" : "own");
+    step.append(element("h3", "", row.title), marker);
+    if (label && then !== direct) step.append(comparison(mode(then), mode(direct) + " once cleared"));
+    if (words.reason) step.append(paragraph(words.reason));
+    if (words.rules) step.append(paragraph(words.rules));
+    if (proposal?.choices) {
+      if (proposal.issues.some(issue => issue.startsWith("grant:"))) step.append(paragraph("Assignment authority unverified."));
+      const executor = proposal.roles.find(role => role.role === "executor");
+      const prior = row.before.roles.find(role => role.role === "executor");
+      if (executor?.class) {
+        const level = value => title(value) + " reasoning";
+        step.append(comparison(prior?.class && level(prior.class), level(executor.class)));
+      } else {
+        step.append(paragraph("Executor " + (executor?.status || "unverified") + " · minimum " + title(row.minimums.executor)));
+      }
+      if (row.risks?.length) step.append(paragraph(title(row.risks.join(", ")) + " risk requires at least " + title(row.riskFloor) + "."));
+      if (row.raiseTo) step.append(paragraph("Requested minimum " + title(row.raiseTo) + " — " + row.raiseReason));
+      if (row.unverifiedRoles.includes("reviewer")) step.append(paragraph("Reviewer availability unverified."));
+      for (const check of words.checks) step.append(paragraph(check));
+    }
+    step.append(extra(row, words));
+    return step;
+  }
+
+  function route(view, display) {
+    const panel = element("section"), top = element("div", "heading"), track = element("ol", "track");
+    panel.setAttribute("aria-label", "Proposed work");
+    top.append(element("h2", "", "Where you step in"), element("span", "meta", "Proposed · " + view.stories.length + " tasks"));
+    const first = element("li", "step " + (view.status === "asks" ? "ask" : "wait"));
+    first.id = "first-step";
+    first.tabIndex = -1;
+    first.dataset.key = page.key("step", "first");
+    first.append(element("h3", "", display.first), element("p", "mark", view.status === "asks" ? "Asks first" : "Next step"));
+    if (display.rules) first.append(paragraph(display.rules));
+    track.append(first);
+    view.stories.forEach((row, index) => track.append(story(row, display.stories[index])));
+    const fixed = element("li", "step fixed");
+    fixed.append(element("h3", "", "Review the work before merging"), element("p", "mark", "Fixed rule"));
+    fixed.append(paragraph("Independent correctness and adversarial reviews still apply."));
+    if (view.gates.length || view.guards.length) fixed.append(paragraph([...new Set([...view.gates, ...view.guards])].join(" · ")));
+    track.append(fixed);
+    panel.append(top, track);
+    return panel;
+  }
+
+  function constraints(view, display) {
+    const panel = element("section", "constraints");
+    const ready = view.stories.filter(r => view.ready.includes(r.subject)).map(r => r.title);
+    const cost = view.cost, meter = cost.meter, estimate = cost.estimate;
+    const evidence = ["Installation " + view.installation + " · Sign-in " + view.signIn,
+      "Host · " + view.source.host, "Selection advice " + view.advice, display.choices,
+      "Source revision · " + view.sourceRevision, "Strategy revision · " + view.revision,
+      ...view.warnings, ...view.approvals.map(item => "Sign-off · " + item.text + " — " + item.state),
+      ...view.finish.map(item => item.label === item.text ? item.text : item.label + " — " + item.text)];
+    if (meter.status === "measured") evidence.push("Measured " + meter.value + " " + meter.unit + " · " + meter.coverage);
+    else evidence.push("Meter " + meter.status);
+    if (!estimate) evidence.push("Missing estimate details — " + cost.missing.join(", "));
+    panel.append(element("h2", "", "Readiness and limits"),
+      paragraph(ready.length ? "Ready for a fresh check by the lead — " + ready.join(", ") : "No new assignment is confirmed ready."),
+      paragraph(view.lanes.length + (view.lanes.length === 1 ? " planned lane." : " planned lanes.")),
+      paragraph(view.concurrencyLimit ? "Concurrency limit — " + view.concurrencyLimit + " assignments." : "Concurrency limit unverified."),
+      paragraph(estimate ? "Estimated " + estimate.range.join("–") + " " + estimate.unit + " · " + estimate.source + " · " + estimate.coverage : "Cost unknown."),
+      paragraph("Notifications " + view.notifications.status + ". " + view.notifications.guidance),
+      details("limits", "Sources, approvals and evidence", evidence));
+    return panel;
+  }
+
+  function render(result, why) {
+    const {view, presentation: display} = result;
+    const restore = document.activeElement?.id === "discard" && !Object.keys(view.draft).length;
+    const intro = element("div", "intro");
+    intro.append(element("p", "eyebrow", "Preview · No work will start"), button("refresh", "Refresh"));
+    const atAGlance = element("p", "glance", (view.ready.length ? view.ready.length + " ready for recheck" :
+      "No new task confirmed ready") + (view.cost.estimate ? "" : " · Cost unknown"));
+    const glance = element("div", "glance-row");
+    glance.append(atAGlance, button("next", "See the first decision ↓"));
+    const columns = element("div", "columns");
+    columns.append(controls(view, display), route(view, display));
+    const lede = {supervised: "You approve the plan, each assignment and the merge.",
+      guided: "You approve the plan and the merge. The lead brings exceptions back to you.",
+      autonomous: "The lead can proceed within your grants. Required checks and decisions stay in place."}[selected.autonomy];
+    page.redraw(() => {
+      app.replaceChildren(intro, element("h1", "", view.outcome.summary),
+        element("p", "lead", lede || "The lead will recheck eligibility before work starts."), glance, columns, constraints(view, display),
+        element("footer", "", "Starting work requires a separate request to the lead. This preview cannot start it."));
+      app.hidden = false;
+      gate.hidden = true;
+      byId("identity").textContent = "Paired · Read only";
+      if (why === "reader" && page.motion(true)) {
+        for (const change of app.querySelectorAll(".change")) {
+          change.animate?.([{opacity: .5}, {opacity: 1}], {duration: 350});
+        }
+      }
+    }, why);
+    if (restore) byId("draft-state").focus({preventScroll: true});
+    if (why !== "push") say(restore ? "Draft discarded." : "Comparison updated. " +
+      view.ready.length + " tasks ready for the lead to recheck.");
+  }
+
+  // Retire every outstanding draw on discard, sign-out or a change in visibility. Never restore a cached proposal.
+  function hide() {
+    epoch++;
+    reading = checking = false;
+    app.replaceChildren();
+    app.hidden = true;
+    app.removeAttribute("aria-busy");
+    byId("identity").textContent = "Private preview";
+    byId("conversation").hidden = true;
+    byId("back").setAttribute("aria-expanded", "false");
+    byId("request").textContent = "";
+    byId("copy").disabled = false;
+    byId("code").hidden = true;
+    byId("code").textContent = "";
+    say("");
+  }
+  function leave(kind) {
+    hide();
+    access = pending = revision = null;
+    expires = 0;
+    clearTimeout(timer);
+    expanded.clear();
+    selected = {};
+    if (kind !== "stale") draft = null;
+    const reason = {
+      stale: "The source changed. Your draft is stale. Ask the lead for a fresh preview.",
+      denied: "Access ended or was refused. Pair this tab again in the original terminal.",
+      unavailable: "The private preview is unavailable. Return to the lead to check the connection."
+    }[kind];
+    gate.hidden = false;
+    pair.disabled = false;
+    pair.hidden = kind === "stale";
+    byId("gate-title").textContent = "Private preview closed";
+    byId("instruction").textContent = reason;
+    say(reason);
+  }
+  async function post(path, body) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const reply = await fetch(path, {method: "POST", mode: "same-origin", credentials: "omit",
+        referrer: location.origin + "/", referrerPolicy: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal,
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+      if (reply.redirected || ![200, 202].includes(reply.status)) {
+        throw new Error(reply.status === 409 ? "stale" : reply.status === 403 ? "denied" : "unavailable");
+      }
+      return await reply.json();
+    } finally { clearTimeout(timeout); }
+  }
+  function failure(error) {
+    leave(["denied", "stale"].includes(error.message) ? error.message : "unavailable");
+  }
+  async function current(version) {
+    if (epoch !== version || !access || hidden) return false;
+    if (Date.now() >= expires) {
+      leave("denied");
+      return false;
+    }
+    const remaining = await post("/access", access);
+    if (epoch !== version) return false;
+    if (Date.now() >= expires || !(remaining.ttl > 0)) {
+      leave("denied");
+      return false;
+    }
+    return true;
+  }
+  async function refresh(why) {
+    if (!access || hidden) return;
+    const version = epoch, id = ++serial;
+    reading = true;
+    updateRequest();
+    app.setAttribute("aria-busy", "true");
+    try {
+      const result = await post("/read", {...access, serial: id, edit: draft});
+      if (version !== epoch || id !== serial) return;
+      // A valid response may have spent time in transit while the operator revoked this tab.
+      if (!await current(version) || id !== serial || epoch !== version) return;
+      if (revision && revision !== result.view.sourceRevision) return leave("stale");
+      revision = result.view.sourceRevision;
+      draft = result.view.draft;
+      render(result, why);
+    } catch (error) {
+      if (epoch === version && (id === serial || error.message === "stale")) failure(error);
+    } finally {
+      if (version === epoch && id === serial) {
+        reading = false;
+        updateRequest();
+        app.removeAttribute("aria-busy");
+      }
+    }
+  }
+  async function poll(version) {
+    if (epoch !== version || !pending || hidden) return;
+    try {
+      const requested = Date.now();
+      const response = await post("/claim", pending);
+      if (epoch !== version) return;
+      if (response.status === "waiting") {
+        setTimeout(() => poll(version), 900);
+        return;
+      }
+      access = {grant: response.grant, scope: response.scope, proof: pending.proof};
+      pending = null;
+      expires = requested + response.ttl * 1000;
+      if (Date.now() >= expires) return leave("denied");
+      timer = setTimeout(() => leave("denied"), expires - Date.now());
+      await refresh("first");
+    } catch (error) {
+      if (epoch === version) failure(error);
+    }
+  }
+  function showCode() {
+    byId("gate-title").textContent = "Confirm this tab";
+    byId("instruction").textContent = "In the original terminal, allow the code below. It expires in 90 seconds. Never use a code from someone else.";
+    byId("code").textContent = pending.code;
+    byId("code").hidden = false;
+    pair.hidden = true;
+  }
+  pair.addEventListener("click", async () => {
+    if (access || pending || hidden || pair.disabled || pair.hidden) return;
+    const version = ++epoch;
+    pair.disabled = true;
+    try {
+      const result = await post("/pair", {});
+      if (version !== epoch) return;
+      pending = result;
+      showCode();
+      poll(version);
+    } catch (error) {
+      if (version === epoch) failure(error);
+    }
+  });
+  app.addEventListener("change", event => {
+    const item = event.target;
+    if (!access || !app.contains(item) || item.type !== "radio" || !item.checked) return;
+    const prefs = draft?.useRepositorySettings ? selected : draft?.preferences;
+    draft = {preferences: {...prefs, [item.name]: item.value}};
+    byId("discard").disabled = false;
+    refresh("reader");
+  });
+  app.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || !access || !app.contains(button) || button.disabled) return;
+    if (button.id === "next") return byId("first-step").focus();
+    if (button.id === "discard") draft = {};
+    else if (button.id === "project") draft = {useRepositorySettings: true};
+    else if (button.id !== "refresh") return;
+    refresh("reader");
+  });
+  byId("theme").addEventListener("click", () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+  });
+  byId("back").addEventListener("click", () => {
+    const panel = byId("conversation");
+    panel.hidden = !panel.hidden;
+    byId("back").setAttribute("aria-expanded", String(!panel.hidden));
+    updateRequest();
+  });
+  function updateRequest() {
+    byId("copy").disabled = reading;
+    if (byId("conversation").hidden || reading) {
+      byId("request").textContent = reading && !byId("conversation").hidden ? "Comparing choices…" : "";
+      return;
+    }
+    const choices = access ? Object.values(selected).map(title).join(", ") : "";
+    byId("request").textContent = "Please recheck the plan" + (choices ? " with " + choices : "") +
+      " and tell me what can start. Don’t start work yet.";
+  }
+  byId("copy").addEventListener("click", async () => {
+    if (reading || hidden || byId("conversation").hidden) return;
+    updateRequest();
+    try {
+      await navigator.clipboard.writeText(byId("request").textContent);
+      say("Request copied. Paste it in your conversation with the lead.");
+    } catch { say("Select the request above and copy it into the conversation."); }
+  });
+
+  function suspend() {
+    hidden = true;
+    hide();
+    gate.hidden = true;
+  }
+  function resume() {
+    if (!hidden || document.hidden) return;
+    hidden = false;
+    if (access) {
+      refresh("read");
+    } else {
+      gate.hidden = false;
+      if (pending) {
+        showCode();
+        poll(epoch);
+      } else pair.disabled = false;
+    }
+  }
+  window.addEventListener("pagehide", suspend);
+  window.addEventListener("pageshow", resume);
+  document.addEventListener("visibilitychange", () => document.hidden ? suspend() : resume());
+  setInterval(async () => {
+    if (!access || checking || hidden) return;
+    const version = epoch;
+    checking = true;
+    try { await current(version); }
+    catch (error) { if (epoch === version) failure(error); }
+    finally { if (epoch === version) checking = false; }
+  }, 1500);
+  setInterval(() => { if (!reading) refresh("push"); }, 12000);
+}());
