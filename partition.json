@@ -1873,6 +1873,24 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 11
+      },
+      "path": "meta/sources",
+      "value": {
+        "forge": {
+          "since": "2026-12-20T00:17:39.583937Z",
+          "status": "observed"
+        },
+        "tracker": {
+          "since": "2026-12-20T00:17:39.583898Z",
+          "status": "observed"
+        }
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 10
       },
       "path": "meta/trackerParent",
@@ -2722,6 +2740,68 @@
       },
       "path": "regionsSettled",
       "value": 0
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 11
+      },
+      "path": "tickets",
+      "value": {
+        "V26-3702": {
+          "summary": "Read a duplicate Linear child as canceled, so setup goes on.",
+          "title": "The tracker snapshot refuses a Linear issue whose state type is 'duplicate', so lead-setup drafts no story's criteria when an epic holds a duplicate child"
+        },
+        "V26-3704": {
+          "summary": "Pin lead-add-lane's lead-checkout and record-exists refusals.",
+          "title": "lead-add-lane's require_lead_checkout and record-exists guards have no test row of their own: run it from a lane checkout, and before lead-init"
+        },
+        "V26-4135": {
+          "summary": "Pin that a closing supervisor whose final step fails doesn't say it drew the views one last time.",
+          "title": "Pin that a closing supervisor whose final step fails does not print \"drew the views and copied the record one last time\"."
+        },
+        "V26-4187": {
+          "summary": "Pin that an unlisted checkout's kept evidence journals no cleanup.done.",
+          "title": "Pin that clean_story counts the kept-evidence done line only when the checkout is removed, so an unlisted checkout journals no cleanup.done on each pass."
+        },
+        "V26-4188": {
+          "summary": "Pin that a story with any ledger line is judged by the ledger, not by its patterns.",
+          "title": "Pin started_before_ledger's rule that a story with any ledger line is judged by the ledger, not by its patterns."
+        },
+        "V26-4190": {
+          "summary": "lead-sync --to-integration (switch_base) makes a local and a remote integration branch for a running delivery, but writes no resource-ledger line for either. So lead-retire never removes the remote branch, and lead-made --branch refuses to record it because it is the delivery's own base. This contradicts the lead-retire row in skills/run-delivery/SKILL.md, which says each command that makes a branch for a delivery records it.",
+          "title": "Record the integration branch lead-sync --to-integration makes in the delivery's resource ledger"
+        },
+        "V26-4217": {
+          "summary": "A required reviewer under several identities: account and author take a list, and the reviewer is current when its latest review from any listed identity is current.",
+          "title": "run-delivery: a required PR reviewer that posts under any one of several accounts"
+        },
+        "V26-4228": {
+          "summary": "One forge rate budget per account per machine. Every forge call the shipped adapters and the forge snapshot make goes through one budget, so one rate-limit answer backs off every process using the account, merge-class calls go first, and pr-review --wait needs no retry outside the tool. Narrowed to wants 1 and 4; wants 2, 3 and 5 moved to V26-4260, V26-4259 and V26-4261.",
+          "title": "Share one forge rate budget per account across every delivery on a machine"
+        },
+        "V26-4235": {
+          "summary": "The start move for a story assigned at lead-init. lead-init journals lane.assigned for each story it seeds on a lane; the supervisor journals one, marked backfilled, for a running story that has none, so the publisher makes the start move once.",
+          "title": "Tracker: a story assigned at lead-init never gets the start move"
+        },
+        "V26-4242": {
+          "summary": "A refused create is held, named and filed later. A create the tracker refuses is held, not failed; \"Needs you\" names the field and what files it. The configuration supplies values for required fields per issue type, and doctor reads the tracker's create metadata to name any it lacks.",
+          "title": "Tracker: a create the project refuses for a required field is only \"shown, never holding\", so follow-ups never reach the tracker"
+        },
+        "V26-4259": {
+          "summary": "One forge listing per repository. snapshot.py's forge kinds keep their page answers in a short-lived cache beside the budget, per account and address, so deliveries on one repository share a listing within its time to live.",
+          "title": "Share one forge listing between the deliveries on a repository"
+        },
+        "V26-4260": {
+          "summary": "A delivery waiting only on people reads slowly. The supervisor marks a delivery parked when nothing can move without a person; serve then reads the forge and tracker snapshots every parkedRefreshSeconds until a local event.",
+          "title": "Read the forge and tracker slowly while a delivery waits only on people"
+        },
+        "V26-4261": {
+          "summary": "Writes are confirmed and retried safely. Both adapters' merge confirm the merge by reading the pull request, following a forge's accepted-but-pending merge to its end, and answer merged for a pull request already merged at the head. ready and retarget from run-delivery are retried on a transient failure, and a wait's find is retried within the wait.",
+          "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
+        }
+      }
     }
   ],
   "through": 11
