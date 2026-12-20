@@ -1577,13 +1577,17 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 189
+        "seq": 190
       },
       "path": "knownFailures",
       "value": [
         {
           "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
           "check": "tests.test_run_delivery",
+          "decision": {
+            "seat": "s-60313bdcf9cd",
+            "seq": 190
+          },
           "reason": "The upgrade-writer wait row misses its window on a loaded machine (V26-4280); V26-4194 changes delivery_state's review-artifact readers and doesn't reach lead-upgrade-writer or the merge slot.",
           "repair": "V26-4280",
           "tests": [
