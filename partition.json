@@ -197,6 +197,17 @@
               "lane": "lane-3",
               "subject": "V26-4187",
               "tenure": null
+            },
+            {
+              "assigned": {
+                "seat": "s-b99736ab18b3",
+                "seq": 453
+              },
+              "at": "2026-12-20T11:55:03.960960Z",
+              "by": "s-b99736ab18b3",
+              "lane": "lane-1",
+              "subject": "V26-4354",
+              "tenure": null
             }
           ]
         }
