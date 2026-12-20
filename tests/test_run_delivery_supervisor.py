@@ -3922,6 +3922,25 @@ class SupervisorPassTests(unittest.TestCase):
         return [entry for entry in kinds(fx, "lane.assigned")
                 if entry["subject"] == key and not entry["data"].get("seeded")]
 
+    def test_a_queued_assignment_of_a_story_lead_init_never_seeded_waits_through_the_starts_step(self) -> None:
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        self.addCleanup(stop_supervisors, fx.tmp)
+        supervised(fx)
+        # Lane 2's second story: lead-init seeds only each lane's first, so nothing assigns FX-4.
+        add_story(fx, fx.main / ".agents/deliveries/FX-1.json", "FX-4", lane="lane-2")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("FX-4", [item["subject"] for item in record(fx)["state"]["planned"]])
+        self.assertEqual(self.given(fx, "FX-4"), [])
+        self.queue_after(fx, key="FX-4")
+        # A pass before the blocker merges: the starts step journals no assignment, recorded late, for a story whose
+        # assignment is still queued, and the queued one stands.
+        self.once(fx)
+        self.assertEqual([e for e in kinds(fx, "lane.assigned") if e["subject"] == "FX-4"], [])
+        self.assertIn("FX-4", delivery_state.pending_assignments(record(fx)))
+
     def test_a_queued_assignment_is_given_once_its_blocker_merges_from_its_merge_commit(self) -> None:
         fx = self.fixture()
         m = fx.main
