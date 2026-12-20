@@ -2205,19 +2205,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 565
+        "seq": 569
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T14:39:04.628014Z"
+      "value": "2026-12-20T14:40:00.324959Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 565
+        "seq": 569
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2232,10 +2232,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 515
+        "seq": 569
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "V26-4135"
     },
     {
       "origin": {
@@ -16816,6 +16816,17 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 569
+      },
+      "path": "queue[subject=V26-4135]/acceptedRegionPaths",
+      "value": [
+        "tests/test_run_delivery_supervisor.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 565
       },
       "path": "queue[subject=V26-4135]/after",
@@ -17072,6 +17083,89 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 566
+      },
+      "path": "queue[subject=V26-4135]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_supervisor.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_supervisor",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_supervisor.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "19da405803716d94f7fe64ea0f7e38f4fff38b57",
+        "reason": "Test-only pin in the supervisor module. Its only failing row at 19da4058 is the follow-up wording pin V26-4354 fixed on the base after this branch forked; the queue runs the module at the synced tree, which carries that fix.",
+        "recordedAt": "2026-12-20T14:39:56.282234Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 565
       },
       "path": "queue[subject=V26-4135]/namedChecks",
@@ -17089,15 +17183,6 @@
       },
       "path": "queue[subject=V26-4135]/order",
       "value": 12
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 565
-      },
-      "path": "queue[subject=V26-4135]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -17388,6 +17473,15 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 569
+      },
+      "path": "queue[subject=V26-4135]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 543
       },
       "path": "queue[subject=V26-4187]/pending",
@@ -17475,5 +17569,5 @@
       "removed": true
     }
   ],
-  "through": 566
+  "through": 569
 }
