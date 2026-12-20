@@ -2688,7 +2688,8 @@
             {
               "expectedSeconds": 5,
               "label": "tests.test_declared_mechanics_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-20T07:44:39.677401Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1,
@@ -6945,7 +6946,7 @@
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lane_ruling_corpus",
@@ -9064,7 +9065,7 @@
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lane_ruling_corpus",
