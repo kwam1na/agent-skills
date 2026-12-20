@@ -1936,7 +1936,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 463
+        "seq": 483
       },
       "path": "laneRegions",
       "value": [
@@ -1969,14 +1969,6 @@
           "start": 6202
         },
         {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 1112,
-          "lane": "lane-2",
-          "path": "tests/test_region_claims.py",
-          "start": 999,
-          "story": "V26-4193"
-        },
-        {
           "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
           "end": 52,
           "lane": "lane-1",
@@ -2001,30 +1993,6 @@
           "story": "V26-4326"
         },
         {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 90,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 81,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "1b6137c590b36f66f36d7075c5c49f0faff62644",
-          "end": 304,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 303,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "1b6137c590b36f66f36d7075c5c49f0faff62644",
-          "end": 366,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 365,
-          "story": "V26-4193"
-        },
-        {
           "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
           "end": 320,
           "lane": "lane-1",
@@ -2047,70 +2015,6 @@
           "path": "skills/run-delivery/SKILL.md",
           "start": 316,
           "story": "V26-3928"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 9526,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 9521,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 9575,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 9573,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 9606,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 9604,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 9761,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 9758,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 9811,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 9786,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 10244,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 10218,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 25441,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 25440,
-          "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 25794,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 25793,
-          "story": "V26-4193"
         },
         {
           "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
@@ -19602,12 +19506,12 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 455
+        "seq": 483
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-60313bdcf9cd",
-        "seq": 446
+        "seq": 482
       }
     },
     {
@@ -19854,5 +19758,5 @@
       "removed": true
     }
   ],
-  "through": 482
+  "through": 483
 }
