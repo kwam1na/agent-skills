@@ -264,6 +264,10 @@ test("outcome names stay literal and keyboard focus follows the evidence across 
   const body = fixture("valid-plan-review.json");
   const plan = body.plan.plan;
   const literal = "<em>Finance</em>";
+  const task = "Show the remaining balance on the receipt for " + "A".repeat(128);
+  body.document.state.queue.push({
+    subject: "SHOP-2", title: task, lane: "lane-1", stage: "queued", head: "b".repeat(40),
+  });
   const lines = [
     { label: literal, text: "Statements are handed off.", proofs: ["handed"] },
     { label: "Finish 2", text: literal + " reviews refunds.", proofs: ["review"] },
@@ -280,8 +284,24 @@ test("outcome names stay literal and keyboard focus follows the evidence across 
   await page.emulateMedia({ colorScheme: mobile ? "dark" : "light" });
   await publish(id, body);
   await page.goto(`${origin}/d/${id}`);
+  // A name at the right end of the opening line must not push the chapter menu off a phone.
+  const stop = page.locator(".starting-stop").filter({ hasText: task });
+  await stop.focus();
+  const hint = stop.locator(".starting-name");
+  await expect(hint).toHaveCSS("opacity", "1");
+  expect(await hint.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= document.documentElement.clientWidth &&
+      node.scrollWidth <= node.clientWidth + 1;
+  })).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await openChapter(page, "left");
   const left = page.locator("#left");
+  const title = left.locator(".left-title").filter({ hasText: task });
+  await expect(title).toHaveText(task);
+  expect(await title.evaluate((node) => node.scrollWidth <= node.clientWidth + 1 &&
+    node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+  await expect(title).toHaveAccessibleName(task + " — View on the line");
   const names = left.getByRole("heading", { level: 3 });
   const buttons = left.locator(".pm-more");
   await expect(names).toHaveText([literal, lines[1].text, lines[2].text, lines[3].text]);

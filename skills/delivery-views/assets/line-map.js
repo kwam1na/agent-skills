@@ -1284,7 +1284,8 @@
       stop.style.setProperty("--c", laneColour(text(piece.item.lane)));
       stop.style.setProperty("--i", String(index));
       // Its name opens toward the room it has: rightward near the start, leftward near the finish.
-      stop.classList.add(index < all.length / 3 ? "opens-right" : index >= all.length * 2 / 3 ? "opens-left" : "opens-mid");
+      var last = all.length - 1;
+      stop.classList.add(index <= last / 3 ? "opens-right" : index >= last * 2 / 3 ? "opens-left" : "opens-mid");
       stop.setAttribute("aria-label", (key ? key + ", " : "") + titleOf(doc, piece.item) + ", " + words);
       stop.appendChild(add(el("span", "starting-name"), (key ? key + " · " : "") + titleOf(doc, piece.item), el("small", "starting-stage", words)));
       stops.appendChild(add(el("li"), stop));
@@ -4531,7 +4532,7 @@
         // keeps its own link.
         var title = withKey(el("button", "left-title", titleOf(doc, piece.item)), "left", key);
         title.type = "button";
-        title.setAttribute("aria-label", "Show " + titleOf(doc, piece.item) + " on the line");
+        title.setAttribute("aria-label", title.textContent + " — View on the line");
         var row = add(el("li"), ring, key ? issue(key) : null, title, el("span", "left-state", pieceWords(doc, piece.item)));
         waitLines(doc, key, "span", "left-wait").forEach(function (line) { row.appendChild(line); });
         row.addEventListener("click", function (event) {

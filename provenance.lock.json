@@ -230,11 +230,11 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.css",
-          "sha256": "3f2ec5b85e1e4a2d351646c5ad1b67aa573830098ae429eff3cd1fcd53892c82"
+          "sha256": "516137e36f7e772a26cb873f3183b847f4e20000b5b9b105f56b4e9629bafccb"
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "81f6d40a8ad916abac48f75f4be2bfb721811fc623d261aea2953f022c75649e"
+          "sha256": "018e99128929f08cb04682ac765bebe939aabaee6cd2def73ced9e945a702060"
         },
         {
           "path": "skills/delivery-views/assets/page.js",

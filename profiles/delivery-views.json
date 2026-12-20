@@ -47,6 +47,7 @@
     "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
     "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
     "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
+    "Long task names wrap on the opening line and in What's left, keeping the full title and chapter menu available on phones.",
     "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
     "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals.",
     "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access.",
