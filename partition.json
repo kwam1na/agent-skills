@@ -2703,17 +2703,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T17:06:29.032738Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4235",
-          "title": "Make the start move for a story lead-init assigns, and for a running one that missed it"
-        }
+        "now": null
       }
     },
     {
