@@ -1731,33 +1731,6 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 365
-      },
-      "path": "followups[id=V26-4354]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 365
-      },
-      "path": "followups[id=V26-4354]/reference",
-      "value": "V26-4354"
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 365
-      },
-      "path": "followups[id=V26-4354]/title",
-      "value": "Supervisor pin still expects \"was refused\" for a follow-up the tracker refuses"
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
         "seq": 393
       },
       "path": "knownFailures",
@@ -3155,6 +3128,53 @@
       },
       "path": "planned[subject=V26-3704]/title",
       "value": "Pin lead-add-lane's lead-checkout and record-exists refusals"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 441
+      },
+      "path": "planned[subject=V26-4354]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 441
+      },
+      "path": "planned[subject=V26-4354]/after",
+      "value": [
+        "V26-3704"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 441
+      },
+      "path": "planned[subject=V26-4354]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 441
+      },
+      "path": "planned[subject=V26-4354]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 441
+      },
+      "path": "planned[subject=V26-4354]/title",
+      "value": "Pin the held wording for a follow-up the tracker refuses"
     },
     {
       "origin": {
@@ -12993,6 +13013,15 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 441
+      },
+      "path": "followups[id=V26-4354]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 182
       },
       "path": "lanes[id=lane-1]/waitingBy",
@@ -13152,5 +13181,5 @@
       "removed": true
     }
   ],
-  "through": 441
+  "through": 443
 }
