@@ -149,3 +149,20 @@ test("lanes named other than lane-N get distinct colours that follow their ids",
   expect(await colours(swapped)).toEqual(inOrder);
 });
 
+
+test("a story queued on its blocker's merge says it starts on its lane when that blocker merges", async () => {
+  const document = record();
+  document.journal.push({ id: 3, at: "2026-11-17T11:40:00Z", kind: "assignment.queued", lane: "lane-1", subject: "APP-2",
+    data: { lane: "lane-1", title: "Waits", after: "APP-1" } });
+  const QUEUED = "Starts on Lane 1 when APP-1 merges.";
+  const [, picked] = await openPage(pageWithRuns(document, {}, { config: CONFIG }), { now: NOW, steps: [
+    { click: ':is(.stop-btn, .mg-tick)[data-subject="APP-2"]' }] });
+  expect(stop(picked.app, "APP-2").getAttribute("aria-label")).toBe(`Say what a story waits on, Not started. ${QUEUED}`);
+  expect([...picked.app.querySelectorAll("#detail .d-wait")].map((line) => line.textContent)).toEqual([QUEUED]);
+  expect(leftRow(picked.app, "APP-2").querySelector(".left-wait").textContent).toBe(QUEUED);
+  // The idle lane it starts on says so in its own sentence, with no blocker pill.
+  expect([...person(picked.app, "lane-1").querySelectorAll(".wait")].map((line) => line.textContent))
+    .toEqual(["Lane 1 is next on APP-2, which starts on it when APP-1 merges."]);
+  expect([...person(picked.app, "lane-1").querySelectorAll(".next .dep")]).toHaveLength(0);
+  expect(picked.text.includes(ORDER)).toBe(false);
+});
