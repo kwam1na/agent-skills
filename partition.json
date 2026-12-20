@@ -1710,7 +1710,34 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 361
+        "seq": 365
+      },
+      "path": "followups[id=V26-4354]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 365
+      },
+      "path": "followups[id=V26-4354]/reference",
+      "value": "V26-4354"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 365
+      },
+      "path": "followups[id=V26-4354]/title",
+      "value": "Supervisor pin still expects \"was refused\" for a follow-up the tracker refuses"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 365
       },
       "path": "knownFailures",
       "value": [
@@ -1725,6 +1752,20 @@
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+          ]
+        },
+        {
+          "baseHead": "af48df7a4a99d5ef0cf8474232cc2d19d57778fa",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 365
+          },
+          "reason": "The follow-up pin fails alone at the base af48df7a: V26-4242 changed the held wording and left the pin, repaired by V26-4354. The live-view address test passes alone at the base, so it failed only under load 30-50; V26-4190 touches neither. Decision 213.",
+          "repair": "V26-4354",
+          "tests": [
+            ".*SupervisorFollowUpTests\\.test_a_follow_up_refused_for_good_is_shown_not_retried_and_doesnt_hold_the_close",
+            ".*LiveViewAddressTests\\.test_a_delivery_whose_derived_port_another_delivery_s_view_holds_binds_a_free_one"
           ]
         }
       ]
@@ -12581,7 +12622,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 11
+        "seq": 365
       },
       "path": "tickets",
       "value": {
@@ -12636,6 +12677,10 @@
         "V26-4261": {
           "summary": "Writes are confirmed and retried safely. Both adapters' merge confirm the merge by reading the pull request, following a forge's accepted-but-pending merge to its end, and answer merged for a pull request already merged at the head. ready and retarget from run-delivery are retried on a transient failure, and a wait's find is retried within the wait.",
           "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
+        },
+        "V26-4354": {
+          "summary": "tests.test_run_delivery_supervisor.SupervisorFollowUpTests.test_a_follow_up_refused_for_good_is_shown_not_retried_and_doesnt_hold_the_close fails on integrate/forge-tracker at af48df7a. It asserts \"was refused\" in the friction note, at line 5658.",
+          "title": "Supervisor pin still expects \"was refused\" for a follow-up the tracker refuses"
         }
       }
     },
@@ -12775,5 +12820,5 @@
       "removed": true
     }
   ],
-  "through": 364
+  "through": 365
 }
