@@ -269,29 +269,41 @@ def read_json(path, label):
 OFF = {"version": 1, "mode": "off"}
 
 
-def trusted():
+def registered_commit():
+    """Resolve the private registration once for all documents in a rehearsal."""
     try:
         source = read_json(store() / "source.json", "source")
     except FileNotFoundError:
-        return OFF
+        return None
     fields(source, "source", "commit")
     commit = source["commit"]
     require(isinstance(commit, str) and re.fullmatch(r"[a-f0-9]{40}([a-f0-9]{24})?", commit)
             and git("rev-parse", "--verify", commit + "^{commit}").decode().strip() == commit,
             "source.commit", "register an exact commit id")
+    return commit
+
+
+def registered_document(commit, name, label, default):
+    """Read a fixed path at the registered object, ignoring the worktree and replacement objects."""
+    if commit is None:
+        return default
     # Distinguish absent paths from inaccessible trees and non-directory ancestors.
     directory = git("ls-tree", "--full-tree", commit, "--", ".agents")
     if not directory:
-        return OFF
+        return default
     require(directory.startswith(b"040000 tree "), "source.commit", "use a real .agents directory")
-    entry = git("ls-tree", "--full-tree", commit, "--", ".agents/model-policy.json")
+    entry = git("ls-tree", "--full-tree", commit, "--", name)
     if not entry:
-        return OFF
-    require(entry.startswith((b"100644 blob ", b"100755 blob ")), "policy", "use a regular file")
+        return default
+    require(entry.startswith((b"100644 blob ", b"100755 blob ")), label, "use a regular file")
     try:
-        policy = decode(git("cat-file", "blob", commit + ":.agents/model-policy.json"))
+        return decode(git("cat-file", "blob", commit + ":" + name))
     except ValueError as exc:
-        raise ValueError(f"policy: repair the trusted JSON ({exc})") from exc
+        raise ValueError(f"{label}: repair the trusted JSON ({exc})") from exc
+
+
+def trusted():
+    policy = registered_document(registered_commit(), ".agents/model-policy.json", "policy", OFF)
     validate(policy)
     return policy
 

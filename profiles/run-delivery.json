@@ -70,6 +70,7 @@
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",
     "skills/compound-delivery-kernel/references/model-policy.md",
+    "skills/compound-delivery-kernel/scripts/delivery_strategy.py",
     "skills/compound-delivery-kernel/scripts/model_comparison.py",
     "skills/compound-delivery-kernel/scripts/model_observation.py",
     "skills/compound-delivery-kernel/scripts/model_policy.py",
@@ -137,7 +138,9 @@
     "skills/run-delivery/hooks.json",
     "skills/run-delivery/references/adopting.md",
     "skills/run-delivery/references/config.md",
+    "skills/run-delivery/references/lead-coordination.md",
     "skills/run-delivery/scripts/gaps.py",
+    "skills/run-delivery/scripts/lead_coordination.py",
     "skills/run-delivery/scripts/messaging.py",
     "skills/run-delivery/scripts/model_review.py",
     "skills/run-delivery/scripts/plan_sync.py",

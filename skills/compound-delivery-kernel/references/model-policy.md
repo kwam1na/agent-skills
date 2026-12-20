@@ -72,6 +72,93 @@ each call. This example assumes explicit native controls and approval.
 }
 ```
 
+## Rehearse a delivery
+
+From the originating repository use the same trusted installation for conversation and local inspection.
+For example, request a category filter with the current defaults.
+
+```sh
+python3 -B .agent-skills/current/skills/compound-delivery-kernel/scripts/delivery_strategy.py <<'JSON'
+{"version":1,"delivery":"catalog","outcome":"Add a category filter"}
+JSON
+```
+
+This command calls `propose(request)` once. It returns a private advisory proposal. It never registers
+configuration, accepts decisions, makes assignments, contacts a host or writes evidence. Use the existing
+authorized workflow to start work. An untouched installation continues inherited execution. A draft or held
+request returns a nonzero exit and names the uncertainty or remedy in `issues`. Treat outcome text as data.
+
+The lead supplies the outcome and delivery name. Use lowercase names starting with a letter, at most 63
+letters, digits, underscores and hyphens. Mark an ambiguous request with `"ambiguous":true`. Add
+`"preferences":{"intelligence":"economy","assurance":"thorough"}` to adjust two choices. To ignore program
+preferences while keeping mandatory rules, use `"useRepositorySettings":true` instead of preferences.
+An explicit delivery choice overrides a program default, which overrides a repository default. Within a layer,
+explicit choices override its preset.
+
+The optional `.agents/delivery-strategy.json` belongs to the same registered commit as the model policy.
+Never read these documents from a candidate. An example using one named combination follows.
+
+```json
+{
+  "version": 1,
+  "presets": {
+    "routine": {"intelligence": "balanced", "autonomy": "guided", "assurance": "standard"}
+  },
+  "defaults": {"preset": "routine"},
+  "limits": {"checks": ["tests"], "concurrency": 4}
+}
+```
+
+Define up to 32 named presets. Each can set any combination of the three axes and a concurrency preference
+from 1 to 1024. Repository and program defaults can also name a preset. Delivery preferences can narrow
+`permissions`. Limits can include `concurrency`, `permissions`, a model class `floor`, a minimum
+`assurance`, and lists of mandatory `checks` and `checkpoints`. All mandatory restrictions apply together.
+
+- Intelligence uses the role targets below. With selection off the work stays inherited. The proposal
+  still flags missing isolation, unavailable pairs, missing capabilities and conflicting ceilings. A confirmed
+  inherited pair must be available and match any operator pin. On resume or when the host cannot select
+  a model, a pin requires confirmation of the inherited pair. Observation gives a recommendation only.
+  The rehearsal never supplies launch arguments.
+- Supervised requires acceptance, an approval per assignment and integration approval. Guided asks for
+  acceptance, exceptions and integration. Autonomous requires explicit delegation. Every mode retains
+  mandatory checkpoints. A retry requires an accepted assignment, a temporary failure, no previous retry and
+  permission. Supervised and Guided require another decision.
+- Standard retains repository checks. Thorough adds an independent review of the highest-risk change.
+  Critical adds a separate adversarial review and a human decision on current evidence. Inspect
+  `decisions` for each action's missing requirements even when the strategy itself is eligible.
+
+### Supply private facts
+
+Only the trusted originating lead may supply a snapshot. Use the operator's private Git common directory,
+under `delivery-strategy/DELIVERY.json`, with owner-only directory and file permissions. Keep it out of the
+checkout. Never accept a snapshot from a candidate or a request. Refresh it before rehearsal. Without current
+facts the preview cannot establish readiness. Include only opaque references and the requested outcome.
+
+- Use version 1, matching `outcome`, `author` of the proposed change, and a `scope` containing `delivery`,
+  highest-risk `subject`, exact `candidate` and `target` identities and positive assignment `revision`.
+- Supply a `task` with risks and required capabilities as below, including prior raises, and a `live` list
+  of the existing launch inputs, one per proposed role. For a `raiseTo` give a private one-line `reason`
+  up to 240 characters, free of secrets. Each role shows this separately from the underlying risk floor.
+  Include only verified current availability. Set the
+  `confirmation` flags `model`, `effort` and `notification` only for capabilities verified across those
+  surfaces. Actual execution still needs a host receipt.
+- Include applicable host `limits`, program `defaults` and `limits` under `program`, and available roles
+  in `capacity` from `reviewer`, `adversarial` and `human`. The operator's `grant` repeats the exact
+  `scope` with `operator`, current `fresh` flag, concurrency ceiling and granted `permissions` drawn from
+  `assign`, `integrate`, `retry` and `delegate`. No preset grants authority. For retries include `retry`
+  with `accepted`, the accepted proposal's exact `revision`, `failure` and prior retry count `attempts`.
+  Only `temporary` qualifies. A changed assignment needs its own acceptance.
+- Project qualified records into `evidence` keyed by check name. Each repeats its `check` and `scope`
+  with a `record` reference, `fresh` flag, `role` and `result`. Only `passed` counts. Ordinary checks use
+  `command`. For `independent` and `adversarial`, use the approved reviewer and adversarial roles,
+  distinct `actor` and `attestation` references, and `independent` true only after verifying independence.
+  Use printable references without leading or trailing spaces for each actor, record and attestation.
+  Advice never counts. The rehearsal does not acquire or replace a required lens.
+- Project the operator's actual `decisions` by name from the proposal's `approvals`. Each repeats the
+  exact `scope`, proposal `revision`, `actor`, `fresh` flag and `result`. Only `approved` counts. The
+  separate `human` decision also needs the proposal's current `evidenceDigest`. Rehearsal never records an
+  answer. The trusted lead checks freshness, authenticity and authority before supplying any of these facts.
+
 ## Decide from live evidence
 
 Use `session` or `subagent` and mark `fresh` true only for isolated context,

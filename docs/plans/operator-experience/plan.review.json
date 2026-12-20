@@ -1,0 +1,133 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/operator-experience/plan.md",
+  "planSha256": "91cc3cd1dd01e264c7f14c7efdf1f767d109d2ea60d533c7a24cf09ad7e888da",
+  "planCommit": "f9de94d983f6ec9a98086d80378a616bf383a802",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "e1c2133f8ea650a9dd85d68e4953c72487580721",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T06:28:31.237613Z",
+      "finishedAt": "2026-12-20T06:32:00.748472Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "outcome-correctness-r1-5",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7",
+        "adversarial-testing-r1-8",
+        "adversarial-testing-r1-9",
+        "adversarial-testing-r1-10"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "48dca83ee0e7cf4344cf44c5c5cbad56e4fd7b8d",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T06:34:10.135131Z",
+      "finishedAt": "2026-12-20T06:36:10.416787Z",
+      "open": [
+        "outcome-correctness-r2-1",
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "a72b962cf3d949636e8a7c0c5dde5bed7538f65d",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T06:38:37.995759Z",
+      "finishedAt": "2026-12-20T06:40:10.294673Z",
+      "open": [
+        "adversarial-testing-r3-1",
+        "adversarial-testing-r3-2"
+      ]
+    },
+    {
+      "round": 4,
+      "candidate": "f9de94d983f6ec9a98086d80378a616bf383a802",
+      "outcome": "aligned",
+      "startedAt": "2026-12-20T06:40:39.546957Z",
+      "finishedAt": "2026-12-20T06:42:10.260839Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "operator-experience.plan",
+        "candidateRef": "f9de94d983f6ec9a98086d80378a616bf383a802",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Start identity check passed. HEAD was `f9de94d983f6ec9a98086d80378a616bf383a802`, `git rev-parse HEAD^{tree}` returned `7e5dec77c60aa56df54c6bf7f637a4cf387c037e` and `git status --porcelain` was empty.",
+          "Derived the delta with `git diff a72b962cf3d949636e8a7c0c5dde5bed7538f65d..f9de94d983f6ec9a98086d80378a616bf383a802`. The only change expands the coordination scenarios in `test_run_delivery` (docs/plans/operator-experience/plan.md:150). No findings remained open from earlier rounds.",
+          "The revised plan distinguishes two issues in the same repository even when both leads use one forge author. A matching acknowledgement on the wrong issue leaves the request open. The selected issue closes only the matching request and supplies its permalink. The scenario also checks the posted body and a populated public snapshot with separate private markers (docs/plans/operator-experience/plan.md:146-150).",
+          "This was a plan-only review. No sensors, tests, mutation, fault injection or live handoff were performed. Model class GPT-6 Codex, self-reported. Realization basis `host-convention`. The native subagent receives no progress or permission signals. No run ID was supplied.",
+          "End identity check passed. HEAD remained `f9de94d983f6ec9a98086d80378a616bf383a802`, `git rev-parse HEAD^{tree}` returned `7e5dec77c60aa56df54c6bf7f637a4cf387c037e` and `git status --porcelain` was empty.",
+          "No new findings or outstanding approval conditions remain for this lens."
+        ]
+      },
+      "resultSha256": "5be94779f2fc7df8f12230cb22ee300208741ceb41032593688706e922d25397"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 4,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "operator-experience.plan",
+        "candidateRef": "f9de94d983f6ec9a98086d80378a616bf383a802",
+        "round": 4,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r3-1",
+            "state": "fixed",
+            "resolution": "`test_run_delivery` now requires distinct markers, inspects the posted body for intended fields and private disclosure, confirms inbox receipt and checks a populated public snapshot for leaked coordination data (docs/plans/operator-experience/plan.md:150)."
+          },
+          {
+            "id": "adversarial-testing-r3-2",
+            "state": "fixed",
+            "resolution": "`test_run_delivery` now uses one forge author across two leads. A matching acknowledgement on another issue must leave the request open with no post there. Only the selected issue closes the request with its own permalink (docs/plans/operator-experience/plan.md:150)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks succeeded. `git rev-parse HEAD^{tree}` returned 7e5dec77c60aa56df54c6bf7f637a4cf387c037e and `git status --porcelain` was empty both times.",
+          "GPT-6, native subagent, realization basis host-convention. No run ID, progress signals or permission signals were exposed.",
+          "Derived `git diff a72b962cf3d949636e8a7c0c5dde5bed7538f65d..f9de94d983f6ec9a98086d80378a616bf383a802`. The only change was to `test_run_delivery` scenarios in the plan (docs/plans/operator-experience/plan.md:150). Rechecked adversarial-testing-r3-1 and adversarial-testing-r3-2. The proposed assertions now catch both a private receipt appended to a request and acknowledgement matching that ignores issue identity.",
+          "This was a plan review. No sensor commands or test files were in scope. Mutation analysis stayed within the changed line and its callers. No mutants were executed.",
+          "Declined additional vacuity and deny-only findings because the plan requires a populated snapshot, actual inbox receipt and a successful acknowledgement on the selected issue (docs/plans/operator-experience/plan.md:150).",
+          "Both carried approval conditions are satisfied. No new findings or outstanding approval conditions."
+        ]
+      },
+      "resultSha256": "47bbb8c1d9d49c52c8c6612fe1892c0545f9a63d43a64293b1d3dd1f95bbe47a"
+    }
+  ],
+  "residualRisks": [
+    "4 review rounds; findings open after each round: 15, 3, 2, 0."
+  ]
+}

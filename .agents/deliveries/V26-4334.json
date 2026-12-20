@@ -1,0 +1,181 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4334",
+  "headline": "Choose a delivery strategy",
+  "outcome": {
+    "summary": "Choose a delivery strategy",
+    "text": "An operator sees how role requirements, authority and saved choices resolve before work runs. Leads can exchange scoped handoffs between machines."
+  },
+  "baseBranch": "integrate/operator-strategy",
+  "integrationTarget": "main",
+  "mergedAtSetup": [
+    {
+      "ref": "plan/operator-experience",
+      "head": "30639f7d26ee0609045fd71730e5700447c1797e",
+      "commit": "894f47f5aaa98612294580b70c85aca670aa5e44"
+    }
+  ],
+  "plan": "docs/plans/operator-experience/strategy.md",
+  "laneBrief": "docs/plans/operator-experience/strategy.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/*",
+        "skills/orchestrate-work/*",
+        "tests/test_run_delivery_peers.py",
+        "tests/test_run_delivery.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_release_integration.py",
+        "tests/test_registry.py",
+        "tests/test_core_boundary.py",
+        "tests/test_profile_inventory.py",
+        "tests/test_catalog.py",
+        "docs/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json",
+        "skills/compound-delivery-kernel/*",
+        "skills/plan-work/*",
+        "tests/test_workflow_observation.py",
+        "tests/fixtures/model-selection/*",
+        "tests/test_review_orchestration.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4335": {
+      "title": "Coordinate delivery leads through a shared repository thread",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4335-1",
+          "text": "Leads can read and deliberately send requests, acknowledge handoffs, raise conflicts and record landed work across machines. Carry the source author, declared program and permalink separately."
+        },
+        {
+          "id": "v26-4335-2",
+          "text": "Reads send nothing. Bind each reply to the selected issue, direction and request. Exclude private data, hold ambiguity after a lost response and leave workflow authority unchanged."
+        }
+      ]
+    },
+    "V26-4336": {
+      "title": "Resolve operator preferences against trusted delivery policy",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4336-1",
+          "text": "Describe intelligence, autonomy and assurance through one trusted proposal with named presets, provenance, required checks and role assignments. Inherit repository settings on an untouched installation."
+        },
+        {
+          "id": "v26-4336-2",
+          "text": "Repository floors, availability, grants, capability and host restrictions survive all overrides. Refuse untrusted policy changes and invalid trusted configuration. Rehearsal has no execution effects."
+        }
+      ]
+    },
+    "V26-4337": {
+      "title": "Guide operators through strategy and handoff setup",
+      "lane": "lane-1",
+      "after": [
+        "V26-4335",
+        "V26-4336"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4337-1",
+          "text": "Document adoption, inherited defaults, private setup, opt-in lead coordination and how to check readiness. Include a small runnable example for both supported hosts."
+        },
+        {
+          "id": "v26-4337-2",
+          "text": "A clean adopter can explain a constrained choice and find the return path for another lead. The installed proof records any unsupported capabilities and no policy is changed by reading guidance."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "Coordinate a shared change with the other lead and see whether they received it, acknowledged it, or reported a conflict.",
+      "covers": {
+        "criteria": [
+          "v26-4335-1",
+          "v26-4335-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Leads can hand off work"
+    },
+    {
+      "id": "finish-2",
+      "text": "See what will run, when you’ll be asked and which checks must pass before work can merge.",
+      "covers": {
+        "criteria": [
+          "v26-4336-1",
+          "v26-4336-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Your choices respect project rules"
+    },
+    {
+      "id": "finish-3",
+      "text": "Try a strategy and check a handoff in a clean installation without changing how other work runs.",
+      "covers": {
+        "criteria": [
+          "v26-4337-1",
+          "v26-4337-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Setup works on a clean install"
+    },
+    {
+      "id": "finish-4",
+      "text": "An operator sees how role requirements, authority and saved choices resolve before work runs. Leads can exchange scoped handoffs between machines. The lead confirms this on the installed product and records any unavailable paths.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Existing workflows still work"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized delivery at plan alignment",
+    "grantedOn": "2026-12-20"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/operator-strategy, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Delivery lead under the operator approved independent program"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "No change to hardening ownership, mandatory approvals or inherited defaults. No paid pilot, release from a lane or remote administration."
+  ]
+}

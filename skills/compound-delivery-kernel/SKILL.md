@@ -190,6 +190,13 @@ compounding decision, and any blocked validation with its exact cause.
 
 ## Optional model selection
 
+When the operator asks for a strategy preview, translate the intended outcome
+and explicit preferences into the [read-only rehearsal](references/model-policy.md#rehearse-a-delivery).
+Use the trusted installation's `scripts/delivery_strategy.py`. Show the effective
+choices and their sources, the remaining decisions and checks, and any unknown
+capability. A preview confers no authority. Leave existing launch and approval
+paths unchanged.
+
 Use the trusted installed kernel's [policy guide](references/model-policy.md)
 and `scripts/model_policy.py` for fresh read-only explorers and review lenses.
 For other roles run `assignment WORK DIGEST` before dispatch or continuation

@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/operator-experience/outcomes.md",
+  "planSha256": "f05e6de6dfe72c7e886399158653fbb8e571c790c1be05ebb766fd92cf57a2ba",
+  "planCommit": "9a4967ac1d2954db313c41c369d6cf5223aeee9a",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "b2f3235ceaacebf1397b0b45c55c35ceb689adb5",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T07:08:09.920907Z",
+      "finishedAt": "2026-12-20T07:52:25.559465Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "9a4967ac1d2954db313c41c369d6cf5223aeee9a",
+      "outcome": "aligned",
+      "startedAt": "2026-12-20T07:53:15.804982Z",
+      "finishedAt": "2026-12-20T07:54:39.261391Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "operator-experience-outcomes.plan",
+        "candidateRef": "9a4967ac1d2954db313c41c369d6cf5223aeee9a",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "The two-pair `minimumPairs` fixture now gives 3/3 coverage and savings of 3 per acceptance. Removing only the consultation receipt gives 2/3, `meter-gap`, an inconclusive verdict and no savings. Restoration and sparse cases are separate (docs/plans/operator-experience/outcomes.md:29-31)."
+          },
+          {
+            "id": "outcome-correctness-r1-2",
+            "state": "fixed",
+            "resolution": "The `test_delivery_views_history` case now checks the escalation and acceptance at minute 10 independently of publication at minute 12. Removing acceptance alone makes its time unknown (docs/plans/operator-experience/outcomes.md:32)."
+          },
+          {
+            "id": "outcome-correctness-r1-3",
+            "state": "fixed",
+            "resolution": "The installed exercise and `test_delivery_views_history` reopen a distinct recommendation, assert the draft contents and verify fresh delivery defaults and the existing pin across a trusted change (docs/plans/operator-experience/outcomes.md:33)."
+          },
+          {
+            "id": "outcome-correctness-r1-4",
+            "state": "fixed",
+            "resolution": "The `test_delivery_views_history` and installed page cases isolate expiry and subject `purge` with an authorized viewer and unchanged run. Refresh and reopen must show reduced coverage and no savings. A separate test revokes access during refresh (docs/plans/operator-experience/outcomes.md:34)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks passed in the private checkout. HEAD 9a4967ac1d2954db313c41c369d6cf5223aeee9a, reviewed tree a5139592654aed52362648debb7e281ffe2dd1b5, empty `git status --porcelain` both times.",
+          "Model class GPT-6 (Codex), realization basis host-convention. Native subagent with no progress or permission signals exposed. No sensors, mutations or fault injection ran in this plan review.",
+          "Derived the delta from b2f3235ceaacebf1397b0b45c55c35ceb689adb5 to 9a4967ac1d2954db313c41c369d6cf5223aeee9a and reviewed the changes to `outcomes.md` (docs/plans/operator-experience/outcomes.md:29-34). Rechecked outcome-correctness-r1-1 through outcome-correctness-r1-4 against their approval conditions. The two arms total 20 and 14 for two acceptances. The waits span minutes 3\u20136 and the tasks total 14 minutes.",
+          "Declined a discrepancy on the sparse and faster cohorts because `compare` permits observed savings under `sparse` while withholding a recommendation, and permits a recommendation at equal cost with lower median elapsed time (skills/compound-delivery-kernel/scripts/model_comparison.py:298-316).",
+          "Approval conditions met for all four carried findings. No new findings or outstanding conditions."
+        ]
+      },
+      "resultSha256": "219506b529e1d7c9c1fa84150f0f175194ebb5b93ae537cca52324a481d858b1"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "operator-experience-outcomes.plan",
+        "candidateRef": "9a4967ac1d2954db313c41c369d6cf5223aeee9a",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "`test_delivery_views_history` increases only `minimumPairs` to three and preserves the measured difference with an inconclusive verdict. The equal-cost faster case requires a recommendation without monetary savings (docs/plans/operator-experience/outcomes.md:30-31)."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "`test_delivery_views_history` and the installed exercise reopen the private draft and check the chosen alternative and every unrelated setting. Fresh identities verify defaults and the original delivery retains its pin (docs/plans/operator-experience/outcomes.md:33)."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "`test_delivery_views_history` and the installed page exercise expiry and subject purge independently while authorized. Refresh and reopen must show 2/3 coverage, withdraw savings and the recommendation, and preserve unrelated details. Revocation runs separately (docs/plans/operator-experience/outcomes.md:34)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks passed in the private checkout. Both returned tree a5139592654aed52362648debb7e281ffe2dd1b5 from `git rev-parse HEAD^{tree}` and empty `git status --porcelain`.",
+          "Verified both candidate resolutions and independently derived `git diff b2f3235ceaacebf1397b0b45c55c35ceb689adb5..9a4967ac1d2954db313c41c369d6cf5223aeee9a`. Reviewed the assigned plan delta (docs/plans/operator-experience/outcomes.md:29-34).",
+          "Rechecked adversarial-testing-r1-1, adversarial-testing-r1-2 and adversarial-testing-r1-3. Inferring recommendation from savings, copying inherited settings into the draft and retaining cached conclusions after receipt removal each fail their revised scenario.",
+          "Declined a weakened timing coverage finding. Both waits now fit their tasks and still overlap for one minute. The revised case distinguishes acceptance from publication and preserves supported measures when the acceptance fact disappears (docs/plans/operator-experience/outcomes.md:32).",
+          "Model class GPT-6, realization basis host-convention. The native subagent had no exposed progress or permission signals. No sensor commands or tests were assigned or run. Mutation reasoning stayed within the changed plan lines and their proposed callers. No executable mutations or fault injection ran.",
+          "All three prior approval conditions are satisfied. No new findings or outstanding approval conditions."
+        ]
+      },
+      "resultSha256": "738fb7eafd15fb535055aa215040a17503fb6bdb3be464c8f38fea363ca829c5"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 7, 0."
+  ]
+}

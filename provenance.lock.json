@@ -41,11 +41,15 @@
       "outputs": [
         {
           "path": "skills/compound-delivery-kernel/SKILL.md",
-          "sha256": "733e7b469304bcfb92c59be85e04697f37991011d5bf90fa660544be47ae4369"
+          "sha256": "0599e07562b7a65956ff2bec231ea9aa74156656bf91a9ae1581dfa8d2f29b1d"
         },
         {
           "path": "skills/compound-delivery-kernel/references/model-policy.md",
-          "sha256": "bdb4783021779f4808d5a5fa1bbedcf3d2260980da9f22845bb01793e4dc6ad3"
+          "sha256": "844181ba67237707e7d8e87dda33248d0ead7dcc7aceda0d5a966283cf943621"
+        },
+        {
+          "path": "skills/compound-delivery-kernel/scripts/delivery_strategy.py",
+          "sha256": "3bedcaed0e62d191dbfceb33cfcc3b87987bb4dc97366d9703a188f44546ee7b"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_comparison.py",
@@ -57,7 +61,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_policy.py",
-          "sha256": "7ff5b1a1d61a6080a499a035b230c2cc34f235c4a527ed38d8ee6c272a10d10f"
+          "sha256": "09134f3a2b0d2a4d53326f7c9b8a34eae12238dfb4bc104576dea18d7ac7dc02"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1183,15 +1187,23 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "05f307d43844e26a773f5e41e9a36a88dcbf9fa1608ee6309d4c4cab36e3c905"
+          "sha256": "df227279aeb63c17eeb43e23781c8e9906dd001095a1474d9e7fd951d8b46616"
         },
         {
           "path": "skills/run-delivery/references/config.md",
           "sha256": "2698d9578f86845c4f5841899e4a26cb1e54c67845aee245c01a79512d117446"
         },
         {
+          "path": "skills/run-delivery/references/lead-coordination.md",
+          "sha256": "7d10030b0c1c66173d2fd37d3b3469f7431e2566371eaac6f8f13214232835f2"
+        },
+        {
           "path": "skills/run-delivery/scripts/gaps.py",
           "sha256": "5737a6a012a99c7c7d4b74fe92bd0ac1c7ecb02cc630a1c2e0972153b4c42ee8"
+        },
+        {
+          "path": "skills/run-delivery/scripts/lead_coordination.py",
+          "sha256": "c5b48fe62a5b0803f68d9dd944b9df894852662d069cf237f679971d30f1442b"
         },
         {
           "path": "skills/run-delivery/scripts/messaging.py",
