@@ -3017,7 +3017,8 @@
             },
             {
               "label": "tests.test_program_state",
-              "state": "pending"
+              "startedAt": "2026-12-20T16:46:00.991968Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 131,
@@ -23665,7 +23666,7 @@
         },
         {
           "id": "tests.test_program_state",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
