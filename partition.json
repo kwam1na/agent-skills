@@ -2778,7 +2778,8 @@
             {
               "expectedSeconds": 143,
               "label": "tests.test_region_claims",
-              "state": "pending"
+              "startedAt": "2026-12-20T12:57:42.612582Z",
+              "state": "running"
             },
             {
               "label": "tests.test_region_grants",
@@ -16730,7 +16731,7 @@
         },
         {
           "id": "tests.test_region_claims",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_region_grants",
