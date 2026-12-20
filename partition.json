@@ -9738,10 +9738,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 237
+        "seq": 290
       },
       "path": "queue[subject=V26-4227]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
