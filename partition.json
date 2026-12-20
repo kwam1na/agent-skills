@@ -1853,17 +1853,26 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 577
+        "seq": 580
       },
       "path": "knownFailures",
       "value": [
         {
           "baseHead": "83bbcfdea560bb2f7ad1c3cf25fb63a0f5c18ea8",
-          "check": "tests.test_run_delivery_peers",
+          "check": "tests.test_run_delivery_supervisor",
           "decision": {
             "seat": "s-b99736ab18b3",
-            "seq": 574
+            "seq": 580
           },
+          "reason": "Load-only live-view rows, redeclared at the moved base.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*LiveViewAddressTests\\.test_.*"
+          ]
+        },
+        {
+          "baseHead": "83bbcfdea560bb2f7ad1c3cf25fb63a0f5c18ea8",
+          "check": "tests.test_run_delivery_peers",
           "reason": "Redeclared at the moved base (decision 452).",
           "repair": "V26-4264",
           "tests": [
@@ -17911,5 +17920,5 @@
       "removed": true
     }
   ],
-  "through": 579
+  "through": 581
 }
