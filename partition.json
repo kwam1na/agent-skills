@@ -2676,17 +2676,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T11:48:52.047509Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4188",
-          "title": "Pin that a story with any ledger line is judged by the ledger, not by its patterns"
-        }
+        "now": null
       }
     },
     {
