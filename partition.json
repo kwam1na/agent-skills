@@ -2363,22 +2363,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 237
+        "seq": 240
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T07:13:51.565706Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4228",
-          "title": "Share one forge rate budget per account across every delivery on a machine"
-        }
+        "now": null
       }
     },
     {
