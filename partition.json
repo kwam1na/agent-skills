@@ -2864,7 +2864,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "059ee64582770c28e34b9443eb33c6f79b727d9d",
+            "ref": "integrate/reviewed-work"
+          },
+          "startedAt": "2026-12-20T15:55:37.687578Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3928",
+          "title": "Refuse a hand-off that names a check it never ran"
+        }
       }
     },
     {
@@ -23941,7 +23955,7 @@
         "seq": 537
       },
       "path": "queue[subject=V26-3928]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
