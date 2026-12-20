@@ -1151,7 +1151,7 @@
         },
         {
           "path": "skills/run-delivery/adapters/tracker_jira.py",
-          "sha256": "230a72813e5b4b5f1c11e0bcb172a5f5518b994cae6c694a6ec28c699332524f"
+          "sha256": "d98b348ee03019eda1b4c06f06e8742adf8fedf30b4af8a06f1e0e664ac3dcc8"
         },
         {
           "path": "skills/run-delivery/adapters/tracker_linear.py",
@@ -1191,11 +1191,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "377c480cdb5f9ab8e4659632c85b38e6a1f6986ccb5003498cc1e4e4c6467982"
+          "sha256": "835132fbb0468722f53c0bf983781273379361e74f837e7b89eaa0253a6e2162"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
-          "sha256": "3c81986fa6a546b1e78055e1cbe1c8507045797863b9524814af320f8227a683"
+          "sha256": "0aa3b9b34ccb55ac909228add44300c24c599b191a11118a5f0b22e93ac47a52"
         },
         {
           "path": "skills/run-delivery/templates/evidence.html",

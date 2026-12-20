@@ -23670,7 +23670,8 @@ class Doctor:
             return self.not_applicable("no tracker publisher files follow-ups")
         if OFFLINE:
             return "skipped", "(--offline)"
-        project = tracker_publisher.project_of(conf, getattr(self.c, "delivery", None))
+        project = tracker_publisher.project_of(conf, self.args.doctor_delivery or self.args.delivery
+                                               or setting("RUN_DELIVERY_DELIVERY"))
         if not project:
             return self.not_applicable("no tracker project to file follow-ups in")
         kind = conf["followupType"]
@@ -23679,6 +23680,9 @@ class Doctor:
         except (tracker_publisher.AdapterFailure, tracker_publisher.Transient) as error:
             if conf["adapter"]["name"] == "argv":
                 return "skipped", f"(the tracker adapter doesn't answer `fields`: {error})"
+            if isinstance(error, tracker_publisher.Transient) or error.status is None:
+                return "warn", (f"the tracker couldn't be asked what a {kind} follow-up needs: {error}; a follow-up "
+                                "it refuses is held and named in Needs you")
             return "wrong", (f"the tracker adapter's `fields` failed: {error}; fix: check the tracker's settings and "
                              "token, or run doctor with --offline")
         required = answer.get("required")

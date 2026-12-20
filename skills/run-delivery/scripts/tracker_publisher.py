@@ -870,7 +870,14 @@ class Publisher:
             return
         if self.project is None:
             raise Permanent("no tracker project to file the follow-up in (set tracker.project)")
-        found = self.adapter.labelled(self.project, label)
+        try:
+            found = self.adapter.labelled(self.project, label)
+        except AdapterFailure as failure:
+            # A search the tracker refuses for good (a project it doesn't know, say) is the create's refusal too.
+            verdict = self.classify(failure, self.project)
+            if isinstance(verdict, Permanent):
+                raise Held(str(failure), failure.fields) from None
+            raise verdict from None
         if found:
             key = found[0]
             self.write(entry, "create", ticket=key, action="create", label=label, found=True)

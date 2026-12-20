@@ -225,7 +225,9 @@ def create(jira, args):
                 names = {field.get("fieldId"): field.get("name") for field in type_fields(jira, args.project, args.type)}
             except Failed:
                 names = {}
-            failure.fields = [{"id": field, "name": names.get(field) or field} for field in failure.fields]
+            # A field the adapter sets itself is no createFields key: the refusal is then read for its words alone.
+            failure.fields = [{"id": field, "name": names.get(field) or field} for field in failure.fields
+                              if field not in SETS]
         raise
     if not answer.get("key"):
         raise Failed("Jira created an item but named no key")

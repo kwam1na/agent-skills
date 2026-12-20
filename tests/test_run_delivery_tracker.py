@@ -225,12 +225,16 @@ class FakeJira:
                 return 400, {"errorMessages": ["issue properties can't be searched without an app"]}
             label = re.search(r'labels = "([^"]+)"', jql).group(1)
             project = re.search(r'project = "([^"]+)"', jql).group(1)
+            if project not in self.store["projects"]:
+                return 400, {"errorMessages": [f"The value '{project}' does not exist for the field 'project'."]}
             found = [{"key": k} for k, i in issues.items() if label in i["labels"] and k.startswith(project + "-")]
             return 200, {"issues": found}
         if rest.startswith("issue/createmeta/"):
             return self.createmeta(rest[len("issue/createmeta/"):], query)
         if rest == "issue" and method == "POST":
             fields = document["fields"]
+            if fields["issuetype"]["name"] not in ("Task", "Bug"):
+                return 400, {"errorMessages": [], "errors": {"issuetype": "Specify a valid issue type"}}
             missing = {field: name for field, name in self.store["required"].items() if field not in fields}
             if missing:
                 # As Jira refuses it: each field's id, with its message, under `errors`.
@@ -1572,6 +1576,14 @@ class Scenarios:
             before = (d.calls(), d.ledger())
             self.published(d)
             self.assertEqual((d.calls(), d.ledger()), before)
+        with self.subTest("another follow-up type changes what the create sends: the next run tries it again"):
+            d.tracker["followupType"] = "Bug"
+            d.write_config()
+            self.published(d)
+            self.assertEqual(d.outcomes(held["id"]), ["held", "held"])
+            self.assertEqual(d.lines(held["id"])[-1]["type"], "Bug")
+            self.assertIn("`tracker.createFields.Bug.components`", self.held_items(d)[0]["text"])
+            del d.tracker["followupType"]
         with self.subTest("the configuration supplies the field: the next run files it, once"):
             d.tracker["createFields"] = {"Task": {"components": [{"name": "Core"}]}}
             d.write_config()
@@ -1583,7 +1595,7 @@ class Scenarios:
             self.assertEqual((made["labels"], made["fields"]),
                              (["agent-followup-ep-2-f1"], {"components": [{"name": "Core"}]}))
             # A follow-up's own entry posts nothing, as the registry says: once filed, it ends as any other.
-            self.assertEqual(d.outcomes(held["id"]), ["held", "create", "skip"])
+            self.assertEqual(d.outcomes(held["id"]), ["held", "held", "create", "skip"])
             self.assertEqual(self.held_items(d), [])
             self.assertEqual(tp.waiting(d.doc(), d.state_dir, d.flow_log, EPIC)[0], [])
 
@@ -1592,14 +1604,17 @@ class Scenarios:
         d.ticket("EP-2")
         d.start_posted()
         held = d.followup("EP-2", "F1", "Tidy the parser")
+        # Jira refuses the label search on a project it doesn't know; another tracker may refuse only the create.
         d.fail("create", 404)
         self.published(d)
         self.assertEqual(d.outcomes(held["id"]), ["held"])
+        with d.backend.edit() as store:
+            store["failures"] = []
         self.assertEqual(d.lines(held["id"])[0].get("fields"), [])
         [item] = self.held_items(d)
         self.assertIn(f"the follow-up EP-2-F1 (journal entry {held['id']}) wasn't filed: ", item["text"])
         self.assertIn("refused it: ", item["text"])
-        self.assertIn("404", item["text"])
+        self.assertIn("NOPE" if self.BACKEND is JiraBackend else "404", item["text"])
         self.assertNotIn("createFields", item["text"], "it names no field, so no key to set")
         self.assertIn("is retried on the next pass", item["text"])
         # The tracker would take it now, but nothing the create sends has changed: no run asks it again.
@@ -1662,6 +1677,22 @@ class ContractOnlyPublisherTests(Scenarios, unittest.TestCase):
         """`tracker-retry --archive` always tries a held create again: one whose settings are unchanged is filed once
         the tracker takes it, and one that lacked a field once the configuration supplies it. A second run files
         nothing."""
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_tracker_held", SCRIPTS / "run_delivery.py")
+            rd = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(rd)
+        finally:
+            sys.dont_write_bytecode = previous
+
+        def left(d: Delivery, archive: Path) -> tuple[dict, str]:
+            """closed.json's `tracker` for the live record, and the close's words for it."""
+            c = types.SimpleNamespace(state=d.state_dir, flow_log=d.flow_log, delivery=EPIC)
+            with mock.patch.object(rd, "tracker_conf", return_value={"mode": "publisher"}):
+                tracker = rd.tracker_left(c, d.doc())
+            return tracker, "\n".join(rd.tracker_words(tracker, archive))
+
         def closed(require: bool) -> tuple[Delivery, Path, dict]:
             d = self.delivery()
             d.ticket("EP-2")
@@ -1693,26 +1724,27 @@ class ContractOnlyPublisherTests(Scenarios, unittest.TestCase):
             self.assertEqual(len([call for call in d.calls() if call[0] == "create"]), 1)
 
         with self.subTest("its settings unchanged, once the tracker takes it"):
-            filed_once(*closed(require=False), ["held"])
+            d, archive, held = closed(require=False)
+            tracker, words = left(d, archive)
+            self.assertEqual(tracker["held"], [{"followup": "EP-2-F1", "type": "Task", "fields": []}])
+            self.assertNotIn("createFields", words, "a refusal that named no field names no key")
+            filed_once(d, archive, held, ["held"])
         with self.subTest("held for a field, once the configuration supplies it"):
             d, archive, held = closed(require=True)
             # closed.json's `tracker` lists it as unfiled, naming the field, and the close's words name the key.
-            previous = sys.dont_write_bytecode
-            sys.dont_write_bytecode = True
-            try:
-                spec = importlib.util.spec_from_file_location("run_delivery_tracker_held", SCRIPTS / "run_delivery.py")
-                rd = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(rd)
-            finally:
-                sys.dont_write_bytecode = previous
-            c = types.SimpleNamespace(state=d.state_dir, flow_log=d.flow_log, delivery=EPIC)
-            with mock.patch.object(rd, "tracker_conf", return_value={"mode": "publisher"}):
-                left = rd.tracker_left(c, d.doc())
-            self.assertEqual((left["unposted"], left["unfiled"], left["held"]),
+            tracker, words = left(d, archive)
+            self.assertEqual((tracker["unposted"], tracker["unfiled"], tracker["held"]),
                              ([held["id"]], ["EP-2-F1"], [{"followup": "EP-2-F1", "type": "Task",
-                                                           "fields": ["components"]}]), left)
+                                                           "fields": ["components"]}]), tracker)
             self.assertIn("set tracker.createFields.Task.components in .agents/run-delivery.json before that "
-                          "tracker-retry", "\n".join(rd.tracker_words(left, archive)))
+                          "tracker-retry", words)
+            # "Needs you" shows it as a trackerHeld item, cleared by its filing; any other ledger line stays one.
+            [item] = [rd.tracker_item(item) for item in d.needs_you() if item.get("held")]
+            self.assertEqual((item["kind"], item["who"], item["holding"], "held" in item),
+                             ("trackerHeld", "lead", False, False), item)
+            self.assertIn("the follow-up being filed", item["clears"])
+            self.assertEqual(item["fields"], {"detail": item["text"]})
+            self.assertEqual(rd.tracker_item({"holding": False, "text": "refused"})["kind"], "trackerLedger")
             code, said = self.retry(d, archive)
             self.assertEqual(code, 1, said)
             self.assertIn(f"journal entry {held['id']} was held: ", "\n".join(said))
@@ -1913,6 +1945,11 @@ class JiraCreateFieldsTests(unittest.TestCase):
         code, answer = self.create("--fields-file", str(given))
         self.assertEqual(code, 3, answer)
         self.assertIn("summary", answer["error"])
+        # A refusal naming only a field the adapter sets (a type the project lacks) names no field to give.
+        code, answer = self.adapter("create", "--project", "EP", "--title", "Tidy", "--body-file",
+                                    str(self.tmp / "body.md"), "--marker", "m", "--type", "Epic")
+        self.assertEqual((code, answer["httpStatus"], "fields" in answer), (3, 400, False), answer)
+        self.assertIn("Specify a valid issue type", answer["error"])
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -2001,6 +2038,14 @@ class TrackerSettingsTests(unittest.TestCase):
                 refused = tp.refusal(conf(tracker, {"Bug": {key: "x"}}))
                 self.assertIn(f"tracker.createFields.Bug.{key}", refused)
                 self.assertIn("the adapter sets it itself", refused)
+        # A held create is tried again once any of what it sends changes: the project, the epic, the type or its fields.
+        digest = tp.create_settings(conf(jira, given), "EP", "EP-1")
+        self.assertEqual(digest, tp.create_settings(conf(jira, given), "EP", "EP-1"))
+        for other in (tp.create_settings(conf(jira, given), "OTHER", "EP-1"),
+                      tp.create_settings(conf(jira, given), "EP", "EP-9"),
+                      tp.create_settings({**conf(jira, given), "followupType": "Bug"}, "EP", "EP-1"),
+                      tp.create_settings(conf(jira, {"Task": {"components": []}}), "EP", "EP-1")):
+            self.assertNotEqual(other, digest)
         # A key one adapter sets is another's to take.
         self.assertEqual(conf(linear, {"Task": {"summary": "x"}})["problems"], [])
         self.assertEqual(conf({"argv": ["own-adapter"]}, {"Task": {"summary": "x"}})["problems"], [])
@@ -2367,6 +2412,7 @@ class RunDeliveryTrackerCommandTests(unittest.TestCase):
         jira = FakeJira()
         self.addCleanup(jira.close)
         jira.store["required"]["components"] = "Components"
+        jira.store["projects"].append("FX")
         env = {**fx.env, "FX_TRACKER_USER": "fx-user", "FX_TRACKER_TOKEN": "good"}
         conf = json.loads((m / ".agents/run-delivery.json").read_text())
 
@@ -2378,11 +2424,11 @@ class RunDeliveryTrackerCommandTests(unittest.TestCase):
             return h.doctor_lines(fx.flow("doctor", "--delivery", "FX-1", *flags, cwd=m, env=env)[1])[
                 "tracker create fields"]
 
-        adapter = {"adapter": "jira", "site": jira.site, "userEnv": "FX_TRACKER_USER", "tokenEnv": "FX_TRACKER_TOKEN",
-                   "project": "EP"}
+        # No tracker.project: follow-ups are filed in the delivery key's prefix, FX, and doctor asks about that.
+        adapter = {"adapter": "jira", "site": jira.site, "userEnv": "FX_TRACKER_USER", "tokenEnv": "FX_TRACKER_TOKEN"}
         status, said = row(adapter)
         self.assertEqual(status, "wrong", said)
-        self.assertIn("Components (components)", said)
+        self.assertIn("a Task follow-up in FX needs Components (components)", said)
         self.assertIn("fix: set tracker.createFields.Task.components in .agents/run-delivery.json", said)
         self.assertNotIn("Reporter", said, "it has a default")
         self.assertNotIn("Summary", said, "the adapter sets it")
@@ -2391,6 +2437,14 @@ class RunDeliveryTrackerCommandTests(unittest.TestCase):
         self.assertEqual(row(adapter, "--offline"), ("skipped", "(--offline)"))
         self.assertEqual(len([call for call in jira.store["calls"] if call[0] == "createmeta"]), asked,
                          "--offline asks the tracker nothing")
+        # A shipped adapter whose `fields` the tracker refuses is wrong, never skipped as an argv one's.
+        status, said = row({**adapter, "project": "NOPE"})
+        self.assertEqual(status, "wrong", said)
+        self.assertIn("the tracker adapter's `fields` failed", said)
+        # A tracker that can't be reached is a warning, not a failure: what it refuses is held and named.
+        status, said = row({**adapter, "site": "http://127.0.0.1:9"})
+        self.assertEqual(status, "warn", said)
+        self.assertIn("couldn't be asked what a Task follow-up needs", said)
         # An adapter of the repository's own that doesn't answer `fields` leaves the row skipped.
         script = fx.tmp / "own_adapter.py"
         script.write_text("import json, sys\nprint(json.dumps({'error': 'unknown operation ' + sys.argv[1], "
@@ -3326,6 +3380,8 @@ class LinearAdapterContractTests(unittest.TestCase):
 
     def test_fields_names_none_and_a_create_sets_the_given_fields_in_its_input(self) -> None:
         self.assertEqual(self.adapter("fields", "--project", "EP", "--type", "Task"), (0, {"required": []}))
+        # It asks Linear nothing, so it answers with no credential at all.
+        self.assertEqual(self.adapter("fields", "--project", "EP", "--type", "Task", env={}), (0, {"required": []}))
         given = self.tmp / "fields.json"
         given.write_text(json.dumps({"priority": 2, "estimate": 3}))
         code, made = self.adapter("create", "--project", "EP", "--title", "Tidy", "--body-file", self.body("F1"),
