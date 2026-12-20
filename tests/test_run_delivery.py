@@ -9811,8 +9811,9 @@ class LiveLeadChangesTests(unittest.TestCase):
 
     def test_a_lane_records_its_check_runs_and_the_queue_reuses_one_at_the_same_tree(self) -> None:
         """`check` keeps what run-checks prints; a gate named by id leaves a runner record and an inline gate a checkout
-        record; the hand-off carries each check's latest record and shows each --checks id as recorded or named only;
-        and a queue run from the main checkout, under another TMPDIR and PATH, reuses the lane's record."""
+        record; the hand-off refuses --checks naming checks the lane has no record of, and carries each check's latest
+        record, showing each --checks id with its record's head; and a queue run from the main checkout, under another
+        TMPDIR and PATH, reuses the lane's record."""
         from tests.test_run_delivery_supervisor import hand_off, kinds, record, supervised
 
         fx = Fixture(self.release.generation, self.release.receipt)
@@ -9852,6 +9853,15 @@ class LiveLeadChangesTests(unittest.TestCase):
                          "--remote", "origin", "--base", "feature/FX-1", "run-checks", "--head", seen["head"], "--checks",
                          "check,unit", cwd=wt, env=lane_env)
             seen["printed"] = json.loads(printed.stdout)
+            code, out = fx.flow("handoff", "FX-2", "--pr", url, "--checks", "unit,other,excluded", cwd=wt)
+            self.assertNotEqual(code, 0, out)
+            seen["refused"] = out
+            # A run of other before the lane's last commit: its record, at the parent, is the one the lane keeps.
+            parent = sh("git", "rev-parse", "HEAD~1", cwd=wt).stdout.strip()
+            older = {**next(r for r in seen["kept"] if r["check"] == "unit"), "check": "other", "head": parent}
+            with (review / "checks.jsonl").open("a") as kept:
+                kept.write(json.dumps(older) + "\n")
+            seen.update(parent=parent, older=older)
 
         out = hand_off(fx, "FX-2", "lane-1", checks="unit,other", before=before)
         head, kept = seen["head"], seen["kept"]
@@ -9874,14 +9884,19 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertEqual(set(results["lint"]["record"]),
                              {"check", "definition", "head", "tree", "result", "seconds", "at", "where"})
             self.assertEqual(results["lint"]["record"]["where"], "checkout")
+        with self.subTest("a hand-off naming checks the lane never recorded is refused, naming each and how to record it"):
+            self.assertIn("--checks names checks this lane has no record of: other, excluded", seen["refused"])
+            self.assertIn(" check FX-2 other,excluded", seen["refused"])
+            self.assertNotIn("Hand-off", seen["refused"])
         with self.subTest("the hand-off carries the latest record of each check, and shows each --checks id"):
             self.assertIn(f"- checks run: unit, other\n- checks run, as recorded: unit recorded at {head[:10]}: passed; "
-                          "other named only\n", out)
-            self.assertIn(f"- check records: check passed at {head[:10]} (runner); unit passed at {head[:10]} (runner)", out)
+                          f"other recorded at {seen['parent'][:10]}: passed\n", out)
+            self.assertIn(f"- check records: check passed at {head[:10]} (runner); other passed at {seen['parent'][:10]} "
+                          f"(runner); unit passed at {head[:10]} (runner)", out)
             item = next(i for i in record(fx)["state"]["queue"] if i["subject"] == "FX-2")
             fields = ("check", "definition", "head", "tree", "result", "where", "environment", "host", "seconds", "at")
             self.assertEqual([{k: v for k, v in e.items() if k != "recordedAt"} for e in item["evidence"]],
-                             [{k: r[k] for k in fields} for r in kept])
+                             [{k: r[k] for k in fields} for r in sorted([*kept, seen["older"]], key=lambda r: r["check"])])
         with self.subTest("a queue run from the main checkout at the same tree reuses the lane's record"):
             code, accepted = fx.flow("lead-accept", "FX-2", "--full-suite", cwd=m)
             self.assertEqual(code, 0, accepted)
@@ -9953,7 +9968,7 @@ class LiveLeadChangesTests(unittest.TestCase):
                              "--keep-going runs the gates after a failed id gate and a failed inline gate")
             self.assertEqual({n: r["result"] for n, r in fx.call("handoff_records", "FX-2", failed, cwd=wt,
                                                                 delivery="FX-1").items()},
-                             {"check": "failed", "unit": "passed", "always": "passed"})
+                             {"check": "failed", "unit": "passed", "always": "passed", "other": "passed"})
 
     def setup_checks_at_push(self, fx: Fixture, binding_path: Path, entry) -> None:
         """`lead-push` runs, with the guards, the checks of the binding's setup readers, the reader entries naming the

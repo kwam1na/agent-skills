@@ -6714,9 +6714,11 @@ def checks_shown(names: list[str], added: dict[str, dict]) -> str:
 
 
 def checks_recorded(names: list[str], records: dict[str, dict]) -> str:
-    """Each named check as the lane's records show it: recorded, with its head and result, or named only."""
+    """Each named check as the lane's records show it: recorded, with its head and result, or recorded with none the
+    hand-off carries (excluded from reuse, skipped, or only at commits the head doesn't hold). A hand-off refuses a
+    named check the lane has no record of at all."""
     return "; ".join(f"{name} recorded at {records[name]['head'][:10]}: {records[name]['result']}" if name in records
-                     else f"{name} named only" for name in names)
+                     else f"{name} recorded, with no record the hand-off carries" for name in names)
 
 
 def provider_selects(c) -> bool:
@@ -7374,9 +7376,15 @@ def handoff(args) -> None:
     ran = check_ids(c, args.checks, "--checks", added,
                     needless="so the hand-off needs no --checks: run it again without it") if args.checks is not None else []
     always = always_run_named(c, args.checks, added) if args.checks is not None else []
+    folder = review_dir(key)
+    recorded = {record.get("check") for record in kept_records(folder)}
+    unrecorded = [name for name in ran if name not in recorded]
+    if unrecorded:
+        raise Stop(f"--checks names checks this lane has no record of: {', '.join(unrecorded)}. Run them with "
+                   f"{flow_command()} check {key} {','.join(unrecorded)}, or leave them out of --checks, which names "
+                   "the checks the lane ran")
     if always:
         print(always_run_note(always))
-    folder = review_dir(key)
     git("fetch", "-q", c.remote, c.base_branch)
     # The committed shared outputs first, before the checkout's cleanliness: an output that matches the sources only
     # with an edit left uncommitted is said as what it is, an output its commit's own sources don't reproduce.
