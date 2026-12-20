@@ -1403,7 +1403,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 155
+        "seq": 157
       },
       "path": "laneRegions",
       "value": [
@@ -1756,6 +1756,13 @@
           "path": "skills/orchestrate-work/SKILL.md",
           "start": 1106,
           "story": "V26-4227"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 6184,
+          "lane": "lane-3",
+          "path": "tests/test_orchestration_state.py",
+          "start": 1
         }
       ]
     },
@@ -4678,5 +4685,5 @@
       "removed": true
     }
   ],
-  "through": 157
+  "through": 158
 }
