@@ -1605,7 +1605,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 59
+        "seq": 68
       },
       "path": "laneOwnership",
       "value": {
@@ -1627,7 +1627,8 @@
           "profiles/jira.json",
           "profiles/linear.json",
           "profiles/run-delivery.json",
-          "skills/delivery-views/scripts/snapshot.py"
+          "skills/delivery-views/scripts/snapshot.py",
+          "tests/test_delivery_views_snapshots.py"
         ],
         "lane-2": [
           "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1660,7 +1661,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 66
+        "seq": 67
       },
       "path": "laneRegions",
       "value": [
@@ -1806,6 +1807,14 @@
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 6515,
+          "story": "V26-4228"
+        },
+        {
+          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
+          "end": 23629,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 23616,
           "story": "V26-4228"
         }
       ]
@@ -3855,5 +3864,5 @@
       "removed": true
     }
   ],
-  "through": 67
+  "through": 68
 }
