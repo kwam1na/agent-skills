@@ -21157,6 +21157,17 @@ class Supervisor:
         if self.signalled is not None:
             self.on_signal(self.signalled, None)
 
+    def wait_between_passes(self, seconds: float) -> None:
+        """Wait out the time between passes, keeping the children up, until it ends, a stop is asked or the record is
+        lost. A signal recorded before or during the wait, its raise lost, is honoured here."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not self.stop_asked():
+            self.honour_signal()
+            if self.lose():
+                break
+            self.keep_alive()
+            time.sleep(0.2)
+
     def stop_children(self) -> None:
         for proc in self.children.values():
             if proc.poll() is None:
@@ -21492,13 +21503,7 @@ class Supervisor:
                 self.honour_signal()
                 if closed or self.once or self.stop_asked() or self.lose():
                     break
-                deadline = time.monotonic() + supervisor_pass_seconds(c)
-                while time.monotonic() < deadline and not self.stop_asked():
-                    self.honour_signal()
-                    if self.lose():
-                        break
-                    self.keep_alive()
-                    time.sleep(0.2)
+                self.wait_between_passes(supervisor_pass_seconds(c))
                 if self.stop_asked() or self.lost or self.moved_to:
                     break
             if not closed and self.stop_asked():
