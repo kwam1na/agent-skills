@@ -518,7 +518,8 @@ class LandingTests(CommandCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-6": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3",
-                                          "FX-9": "lane-1", "FX-10": "lane-1", "FX-11": "lane-1", "FX-12": "lane-1"})
+                                          "FX-9": "lane-1", "FX-10": "lane-1", "FX-11": "lane-1", "FX-12": "lane-1",
+                                          "FX-13": "lane-1"})
         doc = json.loads(subprocess.run([sys.executable, "-B", cls.fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
                                          "--dir", cls.fx.tmp / "record", "show"], capture_output=True, text=True,
                                         check=True).stdout)
@@ -608,6 +609,7 @@ class LandingTests(CommandCase):
         inside = prepared("FX-10", [*lines[:14], "r 15 lane\n", *lines[15:]])
         reviewed = sh("git", "rev-parse", "HEAD", cwd=inside).stdout.strip()
         past = changed("FX-11", [*lines[:19], "r 20 lane\n", *lines[20:]])
+        unmerged = prepared("FX-13", [*lines[:16], "r 17 lane\n", *lines[17:]])
         # lane-1's FX-5 lands a line inside the claim, and the settle carries the claim to the merge commit.
         since = self.last_id()
         merge = self.land("FX-5", {"lib/r.txt": [*lines[:12], "r landed\n", *lines[12:]]})
@@ -622,18 +624,26 @@ class LandingTests(CommandCase):
         # A story forked after the landing edits the landed line inside the carried claim.
         after = prepared("FX-12", [*lines[:12], "r landed, edited\n", *lines[12:]])
         self.assertNotIn("writer_not_owned", self.flow("review-reduce", "FX-12", "--round", 1, cwd=after))
+
+        def handed(key: str, wt: Path) -> None:
+            sh("git", "push", "-q", "-u", "origin", f"HEAD:feature/{key}", cwd=wt)
+            body = self.fx.tmp / f"{key}.md"
+            body.write_text(f"{key}\n")
+            self.flow("open-pr", key, "--title", f"{key}: r", "--body-file", body, cwd=wt)
+            url = next(u for u, pr in json.loads((self.fx.tmp / "forge.json").read_text()).items()
+                       if pr["source"] == f"feature/{key}")
+            self.flow("gate", key, cwd=wt)
+            self.flow("handoff", key, "--pr", url, cwd=wt)
+
+        # FX-13 hands off without merging the base, and the lead accepts it as its review and hand-off judged it.
+        self.flow("review-reduce", "FX-13", "--round", 1, cwd=unmerged)
+        handed("FX-13", unmerged)
+        self.assertNotIn("NOT accepted", self.flow("lead-accept", "FX-13"))
         # FX-10 merges the base and hands off with its review carried.
         out = self.flow("base-merge", "FX-10", cwd=inside)
         sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=inside)
         head = sh("git", "rev-parse", "HEAD", cwd=inside).stdout.strip()
-        sh("git", "push", "-q", "-u", "origin", "HEAD:feature/FX-10", cwd=inside)
-        body = self.fx.tmp / "FX-10.md"
-        body.write_text("FX-10\n")
-        self.flow("open-pr", "FX-10", "--title", "FX-10: r", "--body-file", body, cwd=inside)
-        url = next(u for u, pr in json.loads((self.fx.tmp / "forge.json").read_text()).items()
-                   if pr["source"] == "feature/FX-10")
-        self.flow("gate", "FX-10", cwd=inside)
-        self.flow("handoff", "FX-10", "--pr", url, cwd=inside)
+        handed("FX-10", inside)
         [hand] = [e for e in self.entries("candidate.handed", since) if e["subject"] == "FX-10"]
         self.assertEqual((hand["data"]["head"], hand["data"]["carry"]["from"], hand["data"]["carry"]["baseCommits"]),
                          (head, reviewed, [merge]))

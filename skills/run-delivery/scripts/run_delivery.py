@@ -15125,6 +15125,8 @@ def accept_named(c, args) -> None:
     judged = taken_state(c, key, lane, base, head, doc["state"], takes) if takes and not merged else doc["state"]
     if takes and merged:
         raise Stop(f"{key} has merged: --take grants a file to a candidate waiting for acceptance")
+    if judged.get("laneRegions") and not merged:  # as review and hand-off judge a head forked before a carry
+        judged = {**judged, "laneRegions": before_carries(c, judged, judged["laneRegions"], base)}
     changed, outside = ([], []) if merged else candidate_ownership(c, lane, base, head, judged)
     if not merged:
         # Decision 11: at the handed head, the hand-off's own verification stands, read from the lane's kept results;
