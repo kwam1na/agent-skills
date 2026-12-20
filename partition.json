@@ -2141,7 +2141,8 @@
             },
             {
               "label": "tests.test_own_deliveries",
-              "state": "pending"
+              "startedAt": "2026-12-20T04:37:00.618665Z",
+              "state": "running"
             },
             {
               "label": "validate-registry",
@@ -3485,7 +3486,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
