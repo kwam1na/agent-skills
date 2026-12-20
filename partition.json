@@ -4,6 +4,18 @@
       "checkoutsLeft": [],
       "closedEntry": null,
       "logs": {
+        "acceptance": {
+          "V26-4192": [
+            {
+              "at": "2026-12-20T03:48:12.074931Z",
+              "blocked": {},
+              "by": "s-60313bdcf9cd",
+              "head": "7f1274094cfebc35a3ecc3eda954c8b68456d4a6",
+              "ready": true,
+              "tenure": null
+            }
+          ]
+        },
         "lane-starts": {
           "V26-4250": [
             {
@@ -37,6 +49,17 @@
               "by": "s-60313bdcf9cd",
               "lane": "lane-3",
               "subject": "V26-4194",
+              "tenure": null
+            },
+            {
+              "assigned": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 116
+              },
+              "at": "2026-12-20T03:50:03.480032Z",
+              "by": "s-60313bdcf9cd",
+              "lane": "lane-1",
+              "subject": "V26-4241",
               "tenure": null
             }
           ]
