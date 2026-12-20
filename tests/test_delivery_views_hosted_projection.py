@@ -245,6 +245,16 @@ class ProjectionTests(unittest.TestCase):
                         example = dict(original, text=original['text'].replace('--output=/tmp/wait.json', argument))
                         cut = self.project(needs=dict(items=[example]))
                         self.assertNotIn(b'PRIVATE-CHECKOUT', public.encode(cut))
+        question = dict(kind='question', who='operator', text='Confirm the totals')
+        for flag in ('-C', '"-C"', "'-C'"):
+            with self.subTest(flag=flag):
+                private = dict(question, said=dict(why=f"git {flag} '/Shared Work/PRIVATE-CHECKOUT' status"))
+                relative = dict(question, said=dict(why=f"git {flag} 'tests/Shared Work' status"))
+                cut = self.project(needs=dict(items=[private, relative]))
+                self.assertNotIn(b'PRIVATE-CHECKOUT', public.encode(cut))
+                request, example = cut['needs']['items']
+                self.assertEqual((request['who'], request['text']), ('operator', 'Confirm the totals'))
+                self.assertEqual(example, relative)
         for private in ('--output=/builds/PRIVATE-CHECKOUT/run/log.json', 'trace:/builds/PRIVATE-CHECKOUT/log',
                         'log=/data/PRIVATE-CHECKOUT/check.log', 'trace:/PRIVATE-CHECKOUT', '--log=/PRIVATE-CHECKOUT',
                         '--output=/tmp/wait.json --log=/tmp/PRIVATE-CHECKOUT.log', '--output=/home/PRIVATE-CHECKOUT',
