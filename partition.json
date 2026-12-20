@@ -1344,12 +1344,11 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 9
+        "seq": 33
       },
       "path": "laneOwnership",
       "value": {
         "lane-1": [
-          "skills/orchestrate-work/scripts/region_ownership.py",
           "tests/test_lead_assign_owns.py"
         ],
         "lane-2": [
@@ -2510,5 +2509,5 @@
       "removed": true
     }
   ],
-  "through": 33
+  "through": 34
 }
