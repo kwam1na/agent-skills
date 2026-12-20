@@ -2079,37 +2079,37 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 304
+        "seq": 306
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "assigned V26-4188"
+      "value": "V26-4188: started"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 304
+        "seq": 306
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T08:06:39.043901Z"
+      "value": "2026-12-20T08:07:43.095964Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 304
+        "seq": 306
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T08:06:34.771542Z"
+      "value": "2026-12-20T08:07:43.094541Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 304
+        "seq": 306
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "assigned"
+      "value": "working"
     },
     {
       "origin": {
@@ -2727,10 +2727,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 306
       },
       "path": "planned[subject=V26-4188]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
@@ -8952,6 +8952,19 @@
       },
       "path": "queue[subject=V26-4259]/changeRequest",
       "value": "https://github.com/kwam1na/agent-skills/pull/746"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 306
+      },
+      "path": "queue[subject=V26-4259]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
+        "reason": "A shared forge answer cache under the forge budget. The lane's thirteen checks plus test_run_delivery_tracker and test_forge_adapters, which run the snapshot script whose reads now go through the cache."
+      }
     },
     {
       "origin": {
