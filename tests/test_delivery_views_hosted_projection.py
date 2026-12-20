@@ -134,7 +134,8 @@ class ProjectionTests(unittest.TestCase):
                         for row in items:
                             row.update(scope='delivery', seat='north', source=folder, clears=folder)
                             for key in render.NEED_WORDINGS:
-                                row[key] = dict(headline=stub, why=log, who='North lead', clears=folder)
+                                row[key] = dict(headline=stub, why=log, who='North lead' if key == 'saidAll' else 'Lead',
+                                                clears=folder)
                     if shape == 'clipped':
                         for row in items:
                             row['text'] = row['text'].replace(folder, folder + '/very-long-name' * 48)
@@ -162,7 +163,8 @@ class ProjectionTests(unittest.TestCase):
                             self.assertEqual(item['since'], since)
                         if shape == 'shared':
                             self.assertEqual((item['scope'], item['seat']), ('delivery', 'north'))
-                            self.assertEqual(item['saidAll']['who'], 'North lead')
+                            self.assertEqual([item[key]['who'] for key in ('said', 'saidAll', 'saidRole')],
+                                             ['Lead', 'North lead', 'Lead'])
                     self.assertIn('lesson', decision['said']['headline'].lower())
                     self.assertIn('Before closing', decision['said']['why'])
                     self.assertIn('record', decision['clears'].lower())
@@ -198,10 +200,82 @@ class ProjectionTests(unittest.TestCase):
             self.assertNotIn('since', decision)
             public.validate(cut)
 
+        question = dict(who='operator', kind='question', holding=False, source='tests/receipts.py:42',
+                        text='Confirm the totals', clears='the operator replies',
+                        said=dict(headline='Confirm the totals', who='You', why='pid 84625197'),
+                        saidAll=dict(headline='Confirm the totals', who='North', why=r'\\server\share\UNC-ONLY\run'),
+                        saidRole=dict(headline='Confirm the totals', who='Operator', why='--out=/srv/ARG-ONLY/results'))
+        cut = self.project(needs=dict(items=[question]))
+        for marker in ('84625197', 'UNC-ONLY', 'ARG-ONLY'):
+            self.assertNotIn(marker.encode(), public.encode(cut))
+        kept, = cut['needs']['items']
+        self.assertEqual((kept['who'], kept['text'], kept['source']), ('operator', 'Confirm the totals', 'tests/receipts.py:42'))
+        self.assertEqual([kept[key]['who'] for key in ('said', 'saidAll', 'saidRole')], ['You', 'North', 'Operator'])
+
+    def test_rooted_arguments_are_private_but_public_output_examples_and_links_stay_readable(self):
+        original = full_record()[3]['items'][0]
+        for argument in ('--output=/tmp/wait.json', '--output /tmp/wait.json', '--output="/tmp/wait.json"',
+                         "--output '/tmp/wait.json'", '"--output=/tmp/wait.json"', '--output=/tmp/status.json',
+                         '--output "/tmp/wait.json".', '--output="/tmp/example.json" --help',
+                         '--output tests/fixtures/wait.json', '--help https://docs.example.org/Users/help'):
+            with self.subTest(public=argument):
+                example = dict(original, text=original['text'].replace('--output=/tmp/wait.json', argument))
+                self.assertEqual(self.project(needs=dict(items=[example]))['needs']['items'], [example])
+        for private in ('--output=/builds/PRIVATE-CHECKOUT/run/log.json', 'trace:/builds/PRIVATE-CHECKOUT/log',
+                        'log=/data/PRIVATE-CHECKOUT/check.log', 'trace:/PRIVATE-CHECKOUT',
+                        '--output="/tmp/PRIVATE-CHECKOUT/wait.json"',
+                        '--output /tmp/wait.json --log=/builds/PRIVATE-CHECKOUT/run/log.json'):
+            with self.subTest(private=private):
+                example = dict(original, text=original['text'].replace('--output=/tmp/wait.json', private))
+                notice = dict(kind='question', who='operator', text='Confirm the totals', said=dict(why=private))
+                cut = self.project(needs=dict(items=[example, notice]))
+                self.assertNotIn(b'PRIVATE-CHECKOUT', public.encode(cut))
+                self.assertEqual(cut['needs']['items'][1]['text'], 'Confirm the totals')
+
+    def test_a_failed_health_check_keeps_its_action_without_the_runners_truncated_output(self):
+        from tests.test_run_delivery import load_tool
+
+        producer = load_tool('failed_health_notice')
+        doc, runs = source()
+        doc['state']['lanes'] = []
+        since = '2026-11-15T00:02:00Z'
+        # The supervisor retains the final 300 characters. The root has already disappeared.
+        output = '/Users/' + 'PRIVATE-CHECKOUT/checkout/pytest.log'.ljust(300, '!')
+        detail = output[-300:]
+        self.assertTrue(detail.startswith('PRIVATE-CHECKOUT'))
+        item = dict(kind='healthFailed', source='fullHealth', who='lead', holding=True, since=since,
+                    text=f'fullHealth failed at aabbccddee: {detail}. It runs again at a later base head.',
+                    clears='a pass at a later base head, or lead-resolve full-health --why TEXT',
+                    fields=dict(head='a' * 40, detail=detail))
+        with mock.patch.object(producer.sys, 'path', producer.sys.path.copy()):
+            current, = producer.say_needs(mock.Mock(release=ROOT), doc, [item])
+        self.assertIn('PRIVATE-CHECKOUT', current['said']['why'])
+        current.update(saidRole=dict(current['said'], who='Lead'), saidAll=dict(current['said'], who='North lead'))
+        legacy = {key: current[key] for key in ('source', 'text', 'clears', 'holding')}
+        flaky = dict(legacy, text="fullHealth failed at aabbccddee, only on known flakes. See tests/billing.py:7.",
+                     holding=False, clears='a fullHealth pass at a later base head')
+        needs = dict(items=[current, legacy, flaky])
+        before = copy.deepcopy(needs)
+        cut = public.project(doc, runs, config(), source_fingerprint='1' * 64, needs=needs)
+        self.assertEqual(needs, before)
+        self.assertNotIn(b'PRIVATE-CHECKOUT', public.encode(cut))
+        now, prior, unchanged = cut['needs']['items']
+        self.assertEqual(unchanged, flaky)
+        self.assertEqual(now['since'], since)
+        self.assertEqual(now['saidAll']['who'], 'North lead')
+        for row in (now, prior):
+            self.assertEqual((row['kind'], row['who'], row['holding']), ('healthFailed', 'lead', True))
+            self.assertIn('failed', row['said']['headline'])
+            self.assertIn('lead', row['said']['why'])
+            self.assertIn('later', row['clears'])
+            self.assertIn('resolv', row['clears'])
+        public.validate(cut)
+
     def test_legacy_attention_can_have_only_the_producers_source_or_words(self):
         path = '/Users/PRIVATE-SOURCE/work'
         needs = dict(items=[
             dict(text=f'The compound-learning decision: write up the friction stub {path}/friction.md'),
+            dict(source='compound-learning', text=f'Review {path}/friction.md'),
             dict(source="the supervisor's collab", holding=True, saidRole=dict(why=path)),
             dict(text=f"The supervisor's messaging won't stay up; its log is {path}/supervisor.messaging.log"),
             dict(kind='blocker', source='.orchestration/PRIVATE-SOURCE/report', holding=True, who='lead',
@@ -209,7 +283,9 @@ class ProjectionTests(unittest.TestCase):
         ])
         cut = self.project(needs=needs)
         self.assertNotIn(b'PRIVATE-SOURCE', public.encode(cut))
-        close, sync, messages, blocker = cut['needs']['items']
+        close, source_only, sync, messages, blocker = cut['needs']['items']
+        self.assertEqual(source_only, close)
+        self.assertIn('lesson', source_only['said']['headline'])
         self.assertEqual([item['kind'] for item in (close, sync, messages)], ['compounding', 'flapping', 'flapping'])
         self.assertTrue(all(item['holding'] and item['who'] == 'lead' for item in (close, sync, messages)))
         self.assertIn('sync', sync['saidRole']['headline'].lower())
@@ -1202,6 +1278,51 @@ class ProgramProjectionTests(unittest.TestCase):
             self.assertEqual([w['party'] for w in cut['program']['attention']['waiting']], cut['lines'][0]['waitingOn'][:2])
             self.assertEqual(cut['program']['attention']['waiting'][0]['since'], since)
             Draft202012Validator(self.SCHEMA).validate(cut)
+
+        contaminated = copy.deepcopy(doc)
+        program = contaminated['program']
+        program['note'] = 'Check /home/PRIVATE-NOTE/readme'
+        program['attention']['needs'][0].update(kind='/home/PRIVATE-KIND/notice', since='/home/PRIVATE-DATE/seen')
+        program['attention']['waiting'][0]['since'] = '/home/PRIVATE-WAIT/seen'
+        original = copy.deepcopy(contaminated)
+        value = public.project_program(contaminated, {}, {}, source_fingerprint='a' * 64)
+        self.assertEqual(contaminated, original)
+        self.assertNotIn(b'PRIVATE-', public.encode(value))
+        safe = value['program']['attention']
+        self.assertIsNone(value['program']['note'])
+        self.assertIsNone(safe['needs'][0]['kind'])
+        self.assertIsNone(safe['needs'][0]['since'])
+        self.assertIsNone(safe['waiting'][0]['since'])
+        self.assertEqual(safe['waiting'][1]['since'], since)
+        self.assertEqual(safe['needs'][0]['rows'], [1])
+        Draft202012Validator(self.SCHEMA).validate(value)
+
+    def test_a_private_program_headline_keeps_the_asking_line_after_a_ship_request(self) -> None:
+        sheet = render._program_model().program_state
+        closed = dict(row=1, state='Closed', release=dict(waiting=True))
+        doc = self.doc()
+        doc['lines'][0]['state'] = 'Closed'
+        doc['lines'][1]['state'] = 'Needs you'
+        for words in ('Inspect log=/builds/PRIVATE-HUB/project/supervisor.log', 'Inspect /Users/PRIVATE-HUB/work',
+                      'fullHealth failed at aabbccddee: PRIVATE-HUB/project/pytest.log'):
+            with self.subTest(words=words):
+                kind = None if words.startswith('fullHealth') else 'question'
+                notice = dict(kind=kind, holding=True, who='operator', text=words)
+                facts = sheet.record_facts({}, [], dict(running=True, items=[notice]), live=True)
+                lines = [closed, dict(row=2, state='Needs you', needs=facts['needs'])]
+                doc['program'].update(**sheet.program_state(lines), attention=sheet.attention(lines))
+                self.assertTrue(doc['program']['headline'].startswith('Line 2 needs you'))
+                cut = public.project_program(doc, {}, {}, source_fingerprint='a' * 64)
+                self.assertNotIn(b'PRIVATE-HUB', public.encode(cut))
+                self.assertEqual(cut['program']['headline'], 'Line 2 needs your attention.')
+                ship, question = cut['program']['attention']['needs']
+                self.assertEqual(ship, doc['program']['attention']['needs'][0])
+                self.assertEqual((ship['kind'], ship['rows']), ('shipPullRequest', [1]))
+                self.assertEqual((question['kind'], question['rows']), (kind, [2]))
+        doc['program']['headline'] = 'Line 1 needs you: Inspect /Users/PRIVATE-HUB/work'
+        unknown = public.project_program(doc, {}, {}, source_fingerprint='a' * 64)
+        self.assertNotIn(b'PRIVATE-HUB', public.encode(unknown))
+        self.assertNotIn('Line ', unknown['program']['headline'])
 
     def test_the_fixture_and_a_projected_cut_hold_to_the_schema_with_no_local_path_or_address(self) -> None:
         Draft202012Validator(self.SCHEMA).validate(json.loads(self.FIXTURE.read_text()))

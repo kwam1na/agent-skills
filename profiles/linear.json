@@ -74,7 +74,7 @@
     "Closed consultations retain the original outcome code without advice or host responses.",
     "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
     "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
-    "Shared attention lists keep the decision, owner and hold status while local checkout paths, logs and process IDs stay on the originating machine.",
+    "Shared notices show the active decision, owner and hold status. Public commands remain readable while checkout paths, process IDs and failed check output stay on the originating machine.",
     "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
     "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals.",
     "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access.",

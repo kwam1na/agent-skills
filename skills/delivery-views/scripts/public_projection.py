@@ -402,12 +402,14 @@ def _without_merge_nonces(document: dict) -> dict:
 
 # Attention is assembled on the supervisor's machine. Its status is public.
 # A diagnostic can be repeated in a role's words or a program's derived headline.
-# Match rooted paths at a field or word boundary, leaving URLs, relative evidence
-# and public command examples such as a temporary output argument intact.
+# A command may show --output writing a file directly in /tmp. Ignore that
+# argument alone when looking for diagnostics, never another argument beside it.
+_TEMP_OUTPUT = re.compile(
+    r'''(?<![\w-])--output(?:[ \t]*=[ \t]*|[ \t]+)(["']?)/tmp/\w[\w.-]*\1(?=$|[\s.,;:!?)\]}"'\x60])''')
+# A slash after a colon starts a path. Two after a colon introduce a URL.
 _LOCAL_DETAIL = re.compile(
-    r'(?:^|[\s(\[{\x60\'"])/{1,2}[^/\s]+/|'
+    r'(?:^|[\s(\[{\x60\'"=])/{1,2}[^/\s]+/|[:=][\'"]?/[^/\s]|'
     r'(?<![\w./\\-])(?:[a-z]:[\\/]|\\\\|~/|file:/|/(?:Users|home|root|private|Volumes)/)|'
-    r'[:=]/(?:tmp|var|srv|opt|workspace|mnt)/[^/\s]+/|'
     r'(?:^|[\s\\/])\.orchestration[\\/]|(?:^|\W)pid[\s:=#]+\d+', re.IGNORECASE)
 
 _SUPERVISOR_CHILDREN = {
@@ -418,7 +420,7 @@ _SUPERVISOR_CHILDREN = {
 
 
 def _local_detail(value):
-    return isinstance(value, str) and _LOCAL_DETAIL.search(value) is not None
+    return isinstance(value, str) and _LOCAL_DETAIL.search(_TEMP_OUTPUT.sub(' ', value)) is not None
 
 
 def _attention_fields(value):
@@ -439,6 +441,9 @@ def _notice_kind(row):
     text = str(row.get('text', '')).lstrip()
     if source == 'compound-learning' or text.startswith('The compound-learning decision'):
         return 'compounding'
+    # A known flake uses a comma instead of a colon before the diagnostic.
+    if re.match(r'fullHealth failed(?: at [^\s,:]+)?:', text):
+        return 'healthFailed'
     if source in _SUPERVISOR_CHILDREN or (text.startswith("The supervisor's ") and "won't stay up" in text):
         return 'flapping'
     if row.get('holding') is not True and row.get('who') in (None, '', 'lead') and (
@@ -456,6 +461,12 @@ def _public_need(row):
         source, headline = 'lead-suite', "The lead's suite is running"
         why = 'It holds nothing up. The merge queue can continue.'
         clears = 'the run ends'
+    elif kind == 'healthFailed':
+        # The supervisor keeps only the last 300 characters of runner output.
+        # Even a path whose root was cut away must stay in the local record.
+        source, headline = 'fullHealth', 'The full health check failed'
+        why = 'The lead must investigate the failure and fix it or record why it is flaky.'
+        clears = 'the check passes on a later base commit or the lead resolves the failure'
     elif kind == 'compounding':
         source, headline = 'compound-learning', 'Decide whether to save a lesson from this delivery'
         why = 'Before closing, the lead must record a link to the lesson or explain why none is needed.'
@@ -512,15 +523,22 @@ def _public_needs(needs):
 def _public_program_attention(program, lines):
     """The hub copies a need into its own headline and waiting parties onto the member lines."""
     attention = program['attention']
+    headline = program['headline']
+    replace_headline = _local_detail(headline)
     for row in attention['needs']:
-        if _local_detail(row['text']):
+        if _local_detail(row['text']) or _notice_kind(row) == 'healthFailed':
+            if row['text'].strip().rstrip('.') in headline:
+                replace_headline = True
             row['text'] = _public_need(row)['text']
         for key in ('since', 'kind'):
             if _local_detail(row[key]):
                 row[key] = None
-    if _local_detail(program['headline']):
-        first = next(iter(attention['needs']), None)
-        program['headline'] = (f"Line {first['rows'][0]} needs your attention." if first else
+    if replace_headline:
+        # A ship request on an already closed line can precede the active
+        # question in attention. Only retain a matching, still asking line.
+        asking = re.match(r'Line ([1-9][0-9]*) needs you: ', headline)
+        known = asking and any(str(line['row']) == asking[1] and line['state'] == 'Needs you' for line in lines)
+        program['headline'] = (f"Line {asking[1]} needs your attention." if known else
                                'Check the local program for the next decision.')
     if _local_detail(program['note']):
         program['note'] = None

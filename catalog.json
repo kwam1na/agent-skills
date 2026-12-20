@@ -241,7 +241,7 @@
         "On the program hub a member from another repository whose hosted page can't be read keeps the copy from its last read, or reads plan-side without one, and a keyed row that names neither a plan in the program's folder nor a repository is warned about; a program plan that declares no groups lists its lines flat in plan order.",
         "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available.",
         "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
-        "Shared attention lists keep the decision, owner and hold status while local checkout paths, logs and process IDs stay on the originating machine.",
+        "Shared notices show the active decision, owner and hold status. Public commands remain readable while checkout paths, process IDs and failed check output stay on the originating machine.",
         "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage."
       ],
       "dependencies": [
