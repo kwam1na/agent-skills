@@ -74,26 +74,35 @@ def consumption(rows):
                 subscriptions=sum("billing" in e for e in ends))
 
 
-def lifetime(record, document, start):
+def lifetime(record, document, start, archived):
     """Only a completed close binds the upper limit, independently of page publication."""
     meta, journal = document["state"]["meta"], document["journal"]
     closing = meta.get("closing") or {}
     finished = (closing.get("finished") or {}).get("entry")
-    if finished is not None and not any(e["id"] == finished and e["kind"] == "delivery.closed" for e in journal):
+    closes = {e["id"] for e in journal if e["kind"] == "delivery.closed"}
+    if finished is not None and finished not in closes:
         return None, None
     event = flow.latest_close(journal)
-    if event is None:
-        return history.occurred(start), None
-    # Older records confirm closure alongside the record in the lead's flow log.
+    if flow.close_progress(document) == "finished":
+        return history.interval(start, event) or (None, None)
+    # write_closed writes the archive marker *after* copying the lead log. The copy can be older.
     config = SimpleNamespace(flow_log=record.parent / "flow-log", delivery=meta["trackerParent"])
-    marker = flow.lead_file(config, "closed.json")
-    if flow.close_progress(document) != "finished" and (
-            marker.resolve() != marker or (marker.exists() and not marker.is_file())):
-        return None, None
-    if not flow.close_finished(config, document):
-        return history.occurred(start), None
-    # No defensible interval if a confirmed close lacks a comparable clock.
-    return history.interval(start, event) or (None, None)
+    markers = [record.parent / "closed.json"] if archived else []
+    markers.append(flow.lead_file(config, "closed.json"))
+    for path in markers:
+        observer.require(path.resolve() == path)
+        if not path.exists():
+            continue
+        observer.require(path.is_file())
+        marker = flow.load_json(path)
+        observer.require(isinstance(marker, dict) and marker)
+        entry = marker.get("entry")
+        # As in kept_close, the oldest markers name no entry. A named close must still be in this journal.
+        if entry is not None and (type(entry) is not int or entry not in closes):
+            return None, None
+        if event and (entry is None or entry == event["id"]):
+            return history.interval(start, event) or (None, None)
+    return history.occurred(start), None
 
 
 def consultations(common, delivery, now, started, closed=None):
@@ -209,25 +218,30 @@ class Reader:
         observer.require(source["start"] == self.start)
         scope = model.digest(source)
         notes, result, study_key = [], None, None
-        started, closed = lifetime(record, doc, self.start)
+        rows, meters, advice = [], None, None
         try:
-            rows = [row for row in observations(self.common, args.delivery, now)
-                    if started is not None and started <= row["startedAt"] <= (now if closed is None else closed)]
-            meters = consumption(rows)
+            started, closed = lifetime(record, doc, self.start, args.archive is not None)
         except UNREADABLE:
-            rows, meters = [], None
-            notes.append("Private attempt receipts unavailable. Ask the operator to check this clone.")
-        try:
-            advice = consultations(self.common, args.delivery, now, started, closed)
-        except UNREADABLE:
-            advice = None
-            notes.append("Consultation history unavailable.")
+            started = None
+        if started is None:
+            notes.append("Delivery start or close unavailable. Attempts and consultations cannot be attributed.")
+        else:
+            try:
+                rows = [row for row in observations(self.common, args.delivery, now)
+                        if started <= row["startedAt"] <= (now if closed is None else closed)]
+                meters = consumption(rows)
+            except UNREADABLE:
+                notes.append("Private attempt receipts unavailable. Ask the operator to check this clone.")
+            try:
+                advice = consultations(self.common, args.delivery, now, started, closed)
+            except UNREADABLE:
+                notes.append("Consultation history unavailable.")
         if args.study:
             try:
                 study = private_json(args.study)
                 cases = history.protocol.frozen(args.frozen)
                 approved = None
-                if isinstance(study, dict) and self.start and commit and policy and study["cohort"]["policy"] == policy:
+                if isinstance(study, dict) and started is not None and commit and policy and study["cohort"]["policy"] == policy:
                     ids = {aid for outcome in study["outcomes"] for aid in outcome.get("attempts") or []}
                     bound = {r["attemptId"]: history.observed_by(r, study["asOf"])
                              for r in rows if r["attemptId"] in ids}

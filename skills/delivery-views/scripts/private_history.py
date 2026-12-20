@@ -204,11 +204,20 @@ def waits(entries):
 
 def checks(state, entries):
     """Coverage belongs to a specific handoff. Keep earlier results visible without carrying their authority."""
-    seen, reported = set(), set()
+    seen, reported, journal_runs = set(), set(), set()
     results = []
     heads = {task["subject"]: task.get("head") for task in state["queue"]}
     heads.update((event["subject"], event["data"]["head"]) for event in entries if event["kind"] == "candidate.handed")
     active, selected, lead = {}, {}, {}
+
+    def run_key(subject, head, name, outcome, data, waived):
+        # A queue snapshot and its journal entry share the failure log or waiver. Keep both private.
+        repair = data.get("repair") or data.get("known")
+        reference = ("repair", repair) if repair else ("flake", tuple(data.get("flake") or []))
+        if not waived:
+            reference = ("log", data.get("log"))
+        if head and reference[1]:
+            return subject, head, name, outcome, reference
 
     def add(subject, check, outcome, waived=False, base=False, *, candidate=None, **facts):
         previous = candidate if candidate and candidate != heads.get(subject) else None
@@ -232,15 +241,21 @@ def checks(state, entries):
             selected[subject] = data.get("checks") or []
             for item in data.get("evidence", []):
                 if item.get("head") == data.get("head") and item.get("check"):
-                    add(subject, item["check"], "lane evidence · " + item.get("result", "unverified"),
-                        candidate=data["head"])
+                    result = item.get("result", "unverified").replace("_", " ")
+                    add(subject, item["check"], "lane evidence · " + result, candidate=data["head"],
+                        **({"entry": event["id"]} if result in ("failed", "timed out", "unreadable") else {}))
         elif kind == "check.selected" and data["head"] == heads.get(subject):
             lead[subject] = data["checks"]
         elif kind == "check.selection.cleared":
             lead.pop(subject, None)
         elif kind in ("check.failed", "check.excused"):
-            add(subject, data["check"], "timed out" if data.get("timedOut") else "failed",
-                kind == "check.excused", data.get("onBase", False), candidate=active.get(subject), entry=event["id"])
+            base, waived = data.get("onBase", False), kind == "check.excused"
+            candidate = None if base else active.get(subject)
+            outcome = "timed out" if data.get("timedOut") else "failed"
+            key = run_key(subject, candidate, data["check"], outcome, data, waived)
+            if key:
+                journal_runs.add(key)
+            add(subject, data["check"], outcome, waived, base, candidate=candidate, entry=event["id"])
         elif kind == "integration.suite":
             facts = dict(entry=event["id"], head=data["head"], affected=data.get("checks", []))
             waived = data["result"] == "flaky" and bool(data.get("flakes"))
@@ -251,25 +266,28 @@ def checks(state, entries):
             waived = bool(data.get("flakes"))
             for test in data["failing"]:
                 add(subject, test, "failed" if waived else "failed · passed on retry", waived, True,
-                    entry=event["id"], waiver=", ".join(data.get("flakes", [])))
+                    entry=event["id"], head=data.get("head"), waiver=", ".join(data.get("flakes", [])))
         elif kind in ("base.unverified", "base.broken", "base.verified", "base.repaired"):
             outcome = {"base.unverified": "unverified", "base.broken": "failed",
                        "base.verified": "passed", "base.repaired": "repaired"}[kind]
-            add(subject, "Base checks", outcome, base=True, entry=event["id"])
+            add(subject, "Base checks", outcome, base=True, entry=event["id"], head=data.get("head"))
         elif kind == "base.rerun.finished":
             verdict = {"base_broken": "failed", "candidate_failed": "candidate failed",
                        "not_on_base": "unavailable on base", "pre_existing": "pre-existing failure"}
-            add(subject, "Base rerun", verdict.get(data.get("verdict"), "unverified"), base=True)
+            facts = dict(entry=event["id"], head=(data.get("base") or {}).get("head"))
+            add(subject, "Base rerun", verdict.get(data.get("verdict"), "unverified"), base=True, **facts)
             for item in data.get("results", []):
                 known = item["result"] == "known"
                 add(subject, item["check"], "failed" if known else item["result"].replace("_", " "),
-                    waived=known, base=True)
+                    waived=known, base=True, **facts)
     for task in state["queue"]:
         for check in task.get("checks", []):
             label = check.get("id") or check.get("check")
             if label:
-                add(task["subject"], label, check.get("state", "unverified").replace("_", " "),
-                    bool(check.get("known") or check.get("flake")), candidate=task.get("head"))
+                outcome = check.get("state", "unverified").replace("_", " ")
+                waived = bool(check.get("known") or check.get("flake"))
+                if run_key(task["subject"], task.get("head"), label, outcome, check, waived) not in journal_runs:
+                    add(task["subject"], label, outcome, waived, candidate=task.get("head"))
     for subject, names in (selected | lead).items():
         for name in names:
             if isinstance(name, str) and (subject, name) not in reported:
@@ -278,7 +296,8 @@ def checks(state, entries):
 
 
 def check_line(check):
-    parts = [check["task"] or "Delivery", check["name"] + (" on base" if check["onBase"] else "")]
+    base = check["onBase"] and check["name"] not in ("Base rerun", "Base checks")
+    parts = [check["task"] or "Delivery", check["name"] + (" on base" if base else "")]
     if check.get("earlierHead"):
         parts.append("earlier " + check["earlierHead"][:10])
     if check.get("head"):

@@ -26,6 +26,7 @@ precede assignment. A missing endpoint or incompatible clocks can leave a durati
 rounds were only reported by a lane, the count can be known while the duration remains unknown.
 
 Check results belong to the candidate that ran them. One check record can cover many tests.
+Repeated failures retain separate journal numbers. The queue's copy of a failure counts once.
 Failures, waivers and over-budget suites stay visible. Expand the other groups to inspect passed checks, reused
 results, lane evidence and gaps. A waived failure remains a failure. A later
 decision is listed by journal number so you can look it up without copying its text. Decisions alone
@@ -35,7 +36,9 @@ When the producer has no confirmation, ask the release owner for the missing evi
 
 Only local attempt receipts contribute to measured use. Partial meters, subscriptions, measured zeros
 and missing observations differ. A closed delivery excludes later attempts and consultations even
-if its name is reused. Disputed amounts stay out. The observer expires completed attempts
+if its name is reused. An unreadable start or close leaves local use unavailable. Check the journal
+and the archive's closure record before interpreting those totals. Disputed amounts stay out.
+The observer expires completed attempts
 after 30 days on its next write. History also filters expired evidence on read and checks the private
 store again on refresh. Use the kernel's `model_observation.py purge SUBJECT` only to remove that
 subject's private observations deliberately. This includes pending attempts.

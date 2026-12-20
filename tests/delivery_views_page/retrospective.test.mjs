@@ -112,14 +112,26 @@ test("the actual check evidence leads with failures and keeps each record access
     const decision = "Decisions in the delivery journal · #97";
     const warnings = [...records().querySelectorAll(":scope > p")].map(p => p.textContent);
     assert.equal([...d.querySelectorAll(".details p")].filter(p => p.textContent === decision).length, 1);
-    assert.doesNotMatch(el("app").textContent, /Private decision|0 known attempts|0 consultations/);
+    assert.doesNotMatch(el("app").textContent, /Private decision|private-log|0 known attempts|0 consultations/);
     assert.match(el("app").textContent, /No local attempts recorded/);
-    assert.equal(records().querySelector("h3").nextElementSibling.textContent, suite);
+    assert.equal(records().querySelector("h3").nextElementSibling.textContent, warnings[0]);
     assert.ok(groups().every(group => !group.open));
     assert.deepEqual([...records().querySelectorAll("p")].map(p => p.textContent).sort(),
       [...data.presentation.checks].sort());
     const labels = groups().map(group => group.querySelector("summary").textContent);
-    if (name === "short") {
+    if (name === "exceptions") {
+      assert.equal(records().querySelector("h3").textContent, "7 check records · 4 failed");
+      assert.deepEqual(warnings, [
+        "SHOP-1 · totals · aaaaaaaaaa · journal #5 · lane evidence · failed",
+        "Delivery · test_retry on base · cccccccccc · journal #90 · failed · passed on retry",
+        "SHOP-1 · Base rerun · cccccccccc · journal #91 · candidate failed",
+        "SHOP-1 · Base rerun · cccccccccc · journal #92 · pre-existing failure",
+        "SHOP-1 · slow · aaaaaaaaaa · journal #93 · timed out",
+        "Delivery · Integration suite · bbbbbbbbbb · journal #96 · unreadable",
+      ]);
+      assert.deepEqual(labels, ["Passed · 1 record"]);
+      assert.equal(groups()[0].querySelector("p").textContent, "SHOP-2 · ui · passed");
+    } else if (name === "short") {
       assert.equal(records().querySelector("h3").textContent, "5 check records · 2 failed · 1 waived");
       assert.deepEqual(warnings, [suite, "SHOP-1 · totals · aaaaaaaaaa · journal #9 · failed · waived"]);
       assert.deepEqual(labels, ["Partial · 1 record", "Unavailable · 1 record", "Selected · execution unverified · 1 record"]);

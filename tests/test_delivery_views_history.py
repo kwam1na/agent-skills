@@ -515,6 +515,56 @@ class PrivateHistoryTests(unittest.TestCase):
         self.doc["state"]["queue"][1]["checks"] = [dict(id="ui", state="passed")]
         self.assertEqual(self.history.timeline(self.doc)["checks"][-1]["result"], "passed")
 
+    def test_queue_snapshots_do_not_repeat_journaled_waivers_failures_or_timeouts(self):
+        first, second = self.doc["state"]["queue"]
+        entries = self.doc["journal"]
+        handoff = next(e for e in entries if e["kind"] == "candidate.handed" and e["subject"] == "SHOP-2")
+        def checks():
+            return self.history.timeline(self.doc)["checks"]
+
+        first["checks"] = [dict(id="totals", state="failed", known="SHOP-80", log="private-log")]
+        second["checks"] = [dict(id="ui", state="passed")]
+        self.assertEqual([(c["name"], c["result"], c["waived"]) for c in checks()],
+                         [("totals", "failed", True), ("ui", "passed", False)])
+        first["checks"][0]["known"] = "OTHER"
+        self.assertEqual(len(checks()), 3)
+        first["checks"][0]["known"] = "SHOP-80"
+        second["checks"] = []
+        entries.append(dict(handoff, id=15, kind="check.excused",
+                            data=dict(check="ui", onBase=True, flake=["Flake-1"], tests=["sample"])))
+        base, selected = checks()[-2:]
+        self.assertEqual((base["entry"], base["onBase"], base["waived"]), (15, True, True))
+        self.assertNotIn("head", base)
+        self.assertNotIn("earlierHead", base)
+        self.assertEqual(selected["result"], "selected · execution unverified")
+        for number in (16, 17):
+            entries.append(dict(handoff, id=number, kind="check.failed", data=dict(
+                check="ui", timedOut=False, log=f"private-run-{number}", failing=[], more=0)))
+        second["checks"] = [dict(id="ui", state="failed", log="private-run-17")]
+        self.assertEqual([self.history.check_line(row) for row in checks() if not row["onBase"] and row["name"] == "ui"],
+                         [f"SHOP-2 · ui · aaaaaaaaaa · journal #{i} · failed" for i in (16, 17)])
+        second["checks"][0]["log"] = "private-another"
+        self.assertEqual(len(checks()), 5)
+        entries.append(dict(handoff, id=18, kind="check.failed", data=dict(
+            check="ui", timedOut=True, log="private-another", failing=[], more=0)))
+        self.assertEqual(len(checks()), 6)  # Same log but a different result.
+        second["checks"][0]["state"] = "timed_out"
+        self.assertEqual(len(checks()), 5)
+        self.assertEqual(self.history.check_line(checks()[-1]), "SHOP-2 · ui · aaaaaaaaaa · journal #18 · timed out")
+        self.assertNotIn("private-", json.dumps(checks()))
+        second["head"] = "b"*40
+        entries.append(dict(handoff, id=19, data=dict(head=second["head"], checks=["ui"])))
+        self.assertEqual(len(checks()), 6)  # Same log and result on a different head.
+        self.assertEqual(checks()[-2]["earlierHead"], "a"*40)
+        self.assertNotIn("earlierHead", checks()[-1])
+        entries.append(dict(handoff, id=20, kind="check.excused", data=dict(
+            check="ui", onBase=False, flake=["Flake-1"], tests=["sample"])))
+        second["checks"] = [dict(id="ui", state="failed", flake=["Flake-1"], log="private-run-20")]
+        self.assertEqual(len(checks()), 6)
+        self.assertEqual(checks()[-1]["entry"], 20)
+        second["checks"][0]["flake"] = ["Flake-2"]
+        self.assertEqual(len(checks()), 7)
+
     def test_selected_checks_and_outcomes_follow_their_exact_candidate_head(self):
         task = self.doc["state"]["queue"][1]
         handoff = next(e for e in self.doc["journal"] if e["kind"] == "candidate.handed" and e["subject"] == task["subject"])
@@ -898,6 +948,20 @@ class PrivateHistoryTests(unittest.TestCase):
                 row["supplements"][field]["at"] = self.now
                 self.assertEqual(self.compare()["savings"], {"USD": 3})
 
+    def test_receipt_cutoff_applies_even_when_the_outcome_ends_later(self):
+        self.study["outcomes"][-1]["endedAt"] = self.now + 1
+        for offset, measured, total in ((1, 2, 13), (0, 3, 14)):
+            receipt = self.rows[-1]["receipt"]
+            receipt["endedAt"] = self.now + offset
+            receipt["elapsedMs"] = receipt["endedAt"] - self.rows[-1]["startedAt"]
+            self.tool.observer.validate(self.rows[-1])
+            result = self.compare()
+            self.assertIn("window", result["reasons"])
+            self.assertEqual("meter-gap" in result["reasons"], bool(offset))
+            self.assertEqual(result["selected"]["metered"], measured)
+            self.assertEqual(result["selected"]["totals"], {"USD": total})
+            self.assertIsNone(result["savings"])
+
     def test_work_must_match_its_cohort_or_be_linked_to_the_matching_assignment(self):
         self.assertEqual(self.compare()["recommendation"], "economy")
         for index, field, value in ((1, "role", "executor"), (1, "stage", "story-review"),
@@ -986,6 +1050,41 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertEqual(reader.read()["report"]["comparison"]["recommendation"], "economy")
         return reader, store, rows, study
 
+    def test_audit_covers_only_the_receipt_fields_known_by_the_study_cutoff(self):
+        reader, store, rows, study = self.workspace()
+        row, cutoff = rows[-1], study["asOf"]
+        def read():
+            self.data["write"](store, dict(schemaVersion="model-observations/1", attempts=rows))
+            return reader.read()
+
+        cost, row["receipt"]["cost"] = row["receipt"]["cost"], None
+        usage, row["receipt"]["usage"] = row["receipt"]["usage"], None
+        row["supplements"] = dict(usage=dict(source="host-response", value=usage, at=cutoff))
+        before = read()
+        reader.save("audit", "economy", before["sourceRevision"])
+        row["supplements"]["cost"] = dict(source="host-response", value=cost, at=cutoff+1)
+        late = read()
+        self.assertEqual(late["study"], before["study"])
+        self.assertNotEqual(late["sourceRevision"], before["sourceRevision"])
+        self.assertEqual(late["report"]["consumption"]["meters"]["USD"]["total"], 34)
+        report = late["report"]["comparison"]
+        self.assertNotIn("unaudited", report["reasons"])
+        self.assertIn("meter-gap", report["reasons"])
+        self.assertEqual((report["selected"]["metered"], report["selected"]["totals"]), (2, {"USD": 13}))
+        self.assertIsNone(report["recommendation"])
+        self.assertIsNone(report["savings"])
+
+        row["supplements"]["cost"]["at"] = cutoff
+        timely = read()
+        self.assertNotEqual(timely["study"], before["study"])
+        report = timely["report"]["comparison"]
+        self.assertEqual((report["selected"]["metered"], report["selected"]["totals"]), (3, {"USD": 14}))
+        self.assertIn("unaudited", report["reasons"])
+        self.assertIsNone(report["recommendation"])
+        self.assertIsNone(report["savings"])
+        reader.save("audit", "economy", timely["sourceRevision"])
+        self.assertEqual(reader.read()["report"]["comparison"]["savings"], {"USD": 3})
+
     def test_expiry_without_a_write_rechecks_receipts_in_the_same_grant_and_rejects_a_new_installation(self):
         from unittest.mock import patch
         reader, store, rows, study = self.workspace(consultation_first=True)
@@ -1020,6 +1119,7 @@ class PrivateHistoryTests(unittest.TestCase):
 
     def test_closed_archive_excludes_work_from_a_later_delivery_with_the_same_key(self):
         import copy
+        from types import SimpleNamespace
         reader, store, rows, study = self.workspace()
         record = reader.record()
         archive = reader.root / "archive"
@@ -1049,15 +1149,44 @@ class PrivateHistoryTests(unittest.TestCase):
             journal.write_text("".join(json.dumps(e)+"\n" for e in events))
             return old.read()["report"]
 
-        missing = replay(entries[:-1])
-        self.assertEqual(missing["consumption"]["known"], 0)
-        self.assertEqual(missing["rework"]["consultations"], [])
-        self.assertIsNone(missing["comparison"]["recommendation"])
-        self.assertEqual(missing["timeline"]["elapsedMs"], 600_000)
+        def unavailable(missing, elapsed=600_000):
+            self.assertIsNone(missing["consumption"])
+            self.assertIsNone(missing["rework"])
+            self.assertIsNone(missing["comparison"]["recommendation"])
+            self.assertFalse(missing["canAudit"])
+            self.assertEqual(missing["timeline"]["elapsedMs"], elapsed)
+            self.assertEqual(missing["timeline"]["taskMs"], 840_000)
+            chat = self.tool.describe(dict(missing, sourceRevision="missing"))
+            self.assertIn("Delivery start or close unavailable", chat)
+            self.assertNotIn("No local attempts recorded", chat)
+
+        no_start = [dict(entries[0], kind="decision.recorded", data=dict(text="Opened", why="Planning")), *entries[1:]]
+        journal.write_text("".join(json.dumps(e)+"\n" for e in no_start))
+        unavailable(self.tool.Reader(args).read()["report"], elapsed=None)
+        unavailable(replay(entries[:-1]))
         self.assertEqual(replay(entries), report)
-        # Older archives kept the confirmation beside the state directory.
+        # The archive copies the lead's log before write_closed writes either confirmation.
         marks = state["meta"].pop("closing")
+        pending = replay(entries)
+        self.assertEqual(pending["consumption"]["known"], 6)
+        self.assertIn(dict(task="SHOP-3", outcome="advice"), pending["rework"]["consultations"])
+        lead = SimpleNamespace(flow_log=record.parent / "flow-log", delivery=self.delivery)
+        lead.flow_log.mkdir()
+        self.tool.flow.write_closed(lead, archive, dict(entry=close["id"], archive=str(archive)))
+        self.assertEqual(replay(entries), report)
+        self.data["write"](record / "state.json", state)
+        self.assertEqual(reader.read()["report"], report)
+        root_marker = archive / "closed.json"
+        unavailable(replay(entries[:-1]))
+        root_marker.write_text("{")
+        unavailable(replay(entries))
+        root_marker.unlink()
         marker = archive / "flow-log" / (self.delivery + ".closed.json")
+        marker.mkdir(parents=True)
+        unavailable(replay(entries))
+        marker.rmdir()
+        marker.write_text("{")
+        unavailable(replay(entries))
         self.data["write"](marker, dict(entry=close["id"]))
         self.assertEqual(replay(entries), report)
         # Work after this close supersedes both kinds of marker. A new close restores the cutoff.
@@ -1069,6 +1198,7 @@ class PrivateHistoryTests(unittest.TestCase):
         again = dict(close, id=close["id"]+2, at=marks["finished"]["at"])
         state["meta"]["closing"] = dict(started=dict(entry=again["id"], at=again["at"]),
                                          finished=dict(entry=again["id"], at=again["at"]))
+        unavailable(replay(resumed))
         self.assertEqual(replay([*resumed, again]), report)
         state["meta"]["closing"] = marks
         marker.unlink()
@@ -1200,6 +1330,9 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertEqual(first["report"]["defaults"], defaults)
         self.assertEqual(first["report"]["rework"]["repairs"], 2)
         self.assertEqual(first["report"]["rework"]["consultations"], [{"task": "SHOP-2", "outcome": "advice"}])
+        activity = self.history.presentation(first["report"])["activity"]
+        self.assertIn("2 repair attempts · 1 consultation", activity)
+        self.assertIn("SHOP-2 · consultation · advice", activity)
         self.assertEqual(first["report"]["consumption"]["meters"]["tokens"]["total"], 0)
         self.assertIsNone(first["report"]["draft"])
         self.assertEqual(fresh("after-viewing"), defaults)
@@ -1244,6 +1377,7 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertIsNone(replacement["draft"])
         self.assertEqual(replacement["consumption"]["known"], 0)
         self.assertEqual(replacement["rework"], {"repairs": 0, "consultations": []})
+        self.assertIn("No local attempts recorded for this delivery.", self.history.presentation(replacement)["measured"])
 
     def test_pairing_refuses_untrusted_inputs_and_rechecks_after_a_slow_read(self):
         from unittest.mock import patch

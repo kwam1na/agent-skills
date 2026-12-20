@@ -79,25 +79,39 @@ def example(now, *, long_title=False):
 
 
 def check_samples():
-    """Produce both page sizes through the real history projection without a checkout or operator data."""
+    """Exercise the real history projection without a checkout or operator data."""
     reader = tool()
     samples = {}
-    for name in ("short", "archive", "budget"):
+    for name in ("short", "archive", "budget", "exceptions"):
         doc = example(1_800_000_000_000)
         first, second = doc["state"]["queue"]
         entries = doc["journal"]
         if name != "short":
             entries[:] = [e for e in entries if e["kind"] != "check.excused"]
             handoff = next(e for e in entries if e["kind"] == "candidate.handed")
+        if name == "exceptions":
+            handoff["data"]["evidence"] = [dict(check="totals", head=first["head"], result="failed")]
+            base = dict(head="c"*40, ref="main")
+            entries.append(dict(entries[-1], id=90, kind="base.flaky",
+                                data=dict(head=base["head"], source="fullHealth", failing=["test_retry"])))
+            for number, verdict in ((91, "candidate_failed"), (92, "pre_existing")):
+                entries.append(dict(handoff, id=number, kind="base.rerun.finished",
+                                    data=dict(base=base, verdict=verdict, results=[])))
+            entries.append(dict(handoff, id=93, kind="check.failed",
+                                data=dict(check="slow", timedOut=True, log="private-log", failing=[], more=0)))
+            first["checks"] = [dict(id="slow", state="timed_out", log="private-log")]
+            second["checks"] = [dict(id="ui", state="passed")]
+        elif name != "short":
             handoff["data"]["evidence"] = [dict(check=f"lane-{i}", head=first["head"], result="passed")
                                             for i in range(17)]
             first["checks"] = [dict(id=key, state="passed") for key in ["totals", *[f"sensor-{i}" for i in range(26)]]]
             second["checks"] = [dict(id=key, state="reused") for key in ["ui", *[f"prior-{i}" for i in range(14)]]]
         else:
-            first["checks"] = [dict(id="local", state="partial"), dict(id="external", state="unavailable")]
-        result = "over-budget" if name == "budget" else "failed"
-        entries.extend([dict(entries[-1], id=96, kind="integration.suite", data=dict(head="b"*40, result=result)),
-                        dict(entries[-1], id=97, kind="decision.recorded", data=dict(text="Private decision"))])
+            first["checks"] = [dict(id="local", state="partial"), dict(id="external", state="unavailable"),
+                               dict(id="totals", state="failed", known="SHOP-80", log="private-log")]
+        result = {"budget": "over-budget", "exceptions": "unreadable"}.get(name, "failed")
+        entries.extend([dict(entries[-1], id=96, subject=None, kind="integration.suite", data=dict(head="b"*40, result=result)),
+                        dict(entries[-1], id=97, subject=None, kind="decision.recorded", data=dict(text="Private decision"))])
         view = dict(delivery=DELIVERY, headline=doc["state"]["meta"]["headline"], sourceRevision="complete",
                     timeline=reader.history.timeline(doc), comparison=None, defaults={}, draft=None, notes=[],
                     consumption=reader.consumption([]), rework=dict(repairs=0, consultations=[]))

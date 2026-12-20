@@ -136,12 +136,12 @@
     let failed = 0;
     for (const [index, check] of checks.entries()) {
       const result = check.result;
-      const failure = ["failed", "failed · passed on retry", "lane evidence · failed",
-        "candidate failed", "pre-existing failure"].includes(result);
+      const outcome = result.replace(/^lane evidence · /, "");
+      const failure = ["failed", "failed · passed on retry", "candidate failed", "pre-existing failure"].includes(outcome);
       if (failure) failed++;
       if (check.waived) waivers.push(lines[index]);
-      else if (result === "over-budget") overBudget.push(lines[index]);
-      else if (failure || result === "timed out" || result === "unreadable") problems.push(lines[index]);
+      else if (outcome === "over-budget") overBudget.push(lines[index]);
+      else if (failure || outcome === "timed out" || outcome === "unreadable") problems.push(lines[index]);
       else {
         if (!groups.has(result)) groups.set(result, []);
         groups.get(result).push(lines[index]);
