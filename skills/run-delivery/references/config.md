@@ -790,14 +790,15 @@ lead. Any other session, and a closed delivery, is neither, and both hooks allow
 
 These are not the host hooks above. run-delivery's own commits run none of the repository's git hooks: `lead-plan
 change` and `lead-plan approval`, which commit the delivery file and the plan, and `lead-sync --merge`, which merges
-the default branch and commits the prepared merge, and `lead-sync --to-integration`, which commits the delivery file
-and the binding on the new integration base. Each runs git with `core.hooksPath` set to an empty folder,
+the default branch and commits the prepared merge, `lead-sync --to-integration`, which commits the delivery file
+and the binding on the new integration base, and `base-merge --finish`, which commits a lane's authorized base merge
+once the merge check passes, on text the lane resolved by hand that its `gate` guards check instead. Each runs git with `core.hooksPath` set to an empty folder,
 `run-delivery/empty-hooks` under the git common directory, as the merge queue does under `hooks: "bypass"`, and does so
 whatever the binding's `hooks` says. Every hook is skipped, `pre-commit`, `commit-msg` and a secret scanner's included,
 not only a formatter: the tool wrote the files it commits, and a merge brings in commits that already passed their
 authors' hooks. The setting is passed on the command line and never written to the repository's shared configuration.
 A commit the lead makes with plain git still runs every hook, and so does the operator checkout's fast-forward at
-close. So does a lane's, unless `format.laneHooks` is `bypass`: then `lane-start` turns on git's
+close. So does a lane's own commit, other than `base-merge --finish`, unless `format.laneHooks` is `bypass`: then `lane-start` turns on git's
 `extensions.worktreeConfig` and sets `core.hooksPath` to the same empty folder in the lane worktree's own
 configuration, and says so, so that worktree's plain-git commits run no hook while the main checkout and every other
 worktree keep theirs. It does this on every run, so a lane checkout made before the setting gets it on its next

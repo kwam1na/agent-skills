@@ -378,6 +378,12 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         (wt / path).write_text(BOTH)  # fixed in the working tree, not yet staged: the commit would record the index
         out = flow("base-merge", "FX-2", "--finish", cwd=wt, code=2)
         self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
+        # The finish is the tool's own commit: a repository hook that refuses every commit doesn't stop it.
+        hooks = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-path", "hooks", cwd=wt).stdout.strip())
+        hooks.mkdir(parents=True, exist_ok=True)
+        for hook in ("pre-commit", "commit-msg"):
+            (hooks / hook).write_text("#!/bin/sh\necho refused by the repository's hook >&2\nexit 1\n")
+            (hooks / hook).chmod(0o755)
         # Staged with the listing recomputed: neither side's digest survives, and it commits with no --keep.
         resolve(BOTH)
         out = flow("base-merge", "FX-2", "--finish", cwd=wt)

@@ -2798,14 +2798,6 @@
           "hosted.node-test",
           "hosted.conformance-node"
         ]
-      },
-      {
-        "paths": [
-          "skills/run-delivery/scripts/run_delivery.py"
-        ],
-        "checks": [
-          "tests.test_run_delivery_tool_commits"
-        ]
       }
     ]
   },

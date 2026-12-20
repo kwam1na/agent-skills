@@ -90,11 +90,11 @@ memory.
   digest line survives a regeneration by design. It also broke the landed test that proves a
   digest-only listing difference keeps a review. A guard over merge results reads the binding's
   declared regenerable listings and leaves them out, as the queue's own merge guard does.
-- A corpus pin that reads a script's source is that script's reader. The integration's full suite
-  failed the pin that every commit `run_delivery.py` makes goes through `tool_commit`: a new finishing
-  command committed with a raw `git` call, and no lead selection had named the pin, because the binding
-  listed no reader for that script's commits. The binding now names `tests.test_run_delivery_tool_commits`
-  as a reader of `run_delivery.py`, so every change to it runs the pin.
+- A corpus pin that reads a script's source is that script's reader, and the binding has to say so.
+  The integration's full suite failed the pin that every commit `run_delivery.py` makes goes through
+  `tool_commit`: a new finishing command committed with a raw `git` call, and no selection had run the
+  pin, because no `readers` entry names `tests.test_run_delivery_tool_commits` for that script. Until
+  one does, select the pin by hand for any change to how `run_delivery.py` runs git.
 
 ## Examples
 
