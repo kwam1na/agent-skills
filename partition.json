@@ -1838,7 +1838,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 315
+        "seq": 472
       },
       "path": "laneOwnership",
       "value": {
@@ -1863,7 +1863,8 @@
           "skills/delivery-views/scripts/snapshot.py",
           "tests/test_delivery_views_snapshots.py",
           "provenance.lock.json",
-          "tests/test_run_delivery_pr_review.py"
+          "tests/test_run_delivery_pr_review.py",
+          "tests/test_lead_add_lane.py"
         ],
         "lane-2": [
           "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1886,8 +1887,7 @@
         ],
         "lane-3": [
           "skills/run-delivery/scripts/pr_review_gates.py",
-          "tests/test_run_delivery_pr_review_gates.py",
-          "tests/test_lead_add_lane.py"
+          "tests/test_run_delivery_pr_review_gates.py"
         ]
       }
     },
@@ -15300,5 +15300,5 @@
       "removed": true
     }
   ],
-  "through": 472
+  "through": 473
 }
