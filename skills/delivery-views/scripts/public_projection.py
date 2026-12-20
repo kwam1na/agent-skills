@@ -270,15 +270,28 @@ def _without_capabilities(value: dict) -> None:
 
     # The old writer spliced in the last 31 characters. A final " ." left a space that the
     # plan stripped. Adding an ordinal could trim up to five characters from the excerpt.
-    excerpt = re.compile(r'(?<=… )(?:\S{30,31}(?!\w)|\S{26,29}(?= \(\d+\)))')
+    excerpt = re.compile(r'(?<=… )(?:(?P<numbered>\S{26,31})(?= \(\d+\))|\S{30,31}(?!\w))')
     value['plan'] = copy.deepcopy(value.get('plan'))
     plan = (value['plan'] or {}).get('plan') or {}
     versions = (plan, plan.get('approved', {}).get('snapshot', {}))
+    # Bind the actual record and plan rows, and each confirmation's evidence, to their outcome.
+    # The record lacks plan coverage and older confirmations can carry just one identifier.
+    outcomes = {}
+    for entry in document.get('journal') or []:
+        if isinstance(entry, dict) and entry.get('kind') == 'finish.met' and isinstance(entry.get('data'), dict):
+            data = entry['data']
+            outcome = data.get('finish') or entry.get('subject')
+            if isinstance(outcome, str):
+                outcomes[id(data)] = outcome
+
     # Prefer what the original words establish. A public route and a private link followed by
     # a route can leave identical-looking endings, so check the whole address before guessing.
-    original, public_endings = {}, set()
+    original, public_endings = {}, {}
     for source in (state, *versions):
         for line in source.get('finish') or []:
+            if not isinstance(line, dict) or not isinstance(line.get('id'), str):
+                continue
+            outcomes[id(line)] = line['id']
             text = ' '.join(str(line.get('text') or '').split()).removesuffix('.')
             tail = text[-31:].rstrip()
             for link, name in names.items():
@@ -288,20 +301,24 @@ def _without_capabilities(value: dict) -> None:
                     break
             else:
                 if clipped.sub(replace_prefix, text).rstrip().endswith(tail):
-                    public_endings.add((line.get('id'), tail))
+                    public_endings.setdefault(line['id'], set()).add(tail.partition(' ')[2] or tail)
 
     def replace_excerpt(match, outcome):
         tail = match[0]
+        endings = public_endings.get(outcome, ())
+        # Numbered titles retain a prefix of the original ending. The wording resolves
+        # ambiguous short matches but cannot make a known private identifier public.
+        public = (any(ending.startswith(tail) for ending in endings) if match['numbered']
+                  else tail in endings or tail[:30] in endings)
         # A closing quote or punctuation can follow a trimmed title with no intervening space.
         # Match the complete recorded ending first and leave surrounding prose unchanged.
-        for width in (31, 30):
-            if (outcome, tail[:width]) in public_endings:
-                return tail
-            recorded = original.get(tail[:width])
-            if recorded:
-                if len(recorded) == 1:
-                    return next(iter(recorded)) + tail[width:]
-                break
+        if not public:
+            for width in (31, 30):
+                recorded = original.get(tail[:width])
+                if recorded:
+                    if len(recorded) == 1:
+                        return next(iter(recorded)) + tail[width:]
+                    break
         if tail.endswith('…') or len(tail) < 31:
             # A path can reach the excerpt only if the reader already clipped the 64-character id.
             part = tail.removesuffix('…')
@@ -316,7 +333,7 @@ def _without_capabilities(value: dict) -> None:
         # A query, fragment or further path can leave just one character of the known ending.
         # Without a URL delimiter require at least the seven digits that could become a forge link.
         for end in range(len(tail), 0, -1):
-            if end < 7 and not tail[end:].startswith(('?', '#', '/')):
+            if end < 7 and (public or not tail[end:].startswith(('?', '#', '/'))):
                 continue
             matches = [name for _, key, name in addresses if key.endswith(tail[:end])]
             if matches:
@@ -337,7 +354,7 @@ def _without_capabilities(value: dict) -> None:
     for source in versions:
         for line in source.get('finish', []):
             # An authored title can include a complete link. Keep the words on either side of it.
-            outcome = line.get('id')
+            outcome = outcomes.get(id(line))
             label = replace_links(line.get('label', '')).strip()
             safe = without_excerpts(label, outcome)
             if safe != label:
@@ -359,12 +376,7 @@ def _without_capabilities(value: dict) -> None:
         if isinstance(node, list):
             return [scrub(entry, outcome) for entry in node]
         if isinstance(node, dict):
-            if node.get('kind') == 'finish.met':
-                outcome = node.get('subject')
-            if isinstance(node.get('finish'), str):
-                outcome = node['finish']
-            elif 'covers' in node:
-                outcome = node.get('id')
+            outcome = outcomes.get(id(node), outcome)
             return {scrub(key): scrub(entry, outcome) for key, entry in node.items()
                     if key != 'link' or id(node) not in omit_links}
         return node

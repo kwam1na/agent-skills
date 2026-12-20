@@ -366,6 +366,31 @@ class ProjectionTests(unittest.TestCase):
                 self.assertNotIn(link[-30:], cut['links']['commits'])
                 self.assertNotIn(link[-20:-12].encode(), public.encode(cut))
 
+        # The September line later became October and lost its ordinal. Its existing confirmation
+        # still quotes the longer approved title. Older events can carry just one identifier.
+        revised = copy.deepcopy(final[:2])
+        revised[1]['text'] = revised[1]['text'].replace('September', 'October')
+        revised[1]['label'] = revised[1]['label'].removesuffix(' (2)')
+        plan['plan']['finish'] = revised
+        plan['plan']['approved']['snapshot']['finish'] = drafts[:2][::-1]
+        mark_outcomes(doc, revised)
+        august, september = doc['journal'][-2:]
+        del august['data']['finish']
+        september['subject'] = None
+        september['data']['evidence'] = f'Passed “{drafts[1]["label"]}” on a phone.'
+        for block in (plan, None):
+            with self.subTest(revised=bool(block)):
+                cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                expected = historical[:2]
+                if block:
+                    shared = cut['plan']['plan']
+                    expected = [line['text'].replace(link, 'web') for line in drafts[:2]]
+                    self.assertEqual([line['label'] for line in shared['approved']['snapshot']['finish']], expected[::-1])
+                    self.assertEqual(shared['finish'][1]['label'], revised[1]['text'].replace(link, 'web'))
+                self.assertEqual([event['data']['evidence'] for event in cut['document']['journal'][-2:]],
+                                 [f'Passed “{title}” on a phone.' for title in expected])
+                self.assertNotIn(link[-20:-12].encode(), public.encode(cut))
+
     def test_ambiguous_history_uses_a_neutral_name_and_keeps_an_unrelated_public_route(self):
         from tests.delivery_views_page.sibling_outcomes import mark_outcomes
 
@@ -425,6 +450,33 @@ class ProjectionTests(unittest.TestCase):
                                      [f'Passed “{title}” on a phone.' for title in expected])
                     self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
 
+        route = '/dashboard/checkout/confirm-subscription'
+        wording = [f'{common} in {month} {route}' for month in ('August', 'September', 'October')]
+        wording.append('Pay … d/checkout/confirm-subscription')
+        lines = [dict(line, at=plan['plan']['updated']) for line in tool.named_finish(tool.drafted_finish(wording))]
+        titles = [line['label'] for line in lines]
+        self.assertEqual([title.split(' … ')[1] for title in titles],
+                         ['d/checkout/confirm-subscription', 'd/checkout/confirm-subscript (2)',
+                          'd/checkout/confirm-subscript (3)', 'd/checkout/confirm-subscription'])
+        plan['plan']['finish'] = lines
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines[::-1])
+        mark_outcomes(doc, lines)
+        del doc['journal'][-3]['data']['finish']
+        doc['journal'][-2]['subject'] = None
+        for last in ('d', '5'):
+            doc['state']['siblings'][0]['link'] = SIBLING[:-1] + last
+            for block in (plan, None, {'absent': 'docs/plan.md'}, {'unreadable': 'plan.json at finish'}):
+                with self.subTest(last=last, plan=next(iter(block or {}), None)):
+                    cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                    self.assertEqual([row['text'] for row in cut['document']['state']['finish']], wording)
+                    if block is plan:
+                        shared = cut['plan']['plan']
+                        for rows in (shared['finish'], shared['approved']['snapshot']['finish'][::-1]):
+                            self.assertEqual([row['label'] for row in rows], titles)
+                            self.assertEqual([row['text'] for row in rows], wording)
+                    self.assertEqual([event['data']['evidence'] for event in cut['document']['journal'][-4:]],
+                                     [f'Passed “{title}” on a phone.' for title in titles])
+
     def test_a_private_legacy_title_remains_readable_when_the_plan_omits_its_wording(self):
         from tests.delivery_views_page.sibling_outcomes import mark_outcomes
 
@@ -437,6 +489,12 @@ class ProjectionTests(unittest.TestCase):
             lines.append(dict(id=f'finish-{index}', text=text, label=start + '… ' + text[-31:],
                               at=plan['plan']['updated'], covers=dict(criteria=[], proofs=[])))
             expected.append(start + ('… web' if index < 3 else 'web') + suffix)
+        # Repeating a known private excerpt in the record cannot make it public wording.
+        for suffix in ('', '?order'):
+            text = 'Check invoices … ' + (SIBLING + suffix)[-31:]
+            lines.append(dict(id=f'finish-{len(lines)}', text=text, label=text,
+                              at=plan['plan']['updated'], covers=dict(criteria=[], proofs=[])))
+            expected.append('Check invoices … web' + suffix)
         mark_outcomes(doc, lines)
         del lines[0]['text']
         lines[1]['text'] = ''
