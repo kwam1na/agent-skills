@@ -253,8 +253,9 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       `data.beside` on its `candidate.merged`; its landed commit is the first-parent commit on `c.base_ref` whose first
       parent is `beside[-1]` and whose tree equals `git merge-tree --write-tree beside[-1] head`, the test
       `landed_beside` used to accept it. `merge_commit` takes that as an optional `onto` argument, and both
-      `settle_landings` and this step pass `entry["data"].get("beside", [None])[-1]`, so a beside landing neither
-      stalls a queued assignment nor stops the landing carry. Otherwise it runs the assignment through the same function
+      `settle_landings`, in its landing lookup and its later-merge probe, and this step pass
+      `entry["data"].get("beside", [None])[-1]`, so a beside landing neither stalls a queued assignment nor stops the
+      landing carry. Otherwise it runs the assignment through the same function
       `lead_assign` now calls, `assign_stories`, and journals `lane.assigned` answering the `assignment.queued`, with
       `data.base`, the merge commit. It writes the assignment message to the lead's files as
       `assignments/<KEY>.md`.
@@ -531,9 +532,12 @@ through the supervisor's pass; `waits` rows in `tests/test_waits.py`; the wake r
   stays pending.
 - The blocker's `candidate.merged` journalled before `c.base_ref` holds its merge commit: the pass assigns nothing and
   the assignment stays pending; once the base holds it, the next pass assigns it with `base` the merge commit.
-- The blocker merges beside a base commit from outside the queue (`candidate.merged` with `beside`): one pass assigns
-  it with `base` the landed commit. This row fails at the current base, where `merge_commit` returns None for good.
-- In `LandingTests`: a story that lands beside a base commit settles, and its lane's claim carries to the landed
+- The blocker merges beside two base commits from outside the queue (`candidate.merged` with two `beside` entries,
+  so `beside[0]` and `beside[-1]` differ): one pass assigns it with `base` the landed commit. This row fails at the
+  current base, where `merge_commit` returns None for good. On the same fixture, the beside `candidate.merged`
+  journalled while `c.base_ref` holds the outside commits but not the landing: the pass assigns nothing; once the base
+  holds the landing, the next pass assigns it with `base` the landed commit, not `beside[-1]`.
+- In `LandingTests`: a story that lands beside two base commits settles, and its lane's claim carries to the landed
   commit. This row fails at the current base, where `settle_landings` never advances past that merge.
 - The blocker stopped, then re-queued: still pending. The blocker removed from the plan: one `assignmentStranded` item;
   `--withdraw` clears it.
