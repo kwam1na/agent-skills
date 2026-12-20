@@ -1215,7 +1215,7 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "df227279aeb63c17eeb43e23781c8e9906dd001095a1474d9e7fd951d8b46616"
+          "sha256": "597c4d60c3588f006f4e82236379a3f7e8c714618424df7ed4c58bc72a2b9390"
         },
         {
           "path": "skills/run-delivery/references/config.md",
@@ -1223,7 +1223,7 @@
         },
         {
           "path": "skills/run-delivery/references/lead-coordination.md",
-          "sha256": "7d10030b0c1c66173d2fd37d3b3469f7431e2566371eaac6f8f13214232835f2"
+          "sha256": "f66af954fcba9a3e8c81f9fe49db34a56d06d4f96c5ece0ae3f8311dd7236344"
         },
         {
           "path": "skills/run-delivery/references/rehearsal.md",
@@ -1239,7 +1239,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/lead_coordination.py",
-          "sha256": "c5b48fe62a5b0803f68d9dd944b9df894852662d069cf237f679971d30f1442b"
+          "sha256": "36f5b892cef916720813d95ef3c29815bf74bc06adaf96fe18a551ca4d155da6"
         },
         {
           "path": "skills/run-delivery/scripts/messaging.py",

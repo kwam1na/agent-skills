@@ -1768,6 +1768,95 @@ class LeadCoordinationTests(unittest.TestCase):
             self.assertEqual(self.client("blue", "read")["status"], "held")
         self.assertEqual(self.forge.args, [])
 
+    def test_a_named_github_enterprise_command_never_redirects_to_github_com(self):
+        import hashlib
+
+        home = self.root / "blue"
+        trust = home / ".config/run-delivery/lead-coordination.json"
+        trust.parent.mkdir(parents=True, mode=0o700)
+        command = self.root / "enterprise"
+        command.write_text("#!/bin/sh\nexit 75\n")
+        command.chmod(0o700)
+        origin = "https://forge.example"
+        trust.write_text(json.dumps(dict(adapter="github", repository="example/app", tokenEnv="",
+                                         origin=origin, coordinationArgv=[str(command)],
+                                         sha256=hashlib.sha256(command.read_bytes()).hexdigest())))
+        trust.chmod(0o600)
+        self.assertIn("--origin", self.client("blue", "read")["reason"])
+        self.assertEqual(self.forge.args, [])
+        with mock.patch.object(self.command.subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 75, b"", b"")
+            self.assertEqual(self.client("blue", "--origin", origin, "read")["status"], "uncertain")
+            self.assertEqual(run.call_args.args[0], [str(command), "coordination", "history"])
+        self.assertEqual(self.client("blue", "--origin", "https://github.com", "read")["status"], "complete")
+        self.assertEqual(len(self.forge.args), 2)
+
+    def test_a_configured_github_credential_cannot_be_shadowed_or_replaced_by_another(self):
+        snapshot = self.repo / ".agents/orchestration.json"
+        snapshot.write_text(json.dumps({"state": {"forgeSnapshot": {"argv": ["unused", "--token-env", "GITHUB_TOKEN"]}}}))
+        self.assertEqual(self.client("blue", "read")["status"], "held")
+        self.assertEqual(self.forge.args, [])
+        with mock.patch.object(self.command.os, "environ", {}):
+            self.assertEqual(self.client("blue", "read")["status"], "complete")
+        os.environ["GITHUB_TOKEN"] = "selected-fixture"
+        self.grant("blue")
+        with mock.patch.object(self.command.subprocess, "run", wraps=self.forge.gh) as run:
+            self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
+            self.assertGreater(run.call_count, 2)
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs["env"], {"GITHUB_TOKEN": "selected-fixture"})
+
+    def test_a_reconfigured_github_target_holds_before_the_write(self):
+        path = self.grant("blue")
+        original, accounts = self.command.api, []
+
+        def change(endpoint, body=None, **kwargs):
+            result = original(endpoint, body, **kwargs)
+            if endpoint == "user":
+                accounts.append(result)
+                if len(accounts) == 2:
+                    self.binding.write_text(json.dumps({"forges": [{"name": "other", "repository": "example/app"}]}))
+            return result
+
+        with mock.patch.object(self.command, "api", change):
+            self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        self.assertEqual(len(accounts), 2)
+        self.assertEqual(self.forge.posts, [])
+        self.assertEqual(json.loads(path.read_bytes())["pending"], {})
+
+    def test_a_preexisting_github_reservation_survives_an_upgrade_and_a_provider_switch(self):
+        import hashlib
+        import socket
+
+        # Reproduce the previous release's record without calling the current identify or send.
+        def fingerprint(value):
+            return hashlib.sha256(value.encode()).hexdigest()
+
+        route = fingerprint(json.dumps(["example/app", 73, "blue", "red"]))
+        folder = self.root / "blue/.local/share/run-delivery/lead-coordination" / route
+        folder.mkdir(mode=0o700, parents=True)
+        nonce = "c" * 64
+        (folder / "identity.json").write_text(json.dumps(nonce))
+        identity = fingerprint(json.dumps([socket.gethostname(), os.getuid(), str(folder), folder.stat().st_ino, nonce]))
+        scope = dict(repository="example/app", issue=73, lead="blue", peer="red", author="shared", peerAuthor="shared")
+        body = "REQUEST blue → red · op-1\n\nPath: src/model.py\nTiming: before integration"
+        grant = dict(version=1, writer=identity, scope=scope, state="active", successor=None,
+                     pending={"REQUEST op-1": fingerprint(body)})
+        path = folder / "writer.json"
+        path.write_text(json.dumps(grant))
+        path.chmod(0o600)
+        self.assertEqual(self.client("blue", "identify")["writer"], identity)
+        self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        original = self.binding.read_bytes()
+        self.binding.write_text(json.dumps({"forges": [{"name": "Bitbucket", "repository": "example/app"}]}))
+        self.assertEqual(self.client("blue", "reconcile")["status"], "held")
+        self.assertEqual(json.loads(path.read_bytes()), grant)
+        self.binding.write_bytes(original)
+        observed = self.forge.add(body)
+        self.assertEqual(self.client("blue", *self.request)["permalink"], observed["html_url"])
+        self.assertEqual(json.loads(path.read_bytes()), {**grant, "pending": {}})
+        self.assertEqual(self.forge.posts, [])
+
     def test_wrong_repository_login_unsafe_fields_or_a_foreign_permalink_hold_without_a_post(self):
         self.grant("blue")
         self.binding.write_text(json.dumps({"forges": [{"name": "GitHub", "repository": "other/repo"}]}))
@@ -2166,6 +2255,323 @@ class LeadCoordinationTests(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ExternalCoordinationTests(unittest.TestCase):
+    """A selected discussion service with opaque ids, nested projects and case-sensitive actors."""
+
+    repository = "unit/tools/editor"
+    issue = "engineering:2026-Q4"
+    origin = "https://discuss.example:8443"
+    people = {"blue": "Blue.1@lab", "red": "Red_2@lab"}
+    request = [*LeadCoordinationTests.request, "--note", "only-on-the-forge"]
+
+    def setUp(self):
+        import hashlib
+        import lead_coordination
+
+        self.command = lead_coordination
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.repo = self.root / "repo"
+        folder = self.repo / ".agents"
+        folder.mkdir(parents=True)
+        self.views, self.settings = folder / "delivery-views.json", folder / "run-delivery.json"
+        self.binding = folder / "orchestration.json"
+        self.views.write_text(json.dumps({"forges": [{"name": "ThreadBox", "repository": self.repository},
+                                                     {"name": "GitHub", "repository": "other/app"}]}))
+        self.binding.write_text(json.dumps({"state": {"forgeSnapshot": {"argv": ["never-run", "--token-env", "TB_ID"]}}}))
+        self.program = self.root / "threadbox"
+        self.program.write_text(f"#!{Path(sys.executable).resolve()}\n" + r'''
+import json, os, sys
+from pathlib import Path
+root = Path(__file__).parent
+op = sys.argv[-1]
+request = json.load(sys.stdin)
+actor = os.environ[os.environ["FLOW_FORGE_TOKEN_ENV"]].removeprefix("fixture-value-")
+with (root / "calls").open("a") as log:
+    print(json.dumps([op, request]), file=log)
+assert sys.argv[1:3] == ["--discussions", "coordination"] and len(sys.argv) == 4
+assert os.environ["FLOW_FORGE_REPOSITORY"] == request["repository"] == "unit/tools/editor"
+assert os.environ["FLOW_FORGE_TOKEN_ENV"] == "TB_ID"
+assert "PRIVATE_OTHER" not in os.environ
+assert request["adapter"] == "threadbox"
+assert request["origin"] == "https://discuss.example:8443"
+assert request["issue"] == "engineering:2026-Q4"
+file = root / "service"
+state = json.loads(file.read_bytes())
+if state.get("exit") and state.get("fail", op) == op:
+    print("unfiltered-service-output", file=sys.stderr)
+    print("unfiltered-service-output")
+    sys.exit(state["exit"])
+rows = state["comments"]
+if op == "identity":
+    reply = dict(author=state.get("changed", actor))
+elif op == "history":
+    if "change" in state:
+        state["changed"] = state["change"]
+    reply = dict(complete=True, count=len(rows), revision="r1", afterRevision="r1", comments=rows)
+    reply.update(state.get("override", {}))
+elif op == "post":
+    assert request["author"] == actor
+    ref = "row-" + str(len(rows))
+    row = dict(id=ref, permalink=request["origin"] + "/notes/" + ref, author=actor,
+               repository=request["repository"], issue=request["issue"],
+               body=request["body"], at="2026-12-20T10:15:00Z", debug="unfiltered-service-output")
+    if state.get("delay"):
+        state["accepted"] = row
+        file.write_text(json.dumps(state))
+        sys.exit(75)
+    rows.append(row)
+    reply = dict(permalink="https://untrusted.example/ignore")
+else:
+    sys.exit(64)
+file.write_text(json.dumps(state))
+print(json.dumps({**request, **reply, "debug": "unfiltered-service-output"}))
+''')
+        self.program.chmod(0o700)
+        self.trust = dict(adapter="threadbox", repository=self.repository, origin=self.origin, tokenEnv="TB_ID",
+                          argv=[str(self.program), "--discussions"],
+                          sha256=hashlib.sha256(self.program.read_bytes()).hexdigest())
+        self.settings.write_text(json.dumps({"schemaVersion": "delivery-flow/1", "forge": {"argv": self.trust["argv"]}}))
+        self.calls, self.service = self.root / "calls", self.root / "service"
+        self.service.write_text(json.dumps({"comments": []}))
+        for side in self.people:
+            self.authorize(side, self.trust)
+
+    def authorize(self, side, value):
+        file = self.root / side / ".config/run-delivery/lead-coordination.json"
+        file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        file.write_text(json.dumps(value))
+        file.chmod(0o600)
+        return file
+
+    def client(self, side, *what, extra=(), home=None, installed=False):
+        home = self.root / (home or side)
+        other = "red" if side == "blue" else "blue"
+        args = ["--repository", self.repository, "--issue", self.issue,
+                "--lead", side + "=" + self.people[side], "--peer", other + "=" + self.people[other], *extra, *what]
+        env = dict(HOME=str(home), PATH=str(self.root), TB_ID="fixture-value-" + self.people[side],
+                   PRIVATE_OTHER="private-delivery-marker")
+        if installed:
+            host = ".agents" if side == "blue" else ".claude"
+            command = installed_release().install / host / "skills/run-delivery/scripts/lead_coordination.py"
+            result = subprocess.run([sys.executable, "-B", command, *args], cwd=self.repo, env=env,
+                                    capture_output=True, timeout=30)
+            self.assertEqual(result.stderr, b"")
+            answer = json.loads(result.stdout)
+            self.assertEqual(result.returncode, int(answer["status"] in ("held", "uncertain")))
+        else:
+            with mock.patch.object(self.command.os, "environ", env):
+                answer = self.command.run(args, self.repo, home)
+        for value in ("private-delivery-marker", "unfiltered-service-output", "untrusted.example", "TB_ID",
+                      "fixture-value-", str(self.program)):
+            self.assertNotIn(value, json.dumps(answer))
+        return answer
+
+    def grant(self, side):
+        writer = self.client(side, "identify")
+        self.assertEqual(writer["status"], "identified", writer)
+        path = Path(writer["file"])
+        path.write_text(json.dumps(writer["template"]))
+        path.chmod(0o600)
+        return path
+
+    def posts(self):
+        return [body for op, body in map(json.loads, self.calls.read_text().splitlines()) if op == "post"]
+
+    def test_installed_clients_reverse_direction_and_reconcile_a_lost_reply_without_gh(self):
+        from tests.test_delivery_views_hosted_projection import FORGE, public, source
+
+        doc, runs = source()
+        doc["state"]["meta"]["headline"] = "private-delivery-marker"
+        state = self.repo / ".orchestration/state"
+        state.mkdir(parents=True)
+        (state / "state.json").write_text(json.dumps(doc["state"]))
+        before = {p: p.read_bytes() for p in self.repo.rglob("*") if p.is_file()}
+        self.assertIsNone(shutil.which("gh", path=str(self.root)))
+        self.assertEqual(self.client("red", "read", installed=True)["commentCount"], 0)
+        self.assertEqual(self.posts(), [])
+        self.grant("blue")
+        path = self.grant("red")
+        self.assertEqual(self.client("blue", *self.request, installed=True)["permalink"], self.origin + "/notes/row-0")
+        request, = self.client("red", "read", installed=True)["messages"]
+        self.assertEqual(request["author"], "Blue.1@lab")
+        self.assertEqual(request["body"], "REQUEST blue → red · op-1\n\nPath: src/model.py\n"
+                                        "Timing: before integration\nNote: only-on-the-forge")
+        self.service.write_text(json.dumps({**json.loads(self.service.read_bytes()), "delay": True}))
+        for _ in range(2):
+            self.assertEqual(self.client("red", *LeadCoordinationTests.ack, installed=True)["status"], "uncertain")
+        self.assertEqual(self.client("red", "send", "CONFLICT", "op-1", "--note", "new")["status"], "uncertain")
+        self.assertEqual(len(self.posts()), 2)
+        original = path.read_bytes()
+        received = json.loads(self.service.read_bytes())
+        rows, reply = received["comments"], received["accepted"]
+        for correction in (dict(author="red_2@lab"), dict(body=reply["body"] + "!")):
+            self.service.write_text(json.dumps({"comments": [*rows, {**reply, **correction}]}))
+            self.assertEqual(self.client("red", "reconcile")["status"], "uncertain")
+            self.assertEqual(path.read_bytes(), original)
+        self.service.write_text(json.dumps({"comments": [*rows, reply]}))
+        self.assertEqual(self.client("red", "reconcile", installed=True)["receipts"], {"ACK op-1": reply["permalink"]})
+        self.assertEqual(self.client("blue", "read", installed=True)["requests"][0]["reply"], reply["permalink"])
+        self.assertEqual(self.client("red", *LeadCoordinationTests.landed)["status"], "confirmed")
+        self.assertEqual(self.client("red", *self.request)["status"], "confirmed")
+        self.assertEqual(self.client("blue", "send", "CONFLICT", "op-1", "--timing", "later")["status"], "confirmed")
+        view = self.client("red", "read")
+        self.assertEqual([r["timing"] for r in view["requests"]], ["acknowledged", "conflict"])
+        self.assertEqual(view["requests"][0]["landings"][0]["commit"], "a" * 40)
+        self.assertEqual(len(self.posts()), 5)
+        self.assertEqual(self.posts()[0], dict(adapter="threadbox", origin=self.origin, repository=self.repository,
+                                              issue=self.issue, body=request["body"], author="Blue.1@lab"))
+        self.assertNotIn("private-delivery-marker", self.calls.read_text())
+        self.assertEqual(before, {p: p.read_bytes() for p in self.repo.rglob("*") if p.is_file()})
+        snapshot = json.dumps(public.project(doc, runs, FORGE, repository=self.repo, source_fingerprint="a" * 64))
+        self.assertIn("private-delivery-marker", snapshot)
+        self.assertNotIn("only-on-the-forge", snapshot)
+
+    def test_only_one_explicitly_trusted_binding_can_run_even_to_read(self):
+        file = self.authorize("blue", self.trust)
+        file.unlink()
+        self.assertIn("trust", self.client("blue", "read")["reason"].lower())
+        self.authorize("blue", self.trust).chmod(0o644)
+        self.assertEqual(self.client("blue", "read")["status"], "held")
+        self.authorize("blue", self.trust)
+        original = self.settings.read_bytes()
+        for change in (dict(argv=[]), dict(argv=["custom"]), dict(argv=[str(self.program)]),
+                       dict(repository="other"), dict(adapter="different"), dict(tokenEnv="PRIVATE_OTHER")):
+            with self.subTest(change=change):
+                self.settings.write_text(json.dumps({"forge": {"argv": self.trust["argv"], **change}}))
+                self.assertEqual(self.client("blue", "read")["status"], "held")
+        self.settings.write_bytes(original)
+        for change in (dict(sha256="f" * 64), dict(repository="other"), dict(adapter="different"),
+                       dict(origin="https://user:pass@discuss.example"), dict(tokenEnv="PRIVATE_OTHER")):
+            with self.subTest(change=change):
+                self.authorize("blue", {**self.trust, **change})
+                self.assertEqual(self.client("blue", "read")["status"], "held")
+        checkout = self.repo / "threadbox"
+        shutil.copy(self.program, checkout)
+        inside = [str(checkout), "--discussions"]
+        self.authorize("blue", {**self.trust, "argv": inside})
+        self.settings.write_text(json.dumps({"forge": {"argv": inside}}))
+        self.assertEqual(self.client("blue", "read")["status"], "held")
+        self.settings.write_bytes(original)
+        self.authorize("blue", [self.trust, {**self.trust, "origin": "https://other.example"}])
+        self.assertEqual(self.client("blue", "read")["status"], "held")
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.client("blue", "read", extra=["--origin", self.origin])["status"], "complete")
+        self.assertEqual(len(self.calls.read_text().splitlines()), 1)
+
+    def test_argv_only_and_named_change_request_adapters_can_opt_in_without_a_second_default(self):
+        self.views.unlink()
+        self.settings.unlink()
+        legacy = self.settings.with_name("flow.json")
+        legacy.write_text(json.dumps({"forge": dict(argv=self.trust["argv"], repository=self.repository,
+                                                   tokenEnv="TB_ID")}))
+        self.assertEqual(self.client("red", "read")["scope"]["adapter"], "threadbox")
+        self.settings.write_text(json.dumps({"forge": dict(adapter="threadbox", repository=self.repository,
+                                                          tokenEnv="TB_ID")}))
+        self.assertIn("coordinationArgv", self.client("red", "read")["reason"])
+        self.assertEqual(len(self.calls.read_text().splitlines()), 1)
+        named = self.trust.copy()
+        named["coordinationArgv"] = named.pop("argv")
+        self.authorize("red", [named, {**named, "repository": "unrelated"}])
+        self.assertEqual(self.client("red", "read")["status"], "complete")
+        self.service.write_text(json.dumps({"comments": [], "exit": 64}))
+        self.assertIn("coordination", self.client("red", "read")["reason"])
+        self.service.write_text(json.dumps({"comments": [], "exit": 75}))
+        self.assertEqual(self.client("red", "read")["status"], "uncertain")
+        self.assertEqual(self.posts(), [])
+
+    def test_permission_loss_and_unsupported_posts_explain_holds_without_reposting(self):
+        path = self.grant("blue")
+        self.service.write_text(json.dumps({"comments": [], "fail": "identity", "exit": 1}))
+        refused = self.client("blue", *self.request)
+        self.assertEqual(refused["status"], "held")
+        self.assertIn("permissions", refused["reason"])
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(json.loads(path.read_bytes())["pending"], {})
+        self.service.write_text(json.dumps({"comments": [], "fail": "post", "exit": 64}))
+        unsupported = self.client("blue", *self.request)
+        self.assertEqual(unsupported["status"], "uncertain")
+        self.assertIn("coordination support", unsupported["reason"])
+        self.assertIn("Reconcile", unsupported["reason"])
+        self.service.write_text(json.dumps({"comments": []}))
+        self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        self.assertEqual(len(self.posts()), 1)
+        self.assertEqual(list(json.loads(path.read_bytes())["pending"]), ["REQUEST op-1"])
+
+    def test_gaps_and_misdirected_or_unstable_history_hold_every_effect(self):
+        self.grant("blue")
+        self.assertEqual(self.client("blue", *self.request)["status"], "confirmed")
+        self.grant("red")
+        row, = json.loads(self.service.read_bytes())["comments"]
+        failures = [dict(count=True), dict(count=2), dict(complete=False), dict(afterRevision="r2"),
+                    dict(repository="other"), dict(issue="other"), dict(adapter="another"), dict(origin="https://other"),
+                    dict(count=2, comments=[row, {**row, "id": "new"}]),
+                    dict(count=2, comments=[row, {**row, "permalink": self.origin + "/other"}])]
+        for change in (dict(issue="elsewhere"), dict(repository="elsewhere"), dict(author=None), dict(body=[]),
+                       dict(id=""), dict(at="unknown"), dict(permalink="https://discuss.example/notes/row-0"),
+                       dict(permalink=self.origin + "@other.example/x"), dict(permalink=self.origin + "/a?token=bad"),
+                       dict(permalink=self.origin + "/a?access_%74oken=bad#ok")):
+            failures.append(dict(comments=[{**row, **change}]))
+        for override in failures:
+            with self.subTest(override=override):
+                self.service.write_text(json.dumps({"comments": [row], "override": override}))
+                self.assertEqual(self.client("red", *LeadCoordinationTests.ack)["status"], "uncertain")
+        self.assertEqual(len(self.posts()), 1)
+        self.service.write_text(json.dumps({"comments": [row]}))
+        self.assertEqual(self.client("red", *LeadCoordinationTests.ack)["status"], "confirmed")
+
+    def test_changing_a_dependency_before_post_cannot_move_the_reservation_or_transfer(self):
+        path = self.grant("blue")
+        self.service.write_text(json.dumps({"comments": [], "change": "blue.1@lab"}))
+        self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        self.service.write_text(json.dumps({"comments": []}))
+        invoke = subprocess.run
+        for changed in (self.settings, self.program, self.authorize("blue", self.trust)):
+            original = changed.read_bytes()
+            checks = []
+
+            def switching(argv, **kwargs):
+                result = invoke(argv, **kwargs)
+                if argv[-1] == "identity":
+                    checks.append(True)
+                    if len(checks) == 2:
+                        changed.write_bytes(b"invalid")
+                return result
+
+            with self.subTest(changed=changed), mock.patch.object(self.command.subprocess, "run", switching):
+                self.assertIn(self.client("blue", *self.request)["status"], ("held", "uncertain"))
+                self.assertEqual(len(checks), 2)
+                self.assertEqual(json.loads(path.read_bytes())["pending"], {})
+                self.assertEqual(self.posts(), [])
+            changed.write_bytes(original)
+        self.service.write_text(json.dumps({"comments": [], "delay": True}))
+        self.assertEqual(self.client("blue", *self.request)["status"], "uncertain")
+        pending = path.read_bytes()
+        self.authorize("blue", {**self.trust, "origin": "https://other.example"})
+        calls = self.calls.read_bytes()
+        self.assertEqual(self.client("blue", "reconcile")["status"], "held")
+        self.assertEqual(self.client("blue", *self.request)["status"], "held")
+        self.assertEqual(self.calls.read_bytes(), calls)
+        self.assertEqual(path.read_bytes(), pending)
+        self.authorize("blue", self.trust)
+        self.authorize("new", self.trust)
+        replacement = self.client("blue", "identify", home="new")
+        move = ["transfer", "--writer", replacement["writer"]]
+        self.assertEqual(self.client("blue", "revoke")["pending"], 1)
+        self.assertEqual(self.client("blue", *move)["status"], "held")
+        self.service.write_text(json.dumps({"comments": [json.loads(self.service.read_bytes())["accepted"]]}))
+        self.assertEqual(self.client("blue", "reconcile")["status"], "confirmed")
+        transfer = self.client("blue", *move)
+        self.assertEqual(transfer["status"], "transferred")
+        file = Path(replacement["file"])
+        file.write_text(json.dumps(transfer["grant"]))
+        file.chmod(0o600)
+        fresh = ["send", "REQUEST", "op-2", "--timing", "later"]
+        self.assertEqual(self.client("blue", *fresh)["status"], "held")
+        self.assertEqual(self.client("blue", *fresh, home="new")["status"], "confirmed")
+        self.assertEqual(len(self.posts()), 2)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class InstalledCoordinationTests(unittest.TestCase):
     """Exercise the installed script and both projections with no real forge on PATH."""
 
@@ -2361,6 +2767,7 @@ class AdoptionExamplesTests(unittest.TestCase):
                        "Ten comments can yield eight routed `messages`", "a program name is self-declared",
                        "Find the matching `reply` permalink", "An ACK confirms timing only",
                        "Leave sending disabled", "preconfigured GitHub CLI environment",
+                       "privately trusted", "forge.argv", "coordinationArgv", "without trying another provider",
                        "Silence or an incomplete read leaves the answer unknown"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, prose)
