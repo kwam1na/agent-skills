@@ -2793,7 +2793,8 @@
             {
               "expectedSeconds": 0,
               "label": "tests.test_review_bound_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:37:05.297037Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 3,
@@ -18157,7 +18158,7 @@
         },
         {
           "id": "tests.test_review_bound_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
