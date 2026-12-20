@@ -5572,6 +5572,21 @@ class SupervisorTrackerTests(unittest.TestCase):
         self.assertNotIn("failed", "\n".join(line for line in out.splitlines() if "final" in line), out)
         self.assertFalse((fx.tmp / "archive/FX-1/latest/flow-log/detached-run.log").exists())
 
+    def test_a_closing_supervisor_whose_final_render_fails_doesnt_say_it_drew_the_views(self) -> None:
+        # The render raises, or a renderer exits non-zero, which render_views reports rather than raises.
+        for fail, said in (("render", "OSError: the injected render failure"),
+                           ("render-returns", "render failed (1): the injected renderer exit")):
+            with self.subTest(fail=fail):
+                fx, _ = self.fixture()
+                self.closable(fx)
+                steps, out, _ = self.stopping_once(fx, fail)
+                self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), out)
+                # The pass that closed it ran its final steps, the render failing: it says so, and never that it
+                # drew them.
+                self.assertEqual(steps, ["write", "render", "copy"], out)
+                self.assertIn(f"supervisor: the final render failed: {said}", out)
+                self.assertNotIn("drew the views and copied the record one last time", out)
+
     def test_a_running_supervisor_posts_a_command_s_entry_within_one_pass_and_once_across_a_resume(self) -> None:
         fx, backend = self.fixture()
         m = fx.main
