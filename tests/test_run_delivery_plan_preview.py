@@ -2293,7 +2293,11 @@ class DeliveryRehearsalTests(unittest.TestCase):
         shop.register()
         original = "### SHOP-11. Add a category filter\n\nLane 1, tier 1, not blocked."
         other = "### SHOP-11. Show matching categories\n\nNo lane yet."
-        for definitions in ((original, other), (other, original), (original, original), (original,)):
+        detailed = (original.replace("not blocked.", "after SHOP-12. Files: `filter/index.py`.") +
+                    "\n\nDone when:\n\n- Results match the category.")
+        nested = original + "\n\n#### SHOP-11. Related notes"
+        for definitions in ((detailed, other), (other, detailed), (detailed, detailed), (original, other, original),
+                            (detailed,), (nested,)):
             shop.plan.write_text(REHEARSAL_PLAN.replace(original, "\n\n".join(definitions)))
             commit(shop.root, "Resolve or introduce duplicate definitions")
             shop.observe(shop.read()["source"])
@@ -2303,6 +2307,15 @@ class DeliveryRehearsalTests(unittest.TestCase):
                 self.assertEqual(view["ready"], ["SHOP-12"])
                 self.assertIsNone(first["lane"])
                 self.assertIn("duplicate", first["readiness"]["reason"])
+                for field in ("after", "waits", "files", "criteria"):
+                    self.assertEqual(first[field], [], field)
+            elif definitions == (detailed,):
+                self.assertEqual(view["ready"], ["SHOP-12"])
+                self.assertEqual(first["lane"], "lane-1")
+                self.assertEqual(first["after"], ["SHOP-12"])
+                self.assertEqual(first["waits"], ["Wait for Record credit on a balance."])
+                self.assertEqual(first["files"], ["filter/index.py"])
+                self.assertEqual([item["text"] for item in first["criteria"]], ["Results match the category."])
             else:
                 self.assertEqual(view["ready"], ["SHOP-11", "SHOP-12"])
                 self.assertEqual(first["lane"], "lane-1")
@@ -2545,7 +2558,9 @@ class DeliveryRehearsalTests(unittest.TestCase):
         flow = shop.reader().flow
         charter = shop.root / "private-review-location.md"
         spec = dict(short="data", charter=charter.name)
-        shop.flow["review"] = {"lenses": {"lens.data": spec}}
+        (shop.root / "audit.md").write_text("Review change history.")
+        shop.flow["review"] = {"lenses": {"lens.audit": dict(short="audit", charter="audit.md"),
+                                          "lens.data": spec}}
         for selection in ("default", "requested-only", "plan-only"):
             if selection == "requested-only":
                 spec["default"] = False
@@ -2561,8 +2576,21 @@ class DeliveryRehearsalTests(unittest.TestCase):
             self.assertNotIn(charter.name, json.dumps(denied))
             for row in denied["stories"]:
                 self.assertEqual(row["requestedLenses"], [])
+                self.assertIn("lens.audit", row["lenses"])
                 self.assertEqual("lens.data" in row["lenses"], selection == "default")
                 self.assertEqual(row["readiness"]["status"], "blocked")
+            if selection == "default":
+                charter.symlink_to("audit.md")
+                linked = shop.compare_setup(setup)
+                self.assertIn("lens.data", shop.lead_config(flow).story_lenses)
+                self.assertFalse(linked["ready"])
+                self.assertNotIn(charter.name, json.dumps(linked))
+                for row in linked["stories"]:
+                    self.assertEqual(row["requestedLenses"], [])
+                    self.assertIn("lens.data", row["lenses"])
+                    self.assertEqual(row["readiness"]["status"], "unknown")
+                    self.assertIn("charter", row["readiness"]["reason"])
+                charter.unlink()
             if selection == "requested-only":
                 shop.observe(shop.read()["source"])
                 self.assertFalse(shop.read("--autonomy", "autonomous")["ready"])
@@ -2591,12 +2619,13 @@ class DeliveryRehearsalTests(unittest.TestCase):
         adapter.pop("lease")
         self.assertEqual(shop.compare_setup(setup)["ready"], ["SHOP-11", "SHOP-12"])
         self.assertEqual(shop.lead_config(flow).in_app, adapter)
-        (shop.config / "orchestration.json").write_text(json.dumps({"leases": [{"id": "app-session"}]}))
-        for which in (None, "wrong-private-lease", "app-session"):
+        leases = [{"id": "other-session"}, {"id": "app-session"}]
+        (shop.config / "orchestration.json").write_text(json.dumps({"leases": leases}))
+        for which in (None, "wrong-private-lease", "app-session", "other-session"):
             if which:
                 adapter["lease"] = which
             result = shop.compare_setup(setup)
-            if which == "app-session":
+            if which in ("app-session", "other-session"):
                 self.assertEqual(shop.lead_config(flow).in_app, adapter)
                 self.assertEqual(result["ready"], ["SHOP-11", "SHOP-12"])
             else:
@@ -2687,9 +2716,12 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertIn("in-app", without_adapter["stories"][0]["readiness"]["reason"])
         runner = shop.flow["inApp"] = rehearsal_adapter()
         baseline = runner.pop("baseline")
-        missing = shop.compare_setup(setup)
-        self.assertEqual(missing["ready"], ["SHOP-12"])
-        self.assertIn("baseline", missing["stories"][0]["readiness"]["reason"])
+        for declared in (False, True):
+            if declared:
+                runner["baseline"] = ""
+            missing = shop.compare_setup(setup)
+            self.assertEqual(missing["ready"], ["SHOP-12"])
+            self.assertIn("baseline", missing["stories"][0]["readiness"]["reason"])
         runner["baseline"] = baseline
         self.assertEqual(shop.compare_setup(setup)["ready"], ["SHOP-11", "SHOP-12"])
         del first["evidence"]
@@ -2713,10 +2745,13 @@ class DeliveryRehearsalTests(unittest.TestCase):
             reader.fixed_requirements(rows, {subject: story}, {"inApp": runner}, "HEAD", "SHOP-10")
             return rows[subject]
 
-        cases = [("build.artifact", ""), ("port", 0), ("port", True), ("port", 65536), ("lock", " ")]
+        cases = [("port", value) for value in (0, -1, True, 65536, "4201", 4201.5)]
+        invalid_paths = ("", " ", "private-\0", [], None)
+        cases.extend((name, value) for name in ("build.artifact", "lock") for value in invalid_paths)
         for command in ("build", "serve", "check"):
-            cases.append((command, {}))
-            cases.extend((command + ".argv", value) for value in ([], [""], ["unsafe", 7], "unsafe"))
+            cases.extend((command, value) for value in ({}, [], None))
+            cases.extend((command + ".argv", value) for value in
+                         ([], [""], [" ", "ok"], ["unsafe", 7], ["unsafe", "ok", "private-\0"], "unsafe"))
         with unittest.mock.patch.object(subprocess, "Popen", side_effect=AssertionError), \
                 unittest.mock.patch.object(socket, "socket", side_effect=AssertionError), \
                 unittest.mock.patch.object(reader.flow, "load_harness", side_effect=AssertionError), \
@@ -2730,16 +2765,28 @@ class DeliveryRehearsalTests(unittest.TestCase):
                     self.assertNotIn("reviewProblem", describe(restored, runner))
 
             pin = "private-request"
-            check_refusal({"inApp": "checks"}, {"inApp": "checks", "pinned": [pin]})
+            for required in ("checks", [dict(mode="hold")], [dict(mode="fail")],
+                             [dict(mode="loaded"), dict(mode="fail")]):
+                check_refusal({"inApp": required}, {"inApp": required, "pinned": [pin]})
             check_refusal({"inApp": [dict(mode="loaded", pattern=pin)], "pinned": [pin]},
                           {"inApp": [dict(mode="loaded")], "pinned": [pin]})
-            for arg in ("--spec=private-input", "--private-token", "private-\0"):
-                check_refusal({"inApp": [dict(mode="loaded", args=[arg])]},
-                              {"inApp": [dict(mode="loaded", args=["--private-choice"])]})
+            for flag in reader.flow.SPEC_FLAGS:
+                for args in ([flag, "private-target"], ["--choice", flag + "=private-target"]):
+                    check_refusal({"inApp": [dict(mode="loaded", args=args)]},
+                                  {"inApp": [dict(mode="loaded", args=["--choice", "private-target"])]})
+            for arg in ("--private-token", "private-\0"):
+                check_refusal({"inApp": [dict(mode="loaded", args=["--choice", arg])]},
+                              {"inApp": [dict(mode="loaded", args=["--choice", "private-target"])]})
             for story in ({"inApp": "loaded"}, {"inApp": "none", "evidence": "video"}):
                 runner = rehearsal_adapter()
                 complete = describe(story, runner)
                 self.assertNotIn("reviewProblem", complete)
+                for port in (1, 65535):
+                    self.assertEqual(describe(story, runner | {"port": port}), complete)
+                for value in invalid_paths:
+                    result = describe(story, runner | {"baseline": value})
+                    self.assertEqual("reviewProblem" in result, "evidence" in story)
+                    self.assertNotIn("private-", json.dumps(result))
                 for field, broken in cases:
                     with self.subTest(story=story, field=field, broken=broken):
                         parent, _, name = field.rpartition(".")
