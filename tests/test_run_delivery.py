@@ -5391,6 +5391,9 @@ LOG, MODE = os.environ["FAKE_HTTP_LOG"], os.environ.get("FAKE_HTTP_MODE", "ok")
 PR = {"links": {"html": {"href": "https://bitbucket.org/ws/repo/pull-requests/7"}}, "state": "OPEN",
       "source": {"commit": {"hash": "abc"}, "branch": {"name": "feature/X-1"}}, "destination": {"branch": {"name": "main"}}}
 def answer(request, timeout=None):
+    # The fake stands in for Bitbucket alone: any other host, such as the tracker's, is unreachable.
+    if not request.full_url.startswith("https://api.bitbucket.org/"):
+        raise urllib.error.URLError("no route to " + request.full_url.split("/")[2])
     with open(LOG, "a") as log:
         log.write(json.dumps({"method": request.get_method(), "url": request.full_url,
                               "body": json.loads(request.data) if request.data else None}) + "\n")
