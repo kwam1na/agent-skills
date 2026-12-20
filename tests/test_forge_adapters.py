@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -10,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -776,7 +778,7 @@ class GitHubReviewsTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        root = Path(temporary.name)
+        root = self.root = Path(temporary.name)
         (root / "bin").mkdir()
         gh = root / "bin" / "gh"
         gh.write_text(REVIEW_GH.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
@@ -820,7 +822,8 @@ class GitHubReviewsTests(unittest.TestCase):
             ("HTTP 404: Not Found (https://api.github.com/repos/o/n/pulls/3)", 1),
         ):
             with self.subTest(said=said):
-                done = self.reviews(FAKE_GH_FAIL=said)
+                # Each on a machine directory of its own: a rate limit backs off every later call on the account.
+                done = self.reviews(FAKE_GH_FAIL=said, AGENT_SKILLS_MACHINE_DIR=tempfile.mkdtemp(dir=self.root))
                 self.assertEqual(done.returncode, code, done.stderr)
                 self.assertIn(said.split(" (")[0][:30], done.stderr)
 
@@ -862,8 +865,11 @@ class BitbucketReviewsTests(unittest.TestCase):
 
     def reviews(self) -> dict:
         module = importlib.util.module_from_spec(self.spec)
+        # A machine directory of its own each time: a rate limit backs off every later call on the account.
+        machine = tempfile.TemporaryDirectory()
+        self.addCleanup(machine.cleanup)
         with mock.patch.dict(os.environ, {"FLOW_FORGE_REPOSITORY": "ws/repo", "FLOW_FORGE_TOKEN_ENV": "FX_TOKEN",
-                                          "FX_TOKEN": "bb-secret"}), \
+                                          "FX_TOKEN": "bb-secret", "AGENT_SKILLS_MACHINE_DIR": machine.name}), \
                 mock.patch.object(sys, "argv", ["forge_bitbucket.py", "reviews", "--url", self.URL, "--head", HEAD]), \
                 mock.patch("urllib.request.urlopen", self.answer), \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
@@ -913,3 +919,190 @@ class BitbucketReviewsTests(unittest.TestCase):
                 self.assertEqual(exited, code, answer)
                 self.assertIn("bitbucket GET /commit/", said)
                 self.assertNotIn("bb-secret", said)
+
+
+# -- the forge budget: every call admitted by the account's budget, and a rate limit backing off the account ---------
+
+# A gh that logs each call to FAKE_GH_LOG, fails as gh does with FAKE_GH_FAIL on stderr and exit 1, and otherwise
+# answers `pr list` with one pull request and `pr view` with an open one.
+BUDGET_GH = r"""#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["FAKE_GH_LOG"], "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\n")
+if os.environ.get("FAKE_GH_FAIL"):
+    sys.exit(os.environ["FAKE_GH_FAIL"])
+if sys.argv[1:3] == ["pr", "list"]:
+    print(json.dumps([{"url": "https://github.com/o/n/pull/3"}]))
+elif sys.argv[1:3] == ["pr", "view"]:
+    print(json.dumps({"headRefOid": "abc", "reviews": [], "statusCheckRollup": []}))
+else:
+    print("done")
+"""
+
+
+def forge_budget():
+    """The product's forge budget module, as the adapters import it."""
+    path = str(PRODUCT_ROOT / "skills/orchestrate-work/scripts")
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    import forge_budget as module  # noqa: E402
+    return module
+
+
+class GitHubBudgetTests(unittest.TestCase):
+    TOKEN = "gh-budget-sentinel"
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        (root / "bin").mkdir()
+        gh = root / "bin" / "gh"
+        gh.write_text(BUDGET_GH.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1))
+        gh.chmod(0o755)
+        self.log = root / "gh.jsonl"
+        self.machine = root / "machine"
+        self.env = {**os.environ, "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_LOG": str(self.log),
+                    "FLOW_FORGE_REPOSITORY": "o/n", "GH_TOKEN": self.TOKEN,
+                    "AGENT_SKILLS_MACHINE_DIR": str(self.machine)}
+        self.budget = forge_budget().Budget("github.com", self.TOKEN, directory=self.machine)
+
+    def adapter(self, *argv: str, **env: str) -> subprocess.CompletedProcess:
+        self.log.write_text("")
+        return subprocess.run([sys.executable, "-B", str(ADAPTERS / "forge_github.py"), *argv],
+                              env={**self.env, **env}, capture_output=True, text=True, timeout=60)
+
+    def document(self) -> dict:
+        return json.loads(self.budget.path.read_text(encoding="utf-8"))
+
+    def test_each_call_is_admitted_by_the_accounts_budget_in_its_subcommands_class(self) -> None:
+        for argv, cls in ((["find", "--source", "feature/X-1"], "review"),
+                          (["reviews", "--url", "https://github.com/o/n/pull/3", "--head", "abc"], "review"),
+                          (["ready", "--url", "https://github.com/o/n/pull/3"], "merge")):
+            with self.subTest(command=argv[0]):
+                done = self.adapter(*argv)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                last = self.document()["calls"][-1]
+                self.assertEqual(last["class"], cls)
+                self.assertIn("reportedAt", last)
+        done = self.adapter("reviews", "--url", "https://github.com/o/n/pull/3", "--head", "abc",
+                            FLOW_FORGE_PRIORITY="merge")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.document()["calls"][-1]["class"], "merge", "FLOW_FORGE_PRIORITY didn't override")
+        done = self.adapter("find", "--source", "feature/X-1", FLOW_FORGE_PRIORITY="urgent")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("FLOW_FORGE_PRIORITY must be one of merge, review, snapshot", done.stderr)
+
+    def test_a_rate_limit_gh_reports_backs_off_the_account_and_exits_75(self) -> None:
+        for said in ("HTTP 429: Too Many Requests (https://api.github.com/graphql)",
+                     "HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/repos/o/n/pulls)",
+                     "GraphQL: API rate limit exceeded for user ID 1.",
+                     "HTTP 403: You have exceeded a secondary rate limit. Please wait a few minutes before you try again."):
+            with self.subTest(said=said):
+                self.budget.path.unlink(missing_ok=True)
+                before = time.time()
+                done = self.adapter("find", "--source", "feature/X-1", FAKE_GH_FAIL=said)
+                self.assertEqual(done.returncode, 75, done.stderr)
+                self.assertIn(said[:30], done.stderr)
+                document = self.document()
+                self.assertGreaterEqual(document["backoffUntil"], before + 60)
+                self.assertLessEqual(document["backoffUntil"], time.time() + 60)
+                self.assertTrue(document["backoffReason"].startswith("gh: "), document["backoffReason"])
+        self.assertNotIn(self.TOKEN, self.budget.path.read_text(encoding="utf-8"))
+
+    def test_an_ordinary_403_is_a_refusal_that_backs_off_nothing(self) -> None:
+        done = self.adapter("ready", "--url", "https://github.com/o/n/pull/3",
+                            FAKE_GH_FAIL="HTTP 403: Resource not accessible by integration (https://api.github.com/graphql)")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("Resource not accessible by integration", done.stderr)
+        self.assertIsNone(self.document()["backoffUntil"])
+
+    def test_a_call_held_past_its_wait_exits_75_naming_when_the_budget_opens_and_never_calls_gh(self) -> None:
+        self.budget.report(status=429, headers={"retry-after": "600"})
+        opens = self.document()["backoffUntil"]
+        done = self.adapter("find", "--source", "feature/X-1", FLOW_FORGE_WAIT_SECONDS="1")
+        self.assertEqual(done.returncode, 75, done.stderr)
+        account = hashlib.sha256(self.TOKEN.encode()).hexdigest()[:8]
+        self.assertIn(f"github: the forge budget for github.com account {account} is backing off", done.stderr)
+        self.assertIn("opens at " + forge_budget().shown_time(opens), done.stderr)
+        self.assertEqual(self.log.read_text(), "", "gh was called while the budget was held")
+        self.assertNotIn(self.TOKEN, done.stderr)
+
+
+class BitbucketAnswer(io.BytesIO):
+    """An answer with a status and headers, as urlopen's."""
+
+    def __init__(self, body: bytes, headers: dict) -> None:
+        super().__init__(body)
+        self.status, self.headers = 200, headers
+
+
+class BitbucketBudgetTests(unittest.TestCase):
+    API = "https://api.bitbucket.org/2.0/repositories/ws/repo"
+
+    def setUp(self) -> None:
+        self.spec = importlib.util.spec_from_file_location("forge_bitbucket_for_budget_tests",
+                                                           ADAPTERS / "forge_bitbucket.py")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.machine = Path(temporary.name)
+        self.budget = forge_budget().Budget("bitbucket.org", "bb-secret", directory=self.machine)
+        self.failure: Exception | None = None
+        self.headers: dict = {}
+
+    def answer(self, request, timeout=None):
+        if self.failure is not None:
+            raise self.failure
+        return BitbucketAnswer(json.dumps({"values": []}).encode(), self.headers)
+
+    def find(self, **env: str) -> dict:
+        module = importlib.util.module_from_spec(self.spec)
+        with mock.patch.dict(os.environ, {"FLOW_FORGE_REPOSITORY": "ws/repo", "FLOW_FORGE_TOKEN_ENV": "FX_TOKEN",
+                                          "FX_TOKEN": "bb-secret", "AGENT_SKILLS_MACHINE_DIR": str(self.machine), **env}), \
+                mock.patch.object(sys, "argv", ["forge_bitbucket.py", "find", "--source", "feature/X-1"]), \
+                mock.patch("urllib.request.urlopen", self.answer), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            previous = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                self.spec.loader.exec_module(module)
+                try:
+                    module.main()
+                except SystemExit as stopped:
+                    exited = 1 if isinstance(stopped.code, str) else stopped.code
+                    return {"exit": exited, "said": err.getvalue() if exited == 75 else str(stopped.code)}
+            finally:
+                sys.dont_write_bytecode = previous
+        return {"exit": 0, "out": json.loads(out.getvalue())}
+
+    def document(self) -> dict:
+        return json.loads(self.budget.path.read_text(encoding="utf-8"))
+
+    def test_a_429_with_retry_after_backs_off_the_account_until_then(self) -> None:
+        import urllib.error
+        self.failure = urllib.error.HTTPError(f"{self.API}/pullrequests", 429, "said", {"Retry-After": "30"},
+                                              io.BytesIO(b"slow down"))
+        before = time.time()
+        answer = self.find()
+        self.assertEqual(answer["exit"], 75, answer)
+        document = self.document()
+        self.assertGreaterEqual(document["backoffUntil"], before + 30)
+        self.assertLessEqual(document["backoffUntil"], time.time() + 30)
+        self.assertEqual(document["calls"][-1]["class"], "review")
+        # The next call waits for it, past its own wait: held, and the forge isn't asked.
+        self.failure = AssertionError("the forge was asked while the budget was held")
+        answer = self.find(FLOW_FORGE_WAIT_SECONDS="1")
+        self.assertEqual(answer["exit"], 75, answer)
+        self.assertIn("bitbucket: the forge budget for bitbucket.org account", answer["said"])
+        self.assertNotIn("bb-secret", answer["said"])
+
+    def test_the_forges_rate_limit_headers_are_recorded_and_a_403_they_mark_is_a_rate_limit(self) -> None:
+        self.headers = {"X-RateLimit-Limit": "1000", "X-RateLimit-Remaining": "990"}
+        self.assertEqual(self.find()["exit"], 0)
+        document = self.document()
+        self.assertEqual((document["limit"], document["remaining"]), (1000, 990))
+        import urllib.error
+        self.failure = urllib.error.HTTPError(f"{self.API}/pullrequests", 403, "said",
+                                              {"X-RateLimit-Remaining": "0"}, io.BytesIO(b"limited"))
+        self.assertEqual(self.find()["exit"], 75)
+        self.assertIsNotNone(self.document()["backoffUntil"])

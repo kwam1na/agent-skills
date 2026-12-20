@@ -17,8 +17,13 @@
   merge --source BRANCH --head SHA --strategy merge|squash [--destination D] -> {"url", "state": "merged"}
 
 Environment: FLOW_FORGE_REPOSITORY (owner/name). Prints JSON on stdout; exits 1 with a message on stderr otherwise, or
-75 (EX_TEMPFAIL) when gh's failure is transient: a timeout, a connection error, or an HTTP 5xx or 429, which a
-PR-review wait retries. A review's `account` is its author's login. A check's `doneAt` is its completedAt, once it
+75 (EX_TEMPFAIL) when gh's failure is transient: a timeout, a connection error, an HTTP 5xx or 429, or a rate limit
+(gh saying "API rate limit exceeded" or "secondary rate limit", REST or GraphQL), which a PR-review wait retries.
+Every gh call goes through the machine's forge budget for the account gh uses (forge_budget.py: GH_TOKEN, else
+GITHUB_TOKEN, else gh's own sign-in): it waits for admission at most FLOW_FORGE_WAIT_SECONDS (default 60), then exits
+75 naming when the budget opens, and a rate limit gh reports backs off every process on the account. A call's class is
+its subcommand's (`reviews` and `find` are review calls, the rest merge calls) unless FLOW_FORGE_PRIORITY names one of
+merge, review or snapshot. A review's `account` is its author's login. A check's `doneAt` is its completedAt, once it
 has a real one (an unfinished check run reports 0001-01-01).
 `candidate` is a merge queue's candidate step for the conventional branch: it prints the branch `--prefix` + `--key`
 names and that branch's tip, and refuses when no branch has that name or when several answer to it, differing only in
@@ -38,8 +43,13 @@ import os
 import re
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts"))
+import forge_budget  # noqa: E402
+
 REPO = os.environ.get("FLOW_FORGE_REPOSITORY", "")
 
 
@@ -64,24 +74,48 @@ def fail(message, code=1):
     sys.exit(code)
 
 
+# What gh says on a rate-limit answer, REST or GraphQL: an ordinary 403 ("Resource not accessible") is a refusal.
+RATE_LIMITED = re.compile(r"\bHTTP 429\b|API rate limit exceeded|secondary rate limit", re.IGNORECASE)
+# The budget class of each subcommand's calls; the rest are merge calls.
+COMMAND_CLASS = {"reviews": "review", "find": "review"}
+CALL_CLASS = "merge"
+BUDGET = None
+
+
 def gh_failed(said):
-    """Exit for a gh failure: 75 when it is transient, else 1."""
-    fail(said, TRANSIENT if TRANSIENT_SAID.search(said) else 1)
+    """Exit for a gh failure: 75 when it is transient or a rate limit, else 1."""
+    fail(said, TRANSIENT if TRANSIENT_SAID.search(said) or RATE_LIMITED.search(said) else 1)
+
+
+def budgeted(argv, label):
+    """One gh call through the account's forge budget: admitted first, its answer reported after."""
+    global BUDGET
+    if BUDGET is None:
+        BUDGET = forge_budget.Budget(*forge_budget.github_account(os.environ))
+    try:
+        wait = float(os.environ.get("FLOW_FORGE_WAIT_SECONDS") or 60)
+    except ValueError:
+        fail(f"github: FLOW_FORGE_WAIT_SECONDS must be a number of seconds, not {os.environ['FLOW_FORGE_WAIT_SECONDS']!r}")
+    admission = BUDGET.acquire(CALL_CLASS, time.time() + wait)
+    if not admission.admitted:
+        fail(f"github: {admission.why}", TRANSIENT)
+    done = subprocess.run(argv, text=True, capture_output=True)
+    if done.returncode != 0:
+        said = redact(done.stderr.strip())
+        limited = RATE_LIMITED.search(said)
+        BUDGET.report(limited=bool(limited), reason=f"gh: {limited.group(0)}" if limited else "")
+        gh_failed(f"{label}: {said[-300:]}")
+    BUDGET.report(status=200)
+    return done.stdout
 
 
 def gh_api(path):
     """A `gh api` call, which names its repository in the path rather than through --repo."""
-    done = subprocess.run(["gh", "api", path], text=True, capture_output=True)
-    if done.returncode != 0:
-        gh_failed(f"gh api: {redact(done.stderr.strip())[-300:]}")
-    return done.stdout
+    return budgeted(["gh", "api", path], "gh api")
 
 
 def gh(*args):
-    done = subprocess.run(["gh", *args, "--repo", REPO], text=True, capture_output=True)
-    if done.returncode != 0:
-        gh_failed(f"gh {args[0]} {args[1]}: {redact(done.stderr.strip())[-300:]}")
-    return done.stdout
+    return budgeted(["gh", *args, "--repo", REPO], f"gh {args[0]} {args[1]}")
 
 
 # A check run's conclusion, or a status context's state, as the pipeline review reads it.
@@ -131,6 +165,10 @@ def main():
     p.add_argument("--destination", help="with --source: the branch the pull request must target")
     p.add_argument("--strategy", choices=("merge", "squash"), required=True); p.add_argument("--head")
     args = parser.parse_args()
+    global CALL_CLASS
+    CALL_CLASS = os.environ.get("FLOW_FORGE_PRIORITY") or COMMAND_CLASS.get(args.command, "merge")
+    if CALL_CLASS not in forge_budget.CLASSES:
+        fail(f"github: FLOW_FORGE_PRIORITY must be one of {', '.join(forge_budget.CLASSES)}, not {CALL_CLASS!r}")
     if args.command == "candidate":
         branch = args.prefix + args.key
         # Every head, in one answer: GitHub matches a ref prefix with its case, and a branch that differs from this one

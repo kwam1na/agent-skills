@@ -198,7 +198,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "c17b45ba7a66100b4908ff53ea021719ce197339e2f407de7f4223de074ca141"
+          "sha256": "3e47a3b61cd0d8250442971bc3bfeb2c03f129415c3f5ab574d208b979e5d635"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -290,7 +290,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/snapshot.py",
-          "sha256": "a87a3eda3452020db2ea67131121e716418d68683662183511b821ced44afc2b"
+          "sha256": "2afbc84b8d2bdf2f2f63f6457a771f55d3a61d87b584ff1d76c64c6b4fedb3a7"
         },
         {
           "path": "skills/delivery-views/scripts/views_common.py",
@@ -583,6 +583,10 @@
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
           "sha256": "5dd5b27ada46248fadae75314a4e999307f0901c3382fc5937cbdf35da2e3f4a"
+        },
+        {
+          "path": "skills/orchestrate-work/scripts/forge_budget.py",
+          "sha256": "edfdd32e6247615232d2f7dea75dfce63e7b8f412f3f33aca4606b16afeb2491"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -1135,15 +1139,15 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "b8f8b685a656f2fcfc80bb01899e7ad4cd0085ae3c0dfbc89ab70e6d05284119"
+          "sha256": "6475aa9ae371aa972a86a6d48557e6209a1e95b6e0b318ba55a9f02a3dd418c0"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
-          "sha256": "c059d96b0d93d93e0f3f03a212cff401a3bbfbd8a9d92b3758bcdd5e1c4ef117"
+          "sha256": "633244e56e48f3dabff3aa50ae4bbb5e41ae28874d55fe11e78dd1b029190591"
         },
         {
           "path": "skills/run-delivery/adapters/forge_github.py",
-          "sha256": "18222d4cb73b374936d54ddf9ffb91558c66190cd666f3caeee0588907c612e6"
+          "sha256": "c03a9997f0ffd08ab519deed8b29fac94b15568ddb9b35c5cfba53121850b367"
         },
         {
           "path": "skills/run-delivery/adapters/messaging_discord.py",
@@ -1167,11 +1171,11 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "05f307d43844e26a773f5e41e9a36a88dcbf9fa1608ee6309d4c4cab36e3c905"
+          "sha256": "59f7ab45e0b237661b76cfb7a2fe1790821e8256ed04058b4bb1469fb55eb5da"
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "2e169cac03f048e9ffffb0bd445be322f8dc53867fdc0cc8fd8490ede1c72864"
+          "sha256": "579b3c416a68085051263e3e7594114e18f458b08dfd019a1939b614bc619b24"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1191,7 +1195,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "993176f259d1c3378e689c26a672831bb9dee4e366590d8e2b6abd0bb0bab45f"
+          "sha256": "1645439496bf21dcf50cd8d3207730970c981312ca4bf93ccf9511dcbce9c958"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
