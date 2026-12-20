@@ -2157,7 +2157,8 @@
           "steps": [
             {
               "label": "tests.test_collab_partitions",
-              "state": "pending"
+              "startedAt": "2026-12-20T05:41:48.867997Z",
+              "state": "running"
             },
             {
               "label": "tests.test_collab_two_machines",
@@ -4842,7 +4843,7 @@
       "value": [
         {
           "id": "tests.test_collab_partitions",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_collab_two_machines",
