@@ -18,9 +18,7 @@ Lane:
   app-check      <key> <name> --mode hold|fail|loaded --path P [spec flags] [--baseline | --probe] [-- adapter args]
   open-pr        <key> --title T --body-file F
   handoff        <key> --pr URL [--findings TEXT] [--blocked LABEL=REASON ...]   (gate:<id>=REASON blocks a failed gate)
-  base-merge     <key> [--finish [--keep PATH:LINE ... --why T]]   (before hand-off, when HEAD conflicts with the
-                 moved base; --finish checks a resolved conflict keeps both sides, then commits it)
-  merge-check    [PATH ...]   (during a conflicted merge: does the resolution keep both sides? writes nothing)
+  base-merge     <key>   (before hand-off, when HEAD conflicts with the moved base)
 Lead:
   lead-setup <key> --plan P --base B --base-chosen-by WHO --pattern RE ... | lead-init | lead-brief | lead-assign <key...> --lane L --title T
   lead-accept <key> [--accept-blocked LABEL ...] [--accept-restarts] | ship | adapter-test   (LABEL may be gate:<id>)

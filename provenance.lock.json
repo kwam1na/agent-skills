@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "8195f7a1e393febe9cfae95acb790ca65266218cb60fc4cb42e0589762d29594"
+          "sha256": "b8fb07b2edf8fc142619ec30c5fe0fbff3acb752b473e685d1e7700f065319dc"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
