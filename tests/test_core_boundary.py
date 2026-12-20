@@ -161,6 +161,11 @@ class StrategyBoundaryTests(StrategyFixture, unittest.TestCase):
                 self.assertEqual(self.strategy.propose(self.request)["status"], "held")
                 path.unlink()
                 path.parent.rmdir()
+                path.parent.touch(mode=0o600)
+                wrong_kind = self.strategy.propose(self.request)
+                self.assertEqual(wrong_kind["status"], "held")
+                self.assertIn("facts: use an owner-private directory", str(wrong_kind["issues"]))
+                path.parent.unlink()
                 path.parent.symlink_to(root, target_is_directory=True)
                 self.assertEqual(self.strategy.propose(self.request)["status"], "held")
 
