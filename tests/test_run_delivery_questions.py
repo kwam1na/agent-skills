@@ -221,12 +221,22 @@ class RegisteredQuestions(unittest.TestCase):
         self.assertFalse(any(e["kind"] == "question.answered" for e in state_tool.read_journal(state)))
         confirmed = self.terminal("lead-answer", first, "--session", answers=b"wait\nyes\n")
         self.assertIn("Private pause", confirmed)
+        with run_delivery.messaging.ledger_lock(state, wait=False) as held:
+            self.assertTrue(held)
+            busy = self.terminal("lead-answer", second, "--message", str(message["id"]), code=2)
+        self.assertIn("receiver is busy", busy)
+        for secret in ("Answer recorded", "Receipt ", "sender-private", "MoVE", "Private change"):
+            self.assertNotIn(secret, busy)
+        pending = json.JSONDecoder().raw_decode(self.terminal("lead-answer", second, "--show"))[0]
+        self.assertEqual(pending["status"], "accepted")
+        self.assertEqual(sum(e["kind"] == "question.answered" for e in state_tool.read_journal(state)), 1)
         for _ in range(2):
             code, out = fx.flow("lead-answer", second, "--message", str(message["id"]), cwd=root)
             self.assertEqual(code, 0, out)
         direct, roster = [json.JSONDecoder().raw_decode(self.terminal("lead-answer", n, "--show"))[0]
                           for n in numbers]
         self.assertIn(direct["receipt"]["operation"], confirmed)
+        self.assertEqual(roster["receipt"]["operation"], pending["receipt"]["operation"])
         self.assertEqual((direct["receipt"]["via"], direct["receipt"]["choice"]), ("session", "wait"))
         self.assertEqual((roster["receipt"]["via"], roster["receipt"]["actor"], roster["receipt"]["answer"]),
                          ("message", "sender-private", "  MoVE "))
@@ -249,6 +259,10 @@ class RegisteredQuestions(unittest.TestCase):
         self.assertEqual(held["receipt"], direct["receipt"])
         self.assertEqual(held["notice"]["status"], "held")
         self.assertIn("posted earlier", held["notice"]["guidance"].lower())
+        replay = self.terminal("lead-answer", second, "--message", str(message["id"]))
+        self.assertIn(roster["receipt"]["operation"], replay)
+        self.assertEqual((channel.snapshot()["messages"], state_tool.read_journal(state)), before)
+        self.assertEqual([entry["operation"] for entry in channel.calls()], ["markers"])
         channel.state.write_bytes(backing)
         original, snapshot = own.read_bytes(), alternate.snapshot()
         conf["messaging"]["adapter"] = alternate.argv()

@@ -228,6 +228,8 @@ def roster_answer(directory, question, details, journal, route, number):
     record = saved(path)
     require(record["route"] == model.digest(route) and record["public"] == dict(public, question=entry_ref(question)))
     message = record["message"]
+    require("withheld" not in message and all(message[key] == record["public"][key]
+                                             for key in ("question", "messageRef", "replyTo", "truncated")))
     require({"sender": message["senderRef"], "label": message["sender"]} in route["roster"])
     lines = ledger(directory, journal)
     require(any(line.get("outcome") == "received" and line.get("journal") == number
@@ -235,7 +237,9 @@ def roster_answer(directory, question, details, journal, route, number):
     post = question_post(lines, details["source"]["delivery"], messaging.tracker_publisher.init_id(journal),
                          question, route)
     require(post and post["outcome"] == "post" and post["messageRef"] == message["replyTo"])
-    require(not thread_held(lines, post), "The original thread cannot be verified. Use the original terminal.")
+    # A temporary hold prevents new effects. Exact replay still has to match the stored response below.
+    if details["status"] != "recorded":
+        require(not thread_held(lines, post), "The original thread cannot be verified. Use the original terminal.")
     choice = next((item["id"] for item in details["options"]
                    if item["id"].casefold() == message["text"].strip().casefold()), None)
     require(choice)
@@ -451,10 +455,17 @@ class Lead:
             if "message" in stored:
                 stored["message"] = entry_ref(journal[accepted["message"] - 1])
             persist(private_file(self.directory, question, journal=journal), dict(private, accepted=stored))
-            require(self.authority() == trusted, STALE)
-            if via == "session":
-                require(terminal_identity() == terminal, RESTRICTED)
-            with guard():
+            with contextlib.ExitStack() as admission:
+                if via == "message":
+                    # The receiver may own the ledger while waiting to journal a reply. Never wait back.
+                    taken = admission.enter_context(messaging.ledger_lock(self.directory, wait=False))
+                    require(taken, "The receiver is busy. Retry the same pending reply when it is ready.")
+                    require(roster_answer(self.directory, question, view, journal, trusted["route"], message)
+                            == response, STALE)
+                require(self.authority() == trusted, STALE)
+                if via == "session":
+                    require(terminal_identity() == terminal, RESTRICTED)
+                admission.enter_context(guard())
                 entry = {"id": len(journal) + 1, "at": accepted["effectAt"], "kind": "question.answered",
                          "lane": None, "subject": question["subject"], "data": public_answer(accepted)}
                 written = state._append_journal_locked(self.directory, current, journal, entry, private_question=True)

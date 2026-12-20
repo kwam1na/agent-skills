@@ -548,8 +548,9 @@ class Loop:
             if home:
                 if self.settled("home", None) != home:
                     raise Transient("unconfirmed notification destination")
-            elif any(line["outcome"] in ("post", "cursor", "received") for line in self.lines):
-                raise Transient("missing notification home")
+            elif any(line["outcome"] in ("post", "cursor", "received", "dropped") for line in self.lines):
+                if not self.can_retry_home(confirmed):
+                    raise Transient("missing notification home")
         except Transient:
             for post in confirmed.values():
                 self.verify_thread(post, held=True)
@@ -560,6 +561,26 @@ class Loop:
             if held:
                 self.held.add(number)
                 self.keep_cursor = True
+
+    def can_retry_home(self, confirmed):
+        """If the first home failed, a confirmed question can still identify the original destination."""
+        attempts = [line for line in self.lines if line.get("home")]
+        if not attempts or not confirmed:
+            return False
+        stamp = marker(self.delivery, self.init, "home")
+        if any(line["outcome"] != "failed" or line.get("marker") != stamp or line.get("messageRef") is not None
+               for line in attempts):
+            return False
+        roots = {post["messageRef"] for post in confirmed.values()}
+        for line in self.lines:
+            if line["outcome"] in ("cursor", "received", "dropped"):
+                return False  # Fetching requires a home. This ledger has lost its original receipt.
+            if (line["outcome"] == "post" and line.get("journal") not in self.questions
+                    and line.get("replyTo") not in roots):
+                return False
+        # Other questions still need their own marker check before the loop may use those threads.
+        return any(self.settled(self.stamp_of(number), None) == post["messageRef"]
+                   for number, post in confirmed.items())
 
     def verify_thread(self, post, *, held):
         import decisions
