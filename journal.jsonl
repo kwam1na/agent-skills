@@ -7,3 +7,4 @@
 {"at":"2026-12-20T00:19:22.264655Z","data":{"base":{"head":"b6bb520ab8e3bdcc064ce43d3aebacea8fbd51cf","ref":"origin/integrate/reviewed-work"},"from":"9c2b0ca630de541b12c6597079e775c096f46e4e"},"kind":"base.published","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":7},"subject":null}
 {"at":"2026-12-20T00:19:23.959085Z","data":{"commit":"675cf449784ad8b91db3ac16b0d00f31c38f02ee"},"kind":"plan.endorsed","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":8},"subject":null}
 {"at":"2026-12-20T00:19:24.249363Z","data":{"changed":["approved","finish","planReview","preview"],"updated":"2026-12-20T00:19:24.041438Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":9},"subject":null}
+{"at":"2026-12-20T00:19:43.636393Z","data":{"cause":"exited","exitCode":1,"source":"tracker"},"kind":"snapshot.stale","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":10},"subject":null}

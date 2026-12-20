@@ -1623,6 +1623,26 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 10
+      },
+      "path": "meta/sources",
+      "value": {
+        "forge": {
+          "since": "2026-12-20T00:19:45.592568Z",
+          "status": "observed"
+        },
+        "tracker": {
+          "lastReadAt": null,
+          "reason": "the command exited with 1",
+          "since": "2026-12-20T00:19:45.592528Z",
+          "status": "stale"
+        }
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 9
       },
       "path": "meta/trackerParent",
@@ -2278,5 +2298,5 @@
       "value": 0
     }
   ],
-  "through": 9
+  "through": 10
 }
