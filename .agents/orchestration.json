@@ -1151,6 +1151,24 @@
         "timeoutSeconds": 3600
       },
       {
+        "id": "tests.test_merge_check",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_merge_check.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_merge_check.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
         "id": "tests.test_merge_occurrence",
         "argv": [
           ".venv/bin/python",

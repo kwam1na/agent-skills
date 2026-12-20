@@ -2603,7 +2603,7 @@ def review_prepare(args) -> None:
         raise Stop(f"fill in 'Evidence so far' in {context} first (the rest is seeded from the plan)")
     candidate = clean_head()
     tree = git("rev-parse", "HEAD^{tree}")
-    merge_base = git("merge-base", c.base_ref, "HEAD")
+    merge_base = story_base(c, key, candidate)
     lane = check_candidate_ownership(c, key, merge_base, candidate)
     verify_shared(c, key, candidate)
     prior_rounds = [json.loads(p.read_text()) for p in round_files(folder)]
@@ -3108,8 +3108,13 @@ def journal_returns(key: str, folder: Path, doc: dict, consumed=None) -> list[st
         findings = {p: sum(1 for f in result["findings"] if f.get("severity") == p) for p in SEVERITIES}
         facts = {"round": n, "lens": lens, "verdict": "approve" if result["outcome"] == "aligned" else "changes",
                  "findings": findings}
-        state_tool("journal", "--writer", "lane", "--kind", "review.lens.returned", "--subject", key,
-                   "--lane", start["lane"], "--data", json.dumps(facts))
+        done = state_tool("journal", "--writer", "lane", "--kind", "review.lens.returned", "--subject", key,
+                          "--lane", start["lane"], "--data", json.dumps(facts), check=False)
+        if done.returncode != 0:
+            # The other reader, the supervisor's pass or review-reduce, journaled it first.
+            if '"lens_return_duplicate"' in done.stdout:
+                continue
+            raise Stop(f"journal review.lens.returned failed: {(done.stderr or done.stdout).strip()[-600:]}")
         journaled.append(f"{key} {lens}")
     return journaled
 
@@ -3180,7 +3185,7 @@ def review_reduce(args) -> None:
     if done_path.exists():  # reduced already: never rewrite it, only finish the journaling if that failed
         outcome = json.loads(done_path.read_text())
         candidate = outcome["entries"][0]["binding"]["candidateRef"]
-        lane = check_candidate_ownership(c, key, git("merge-base", c.base_ref, candidate), candidate)
+        lane = check_candidate_ownership(c, key, story_base(c, key, candidate), candidate)
         ensure_recorded(key, outcome, lane, folder)
         summarize(key, outcome)
         return
@@ -3189,7 +3194,7 @@ def review_reduce(args) -> None:
         raise Stop(f"round {n} was never prepared: run review-prepare {key} --round {n} first")
     meta = json.loads(meta_path.read_text())
     candidate = meta["candidate"]
-    lane = check_candidate_ownership(c, key, git("merge-base", c.base_ref, candidate), candidate)
+    lane = check_candidate_ownership(c, key, story_base(c, key, candidate), candidate)
     verify_shared(c, key, candidate)
     expected, _ = story_lens_set(c, folder)
     if meta["lenses"] != expected:
@@ -4571,16 +4576,16 @@ def mutants_cmd(args) -> None:
     raise SystemExit(code)
 
 
-def handoff_records(key: str, head: str) -> dict[str, dict]:
-    """For each check the binding defines and doesn't exclude from reuse, the latest record the lane keeps at `head` or
-    its nearest ancestor, whatever its result, so a later failure replaces an earlier pass. A record from `check` or
-    from a gate counts alike; one at a commit `head` doesn't hold is left out, and so is a latest one that was skipped,
-    which no evidence entry can carry. Whether a record applies is the queue's to answer."""
+def handoff_records(key: str, head: str, also=()) -> dict[str, dict]:
+    """For each check the binding defines and doesn't exclude from reuse, and each id in `also`, the latest record the
+    lane keeps at `head` or its nearest ancestor, whatever its result, so a later failure replaces an earlier pass. A
+    record from `check` or from a gate counts alike; one at a commit `head` doesn't hold is left out, and so is a latest
+    one that was skipped, which no evidence entry can carry. Whether a record applies is the queue's to answer."""
     c = cfg()
     records = kept_records(review_dir(key))
     excluded = {entry.get("check") for entry in ((c.binding or {}).get("reuse") or {}).get("exclude") or []
                 if isinstance(entry, dict)}
-    known = set(binding_checks(c.binding)) - excluded
+    known = (set(binding_checks(c.binding)) | set(also)) - excluded
     distance: dict[str, int | None] = {}
 
     def behind(commit: str) -> int | None:
@@ -6879,9 +6884,11 @@ def checks_shown(names: list[str], added: dict[str, dict]) -> str:
 
 
 def checks_recorded(names: list[str], records: dict[str, dict]) -> str:
-    """Each named check as the lane's records show it: recorded, with its head and result, or named only."""
+    """Each named check as the lane's records show it: recorded, with its head and result, or recorded with none the
+    hand-off carries (excluded from reuse, skipped, or only at commits the head doesn't hold). A hand-off refuses a
+    named check the lane has no record of at all."""
     return "; ".join(f"{name} recorded at {records[name]['head'][:10]}: {records[name]['result']}" if name in records
-                     else f"{name} named only" for name in names)
+                     else f"{name} recorded, with no record the hand-off carries" for name in names)
 
 
 def provider_selects(c) -> bool:
@@ -7134,6 +7141,32 @@ def made_base_merge(c, key: str, lane: str, reviewed: str, base: str, ref: str) 
     return merge
 
 
+def finish_base_merge(c, key: str, lane: str, keeps: list[str], why: str | None) -> None:
+    """Commit the authorized base merge in progress once every conflict is staged and the resolution keeps both sides,
+    or each hunk it leaves out is named; the named hunks and why are written in the merge's message."""
+    ours, theirs = merging()
+    if git("diff", "--name-only", "--diff-filter=U"):
+        raise Stop("conflicts remain unresolved: resolve them and `git add` the files, then finish again")
+    grants = [entry for entry in load_state()["journal"] if entry.get("kind") == "base.merge.authorized"
+              and entry.get("subject") == key and theirs in (entry["data"].get("baseCommits") or [])]
+    if not grants:
+        raise Stop(f"no base merge authorized for {key} names {theirs[:10]}, the commit being merged: run base-merge "
+                   f"{key}, or ask the lead to authorize it")
+    # The staged text, which the commit records, rather than the working tree's.
+    checked = [path for path in both_changed(ours, theirs) if path not in regenerated_listings(c)]
+    missing, problems = merge_check(checked, ours, theirs, lambda path: side_text("", path))
+    merge_check_refusal(missing, problems, keeps, f"{key}'s base merge of {theirs[:10]}")
+    message = base_merge_message(key, grants[-1]["data"]["token"])
+    if keeps:
+        # A lane journals no decision: the named hunks and why go in the merge's own message, before its trailer,
+        # where the hand-off's reviewer reads them with the merge.
+        message[2:2] = ["-m", f"Leaves out {', '.join(keeps)}, which the merge check names: {why.strip()}"]
+    tool_commit("commit", "-q", *message)
+    merge = git("rev-parse", "HEAD")
+    print(f"{key}: committed the base merge {merge} of {theirs[:10]}; both sides kept"
+          + (f", except {', '.join(keeps)}, as named" if keeps else ""))
+
+
 def merge_resolutions(merge: str) -> list[str]:
     """The paths a merge commit changed beyond what git merges its two parents to: its conflict resolutions and any
     other edit made in the merge."""
@@ -7145,19 +7178,179 @@ def merge_resolutions(merge: str) -> list[str]:
     return [path for path in git("diff", "--name-only", "--no-renames", tree, merge).splitlines() if path]
 
 
+def side_text(commit: str, path: str) -> str | None:
+    """``path`` at ``commit`` as text, or None where it is absent there or isn't text."""
+    shown = run(["git", "show", f"{commit}:{path}"], check=False, errors="surrogateescape")
+    return None if shown.returncode != 0 or "\0" in shown.stdout else shown.stdout
+
+
+def added_hunks(base: str | None, side: str | None) -> list[tuple[int, list[str]]]:
+    """Each inserted or replaced run of ``side``'s lines against ``base``, with its first line's number in ``side``."""
+    import difflib
+    before, after = (base or "").splitlines(), (side or "").splitlines()
+    return [(start + 1, after[start:end])
+            for op, _, _, start, end in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+            if op in ("insert", "replace") and any(line.strip() for line in after[start:end])]
+
+
+def test_owners(path: str, text: str | None) -> dict[str, list[str]] | str:
+    """For a Python file: each test name with where it is defined, in a top-level class or the module, or why the
+    file doesn't parse."""
+    import ast
+    try:
+        tree = ast.parse(text or "", filename=path)
+    except SyntaxError as error:
+        return f"{path} doesn't parse: {error.msg} at line {error.lineno}"
+    owners: dict[str, list[str]] = {}
+    for node in tree.body:
+        scope = [(node.name, item) for item in node.body] if isinstance(node, ast.ClassDef) else [("the module", node)]
+        for owner, item in scope:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
+                owners.setdefault(item.name, []).append(f"{owner} (line {item.lineno})")
+    return owners
+
+
+def defined_twice(path: str, text: str, sides: list[str | None]) -> list[str]:
+    """For a Python result: why it doesn't parse, or each test name it defines more times than either side does, so
+    a moved test brought back is named and names two classes already share are not."""
+    owners = test_owners(path, text)
+    if isinstance(owners, str):
+        return [owners]
+    counts = [found if isinstance(found := test_owners(path, side), dict) else {} for side in sides]
+    return [f"{path}: {name} is defined {len(where)} times, in {', '.join(where)}"
+            for name, where in owners.items() if len(where) > max(len(side.get(name, [])) for side in counts)]
+
+
+def merge_check(paths: list[str], ours: str, theirs: str, result) -> tuple[dict[str, str], list[str]]:
+    """Whether a merge of ``ours`` and ``theirs`` kept both sides, for each of ``paths`` as ``result(path)`` reads its
+    resolved text (None where the merge deletes it). Each inserted or replaced hunk of each side, against their merge
+    base, must appear verbatim in the result once the other side's additions are taken out of it; a Python file must
+    parse and define no test twice. Returns the missing hunks, by `PATH:LINE` (the side's line), each with its side and
+    first lines, and the other problems."""
+    base = git("merge-base", ours, theirs)
+    missing: dict[str, str] = {}
+    problems: list[str] = []
+    for path in paths:
+        original, resolved = side_text(base, path), result(path)
+        texts = {name: side_text(commit, path) for name, commit in (("ours", ours), ("theirs", theirs))}
+        sides = {name: added_hunks(original, text) for name, text in texts.items()}
+        for name, hunks in sides.items():
+            other = sides["theirs" if name == "ours" else "ours"]
+            for line, hunk in hunks:
+                block = "\n".join(hunk)
+                if resolved is not None and block in resolved:
+                    continue
+                apart = resolved or ""
+                for _, theirs_hunk in other:
+                    apart = apart.replace("\n".join(theirs_hunk) + "\n", "", 1)
+                if block in apart:
+                    continue
+                first = "\n".join(f"    {text}" for text in hunk[:3]) + (f"\n    ... {len(hunk) - 3} more" if len(hunk) > 3 else "")
+                gone = ", which the merge deletes" if resolved is None else ""
+                missing[f"{path}:{line}"] = (f"{path}:{line} ({name}'s hunk, {len(hunk)} lines) is not in the "
+                                             f"result{gone}:\n{first}")
+        if resolved is not None and path.endswith(".py"):
+            problems += defined_twice(path, resolved, list(texts.values()))
+    return missing, problems
+
+
+def kept_hunks(keeps: list[str] | None, why: str | None) -> list[str]:
+    keeps = list(dict.fromkeys(keeps or []))
+    if keeps and not (why or "").strip():
+        raise Stop("--keep needs --why: say why each named hunk may stay out of the merge")
+    if why and not keeps:
+        raise Stop("--why goes with --keep: it gives the reason a named hunk stays out of the merge")
+    for keep in keeps:
+        path, _, line = keep.rpartition(":")
+        if not path or not line.isdigit():
+            raise Stop(f"--keep {keep} names no hunk: give PATH:LINE as the check prints it")
+    return keeps
+
+
+def merge_check_refusal(missing: dict[str, str], problems: list[str], keeps: list[str], what: str) -> None:
+    """Refuse what the merge check found, less the hunks --keep names; a --keep naming no missing hunk is refused."""
+    stray = [keep for keep in keeps if keep not in missing]
+    left = [said for name, said in missing.items() if name not in keeps]
+    if not (stray or left or problems):
+        return
+    lines = [f"{what}: the merge doesn't keep both sides"]
+    lines += left + problems
+    lines += [f"--keep {keep} names no missing hunk" for keep in stray]
+    if left:
+        lines.append("Carry each missing hunk into the resolution; where the other side's change sits inside it, it "
+                     "passes once that change is set aside. A hunk the resolution leaves out on purpose is named with "
+                     "--keep PATH:LINE --why TEXT, which is journalled with the merge.")
+    raise Stop("\n".join(lines))
+
+
+def merging() -> tuple[str, str]:
+    """HEAD and MERGE_HEAD of the merge in progress here."""
+    theirs = run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], check=False).stdout.strip()
+    if not theirs:
+        raise Stop("no merge is in progress here: run this during a conflicted merge, before you commit it")
+    return git("rev-parse", "HEAD"), theirs
+
+
+def both_changed(ours: str, theirs: str) -> list[str]:
+    """The paths both sides of a merge changed against their merge base: where a hand resolution can lose a side."""
+    base = git("merge-base", ours, theirs)
+    changed = [set(git("diff", "--name-only", "--no-renames", base, side).splitlines()) for side in (ours, theirs)]
+    return sorted(changed[0] & changed[1])
+
+
+def worktree_text(path: str) -> str | None:
+    target = repo() / path
+    if not target.is_file():
+        return None
+    text = target.read_bytes().decode("utf-8", "surrogateescape")
+    return None if "\0" in text else text
+
+
+def regenerated_listings(c) -> set[str]:
+    """The listings the base binding declares regenerable. Each is recomputed from the merged tree, as the merge queue
+    regenerates it, so neither side's digests survive by design: the merge check leaves them to the regenerator."""
+    return {entry["path"] for entry in ((c.binding or {}).get("regenerable") or {}).get("listings") or []}
+
+
+def merge_check_command(args) -> None:
+    """Check, during a conflicted merge, that the resolution so far keeps both sides of each path both changed, or of
+    each PATH named; writes nothing."""
+    ours, theirs = merging()
+    try:
+        listed = regenerated_listings(cfg())
+    except (Stop, SystemExit):  # a repository with no delivery: nothing it declares is regenerated
+        listed = set()
+    asked = list(args.paths or both_changed(ours, theirs))
+    paths = [path for path in asked if path not in listed]
+    missing, problems = merge_check(paths, ours, theirs, worktree_text)
+    merge_check_refusal(missing, problems, [], "merge-check")
+    left = [path for path in asked if path in listed]
+    print(f"both sides survive in {', '.join(paths) if paths else 'every path (no path changed on both sides)'}"
+          + (f"; {', '.join(left)} {'is a listing' if len(left) == 1 else 'are listings'} the regenerator writes, "
+             "not checked" if left else ""))
+
+
 def print_base_merge(key: str, token: str, bases: list[str]) -> None:
     """The authorized merge commands, in order, then how to finish one that stops on a conflict."""
     for base in bases:
         print(shlex.join(["git", "merge", "--no-ff", "--no-log", *base_merge_message(key, token), base]))
     print("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:")
+    print(f"{flow_command()} base-merge {key} --finish")
+    print("which checks that the resolution keeps both sides, then commits it as:")
     print(shlex.join(["git", "commit", *base_merge_message(key, token)]))
 
 
 def base_merge(args) -> None:
-    """Decision 3: the lane authorizes its own merge of the base head, before hand-off, and gets its commands."""
+    """Decision 3: the lane authorizes its own merge of the base head, before hand-off, and gets its commands. With
+    --finish, it checks a conflicted authorized merge keeps both sides, then commits it with its trailer."""
     c = cfg()
     key = c.require(args.key)
     lane = c.lane_of(key)
+    if args.finish:
+        finish_base_merge(c, key, lane, kept_hunks(args.keep, args.why), args.why)
+        return
+    if args.keep or args.why:
+        raise Stop("--keep and --why go with --finish, which checks the merge")
     head = clean_head()
     git("fetch", "-q", c.remote, c.base_branch)
     doc = load_state()
@@ -7320,6 +7513,16 @@ def separator_marked(hunk: list) -> list:
     return [line for index, line in enumerate(marked) if index not in taken]
 
 
+DIGEST_RUN = "(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])"
+
+
+def digests_masked(hunk: list) -> list:
+    """Decision 8: one hunk's lines, bytes or str, with each run of 64 lowercase hex digits read as one placeholder,
+    so a listing's recomputed sha256 reads as the line it replaced."""
+    return [re.sub(DIGEST_RUN, "<sha256>", line) if isinstance(line, str)
+            else re.sub(DIGEST_RUN.encode(), b"<sha256>", line) for line in hunk]
+
+
 def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
     text = [line.decode("utf-8", "replace") for line in lines[:limit]]
     if len(lines) > limit:
@@ -7328,10 +7531,12 @@ def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
 
 
 def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str,
-                           merges_after: bool = False) -> None:
+                           merges_after: bool = False, key: str | None = None) -> None:
     """Decision 1's carry: the story's own change, `old_base..prior`, reads the same as `new_base..head`. The same
     paths, each with the same status and modes and the same hunks in order, compared both ways. Who owns what the base
-    touched doesn't matter; a region claim must still map from the old base to the new one, for ownership."""
+    touched doesn't matter; a region claim must still map from the old base to the new one, for ownership. Decision 8:
+    a listing the base binding declares reads the same when the story adds and removes none of its outputs and its
+    hunks differ only in recomputed digests."""
     helper = _region_ownership()
     regions = [claim for claim in state.get("laneRegions", []) if claim["lane"] == lane]
     differing = []
@@ -7356,6 +7561,24 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
             raise Stop(f"{claim['path']} [{claim['start']}, {claim['end']}) at {claim['baseHead'][:12]} does not map across "
                        f"the base merge {head[:12]} ({error}): the lead regrants it at {new_base[:12]}, the base the "
                        f"merge brings in") from error
+    listings = {entry["path"]: entry["argv"] for entry in ((c.binding or {}).get("regenerable") or {}).get("listings") or []}
+    reading: list = []
+
+    def same_outputs(path: str) -> bool:
+        """Whether the story adds and removes none of the outputs ``path`` lists: the same set at the old base and
+        the reviewed head, and at the new base and the merge. Read only for a listing whose raw hunks differ."""
+        if not reading:
+            reading.extend(listing_reader(c, key, head))
+        merge_queue, reader, values = reading
+        try:
+            old_base_set, prior_set, new_base_set, head_set = (
+                set(reader.listed_outputs(repo(), path, listings[path], commit, which, values))
+                for commit, which in ((old_base, "old base"), (prior, "reviewed head"), (new_base, "new base"),
+                                      (head, "merge")))
+        except merge_queue.Stop:
+            return False
+        return old_base_set == prior_set and new_base_set == head_set
+
     try:
         before, after = (delta_entries(helper, c.root, base, tip)
                          for base, tip in ((old_base, prior), (new_base, head)))
@@ -7365,7 +7588,9 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
                    delta_hunks(helper, c.root, old_base, prior, raw_path) if raw_path in before else [])
             new = (after.get(raw_path),
                    delta_hunks(helper, c.root, new_base, head, raw_path) if raw_path in after else [])
-            if old == new:
+            if old == new or (path in listings and old[0] == new[0]
+                              and [digests_masked(h) for h in old[1]] == [digests_masked(h) for h in new[1]]
+                              and same_outputs(path)):
                 continue
             differing.append(path)
             if first is None:
@@ -7442,7 +7667,7 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
             raise Stop(f"{base} does not advance the candidate's delivery-base ancestor")
         following = lineage[history[index + 1]] if index + 1 < len(history) else []
         check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base,
-                               merges_after=len(following) == 2 and following[0] == merge)
+                               merges_after=len(following) == 2 and following[0] == merge, key=key)
         base_commits.append(base)
         prior = merge
     return {"reviewed": reviewed, "baseCommits": base_commits}
@@ -7507,9 +7732,15 @@ def handoff(args) -> None:
     ran = check_ids(c, args.checks, "--checks", added,
                     needless="so the hand-off needs no --checks: run it again without it") if args.checks is not None else []
     always = always_run_named(c, args.checks, added) if args.checks is not None else []
+    folder = review_dir(key)
+    recorded = {record.get("check") for record in kept_records(folder)}
+    unrecorded = [name for name in ran if name not in recorded]
+    if unrecorded:
+        raise Stop(f"--checks names checks this lane has no record of: {', '.join(unrecorded)}. Run them with "
+                   f"{flow_command()} check {key} {','.join(unrecorded)}, or leave them out of --checks, which names "
+                   "the checks the lane ran")
     if always:
         print(always_run_note(always))
-    folder = review_dir(key)
     git("fetch", "-q", c.remote, c.base_branch)
     # The committed shared outputs first, before the checkout's cleanliness: an output that matches the sources only
     # with an edit left uncommitted is said as what it is, an output its commit's own sources don't reproduce.
@@ -7549,7 +7780,7 @@ def handoff(args) -> None:
             raise Stop(f"the approved round reviewed {reviewed[:10]}, but HEAD is {head[:10]}; "
                        f"review the new head: {error}") from error
         granted_shown = ", ".join(f"{path} ({counts})" for path, counts in base_merge.pop("grantedLines", {}).items())
-    lane = check_candidate_ownership(c, key, git("merge-base", c.base_ref, head), head)
+    lane = check_candidate_ownership(c, key, story_base(c, key, head), head)
     if (c.binding.get("regenerable") or {}).get("listings"):
         # The merge queue stops a candidate that changes what a regenerable listing lists when its lane doesn't own
         # the listing. Its own check, asked here, says so before the lead accepts rather than after.
@@ -7637,6 +7868,8 @@ def handoff(args) -> None:
         if base_merge.get("grantedPaths"):
             post += f" Lines granted at a merged-in base, not reviewed: {granted_shown}."
     records = handoff_records(key, head)
+    # A check the story adds to the catalogue is no base check, so no evidence carries its record; the message shows it.
+    shown = handoff_records(key, head, also=added) if added else records
     posted = handoff_and_post(c, key, lane, head, args.pr, len(rounds), post, ran, base_merge, list(records.values()))
     histories = [f"r{o['round']}: {round_history_text(o)}" for o in outcomes if round_history_text(o)]
     print("\n".join([
@@ -7652,7 +7885,7 @@ def handoff(args) -> None:
         f"- review lenses: {lenses_text(story_lenses, lenses_reason, requested)}",
         f"- validation: {validation}",
         *(f"- {line}" for line in guarded),
-        *([f"- checks run: {checks_shown(ran, added)}", f"- checks run, as recorded: {checks_recorded(ran, records)}"]
+        *([f"- checks run: {checks_shown(ran, added)}", f"- checks run, as recorded: {checks_recorded(ran, shown)}"]
           if ran else []),
         f"- check records: {records_shown(records)}",
         *([f"- {unrun_line}"] if unrun_line else []),
@@ -9768,10 +10001,11 @@ def lead_plan(args) -> None:
     c = cfg()
     if args.action == "change":
         # A flag the kind doesn't read is refused rather than ignored: --criterion on a story's removal once removed
-        # the whole story. --lane and --after are for a story --kind added brings into the delivery.
+        # the whole story. --lane is for a story --kind added brings into the delivery, and --after for that story or,
+        # with --kind changed alone, a story's new dependencies.
         takes = {"subjects": ("added", "removed", "relaxed", "changed", "lenses"),
                  "criterion": ("added", "removed", "relaxed", "changed"),
-                 "text": ("added", "relaxed", "changed", "finish"), "lane": ("added",), "after": ("added",),
+                 "text": ("added", "relaxed", "changed", "finish"), "lane": ("added",), "after": ("added", "changed"),
                  "finish": ("finish",), "covers": ("finish",), "label": ("finish",), "lenses": ("lenses",)}
         for flag, kinds in takes.items():
             given = getattr(args, flag) != [] if flag == "subjects" else getattr(args, flag) is not None  # --subjects defaults to []
@@ -9821,6 +10055,7 @@ def lead_plan(args) -> None:
     if unknown and not new_story:
         raise Stop(f"{', '.join(unknown)} isn't a story of {c.delivery}")
     planned_after = None
+    new_after = None  # (story, its new `after`), for its planned entry once the change is committed
     record_finish = None
     reword_finish = None
     wording = None  # a finish line's (before, after) wording, recorded as its own change when its covers change too
@@ -9852,6 +10087,45 @@ def lead_plan(args) -> None:
         current = (c.root / c.plan).read_text()
         if story_section(plan_sections(current), key) is None:
             plan_text = plan_with_story(current, key, args.title, args.lane, after, args.why)
+    elif args.kind == "changed" and args.after is not None:
+        # A story's dependencies alone: its `after` in the delivery file and its planned entry. The plan's own lane
+        # sentence is left as it reads; the plan chapter shows the change.
+        if args.criterion is not None or args.text is not None:
+            raise Stop("--kind changed takes --after alone or --criterion with --text: --after changes a story's "
+                       "dependencies, --criterion one of its criteria")
+        if len(change["subjects"]) != 1:
+            raise Stop("--kind changed with --after takes one story in --subjects")
+        key = change["subjects"][0]
+        if (c.state / "state.json").exists() and any(item["subject"] == key and item["stage"] == "merged"
+                                                     for item in load_state()["state"]["queue"]):
+            raise Stop(f"{key} has merged, so its dependencies no longer order anything")
+        after = list(dict.fromkeys(args.after))
+        held = sibling_story_keys(getattr(c, "state", None))
+        strangers = [other for other in after if other not in stories and other not in held]
+        if strangers:
+            raise Stop(f"--after {', '.join(strangers)} isn't a story of {c.delivery} or of a sibling delivery it has "
+                       "read")
+        cycle = dependency_cycle(stories, key, after)
+        if cycle:
+            raise Stop(f"--after {cycle[1]} would make a cycle: {' after '.join(cycle)}")
+        before = list(stories[key].get("after") or [])
+        if after == before:
+            # The delivery file already reads so. A planned entry that doesn't is an earlier run's failed patch: this
+            # run patches it alone, committing and recording nothing.
+            if not (c.state / "state.json").exists() or all(
+                    (item.get("after") or []) == after for item in load_state()["state"].get("planned", [])
+                    if item["subject"] == key):
+                raise Stop(f"{key} is already {after_words(before)}: nothing to change")
+            patch_planned_after(key, after)
+            print(f"{key}'s planned entry now reads {after_words(after)}, as the delivery file does; nothing was "
+                  "committed or recorded")
+            return
+        if after:
+            stories[key]["after"] = after
+        else:
+            stories[key].pop("after", None)
+        change.update(before=after_words(before), after=after_words(after))
+        new_after = (key, after)
     elif args.kind in ("added", "changed", "relaxed"):
         if len(change["subjects"]) != 1 or not args.criterion or args.text is None:
             raise Stop(f"--kind {args.kind} takes one story in --subjects, --criterion and --text")
@@ -10009,6 +10283,8 @@ def lead_plan(args) -> None:
         if planned_after is not None:  # as it stands now: a story registered since the check above stays planned
             patch_from(lambda doc: {"planned": [p for p in doc["state"].get("planned", [])
                                                 if p["subject"] not in change["subjects"]]}, "the plan change's planned work")
+        if new_after is not None and (c.state / "state.json").exists():
+            patch_planned_after(*new_after)
         if record_finish is not None:
             patch_from(lambda doc: {"finish": [*doc["state"]["finish"], record_finish]}, "the new finish line")
         if reword_finish is not None and (c.state / "state.json").exists():  # the record's line reads as the plan's
@@ -10034,6 +10310,41 @@ def lead_plan(args) -> None:
           f"recorded {ids}: {args.kind} {', '.join(change['subjects']) or change.get('finish', '')}".rstrip())
     print(f"committed the delivery file{' and the plan' if plan_text is not None else ''}; push it so lanes see it: "
           f"{plan_publish_command(c)}")
+
+
+def patch_planned_after(key: str, after: list[str]) -> None:
+    """The record's planned entry for ``key`` ordered after ``after``, none for not blocked."""
+    patch_from(lambda doc: None if all(item["subject"] != key or (item.get("after") or []) == after
+                                       for item in doc["state"].get("planned", []))
+               else {"planned": [{**{k: v for k, v in item.items() if k != "after"},
+                                  **({"after": after} if after else {})} if item["subject"] == key else item
+                                 for item in doc["state"]["planned"]]}, "the story's new dependencies")
+
+
+def after_words(after: list[str]) -> str:
+    """A story's dependencies as a plan change's before or after reads them."""
+    return f"after {', '.join(after)}" if after else "not blocked"
+
+
+def dependency_cycle(stories: dict, key: str, after: list[str]) -> list[str] | None:
+    """The cycle giving ``key`` the dependencies ``after`` would make among the delivery's stories, as the path from
+    ``key`` back to it, or None. A sibling delivery's key orders nothing here."""
+    def path_to_key(node: str, seen: set[str]) -> list[str] | None:
+        if node == key:
+            return [node]
+        if node in seen or node not in stories:
+            return None
+        seen.add(node)
+        for dep in stories[node].get("after") or []:
+            found = path_to_key(dep, seen)
+            if found is not None:
+                return [node, *found]
+        return None
+    for dep in after:
+        found = path_to_key(dep, set())
+        if found is not None:
+            return [key, *found]
+    return None
 
 
 def plan_approval(c, raw: dict, args) -> None:
@@ -10468,31 +10779,60 @@ def runs_of(numbers: list[int]) -> list[tuple[int, int]]:
     return [(start, end) for start, end in runs]
 
 
+# How often `claims-check --wait` reads the record again, and the clock and sleep it reads it by: seams a test can drive.
+CLAIMS_POLL = 2.0
+claims_clock = time.monotonic
+claims_sleep = time.sleep
+
+
 def claims_check(args) -> None:
     """Decision 7, a lane command: what the story's committed change needs claimed, and the lead's request for each.
-    Writes nothing and journals nothing; exits 1 when anything is needed."""
+    Writes nothing and journals nothing; exits 1 when anything is needed. With --wait it fetches and reads the record
+    again every CLAIMS_POLL seconds, printing the report again only when it changes, until nothing is needed (exit 0)
+    or the time runs out (exit 1, naming what is still needed)."""
     c = cfg()
     key = c.require(args.key)
     helper = _region_ownership()
-    git("fetch", "-q", c.remote, c.base_branch)
-    head = git("rev-parse", "HEAD")
-    base = git("merge-base", c.base_ref, head)
-    state = c.record_state()
-    lane = c.lane_of(key, state)
-    try:
-        held, needed = claims_report(c, helper, lane, key, base, head, state)
-    except helper.RegionError as error:
-        raise Stop(str(error)) from error
-    print(f"{key} on {lane}, {head[:12]} against its merge base {base[:12]} with {c.base_ref}:")
-    for line in held:
-        print(f"  holds {line}")
-    if not needed:
-        print("  nothing more to claim")
-        return
-    print("Needs a claim (ask the lead to run each request):")
-    for line in needed:
-        print(f"  {line}" if not line.startswith("  ") else line)
-    sys.exit(1)
+    wait = getattr(args, "wait", None)
+    deadline = claims_clock() + wait if wait is not None else None
+    shown = None
+    while True:
+        git("fetch", "-q", c.remote, c.base_branch)
+        head = git("rev-parse", "HEAD")
+        base = story_base(c, key, head)
+        state = c.record_state()
+        lane = c.lane_of(key, state)
+        try:
+            held, needed = claims_report(c, helper, lane, key, base, head, state)
+        except helper.RegionError as error:
+            raise Stop(str(error)) from error
+        report = (head, base, held, needed)
+        if report != shown:
+            print(f"{key} on {lane}, {head[:12]} against {base[:12]}, its merge base with {c.base_ref} or the newest base "
+                  "it merged with the lead's authorization:")
+            for line in held:
+                print(f"  holds {line}")
+            if not needed:
+                print("  nothing more to claim")
+            else:
+                print("Needs a claim (ask the lead to run each request):")
+                for line in needed:
+                    print(f"  {line}" if not line.startswith("  ") else line)
+                if shown is None and deadline is not None:
+                    print(f"waiting up to {wait:g}s for the lead's grants, reading the record every {CLAIMS_POLL:g}s")
+            sys.stdout.flush()
+            shown = report
+        if not needed:
+            return
+        if deadline is None:
+            sys.exit(1)
+        left = deadline - claims_clock()
+        if left <= 0:
+            print(f"{key} still needs a claim after {wait:g}s:")
+            for line in needed:
+                print(f"  {line}" if not line.startswith("  ") else line)
+            sys.exit(1)
+        claims_sleep(min(CLAIMS_POLL, left))
 
 
 def lead_claims(args) -> None:
@@ -10569,10 +10909,58 @@ def tracked_at_base(c) -> list[str]:
     return tracked_at(files_ref(c))
 
 
+def authorized_merges(key: str, head: str) -> list[tuple[str, str]]:
+    """Each two-parent merge on ``head``'s first-parent history whose second parent a ``base.merge.authorized`` entry
+    for ``key`` names, newest first, as (merge, the base it merged in)."""
+    authorized = {commit for entry in load_state()["journal"]
+                  if entry.get("kind") == "base.merge.authorized" and entry.get("subject") == key
+                  for commit in (entry.get("data") or {}).get("baseCommits") or []}
+    if not authorized:
+        return []
+    found = []
+    for line in git("rev-list", "--first-parent", "--parents", "--min-parents=2", head).splitlines():
+        merge, *parents = line.split()
+        if len(parents) == 2 and parents[1] in authorized:
+            found.append((merge, parents[1]))
+    return found
+
+
+def story_base(c, key: str, head: str) -> str:
+    """Decision 6: the base ``key``'s change at ``head`` is judged from. The merge base of the base and ``head``, unless
+    ``head`` merged a base the record authorized for ``key``: then the newest such base the merge base is an ancestor
+    of, read from the record and the history, so a remote-tracking ref not fetched past the merge reads no older."""
+    base = git("merge-base", c.base_ref, head)
+    return next((merged for _, merged in authorized_merges(key, head) if is_ancestor(base, merged)), base)
+
+
 def tracked_at(ref: str) -> list[str]:
     """The files at `ref` a story can change: not the installed release, which no lane edits."""
     installed = Path(RECEIPT).parent.as_posix() + "/"
     return [f for f in git("ls-tree", "-r", "--name-only", ref, check=False).splitlines() if not f.startswith(installed)]
+
+
+def before_carries(c, state: dict, regions: list[dict], base: str) -> list[dict]:
+    """``regions`` as a head whose merge base is ``base`` is judged by: each claim a carry moved to a commit ``base``
+    doesn't hold is put back at its ``was`` anchor and ``from`` span, read from the ``ownership.carried`` entry whose
+    path, ``to`` span and ``base.head`` match it, as often as it was carried. The record keeps the carried claim."""
+    ahead = [claim for claim in regions if not is_ancestor(claim["baseHead"], base)]
+    if not ahead:
+        return regions
+    carries = [entry for entry in reversed(load_state()["journal"]) if entry.get("kind") == "ownership.carried"]
+    judged = {}
+    for claim in ahead:
+        before = claim
+        while not is_ancestor(before["baseHead"], base):
+            data = next((entry["data"] for entry in carries if entry.get("lane") == before["lane"]
+                         and entry["data"].get("path") == before["path"]
+                         and entry["data"].get("to") == {"first": before["start"], "after": before["end"]}
+                         and (entry["data"].get("base") or {}).get("head") == before["baseHead"]
+                         and entry["data"].get("was") != before["baseHead"]), None)
+            if data is None:
+                break
+            before = {**before, "baseHead": data["was"], "start": data["from"]["first"], "end": data["from"]["after"]}
+        judged[id(claim)] = before
+    return [judged.get(id(claim), claim) for claim in regions]
 
 
 def check_candidate_ownership(c, key: str, base: str, head: str) -> str:
@@ -10582,9 +10970,16 @@ def check_candidate_ownership(c, key: str, base: str, head: str) -> str:
         queued = next((item for item in state["queue"] if item["subject"] == key), None)
         if queued and queued.get("assignedLane", queued["lane"]) != queued["lane"] and queued["stage"] != "stopped":
             raise Stop(f"{key} has a hand-off from {queued['lane']}; the lead must settle or return it first")
+        if state.get("laneRegions"):
+            state = {**state, "laneRegions": before_carries(c, state, state["laneRegions"], base)}
         changed, outside = candidate_ownership(c, lane, base, head, state)
         if outside:
-            raise Stop(f"writer_not_owned: {key} changes files outside {lane}'s: {outside}"
+            # Decision 7: a path an authorized base merge's resolution changed says so beside it.
+            resolved = {path: merge for merge, _ in reversed(authorized_merges(key, head))
+                        for path in merge_resolutions(merge)}
+            said = [next((f"{item} (changed by the base merge {resolved[path]}'s resolution)" for path in resolved
+                          if item == path or item.startswith(f"{path}: ")), item) for item in outside]
+            raise Stop(f"writer_not_owned: {key} changes files outside {lane}'s: {said}"
                        + whole_file_requests(c, lane, [path for path in outside if path in changed], state))
     return lane
 
@@ -14439,6 +14834,57 @@ def in_flight_before(c, state: dict, lane: str, landed: str, merge: str, story: 
     return found
 
 
+def landed_onto(merge: dict) -> str | None:
+    """The base commit a `candidate.merged` landed onto when the queue merged it beside commits from outside it: the
+    last of its ``beside``; None for a merge onto the base head the queue synced with."""
+    return (merge["data"].get("beside") or [None])[-1]
+
+
+def assignments_step(c) -> str:
+    """Decision 10, a supervisor step: each assignment the lead queued whose blocker has a `candidate.merged`, given
+    once the base holds that merge, from its merge commit, through the same writes lead-assign makes. Its
+    `lane.assigned` answers the queued entry, and the lane's message is written to the lead's files for the lead's
+    wait to name. While the base doesn't hold the merge yet, nothing is given."""
+    doc = load_state()
+    pending = queued_assignments(c, doc)
+    if not pending:
+        return "none queued"
+    merges = {entry["subject"]: entry for entry in doc["journal"] if entry["kind"] == "candidate.merged"}
+    helper, fetched, said = _region_ownership(), False, []
+    for key, queued in pending.items():
+        data = queued["data"]
+        merge = merges.get(data["after"])
+        if key not in c.stories:
+            said.append(f"{key} left the plan, so its queued assignment waits for the lead to withdraw it")
+            continue
+        if merge is None:
+            said.append(f"{key} waits for {data['after']} to merge")
+            continue
+        if not fetched:
+            git("fetch", "-q", c.remote, c.base_branch)
+            fetched = True
+        try:
+            landed = helper.merge_commit(c.root, c.base_ref, merge["data"]["head"], landed_onto(merge))
+        except helper.RegionError as error:
+            raise Stop(f"can't find where {data['after']} landed on {c.base_ref}, for {key}'s queued assignment: "
+                       f"{error}") from error
+        if landed is None:
+            said.append(f"{key} waits for {data['after']}'s merge to reach {c.base_ref}")
+            continue
+        # What the assignment warns of, the files outside the lane, goes to the lead with the lane's message.
+        import io
+        warned = io.StringIO()
+        with contextlib.redirect_stdout(warned):
+            message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"),
+                                     list(data.get("grants") or []), True, answers={key: queued["id"]}, base=landed)
+        path = lead_file(c, f"assignments/{key}.md")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        warnings = warned.getvalue().strip()
+        path.write_text(message + "\n" + (f"\nFor the lead, as lead-assign would have said:\n\n{warnings}\n" if warnings else ""))
+        said.append(f"assigned {key} to {data['lane']} from {landed[:12]}, where {data['after']} landed; its message is {path}")
+    return "; ".join(said)
+
+
 def settle_landings(c) -> str:
     """Decision 2, a supervisor step: each `candidate.merged` not settled yet, in journal order, one versioned patch
     under the ownership lock, then its entries. A record that settled none, from an earlier release, starts at its
@@ -14462,7 +14908,7 @@ def settle_landings(c) -> str:
                 git("fetch", "-q", c.remote, c.base_branch)
                 fetched = True
             try:
-                landed = helper.merge_commit(c.root, c.base_ref, merge["data"]["head"])
+                landed = helper.merge_commit(c.root, c.base_ref, merge["data"]["head"], landed_onto(merge))
             except helper.RegionError as error:
                 raise Stop(f"can't find where {merge['subject']} landed on {c.base_ref}: {error}") from error
             outcome: dict = {}
@@ -14490,7 +14936,7 @@ def settle_landings(c) -> str:
                 raise Stop(f"settling {merge['subject']}'s landing: {error}") from error
             if written is None and landed is None:
                 later = [entry for entry in merges if entry["id"] > merge["id"]]
-                if any(helper.merge_commit(c.root, c.base_ref, entry["data"]["head"]) for entry in later):
+                if any(helper.merge_commit(c.root, c.base_ref, entry["data"]["head"], landed_onto(entry)) for entry in later):
                     raise Stop(f"can't find where {merge['subject']} (journal entry {merge['id']}) landed on "
                                f"{c.base_ref}, though a later merge is there: its claims wait, and so does every later "
                                "landing's settle, until the lead settles its claims by hand and sets regionsSettled")
@@ -14701,9 +15147,34 @@ def lead_assign(args) -> None:
     keys = [c.require(k) for k in args.keys]
     require_lead_checkout(c)
     require_scope(c, "delivery", "assigns stories to lanes")
+    if getattr(args, "withdraw", False):
+        if args.lane or args.title or args.note or args.after or args.grant or args.force or args.own_co_changed:
+            raise Stop("--withdraw takes the stories alone")
+        pending = queued_assignments(c)
+        missing = [key for key in keys if key not in pending]
+        if missing:
+            raise Stop(f"{', '.join(missing)} has no queued assignment to withdraw; nothing was withdrawn")
+        for key in keys:
+            data = pending[key]["data"]
+            state_tool("journal", "--kind", "assignment.withdrawn", "--lane", data["lane"], "--subject", key,
+                       "--data", "{}", "--answers", str(pending[key]["id"]))
+            print(f"withdrew {key}'s queued assignment: it was to start on {data['lane']} when {data['after']} merged")
+        return
+    if not args.lane or not args.title:
+        raise Stop("lead-assign needs --lane and --title, or --withdraw")
     problems = plan_problems(c, keys)
     if problems:
         raise Stop("; ".join(problems))
+    merged_after = False
+    if getattr(args, "after", None):
+        if args.own_co_changed:
+            raise Stop("--after with --own-co-changed is refused: that option commits the delivery file, which the "
+                       "supervisor never does when it gives the assignment. Assign with --own-co-changed once "
+                       f"{args.after} merges")
+        if args.after not in c.stories or args.after in keys:
+            raise Stop(f"--after {args.after} isn't another story of {c.delivery}; nothing was assigned")
+        merged_after = any(item["subject"] == args.after and item["stage"] == "merged"
+                           for item in c.record_state()["queue"])
     # Before anything is written: a story its tracker isn't ready to start is refused unless the lead forces it.
     readiness = {key: story_readiness(c, key) for key in keys}
     unready = [line for state, line in readiness.values() if state == "not-ready"]
@@ -14716,45 +15187,86 @@ def lead_assign(args) -> None:
     grants = list(dict.fromkeys(args.grant or []))
     if grants and "laneOwnership" not in c.record_state():
         raise Stop("--grant claims files in the record: seed this record with lead-own --seed first")
+    if getattr(args, "after", None) and not merged_after:
+        # Decision 10: queued, not assigned; the supervisor's assignments step gives it when the blocker merges.
+        for key in keys:
+            data = {"lane": args.lane, "title": args.title, "after": args.after,
+                    **({"note": args.note} if args.note else {}), **({"grants": grants} if grants else {})}
+            state_tool("journal", "--kind", "assignment.queued", "--lane", args.lane, "--subject", key,
+                       "--data", json.dumps(data))
+        print(f"queued {', '.join(keys)} for {args.lane}: the supervisor assigns {'them' if len(keys) > 1 else 'it'} "
+              f"when {args.after} merges, from its merge commit, and lead-wait wakes with the lane's message. "
+              f"Withdraw with {flow_command()} lead-assign {' '.join(keys)} --withdraw")
+        return
+    if merged_after:
+        print(f"{args.after} has merged already, so {', '.join(keys)} {'are' if len(keys) > 1 else 'is'} assigned now")
     plan_root = lead_plan_checkout(c) if args.own_co_changed else None
+    # A plain assignment of a story with one queued ends that queued one: its lane.assigned answers it.
+    pending = queued_assignments(c)
+    answering = {key: pending[key]["id"] for key in keys if key in pending}
+    message = assign_stories(c, keys, args.lane, args.title, args.note, grants, args.force, plan_root=plan_root,
+                             answers=answering)
+    said = [line + ("; assigned anyway (--force)" if state == "not-ready" else "")
+            for state, line in readiness.values() if line]
+    if said:
+        print("Readiness, from the tracker snapshot:")
+        for line in said:
+            print(f"  {line}")
+        print()
+    print(f"Assignment message for {args.lane} ({args.title}):\n")
+    print(message)
+
+
+def queued_assignments(c, doc: dict | None = None) -> dict[str, dict]:
+    """The assignments queued on a blocker that still wait, by story: the state tool's reading of the record."""
+    return _validator(c.release).pending_assignments(doc if doc is not None else load_state())
+
+
+def assign_stories(c, keys: list[str], lane: str, title: str, note: str | None, grants: list[str], force: bool, *,
+                   answers: dict[str, int] | None = None, base: str | None = None, plan_root: Path | None = None) -> str:
+    """What lead-assign does once its checks pass, in the same order: the grants, the lanes, planned and queue rows,
+    the plan, the warnings it prints, one `lane.assigned` per story, answering the `assignment.queued` ``answers``
+    names for it and naming the ``base`` it starts from when given. Returns the lane's assignment message. A queued
+    assignment the supervisor gives runs through it too, with no co-changed claims (``plan_root``)."""
+    answers = answers or {}
     # Each named path, a story's solution note say, is the lane's before the story is assigned to it.
     if grants:
         with ownership_lock(c):
-            grant_named(c, args.lane, grants)
+            grant_named(c, lane, grants)
     register_stories(c)
-    row = {"id": args.lane, "title": args.title, "focus": f"assigned {', '.join(keys)}", "state": "assigned",
+    row = {"id": lane, "title": title, "focus": f"assigned {', '.join(keys)}", "state": "assigned",
            "waitingOn": None, "since": now()}
 
     def assign(doc: dict) -> dict:
         state = doc["state"]
-        if args.lane not in c.effective_ownership(state):
-            raise Stop(f"{args.lane} is not a lane of {c.delivery}; add it first with lead-add-lane --lane {args.lane}")
+        if lane not in c.effective_ownership(state):
+            raise Stop(f"{lane} is not a lane of {c.delivery}; add it first with lead-add-lane --lane {lane}")
         # The row is replaced where it stands: an assignment never reorders the lanes.
         rows = state["lanes"]
-        changes = {"lanes": [row if entry["id"] == args.lane else entry for entry in rows]
-                   if any(entry["id"] == args.lane for entry in rows) else [*rows, row]}
+        changes = {"lanes": [row if entry["id"] == lane else entry for entry in rows]
+                   if any(entry["id"] == lane for entry in rows) else [*rows, row]}
         if "laneOwnership" not in state:
             for key in keys:
-                if c.lane_of(key, state) != args.lane:
-                    raise Stop(f"{key} is planned for {c.lane_of(key, state)}, not {args.lane}; seed ownership first")
+                if c.lane_of(key, state) != lane:
+                    raise Stop(f"{key} is planned for {c.lane_of(key, state)}, not {lane}; seed ownership first")
             return changes
         planned, queue = state.get("planned", []), state["queue"]
-        moving = [entry for entry in planned if entry["subject"] in keys and entry["lane"] != args.lane]
+        moving = [entry for entry in planned if entry["subject"] in keys and entry["lane"] != lane]
         for entry in moving:
             if entry.get("noChange"):
                 raise Stop(f"{entry['subject']} has a no-change hand-off; settle it before changing its lane")
         changes["planned"] = [
-            {**entry, "lane": args.lane} if entry in moving else entry for entry in planned
+            {**entry, "lane": lane} if entry in moving else entry for entry in planned
         ]
         changes["queue"] = [
-            {**item, "assignedLane": args.lane}
-            if item["subject"] in keys and c.lane_of(item["subject"], state) != args.lane else item
+            {**item, "assignedLane": lane}
+            if item["subject"] in keys and c.lane_of(item["subject"], state) != lane else item
             for item in queue
         ]
         # A reassignment alone doesn't give the receiving lane work on a candidate already in the queue.
         if not any(entry["subject"] in keys and entry["stage"] != "settled" for entry in planned):
             rows = state["lanes"]
-            changes["lanes"] = rows if any(entry["id"] == args.lane for entry in rows) else [
+            changes["lanes"] = rows if any(entry["id"] == lane for entry in rows) else [
                 *rows, {**row, "state": "idle", "focus": ""}
             ]
         previous = {entry["lane"] for entry in moving}
@@ -14769,7 +15281,7 @@ def lead_assign(args) -> None:
 
     if c.record_state().get("laneRegions"):
         git("fetch", "-q", c.remote, c.base_branch)
-    patch_from(assign, f"{args.lane}'s assignment")
+    patch_from(assign, f"{lane}'s assignment")
     rebuild_plan(c)
     tracked = tracked_at_base(c)
     regions = c.record_state().get("laneRegions", [])
@@ -14779,7 +15291,7 @@ def lead_assign(args) -> None:
             for path in story_named_files(c, key, tracked):
                 if path in regional_paths:
                     print(f"{key} names a region-owned file {path} ({owner_words(c, path)}). "
-                          f"{args.lane} may change only its mapped spans.")
+                          f"{lane} may change only its mapped spans.")
     print("Lead only, outside the lane message. Use the kernel's private model observation in this checkout. "
           "Run start before sending each actual lane assignment and receipt on return. Include delivery, lane "
           "and known story, using session or subagent for launch and existing for later stories. "
@@ -14789,59 +15301,59 @@ def lead_assign(args) -> None:
     warnings = [*(named_outside(c, key, outside) for key in keys if (outside := outside_lane(c, key, tracked))),
                 *co_changes]
     if warnings:
-        print(f"Files outside {args.lane}'s owns, before it starts (lead-accept refuses a change to any of them):")
+        print(f"Files outside {lane}'s owns, before it starts (lead-accept refuses a change to any of them):")
         for line in warnings:
             print(f"  {line}")
-        if args.own_co_changed:
+        if plan_root is not None:
             with ownership_lock(c):
-                own_co_changed(c, args.lane, keys, tracked, plan_root)
+                own_co_changed(c, lane, keys, tracked, plan_root)
             print()
         elif co_changes:
             print(f"Grant a named file with lead-own, or plan the story on the lane that owns it; claim the co-changed "
-                  f"files for {args.lane} by assigning with --own-co-changed.\n")
+                  f"files for {lane} by assigning with --own-co-changed.\n")
         else:
-            print(f"Move each to {args.lane}'s owns now, or plan the story on the lane that owns it.\n")
+            print(f"Move each to {lane}'s owns now, or plan the story on the lane that owns it.\n")
         # A named file no lane holds, such as a story's solution note, is claimed by the assignment's --grant.
         ownership = c.effective_ownership(c.record_state())
         unheld = [path for path in dict.fromkeys(f for key in keys for f in outside_lane(c, key, tracked))
                   if not owners_of(ownership, path) and path not in {claim["path"] for claim in regions}]
-        if unheld and not args.own_co_changed:
-            rerun = [*keys, "--lane", args.lane, "--title", args.title, *(["--note", args.note] if args.note else []),
-                     *(["--force"] if args.force else []),
+        if unheld and plan_root is None:
+            rerun = [*keys, "--lane", lane, "--title", title, *(["--note", note] if note else []),
+                     *(["--force"] if force else []),
                      *(arg for path in [*grants, *unheld] for arg in ("--grant", path))]
             print(f"Or claim each file no lane holds with the assignment: {flow_command()} lead-assign "
                   f"{shlex.join(rerun)}\n")
     print_peer_claims(c, [path for key in keys for path in story_named_files(c, key, tracked)])
     # One entry per story, so each ticket's start is its own, made when its lane begins it.
     for key in keys:
-        state_tool("journal", "--kind", "lane.assigned", "--lane", args.lane, "--subject", key, "--data", json.dumps({"title": c.stories[key]["title"], **({"note": args.note} if args.note else {})}))
-    said = [line + ("; assigned anyway (--force)" if state == "not-ready" else "")
-            for state, line in readiness.values() if line]
-    if said:
-        print("Readiness, from the tracker snapshot:")
-        for line in said:
-            print(f"  {line}")
-        print()
-    print(f"Assignment message for {args.lane} ({args.title}):\n")
-    print(f"You are {args.lane} in the {c.delivery} delivery. Read the lane brief first: {c.root / c.lane_brief}\n")
-    seat = lane_seat_words(c, args.lane)
+        state_tool("journal", "--kind", "lane.assigned", "--lane", lane, "--subject", key, "--data",
+                   json.dumps({"title": c.stories[key]["title"], **({"note": note} if note else {}),
+                               **({"base": base} if base else {})}),
+                   *(("--answers", str(answers[key])) if key in answers else ()))
+    lines: list[str] = []
+    lines.append(f"You are {lane} in the {c.delivery} delivery. Read the lane brief first: {c.root / c.lane_brief}\n")
+    seat = lane_seat_words(c, lane)
     if seat:
-        print(f"{seat}\n")
-    print("Your stories, in order (one branch, one review and one hand-off each):")
+        lines.append(f"{seat}\n")
+    lines.append("Your stories, in order (one branch, one review and one hand-off each):")
     for key in keys:
-        print(f"- {key} {c.issue_url.format(key=key)} ({c.label(key)}: {c.stories[key]['title']})")
+        lines.append(f"- {key} {c.issue_url.format(key=key)} ({c.label(key)}: {c.stories[key]['title']})")
     if grants:
-        print(f"\nGranted to you with this assignment, each a whole-file claim: {', '.join(grants)}")
-    print(f"\nBegin each story from the lead checkout {c.root.resolve()}, with:")
+        lines.append(f"\nGranted to you with this assignment, each a whole-file claim: {', '.join(grants)}")
+    if base:
+        lines.append(f"\nIts blocker landed at {base[:12]}; {c.base_branch} holds it, so begin from there.")
+    lines.append(f"\nBegin each story from the lead checkout {c.root.resolve()}, with:")
     for key in keys:
-        print(f"  {flow_command()} lane-start {key} --base {c.base_branch}")
-    if args.note:
-        print(f"\nNote from the lead: {args.note}")
-    print(f"\nRecord: {c.state}")
-    print("\nWhen you hand off a story, or are blocked, end your turn with a short report that opens with the story "
-          "key and the outcome (handed off, or blocked and on what): the lead sees its first lines. Then the branch, "
-          "PR, reviewed head, review rounds and verdicts, gates, in-app checks, and any decision you need from the "
-          "lead. The lead checks the hand-off and tells you when to start your next story.")
+        lines.append(f"  {flow_command()} lane-start {key} --base {c.base_branch}")
+    if note:
+        lines.append(f"\nNote from the lead: {note}")
+    lines.append(f"\nRecord: {c.state}")
+    lines.append("\nWhen you hand off a story, or are blocked, end your turn with a short report that opens with the story "
+                 "key and the outcome (handed off, or blocked and on what): the lead sees its first lines. Then the "
+                 "branch, PR, reviewed head, review rounds and verdicts, gates, in-app checks, and any decision you need "
+                 "from the lead. The lead checks the hand-off and tells you when to start your next story.")
+    return "\n".join(lines)
+
 
 def grant_named(c, lane: str, paths: list[str]) -> None:
     """lead-assign --grant: each path a whole-file claim for ``lane`` in the record, in order, through lead-own
@@ -15362,6 +15874,8 @@ def accept_named(c, args) -> None:
     judged = taken_state(c, key, lane, base, head, doc["state"], takes) if takes and not merged else doc["state"]
     if takes and merged:
         raise Stop(f"{key} has merged: --take grants a file to a candidate waiting for acceptance")
+    if judged.get("laneRegions") and not merged:  # as review and hand-off judge a head forked before a carry
+        judged = {**judged, "laneRegions": before_carries(c, judged, judged["laneRegions"], base)}
     changed, outside = ([], []) if merged else candidate_ownership(c, lane, base, head, judged)
     if not merged:
         # Decision 11: at the handed head, the hand-off's own verification stands, read from the lane's kept results;
@@ -17482,13 +17996,20 @@ def unread_words(unread: list[dict]) -> str:
     return f"{count}, the latest wake {latest['wake']} ({woke})"
 
 
-def wake_words(wake: dict) -> list[str]:
-    """One wake in the lead's words: what woke it, then each event, lane, signal and claim it carries."""
+def wake_words(wake: dict, c=None) -> list[str]:
+    """One wake in the lead's words: what woke it, then each event, lane, signal and claim it carries. An assignment
+    the supervisor gave when its blocker merged names the message file to send its lane, among the lead's files of
+    ``c``'s delivery."""
     if not wake.get("ok", True):
         return [f"Wake {wake['wake']}: the wait failed: {wake.get('error') or wake.get('code')}"]
     lines = [f"Wake {wake['wake']} ({wake.get('woke')}), through journal entry {wake.get('through')}:"]
     for event in wake.get("events") or []:
         lines.append(f"- entry {event.get('id')}, {event.get('kind')}: {event.get('line') or event.get('head')}")
+        base = (event.get("data") or {}).get("base") if event.get("kind") == "lane.assigned" else None
+        if base:
+            subject = event.get("subject")
+            message = lead_file(c, f"assignments/{subject}.md") if c is not None else f"assignments/{subject}.md"
+            lines.append(f"  {subject} starts on {event.get('lane')} from {base[:12]}: send the lane its message, {message}")
     for lane in wake.get("blockedLanes") or []:
         lines.append(f"- {lane.get('id')} is blocked, waiting on {lane.get('waitingOn')}: {lane.get('focus')}")
     for lane in wake.get("quietLanes") or []:
@@ -17514,7 +18035,7 @@ def lead_wake(args) -> None:
         print("No wake is unread.")
     else:
         for wake in unread:
-            print("\n".join(wake_words(wake)))
+            print("\n".join(wake_words(wake, c)))
     if unread:
         mark = wake_mark(c)
         staging = mark.with_name(f".{mark.name}.{os.getpid()}")
@@ -18202,6 +18723,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           **({"subject": entry["subject"]} if entry.get("subject") else {}),
                           **({"lane": entry["lane"]} if entry.get("lane") else {}),
                           "fields": {"entry": entry["id"], "detail": holding_words(entry)[:300]}})
+    items += stranded_needs(c, doc)
     items += question_needs(doc)
     if (doc["state"].get("meta") or {}).get("collab"):
         # On a shared record, feedback that stops approval holds until the holder of its section settles it.
@@ -18263,6 +18785,38 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
     items += lane_change_needs(c, doc["state"])
     items += format_needs(c, doc, record_needs(doc, items))
     return say_needs(c, doc, items + waits_needing(c, doc, items))
+
+
+def stranded_assignments(c, doc: dict) -> list[tuple[str, dict]]:
+    """The queued assignments whose blocker closed without merging, each ``(story, its assignment.queued)``: the
+    blocker left the delivery's stories, settled with no change, or the tracker snapshot reads its item completed or
+    canceled while no merged queue row names it. A blocker stopped or put back in the queue leaves its assignment
+    waiting."""
+    if not any(entry["kind"] == "assignment.queued" for entry in doc["journal"]):
+        return []
+    merged = {item["subject"] for item in doc["state"]["queue"] if item["stage"] == "merged"}
+    # A blocker settled with no change never merges either: nothing would ever give the assignment.
+    settled = {item["subject"] for item in doc["state"].get("planned", []) if item["stage"] == "settled"}
+    tracked = tracker_snapshot_items(c) or {}
+    return [(key, queued) for key, queued in queued_assignments(c, doc).items()
+            if (after := queued["data"]["after"]) not in merged
+            and (after not in c.stories or after in settled
+                 or (tracked.get(after) or {}).get("state") in ("completed", "canceled"))]
+
+
+def stranded_needs(c, doc: dict) -> list[dict]:
+    """One "Needs you" item for each queued assignment whose blocker closed without merging, the lead's to assign or
+    withdraw; it holds nothing."""
+    items = []
+    for key, queued in stranded_assignments(c, doc):
+        lane, after = queued["data"]["lane"], queued["data"]["after"]
+        assign = f"{flow_command()} lead-assign {key} --lane {lane} --title {shlex.quote(queued['data']['title'])}"
+        items.append({"holding": False, "source": f"journal entry {queued['id']} (assignment.queued)",
+                      "text": f"{key} was to start on {lane} when {after} merged, and {after} closed without merging",
+                      "clears": f"{assign}, or {flow_command()} lead-assign {key} --withdraw",
+                      "kind": "assignmentStranded", "who": "lead", "subject": key, "lane": lane,
+                      "since": queued.get("at"), "fields": {"on": after}})
+    return items
 
 
 def question_needs(doc: dict) -> list[dict]:
@@ -18532,6 +19086,7 @@ NEED_SCOPES = {
     "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
     "regrant": "delivery",
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
+    "assignmentStranded": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
     "stale": "queue", "suiteRunning": "queue",
@@ -21392,6 +21947,17 @@ class Supervisor:
         if self.signalled is not None:
             self.on_signal(self.signalled, None)
 
+    def wait_between_passes(self, seconds: float) -> None:
+        """Wait out the time between passes, keeping the children up, until it ends, a stop is asked or the record is
+        lost. A signal recorded before or during the wait, its raise lost, is honoured here."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not self.stop_asked():
+            self.honour_signal()
+            if self.lose():
+                break
+            self.keep_alive()
+            time.sleep(0.2)
+
     def stop_children(self) -> None:
         for proc in self.children.values():
             if proc.poll() is None:
@@ -21437,7 +22003,7 @@ class Supervisor:
                 taken = take_delivery(c)
                 if taken:
                     entry["delivery"] = taken
-        steps = (("inputs", lambda: inputs_step(c)), ("reconcile", reconcile_once), ("regions", lambda: settle_landings(c)), ("cleanup", cleanup), ("fullHealth", lambda: post_merge_step(c, self.once)),
+        steps = (("inputs", lambda: inputs_step(c)), ("reconcile", reconcile_once), ("assignments", lambda: assignments_step(c)), ("regions", lambda: settle_landings(c)), ("cleanup", cleanup), ("fullHealth", lambda: post_merge_step(c, self.once)),
                  ("peers", lambda: self.peer_merges(entry)), ("target", lambda: self.target_settles(entry)),
                  ("grants", lambda: auto_grant_step(c)),
                  ("planView", lambda: planning_plan_step(c)),
@@ -21727,13 +22293,7 @@ class Supervisor:
                 self.honour_signal()
                 if closed or self.once or self.stop_asked() or self.lose():
                     break
-                deadline = time.monotonic() + supervisor_pass_seconds(c)
-                while time.monotonic() < deadline and not self.stop_asked():
-                    self.honour_signal()
-                    if self.lose():
-                        break
-                    self.keep_alive()
-                    time.sleep(0.2)
+                self.wait_between_passes(supervisor_pass_seconds(c))
                 if self.stop_asked() or self.lost or self.moved_to:
                     break
             if not closed and self.stop_asked():
@@ -22198,8 +22758,19 @@ def lead_integrate(args) -> None:
         parents = git("rev-list", "--parents", "-n", "1", head).split()[1:]
         if len(parents) != 2:
             raise Stop(f"{args.head} is no merge of {target}: it has {len(parents)} parents, and a merge has two")
+        keeps = kept_hunks(args.keep, args.why)
+        if keeps and not args.conflict:
+            raise Stop("--keep names a hunk of a hand-resolved conflict: name its path with --conflict")
+        # Each hand-resolved path keeps both sides, unless the lead names a hunk it leaves out.
+        missing, problems = merge_check([path for path in args.conflict or [] if path not in regenerated_listings(c)],
+                                        parents[0], parents[1], lambda path: side_text(head, path))
+        merge_check_refusal(missing, problems, keeps, f"the merge {head[:10]}")
         done = state_tool("journal", "--kind", "integration.merged", "--subject", c.delivery, "--data", json.dumps(
             {"target": target, "targetHead": parents[1], "head": head, "conflicts": list(args.conflict or [])}))
+        if keeps:
+            state_tool("journal", "--kind", "decision.recorded", "--subject", c.delivery, "--because",
+                       str(journal_id(done)), "--data", json.dumps(
+                           {"text": f"the merge {head} leaves out {', '.join(keeps)}", "why": args.why.strip()}))
     elif args.fact == "requested":
         done = state_tool("journal", "--kind", "integration.requested", "--subject", c.delivery, "--data", json.dumps(
             {"changeRequest": args.change_request, "head": head}))
@@ -22283,9 +22854,28 @@ INTEGRATION_CHECKS = ("- scoped sensor commands: none named here, and no reader 
 INTEGRATION_IN_APP = "None: an integration review has no in-app evidence."
 
 
+def resolved_conflicts(candidate: str, start: str | None) -> str:
+    """For an integration brief, first: each recorded merge of the target in the candidate since ``start`` that the lead
+    resolved by hand, its paths and any hunk named as left out, with why; empty when there is none."""
+    journal = load_state()["journal"]
+    lines = []
+    for entry in journal:
+        data = entry.get("data") or {}
+        if (entry.get("kind") != "integration.merged" or not data.get("conflicts") or not is_ancestor(data["head"], candidate)
+                or (start and is_ancestor(data["head"], start))):
+            continue
+        lines.append(f"- `{data['head']}` merged {data['target']}, resolving {', '.join(data['conflicts'])} by hand")
+        lines += [f"  - named as left out: {kept['data']['text']}, because {kept['data']['why']}" for kept in journal
+                  if kept.get("kind") == "decision.recorded" and entry["id"] in (kept.get("because") or [])]
+    if not lines:
+        return ""
+    return ("Read these hand-resolved conflicts first, each with `git show --cc`: the lead checked each side's changes "
+            "survive in them, except any hunk named here.\n" + "\n".join(lines) + "\n\n")
+
+
 def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, checkout: Path, prior: list[dict],
                       prior_candidate: str | None, start: str | None, start_said: str,
-                      scope: list[tuple[str, bool, str]], target: str) -> str:
+                      scope: list[tuple[str, bool, str]], target: str, conflicts: str = "") -> str:
     """One lens's brief for an integration round, from the round-brief template, as a story's is filled. Round 1
     reviews the lead's changes from `start`; a later round, the delta from the previous candidate, listed alike."""
     short, charter_file = c.lenses[lens]
@@ -22313,7 +22903,7 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
         later = verification_rules(prior)
     if getattr(c, "no_deferrals", False):
         later += f"\n- {NO_DEFERRALS_EVIDENCE}"
-    context = (f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
+    context = (conflicts + f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
                f"{c.base_branch} since the last story landed, before it merges into {target}. Each story was reviewed "
                "on its own; review the changes listed under Round kind and scope, against the plan "
                f"`{c.plan}` in your checkout.")
@@ -22430,6 +23020,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
                 remove_lens_checkout(checkout)
                 lens_removed(c, checkout, "lead-integrate review-prepare")
     briefs = []
+    conflicts = resolved_conflicts(candidate, start if n == 1 else None)
     for lens in lenses:
         short = c.lenses[lens][0]
         checkout = lens_checkout(f"{c.delivery}-integration", short)
@@ -22442,7 +23033,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
         path = folder / f"brief-r{n}-{short}.md"
         path.write_text(integration_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate,
-                                          start if n == 1 else None, start_said, scope, target))
+                                          start if n == 1 else None, start_said, scope, target, conflicts))
         briefs.append((lens, path, result_path(folder, n, short)))
     # The round in flight, journalled before its meta: a failed write leaves the round unprepared, to prepare again.
     started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
@@ -24503,7 +25094,7 @@ COLLAB_POLL_FLOOR = 2
 # record: "delivery" and "queue" run only where the seat holds that scope; "lane" runs on every seat, for the stories of
 # the lanes it holds, whose checkouts and review rounds are on its machine; "every" runs on every seat. The
 # orchestration guide's "Which machine runs what" table says the same.
-SHARED_STEPS = {"reconcile": "delivery", "regions": "delivery", "peers": "delivery", "target": "delivery", "grants": "delivery", "planView": "delivery",
+SHARED_STEPS = {"reconcile": "delivery", "assignments": "delivery", "regions": "delivery", "peers": "delivery", "target": "delivery", "grants": "delivery", "planView": "delivery",
                 "finish": "delivery",
                 "publish": "delivery", "cleanupBeforeClose": "delivery", "friction": "delivery", "closeOut": "delivery", "carried": "delivery",
                 "fullHealth": "queue", "lenses": "lane", "cleanup": "lane", "deferrals": "lane", "blockers": "every", "inputs": "every",
@@ -25712,7 +26303,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("argv", nargs=argparse.REMAINDER, help="after --: the command to run")
     p.set_defaults(fn=claim)
     p = command(sub, "claims-check", help="what your committed change still needs claimed, with the lead's request for each")
-    p.add_argument("key"); p.set_defaults(fn=claims_check)
+    p.add_argument("key")
+    p.add_argument("--wait", type=float, metavar="SECONDS",
+                   help="wait up to SECONDS for the lead's grants, reading the record every 2 seconds; exits 0 once "
+                        "nothing needs a claim, or 1 with what is still needed")
+    p.set_defaults(fn=claims_check)
     p = command(sub, "build"); p.add_argument("key", nargs="?"); p.set_defaults(fn=build)
     p = command(sub, "app-check"); p.add_argument("key"); p.add_argument("name")
     p.add_argument("--mode", choices=("hold", "fail", "loaded"), required=True)
@@ -25759,7 +26354,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--findings"); p.add_argument("--blocked", action="append", default=[]); p.set_defaults(fn=handoff)
     p = command(sub, "base-merge", help="before hand-off: authorize your own merge of the moved base head, and print "
                 "the merge and its finishing command")
-    p.add_argument("key"); p.set_defaults(fn=base_merge)
+    p.add_argument("key")
+    p.add_argument("--finish", action="store_true", help="during the conflicted merge it printed: check the resolution "
+                   "keeps both sides, then commit it")
+    p.add_argument("--keep", action="append", metavar="PATH:LINE", help="with --finish: a hunk the check names that the "
+                   "resolution leaves out on purpose; repeatable, needs --why, and journalled")
+    p.add_argument("--why", help="with --keep: why each named hunk stays out")
+    p.set_defaults(fn=base_merge)
+    p = command(sub, "merge-check", help="during a conflicted merge: check the resolution keeps both sides' changes "
+                "of each path both changed, or of each PATH; writes nothing")
+    p.add_argument("paths", nargs="*", metavar="PATH"); p.set_defaults(fn=merge_check_command)
     p = command(sub, "lead-hints", help="print the delivery's work-hints/1: each story's plan files and its after keys")
     p.set_defaults(fn=lead_hints)
     p = command(sub, "lead-setup"); p.add_argument("key"); p.add_argument("--plan", required=True)
@@ -25885,8 +26489,12 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=lead_add_lane)
     p = command(sub, "lead-claims", help="whether the queue would accept each story's ownership after syncing it")
     p.add_argument("keys", nargs="*"); p.set_defaults(fn=lead_claims)
-    p = command(sub, "lead-assign"); p.add_argument("keys", nargs="+"); p.add_argument("--lane", required=True)
-    p.add_argument("--title", required=True); p.add_argument("--note")
+    p = command(sub, "lead-assign"); p.add_argument("keys", nargs="+"); p.add_argument("--lane")
+    p.add_argument("--title"); p.add_argument("--note")
+    p.add_argument("--after", metavar="BLOCKER",
+                   help="queue the assignment to start when BLOCKER, a story of the delivery, merges; assigned at once "
+                        "when it has merged already")
+    p.add_argument("--withdraw", action="store_true", help="end the stories' queued assignments")
     p.add_argument("--force", action="store_true",
                    help="assign a story whose tracker item doesn't offer its next start move")
     p.add_argument("--own-co-changed", action="store_true",
@@ -25945,7 +26553,11 @@ def main(argv: list[str] | None = None) -> None:
     facts = q.add_subparsers(dest="fact", required=True)
     one = facts.add_parser("merged", help="the target merged into the integration candidate at --head")
     one.add_argument("--head", required=True, help="the merge commit, whose second parent is the target's head")
-    one.add_argument("--conflict", action="append", help="a path whose conflict was resolved by hand; repeat for each")
+    one.add_argument("--conflict", action="append", help="a path whose conflict was resolved by hand; repeat for each. "
+                     "Each is checked to keep both sides' changes before the merge is recorded")
+    one.add_argument("--keep", action="append", metavar="PATH:LINE", help="a hunk the check names that the resolution "
+                     "leaves out on purpose; repeatable, needs --why, and journalled with the merge")
+    one.add_argument("--why", help="with --keep: why each named hunk stays out")
     one = facts.add_parser("review-prepare", help="prepare an integration review round at the clean HEAD: one "
                            "checkout and one brief per lens")
     one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
@@ -26066,7 +26678,8 @@ def main(argv: list[str] | None = None) -> None:
     q.add_argument("--label", help="finish: a new line's label"); q.add_argument("--why", required=True)
     q.add_argument("--by", default="lead"); q.add_argument("--ref"); q.add_argument("--title")
     q.add_argument("--lane", help="added, for a story not yet in the delivery: its lane")
-    q.add_argument("--after", nargs="*", help="added, for a story not yet in the delivery: the stories it comes after")
+    q.add_argument("--after", nargs="*", help="added, for a story not yet in the delivery: the stories it comes after; "
+                                              "changed, alone: a story's new dependencies, none for not blocked")
     q.add_argument("--decision", type=int, metavar="N", help="with --amendment: the plan's decision N this change amends")
     q.add_argument("--amendment", metavar="TEXT",
                    help="with --decision: the words appended under that decision, marked with this change's id")
