@@ -22,25 +22,15 @@
         "skills/orchestrate-work/scripts/forge_budget.py",
         "skills/run-delivery/adapters/forge_github.py",
         "skills/run-delivery/adapters/forge_bitbucket.py",
-        "skills/delivery-views/scripts/snapshot.py",
-        "skills/run-delivery/scripts/run_delivery.py",
-        "skills/run-delivery/references/config.md",
         "skills/run-delivery/references/adopting.md",
-        "skills/run-delivery/SKILL.md",
         "skills/delivery-views/SKILL.md",
         "tests/test_forge_budget.py",
         "tests/test_forge_adapters.py",
-        "tests/test_delivery_views_snapshots.py",
-        "tests/test_run_delivery_pr_review.py",
-        "tests/test_run_delivery.py",
         "tests/test_orchestration_adopter.py",
         "tests/test_registry.py",
         "tests/test_release_integration.py",
         "tests/test_own_deliveries.py",
-        ".agents/orchestration.json",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        ".agents/orchestration.json"
       ]
     },
     "lane-2": {
@@ -48,45 +38,28 @@
         "skills/run-delivery/scripts/tracker_publisher.py",
         "skills/run-delivery/adapters/tracker_jira.py",
         "skills/run-delivery/adapters/tracker_linear.py",
-        "skills/run-delivery/scripts/run_delivery.py",
         "skills/orchestrate-work/scripts/merge_queue.py",
         "skills/orchestrate-work/scripts/delivery_state.py",
         "skills/orchestrate-work/references/journal-kinds.json",
         "skills/orchestrate-work/references/schemas.json",
         "skills/orchestrate-work/references/wait-words.json",
         "skills/orchestrate-work/references/orchestration-guide.md",
-        "skills/run-delivery/references/config.md",
-        "skills/run-delivery/SKILL.md",
         "tests/test_run_delivery_tracker.py",
         "tests/test_run_delivery_supervisor.py",
         "tests/test_merge_queue.py",
-        "tests/test_run_delivery.py",
         "tests/test_journal_kinds.py",
         "tests/test_journal_shape.py",
         "tests/fixtures/journal-kinds/vectors.json",
         "tests/test_needs_kinds_docs.py",
         "tests/test_waits.py",
-        "tests/test_orchestration_state.py",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        "tests/test_orchestration_state.py"
       ]
     },
     "lane-3": {
       "owns": [
-        "skills/delivery-views/scripts/snapshot.py",
-        "skills/run-delivery/scripts/run_delivery.py",
         "skills/run-delivery/scripts/pr_review_gates.py",
-        "skills/run-delivery/references/config.md",
-        "skills/run-delivery/SKILL.md",
-        "tests/test_delivery_views_snapshots.py",
-        "tests/test_run_delivery_pr_review.py",
         "tests/test_run_delivery_pr_review_gates.py",
-        "tests/test_run_delivery.py",
-        "tests/test_lead_add_lane.py",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        "tests/test_lead_add_lane.py"
       ]
     }
   },
