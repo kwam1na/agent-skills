@@ -1882,7 +1882,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 380
+        "seq": 381
       },
       "path": "laneRegions",
       "value": [
@@ -2080,6 +2080,14 @@
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 6966,
+          "story": "V26-4326"
+        },
+        {
+          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
+          "end": 6984,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 6977,
           "story": "V26-4326"
         }
       ]
