@@ -2695,7 +2695,8 @@
             {
               "expectedSeconds": 1,
               "label": "tests.test_lane_ruling_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-20T07:45:25.771733Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -6985,7 +6986,7 @@
         },
         {
           "id": "tests.test_lane_ruling_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_live_address_corpus",
@@ -9168,7 +9169,7 @@
         },
         {
           "id": "tests.test_lane_ruling_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_live_address_corpus",
