@@ -1,0 +1,67 @@
+---
+title: See who is doing what and why - Plan
+type: feat
+date: 2026-12-20
+topic: operator-experience-visibility
+reviewSlug: operator-experience-visibility
+execution: code
+status: proposed
+---
+
+# See who is doing what and why - Plan
+
+## Goal
+
+An operator can identify a waiting outcome, understand an assignment and distinguish selected from confirmed reasoning and cost. The public view remains safe.
+
+## Scope
+
+Deliver epic 3 of the [approved program](plan.md) on `integrate/operator-visibility`. Start after V26-4334. Its exact scenarios, constraints, testing assignments, visual decisions, activation rules and non-goals apply to this delivery. Check V26-4298, V26-4331, V26-4248, V26-4249, V26-4250, V26-4251, V26-4252, V26-4254 for overlapping ownership and producer readiness. Use the [hardening acceptance table](plan.md#dependencies-on-workflow-hardening) to decide readiness feature by feature. A missing prerequisite holds its dependent action. It never turns an unknown into a pass.
+
+### Outcome and assignment detail
+
+Reproduce the four unlabeled finish lines before changing their source. Use the existing finish-line issue as the single specification, include every authored and legacy fallback case and cover from planning to close, with waiver, proof links and manual confirmation preserved. Cover the identity pin in the prior model reporting follow-up without moving that issue's parent. Coordinate with the hardening plan and documentation owners. Expose the work relationship visually in place. Follow the [visual and access decisions](plan.md#one-decision-across-two-surfaces). Use an outcome, accessible progress and a next action with a named actor. Never expose a private criterion via a generated public label.
+
+Test a fresh and legacy projection through each existing public or private renderer. Compare captures on two browser widths and both themes, a slow update, a reordering and keyboard-only navigation. Preserve focus by identity. Exercise actual/private model receipts using separate fixtures for model-only, both confirmations, conflict, expiry and unknown values. Inspect raw shared JSON, archive, saved HTML and history for distinctive injected private values even when rendering fails. Simulate revocation with a fetch outstanding. An unavailable hardening producer leaves the affected field explicitly incomplete.
+
+## Units and order
+
+| Tier | Lane | Items, in order | Owns |
+| --- | --- | --- | --- |
+| 1 | 1 | V26-4342, V26-4343 | `skills/run-delivery/`, `skills/delivery-views/`, `skills/orchestrate-work/`, `skills/plan-work/`, `tests/test_run_delivery_plan_preview.py`, `tests/test_lead_plan_changes.py`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `tests/test_core_boundary.py`, `tests/test_profile_inventory.py`, `tests/test_catalog.py`, `docs/`, `catalog.json`, `profiles/`, `provenance.lock.json`, `tests/delivery_views_page/`, `hosted/delivery-viewer/`, `skills/compound-delivery-kernel/` and `tests/test_workflow_observation.py` |
+
+## Stories
+
+### V26-4342. Integrate readable completion criteria into the operator experience
+
+Lane 1, tier 1, not blocked. Characterization-first. Files: `skills/run-delivery/`, `skills/delivery-views/`, `skills/orchestrate-work/`, `skills/plan-work/`, `tests/test_run_delivery_plan_preview.py`, `tests/test_lead_plan_changes.py`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `tests/test_core_boundary.py`, `tests/test_profile_inventory.py`, `tests/test_catalog.py`, `docs/`, `catalog.json`, `profiles/`, `provenance.lock.json`, `tests/delivery_views_page/` and `hosted/delivery-viewer/`.
+
+Use V26-4298 as the single source for finish-line generation and fallback. Complete and verify its outstanding requirements in this delivery. Prove tracker identity precedence for V26-4331 and connect the results to the new operator trace. Legacy or placeholder labels fall back safely. Unmet, partial, waived and manual evidence remain truthful on local and shared views without leaking private data.
+
+Render four unlabeled outcomes and long authored labels across an edit, reload and close. Check narrow and wide views. Cover mixed collaboration and tracker IDs as specified by V26-4331. Verify in `test_run_delivery_plan_preview`, `test_lead_plan_changes`, `test_delivery_views_page`, `test_delivery_views_render`, `test_delivery_views_snapshots`, `test_delivery_views_hosted_projection` and the installed product. Preserve executable regression evidence for each decision boundary.
+
+### V26-4343. Trace live work from an assignment to the next decision
+
+Lane 1, tier 1, after V26-4342. Characterization-first. Files: `skills/delivery-views/`, `skills/orchestrate-work/`, `skills/run-delivery/`, `skills/compound-delivery-kernel/`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_snapshots.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_workflow_observation.py`, `tests/test_registry.py`, `tests/test_release_integration.py`, `tests/test_core_boundary.py`, `tests/test_profile_inventory.py`, `tests/test_catalog.py`, `docs/`, `catalog.json`, `profiles/`, `provenance.lock.json`, `tests/delivery_views_page/` and `hosted/delivery-viewer/`.
+
+Extend Now, Who and the line map with an accessible planned and actual trace, role, reason for selection, consultations, wait and evidence. Distinguish missing model and effort observations and partial meters. The originating operator can distinguish requested, selected, confirmed and conflicting work. No raw private observation is disclosed publicly or after access loss.
+
+Use partial and conflicting host receipts and mixed attempts. Revoke access mid-fetch, inspect snapshots and archives, and check both themes and widths with a keyboard. Verify in `test_delivery_views_render`, `test_delivery_views_page`, `test_delivery_views_snapshots`, `test_delivery_views_hosted_projection`, `test_workflow_observation` and the installed product. Preserve executable regression evidence for each decision boundary.
+
+## Shared resources and sensors
+
+One lane owns the shared catalog, inventory, profiles and generated provenance updates. Use the provenance writer. Extend existing tests. The member owns affected assertion pins and fixture inventory. Characterize existing behavior first and prove each added scenario can fail for its intended reason. Use an isolated worktree, private Python and Node dependencies, separate temporary stores, cache, ports, sessions and review checkouts. Serialize live account access with the program lead until reconciliation. Refresh any checks selected by the merge base after a move. Run changed modules, registry, provenance, profile and installed archive checks. Where a page changes, test the browser and hosted projection, actual screenshots, both themes, 375 and 1280 px, keyboard, focus and reduced motion. Use the [program evidence table](plan.md#evidence-and-test-ownership) for release and migration checks, including the exact suite before tagging.
+
+## Out of scope
+
+Changing another program's producer, broadening existing grants, unapproved providers, external pilot charges, public controls, unrelated changes or treating an unverified host as available.
+
+## Finish line
+
+- Every finish line names the outcome.
+- Operators can explain active work and missing evidence.
+- The installed delivery retains inherited behavior and each permitted path meets its evidence requirements.
+
+## Approval handoffs
+
+The operator authorized implementation and delivery at program alignment on December 20. Require unbounded plan review and bounded implementation review, each with independent correctness and adversarial testing. Check the coordination thread before integration and release. Escalate scope or authority changes. Follow the program's adoption and release rules.

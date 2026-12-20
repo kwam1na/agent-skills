@@ -1,0 +1,121 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/operator-experience/strategy.md",
+  "planSha256": "a2ee84e8dcae37619b26eacddf26b677a7d61cb1f1c9b0ff787b1e167df49d17",
+  "planCommit": "8567d8fa25aa509abbebe0f16d60b316ac50b12d",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "1e130474464ed02d09c897b936f3b732c02a1e4d",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T06:45:44.898249Z",
+      "finishedAt": "2026-12-20T06:48:05.129881Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "3a1e1908fa593fea9867fb22f5a1a2504ddffcd8",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-20T06:48:43.423655Z",
+      "finishedAt": "2026-12-20T06:49:53.134373Z",
+      "open": [
+        "adversarial-testing-r2-1",
+        "adversarial-testing-r2-2",
+        "adversarial-testing-r2-3"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "8567d8fa25aa509abbebe0f16d60b316ac50b12d",
+      "outcome": "aligned",
+      "startedAt": "2026-12-20T06:50:21.860665Z",
+      "finishedAt": "2026-12-20T06:51:18.268818Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "operator-experience-strategy.plan",
+        "candidateRef": "8567d8fa25aa509abbebe0f16d60b316ac50b12d",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Start and end checks both returned HEAD 8567d8fa25aa509abbebe0f16d60b316ac50b12d, tree fe99d0452c69735caec88d03c55778fa83770287 and empty `git status --porcelain` in the private checkout.",
+          "Derived and reviewed `git diff 3a1e1908fa593fea9867fb22f5a1a2504ddffcd8..8567d8fa25aa509abbebe0f16d60b316ac50b12d`. No open findings carried forward. The four findings closed in round 2 remain resolved (docs/plans/operator-experience/strategy.md:21-42).",
+          "The added `test_run_delivery_peers` scenarios distinguish revocation from reconciliation, require zero posts on failed persistence, and require exactly one post through a crash, delayed visibility and a mismatched body. The exact body and permalink remain necessary for confirmation (docs/plans/operator-experience/strategy.md:32-38).",
+          "Model class GPT-6 Codex. Realization basis host-convention. Native subagent with no progress or permission signals exposed. Plan review only, with no tests, mutations or fault injection.",
+          "No new findings or outstanding approval conditions."
+        ]
+      },
+      "resultSha256": "05e8b0c35ac494114bd79ff294c93e3658c9aaa4a62ec75ef21c336d9c70def0"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "operator-experience-strategy.plan",
+        "candidateRef": "8567d8fa25aa509abbebe0f16d60b316ac50b12d",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "`test_run_delivery_peers` now checks both transfer holds, restarts both stores under the same login and requires only the new writer to post one fresh request (docs/plans/operator-experience/strategy.md:38)."
+          },
+          {
+            "id": "adversarial-testing-r2-2",
+            "state": "fixed",
+            "resolution": "`test_run_delivery_peers` now fails reservation persistence with capacity available and separately interrupts the sender after acceptance before response handling. A delayed read after restart must hold the retry at one actual post until reconciliation (docs/plans/operator-experience/strategy.md:38)."
+          },
+          {
+            "id": "adversarial-testing-r2-3",
+            "state": "fixed",
+            "resolution": "`test_run_delivery_peers` now changes only one body field while preserving issue, author, header and commit. The retry remains held until a complete read proves the exact body and permalink (docs/plans/operator-experience/strategy.md:38)."
+          }
+        ],
+        "evidence": [
+          "Start and end identity checks passed. HEAD was 8567d8fa25aa509abbebe0f16d60b316ac50b12d, git rev-parse HEAD^{tree} returned fe99d0452c69735caec88d03c55778fa83770287 and git status --porcelain was empty both times.",
+          "Derived the delta from 3a1e1908fa593fea9867fb22f5a1a2504ddffcd8 to 8567d8fa25aa509abbebe0f16d60b316ac50b12d. The sole added paragraph satisfies all three carried conditions. It distinguishes premature transfer, persistence only in a response handler and commit-only reconciliation.",
+          "Declined a deny-only finding because `test_run_delivery_peers` requires a successful transfer and exact reconciliation alongside the holds (docs/plans/operator-experience/strategy.md:36-38).",
+          "Plan review only. No sensors, test files or physical mutations ran. Hypothetical mutations were confined to the changed scenarios and their callers.",
+          "Model class GPT-6 Codex. Realization basis host-convention. Native subagent with no progress or permission signals exposed.",
+          "Approval conditions satisfied for adversarial-testing-r2-1, adversarial-testing-r2-2 and adversarial-testing-r2-3. No new findings or outstanding conditions."
+        ]
+      },
+      "resultSha256": "ca2bf1e46bb6d5b9fe55b9963dd7f5535b92a8a7d75de889e7ada9ccda527d7c"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 10, 3, 0."
+  ]
+}
