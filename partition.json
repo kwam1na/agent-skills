@@ -1496,10 +1496,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 726
       },
       "path": "finish[id=finish-1]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -1523,10 +1523,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 727
       },
       "path": "finish[id=finish-2]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -25361,5 +25361,5 @@
       "removed": true
     }
   ],
-  "through": 725
+  "through": 727
 }
