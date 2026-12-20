@@ -274,6 +274,8 @@ class Dashboard(http.server.ThreadingHTTPServer):
                 edit = self.initial if body["edit"] is None else body["edit"]
                 if type(serial) is not int or not grant["serial"] < serial < 2**53 or not valid_edit(self.engine, edit):
                     return DENIED
+                # A control belongs to the display that issued it, even while the next display is loading.
+                grant.pop("controls", None)
                 grant["serial"] = serial
 
         # The pre-display check must re-read registration and observations, even for a delayed valid response.

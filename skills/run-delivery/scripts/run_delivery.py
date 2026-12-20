@@ -22742,10 +22742,11 @@ def question_options(c, said: list[str]) -> list[dict]:
         if not re.fullmatch(form["pattern"], option_id) or len(option_id) > form["maxLength"]:
             raise Stop(f"--option id {option_id!r} is not an option id: letters, digits, dots, dashes and underscores, "
                        f"starting with a letter or digit, at most {form['maxLength']}")
-        same = seen.setdefault(option_id.casefold(), option_id)
-        if same != option_id:
+        same = seen.get(option_id.casefold())
+        if same is not None:
             raise Stop(f"--option ids {same} and {option_id} are equal compared without case: the operator replies "
                        "with an id in any case")
+        seen[option_id.casefold()] = option_id
         options.append({"id": option_id, "label": label})
     if options and not 2 <= len(options) <= 6:
         raise Stop(f"a question offers 2 to 6 options, not {len(options)}")
@@ -22756,18 +22757,25 @@ def lead_ask(args) -> None:
     """Record the lead's question to the operator as question.asked, with its recommendation and reason, before the
     lead waits on it. Refused, with nothing journalled, for empty words, an unknown reason and options out of form."""
     c = cfg()
-    text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
-    reasons = question_types(c)["questionReason"]["enum"]
-    if args.reason not in reasons:
-        raise Stop(f"--reason {args.reason!r} is not a reason the operator is asked for: one of {', '.join(reasons)}")
-    options = question_options(c, args.option or [])
+    private = getattr(args, "private", False)
+    if not private and _validator(c.release).private_questions(load_state()["journal"]):
+        raise Stop("This delivery uses private questions. Ask with --private in the originating lead checkout.")
+    try:
+        text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
+        reasons = question_types(c)["questionReason"]["enum"]
+        if args.reason not in reasons:
+            raise Stop(f"--reason {args.reason!r} is not a reason the operator is asked for: one of {', '.join(reasons)}")
+        options = question_options(c, args.option or [])
+    except Stop:
+        if private:
+            raise Stop("Check the private question, recommendation and reason. Give two to six options as "
+                       "ID=LABEL with distinct IDs.") from None
+        raise
     data = {"text": text, "recommendation": recommendation, "reason": args.reason,
             **({"options": options} if options else {}), "holding": not args.not_holding}
-    if getattr(args, "private", False):
+    if private:
         import decisions
         return decisions.command(c, args, Stop, details=data)
-    if _validator(c.release).private_questions(load_state()["journal"]):
-        raise Stop("This delivery uses private questions. Ask with --private in the originating lead checkout.")
     done = state_tool("journal", "--kind", "question.asked", "--data", json.dumps(data),
                       *(["--subject", args.subject] if args.subject else []))
     number = journal_id(done)
@@ -22782,14 +22790,18 @@ def lead_answer(args) -> None:
     question, a question already answered, a choice it didn't offer, a message that replies to another question or to
     none, and a message answering a question whose reason the configuration's messaging.sessionOnly lists."""
     doc = load_state()
+    if getattr(args, "show", False) or _validator(cfg().release).private_questions(doc["journal"]):
+        try:
+            question = journal_entry(doc, getattr(args, "id", None), "lead-answer")
+        except Stop:
+            raise Stop("Choose a private question number from the original lead checkout.") from None
+        if question["kind"] != QUESTION_KIND or not question["data"].get("private"):
+            raise Stop("Use the current private question in the original lead checkout.")
+        import decisions
+        return decisions.command(cfg(), args, Stop, question=question)
     question = journal_entry(doc, args.id, "lead-answer")
     if question["kind"] != QUESTION_KIND:
         raise Stop(f"journal entry {question['id']} isn't a {QUESTION_KIND} ({question['kind']})")
-    if question["data"].get("private"):
-        import decisions
-        return decisions.command(cfg(), args, Stop, question=question)
-    if getattr(args, "show", False) or _validator(cfg().release).private_questions(doc["journal"]):
-        raise Stop("Use the current private question in the original lead checkout.")
     answered = next((e for e in doc["journal"] if e["kind"] == ANSWER_KIND
                      and e["data"]["question"] == question["id"]), None)
     if answered is not None:
@@ -26223,10 +26235,20 @@ def main(argv: list[str] | None = None) -> None:
         args = parser.parse_args([*argv[:first + 1], *own, *(["--help"] if {"-h", "--help"} & set(rest) else [])])
         # --follow is lead-wait's own, as --delivery is: the wait never sees it.
         args.wait_args, args.follow = [word for word in rest if word != "--follow"], "--follow" in rest
+    elif argv[first:first + 1] in (["lead-ask"], ["lead-answer"]):
+        # Both argparse levels normally echo malformed values. Parsing happens before we can tell if the
+        # question is private. Keep the handler's safe, actionable refusals after parsing.
+        def invalid_question(_message):
+            parser.exit(2, f"Check the question arguments with {argv[first]} --help.\n")
+        parser.error = sub.choices[argv[first]].error = invalid_question
+        args = parser.parse_args(argv)
+        del parser.error
     else:
         args = parser.parse_args(argv)
     later = getattr(args, "delivery_after", None)
     if later and args.delivery and later != args.delivery:
+        if args.command in ("lead-ask", "lead-answer"):
+            parser.error("Name only one delivery for the question.")
         parser.error(f"--delivery {args.delivery} and --delivery {later} name two deliveries; name one")
     DELIVERY_ARG = args.delivery or later
     # Before anything starts: a Node below the minimum first on PATH, with an nvm Node that meets it, is put right here,

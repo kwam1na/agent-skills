@@ -1469,6 +1469,9 @@ class PairedDecisionTests(unittest.TestCase):
         self.state = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
         decisions.state.init(self.state, "Public progress")
         decisions.state.append_journal(self.state, kind="record.started", data={"base": {"ref": "main", "head": HEAD}})
+        self.region = dict(lane="lane-1", path="src/view.py", baseHead=HEAD, start=1, end=2)
+        decisions.state.patch(self.state, version=1, writer="lead", changes={
+            "laneOwnership": {"lane-1": [], "lane-2": []}, "laneRegions": [self.region]})
         self.lead = questions.private_lead(self, self.state)
         self.number = self.lead.ask(questions.private_question())
         self.clock = 100
@@ -1575,6 +1578,48 @@ class PairedDecisionTests(unittest.TestCase):
         self.request("/answer", self.confirm(current))
         done = self.preview(current, 2)["receipt"]
         self.assertEqual((done["operation"], done["status"]), (operation, "recorded"))
+
+    def test_admitting_a_new_read_retires_previous_controls_even_before_the_new_reply_is_ready(self):
+        from concurrent.futures import ThreadPoolExecutor
+        actor = self.pair(True)
+        body = self.confirm(actor)
+        before = self.decisions.state.show(self.state)
+        arrived, resume = threading.Event(), threading.Event()
+        read = self.server.read
+
+        def delayed():
+            arrived.set()
+            self.assertTrue(resume.wait(8))
+            return read()
+
+        with ThreadPoolExecutor() as workers, mock.patch.object(self.server, "read", side_effect=delayed):
+            pending = workers.submit(self.preview, actor, 2)
+            try:
+                self.assertTrue(arrived.wait(8))
+                self.request("/answer", body, 403)
+                self.request("/answer", body | {"serial": 2}, 403)
+                self.assertEqual(self.decisions.state.show(self.state), before)
+            finally:
+                resume.set()
+            current = pending.result()
+        self.assertNotEqual(body["confirmation"], current["controls"]["wait"])
+        self.request("/answer", body | {"serial": 2, "confirmation": current["controls"]["wait"]})
+        self.assertEqual(self.lead.read(self.number)["status"], "recorded")
+
+    def test_a_region_claim_changed_after_preview_retires_the_tab_without_accepting_an_answer(self):
+        actor = self.pair(True)
+        confirm = self.confirm(actor)
+        state = self.decisions.state
+        state.patch(self.state, version=state.read_state(self.state)["version"], writer="lead", changes={
+            "laneRegions": [dict(self.region, lane="lane-2")]})
+        before = state.show(self.state)
+        self.request("/answer", confirm, 409)
+        self.request("/access", actor, 403)
+        self.assertEqual(state.show(self.state), before)
+        current = self.lead.read(self.number)
+        self.assertEqual(current["status"], "open")
+        self.assertNotEqual(current["revision"], confirm["revision"])
+        self.assertEqual(self.lead.answer(self.number, current["revision"], "session", "wait")["status"], "recorded")
 
     def test_opposite_terminal_and_http_responses_reach_the_same_writer_and_only_one_can_win(self):
         from concurrent.futures import ThreadPoolExecutor

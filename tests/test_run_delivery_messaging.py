@@ -1000,6 +1000,35 @@ class PrivateRosterAnswers(Channel):
                        receipt["operation"], "private-lead"):
             self.assertNotIn(marker, shared)
 
+    def test_a_reply_and_an_old_preview_do_not_survive_a_file_or_region_transfer(self):
+        def change(key, lane):
+            claims = ({lane: ["src/review.py"]} if key == "laneOwnership" else
+                      [dict(lane=lane, path="src/common.py", baseHead="b" * 40, start=1, end=8)])
+            state_tool.patch(self.state, writer="lead", version=state_tool.read_state(self.state)["version"],
+                             changes={key: claims})
+
+        for key in ("laneOwnership", "laneRegions"):
+            with self.subTest(key=key):
+                change(key, "lane-1")
+                number = self.lead.ask(questions.private_question())
+                original = self.lead.read(number)["revision"]
+                message = self.reply(number, "wait")
+                change(key, "lane-2")
+                before = state_tool.show(self.state)
+                with self.assertRaises(run_delivery.Stop):
+                    self.record(number, message)
+                fresh = self.lead.read(number)["revision"]
+                self.assertNotEqual(original, fresh)
+                for via in ("dashboard", "session"):
+                    with self.assertRaises(self.decisions.Refused):
+                        self.lead.answer(number, original, via, "wait", authorize=contextlib.nullcontext)
+                self.assertEqual(state_tool.show(self.state), before)
+                self.assertEqual(self.lead.read(number)["status"], "open")
+                self.assertEqual(self.lead.answer(number, fresh, "session", "wait")["status"], "recorded")
+                other = self.lead.ask(questions.private_question())
+                self.record(other, self.reply(other, "replan"))
+                self.assertEqual(self.lead.read(other)["receipt"]["choice"], "replan")
+
     def test_withheld_truncated_and_session_only_responses_cannot_be_filled_in_or_relayed(self):
         for flags, reply in (({}, "withheld-secret"), (dict(keepCharacters=2), "wait"),
                              (dict(sessionOnly=["ambiguous-intent"]), "wait")):

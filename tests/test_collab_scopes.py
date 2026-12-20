@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests import test_collab_partitions as partitions
 
@@ -44,6 +46,79 @@ class ScopeFixture(partitions.SharedFixture):
 
 
 class PrivateAnswerScopeTests(ScopeFixture):
+    def test_an_interrupted_own_rebuild_blocks_both_writers_until_the_exact_tail_is_restored(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        owner = questions.private_lead(self, self.a.directory, delivery=KEY)
+        ref = collab.partition_ref(KEY, self.first)
+        public_tip = partitions.git(self.a.repo, "rev-parse", ref)
+        tip = self.a.directory / collab.TIP_FILE
+        stale = tip.read_bytes()
+        number = owner.ask(questions.private_question())
+        receipt = owner.answer(number, owner.read(number)["revision"], "session", "wait")
+        expected = self.a.journal()
+        self.a.push()
+        private_tip = partitions.git(self.a.repo, "rev-parse", ref)
+        shutil.rmtree(self.a.directory)
+        self.a.directory.mkdir()
+        tip.write_bytes(stale)
+        append = state_tool._append_journal_locked
+
+        def pause(directory, current, entries, entry, **options):
+            if entry["kind"] == "question.asked":
+                raise OSError("interrupted restore")
+            return append(directory, current, entries, entry, **options)
+
+        with mock.patch.object(state_tool, "_append_journal_locked", side_effect=pause), self.assertRaises(OSError):
+            self.a.take()
+        self.assertFalse(state_tool.private_questions(self.a.journal()))
+        # A stale local chain and its surviving tip once described public history. The fetched chain is private.
+        partitions.git(self.a.repo, "update-ref", ref, public_tip, private_tip)
+        self.refused("writer_not_owned", lambda: state_tool.append_journal(
+            self.a.directory, kind="question.asked", data=questions.private_question()), self.a)
+        self.refused("writer_not_owned", self.a.push, self.a)
+        partitions.git(self.a.repo, "update-ref", ref, private_tip, public_tip)
+        self.refused("writer_not_owned", lambda: state_tool.append_journal(
+            self.a.directory, kind="question.asked", data=questions.private_question()), self.a)
+        with mock.patch.object(decisions, "persist") as store, self.assertRaises(decisions.state.StateError):
+            owner.ask(questions.private_question())
+        store.assert_not_called()
+        # A local origin is insufficient outside synchronization. Inside synchronization the exact
+        # published question is the only one admitted, even when a substitute still has valid shape.
+        entry = expected[number - 1]
+        def blocked(candidate):
+            self.refused("writer_not_owned", lambda: append(
+                self.a.directory, self.a.state(), self.a.journal(), candidate), self.a)
+
+        blocked(entry)
+        with collab._as_sync():
+            blocked(dict(entry, data=dict(entry["data"], holding=False)))
+        self.refused("writer_not_owned", self.a.push, self.a)
+        # The regular loop tries a push first. Its refusal still permits a fetch and ingest on this pass.
+        with self.assertRaises(state_tool.StateError) as held:
+            collab.sync_once(self.a.directory, remote=partitions.REMOTE)
+        self.assertEqual(held.exception.code, "writer_not_owned")
+        self.assertEqual(self.a.journal(), expected)
+        self.assertEqual(owner.read(number)["receipt"], receipt)
+        self.assertEqual(collab.sync_once(self.a.directory, remote=partitions.REMOTE)["held"], {})
+
+    def test_the_originating_seat_recovers_its_own_private_history_without_opening_a_public_route(self):
+        from tests import test_run_delivery_questions as questions
+        owner = questions.private_lead(self, self.a.directory, delivery=KEY)
+        number = owner.ask(questions.private_question())
+        receipt = owner.answer(number, owner.read(number)["revision"], "session", "wait")
+        expected = self.a.journal()
+        self.a.push()
+        shutil.rmtree(self.a.directory)
+        restored = self.a.take()
+        self.assertEqual(restored["held"], {})
+        self.assertEqual(self.a.journal(), expected)
+        self.assertEqual(owner.read(number)["receipt"], receipt)
+        self.refused("writer_not_owned", lambda: state_tool.append_journal(
+            self.a.directory, kind="question.asked", data=questions.private_question()), self.a)
+        self.b.take()
+        self.assertEqual(sum(item["kind"] == "question.answered" for item in self.b.journal()), 1)
+
     def test_only_the_original_delivery_holder_can_resolve_and_peers_ingest_only_progress(self):
         from tests import test_run_delivery_questions as questions
         import decisions
@@ -59,6 +134,9 @@ class PrivateAnswerScopeTests(ScopeFixture):
             peer.answer(number, revision, "session", "wait")
         self.assertEqual(self.b.surfaces(self.remote), before)
         owner.answer(number, revision, "session", "replan")
+        # Even an exact copy of the holder's actual event cannot be supplied by a local journal caller.
+        self.refused("writer_not_owned", lambda: state_tool._append_journal_locked(
+            self.b.directory, self.b.state(), self.b.journal(), self.a.journal()[-1]), self.b)
         self.a.push()
         self.b.take()
         self.assertEqual(self.b.journal()[-1]["kind"], "question.answered")

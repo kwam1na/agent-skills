@@ -857,6 +857,60 @@ def private_questions(entries: list[dict]) -> bool:
     return any(item["kind"] == QUESTION_KIND and item["data"].get("private") for item in entries)
 
 
+@functools.lru_cache(maxsize=2)
+def _private_history(directory: Path, seat: str, commit: str) -> list[dict]:
+    """Reuse the immutable partitions at the last two tips while the sync loop polls."""
+    partition, history = _collab().read_partition(directory, commit)
+    if not private_questions(history):
+        return []
+    if partition["seat"] != seat or any(item["origin"]["seat"] != seat or item["origin"]["seq"] != i
+                                        for i, item in enumerate(history, 1)):
+        raise ValueError()
+    return history
+
+
+def _private_recovery(directory: Path, key: str, seat: str | None, journal: list[dict]) -> list[dict]:
+    """An exact missing tail of the seat's own published history. A surviving tip file proves nothing."""
+    if seat is None:
+        return []
+    transport = _collab()
+    local, fetched = transport.partition_ref(key, seat), transport.peer_ref(key, seat)
+    refs = transport._git(directory, "for-each-ref", "--format=%(refname) %(objectname)", local, fetched)
+    tips = dict(line.split() for line in refs.stdout.splitlines())
+    try:
+        # Neither a shorter local partition nor an older fetched partition can erase the other's protection.
+        histories = [_private_history(directory, seat, tip) for tip in set(tips.values())]
+        if not any(histories):
+            return []
+        own = [item for item in journal if item["origin"]["seat"] == seat]
+        ids = {(origin["seat"], origin["seq"]): number for number, origin in journal_origins(journal).items()}
+        fields = transport.entry_fields(kinds_registry())
+        for history in histories:
+            for existing, original in zip(own, history):
+                if transport._localize(original, ids, existing["id"], fields) != existing:
+                    raise ValueError()
+            if len(own) < len(history):
+                if tips.get(local) != tips.get(fetched):
+                    raise ValueError()
+                return history[len(own):]
+        return []
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise StateError("writer_not_owned", "verify the original seat's private history before continuing") from None
+
+
+def holds_own_chain(directory: Path, key: str, seat: str | None) -> bool:
+    if seat is None:
+        return False
+    entries = _raw_journal(directory)
+    return seat_counts(entries).get(seat, 0) > 0 and not _private_recovery(directory, key, seat, entries)
+
+
+def require_private_recovery_complete(directory: Path, current: dict, entries: list[dict]) -> None:
+    shared = collab_of(current)
+    if shared and _private_recovery(directory, shared["key"], local_seat(directory, shared["key"]), entries):
+        raise StateError("writer_not_owned", "finish recovering the original seat's private history first")
+
+
 def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
     """What the registry cannot say about a question, an answer, a message or a reply, whose facts it has checked: the
     entries they name by id, which must be earlier entries of the right kinds."""
@@ -3583,16 +3637,23 @@ def append_journal(
 def _append_journal_locked(directory: Path, current: dict, entries: list[dict], entry: dict, *,
                            private_question: bool = False) -> dict:
     """Append validated evidence while the caller holds the state lock."""
-    if (entry["kind"] in (QUESTION_KIND, ANSWER_KIND) and not private_question
-            and (entry["data"].get("private") or private_questions(entries))):
-        # A combined element patch pre-stamps the local origin. Only a different seat may be ingesting
-        # the delivery holder's already-recorded progress. An ingest never imports a permission to answer.
-        origin = entry.get("origin")
-        shared = collab_of(current)
-        if (not shared or not origin or origin["seat"] == local_seat(directory, shared["key"])
-                or not holds(entries, origin["seat"], "delivery", at=origin)
-                or entry["kind"] == QUESTION_KIND and not entry["data"].get("private")):
-            raise StateError("writer_not_owned", "use the private lead question workflow for this delivery")
+    if entry["kind"] in (QUESTION_KIND, ANSWER_KIND):
+        syncing = getattr(_COLLAB, "sync", False)
+        if not syncing:
+            require_private_recovery_complete(directory, current, entries)
+        if not private_question and (entry["data"].get("private") or private_questions(entries)):
+            # Origin alone grants nothing. Only the sync writer may restore the delivery holder's history.
+            origin, shared = entry.get("origin"), collab_of(current)
+            if (not syncing or not shared or not origin or not holds(entries, origin["seat"], "delivery", at=origin)
+                    or entry["kind"] == QUESTION_KIND and not entry["data"].get("private")):
+                raise StateError("writer_not_owned", "use the private lead question workflow for this delivery")
+            if origin["seat"] == local_seat(directory, shared["key"]):
+                missing = _private_recovery(directory, shared["key"], origin["seat"], entries)
+                ids = {(o["seat"], o["seq"]): n for n, o in journal_origins(entries).items()}
+                transport = _collab()
+                if not missing or transport._localize(missing[0], ids, len(entries) + 1,
+                                                      transport.entry_fields(kinds_registry())) != entry:
+                    raise StateError("writer_not_owned", "restore the original private entry from the published seat")
     entry = _originate(directory, current, entries, [entry])[0]
     requesting = getattr(_COLLAB, "requesting", None)
     if requesting is not None and (entry["kind"] != "seat.requested" or entry["data"].get("seat") != requesting

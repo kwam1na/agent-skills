@@ -215,6 +215,68 @@ class PrivateQuestions(QuestionRecord):
             self.assertEqual(self.journal(), before)
             self.assertEqual(self.lead.read(self.number)["status"], "open")
 
+    def test_ambiguous_private_options_never_reach_storage_and_failures_do_not_repeat_input(self):
+        marker = "confidential-input-marker"
+        before = self.journal()
+        with mock.patch.object(self.decisions, "persist", wraps=self.decisions.persist) as save:
+            for ids in (("wait", "wait"), ("Wait", "wait")):
+                details = dict(private_question(), options=[dict(id=ids[0], label="Wait"),
+                                                            dict(id=ids[1], label="Do the opposite")])
+                with self.subTest(ids=ids), self.assertRaises(self.decisions.Refused):
+                    self.lead.ask(details)
+            for option, reason in (([f"={marker}"], "ambiguous-intent"), ([marker], "ambiguous-intent"),
+                                   ([f"bad!{marker}=Wait"], "ambiguous-intent"),
+                                   ([f"{marker}=Wait", f"{marker}=Do the opposite"], "ambiguous-intent"),
+                                   ([f"{marker}=Wait", f"{marker.upper()}=Go"], "ambiguous-intent"),
+                                   (OPTIONS, marker)):
+                for private in (True, False):
+                    arguments = asked(text=marker, option=option, reason=reason)
+                    arguments.private = private
+                    with self.subTest(private=private, option=option), self.assertRaises(run_delivery.Stop) as caught:
+                        self.run_command(run_delivery.lead_ask, arguments)
+                    self.assertNotIn(marker, str(caught.exception).casefold())
+            for value in (marker, "928374", "1"):
+                with self.subTest(value=value), self.assertRaises(run_delivery.Stop) as caught:
+                    self.run_command(run_delivery.lead_answer, answered(value, text=marker))
+                self.assertNotIn(value, str(caught.exception))
+            save.assert_not_called()
+        self.assertEqual(self.journal(), before)
+        self.assertEqual(self.lead.ask(private_question()), len(before) + 1)
+
+    def test_bad_private_parser_values_never_reach_diagnostics(self):
+        marker = "confidential-malformed-value"
+        for args in (["lead-answer", "2", "--message", marker], ["lead-answer", "--session", "--" + marker],
+                     ["lead-answer", "2", "--session", marker], ["lead-ask", "--private", "--" + marker],
+                     ["lead-ask", "--private", "--text", marker, "--recommend", marker, "--reason", marker,
+                      "--option", "wait=Wait", marker]):
+            output = io.StringIO()
+            with self.subTest(args=args), contextlib.redirect_stderr(output), contextlib.redirect_stdout(output), \
+                    self.assertRaises(SystemExit) as caught:
+                run_delivery.main(args)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertNotIn(marker, output.getvalue())
+            self.assertIn("lead-", output.getvalue())
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output), self.assertRaises(SystemExit):
+            self.decisions.main(["--delivery", "APP", "--question", marker])
+        self.assertNotIn(marker, output.getvalue())
+
+    def test_a_restricted_question_in_a_different_terminal_never_offers_to_confirm(self):
+        self.authority["route"] = {"sessionOnly": ["ambiguous-intent"]}
+        number = self.lead.ask(private_question())
+        args = SimpleNamespace(id=number, session=True, text=None, by=None, choice=None, message=None)
+        output = io.StringIO()
+        with mock.patch.object(self.decisions, "terminal_identity", return_value="different"), \
+                contextlib.redirect_stdout(output), mock.patch("builtins.input", return_value="") as prompt, \
+                self.assertRaisesRegex(run_delivery.Stop, "original terminal"):
+            run_delivery.lead_answer(args)
+        prompt.assert_not_called()
+        self.assertNotIn("private-answer", output.getvalue())
+        self.assertEqual(self.lead.read(number)["status"], "open")
+        with mock.patch("builtins.input", side_effect=["wait", "yes"]):
+            self.run_command(run_delivery.lead_answer, args)
+        self.assertEqual(self.lead.read(number)["status"], "recorded")
+
     def test_one_winner_when_paired_confirmation_and_direct_answer_reach_the_same_lock(self):
         from contextlib import nullcontext
         barrier = threading.Barrier(2)

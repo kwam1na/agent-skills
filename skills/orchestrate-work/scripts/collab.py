@@ -494,6 +494,7 @@ def build_partition(directory: Path) -> tuple[dict, str]:
     with tool.file_lock(directory / tool.STATE_LOCK):
         state = tool.read_state(directory)
         journal = tool.read_journal(directory)
+        tool.require_private_recovery_complete(directory, state, journal)
         origins = tool.read_field_origins(directory)
     collab = tool.collab_of(state)
     if collab is None:
@@ -926,8 +927,8 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
         _new_record(directory, key)
     key = _key_of(directory)
     own = tool.local_seat(directory, key)
-    # This seat's own chain is read only by a record that holds none of it, such as one rebuilt after it was lost.
-    own_held = own is not None and tool.seat_counts(tool._raw_journal(directory)).get(own, 0) > 0
+    # Restore a lost record, including an interrupted restore of the seat's published private history.
+    own_held = tool.holds_own_chain(directory, key, own)
     loaded: dict[str, tuple[dict, list[dict]]] = {}
     held: dict[str, str] = {}
     for name in _git(directory, "for-each-ref", "--format=%(refname)", f"{PEER_REFS}/{key}/").stdout.split():

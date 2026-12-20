@@ -224,13 +224,16 @@ class Lead:
             if shared:
                 require(not shared.get("heldReason") and state._collab().delivery_taken(self.directory, journal),
                         "Only the connected lead holding this delivery can answer. Return to that lead.")
+                state.require_private_recovery_complete(self.directory, current, journal)
             trusted = self.authority()
             require(trusted["directory"] == str(self.directory)
                     and meta.get("trackerParent", trusted["delivery"]) == trusted["delivery"], STALE)
             yield current, journal, trusted
 
     def ask(self, details, subject=None):
-        require(details.get("options"), "Give this private question two to six options and their consequences.")
+        ids = [item["id"].casefold() for item in details.get("options", [])]
+        require(2 <= len(ids) <= 6 and len(set(ids)) == len(ids),
+                "Give this private question two to six options with distinct IDs and their consequences.")
         with self.locked() as (current, journal, trusted):
             answered = {e["data"]["question"] for e in journal if e["kind"] == "question.answered"}
             require(not any(e["kind"] == "question.asked" and not e["data"].get("private")
@@ -243,13 +246,14 @@ class Lead:
             entry = {"id": len(journal) + 1, "kind": "question.asked", "at": state.now(), "subject": subject,
                      "lane": None, "data": details}
             require(not state.journal_errors([*journal, state._originate(self.directory, current, journal, [entry])[0]]))
-            private = dict(details=details, record=model.digest(journal[0]), repository=trusted["repository"],
-                           request=message_scope(current, trusted, subject),
-                           delivery=trusted["delivery"], subject=subject, terminal=terminal, restricted=restricted)
-            persist(private_file(self.directory, entry), private)
             entry["data"] = dict(private=True, reason=details["reason"], holding=details["holding"],
                                  text=f"Question {entry['id']} needs an operator decision.",
                                  recommendation="Review the choices privately with the lead in the original conversation.")
+            entry = state._originate(self.directory, current, journal, [entry])[0]
+            private = dict(details=details, record=model.digest(journal[0]), repository=trusted["repository"],
+                           request=question_revision(current, journal, trusted, entry, details),
+                           delivery=trusted["delivery"], subject=subject, terminal=terminal, restricted=restricted)
+            persist(private_file(self.directory, entry), private)
             state._append_journal_locked(self.directory, current, journal, entry, private_question=True)
             return entry["id"]
 
@@ -265,11 +269,7 @@ class Lead:
         row = next((item for item in rows(current) if item["subject"] == subject), None)
         require(not subject or row, STALE)
         meta = current["meta"]
-        scope = {k: v for k, v in trusted.items() if k != "route"}
-        scope.update(route=model.digest(trusted["route"]), writer=meta.get("writerGeneration"), actor=account(),
-                     target=meta.get("baseHead"), integration=meta.get("integration"), question=number, subject=subject,
-                     seat=state.holder(journal, "delivery"), record=private["record"])
-        revision = model.digest([scope, question, private["details"], row, current.get("laneOwnership")])
+        revision = question_revision(current, journal, trusted, question, private["details"])
         answer = next((e for e in journal if e["kind"] == "question.answered"
                        and e["data"]["question"] == number), None)
         pending = private.get("accepted")
@@ -296,9 +296,12 @@ class Lead:
                                           "Check the pending answer with the lead before continuing.")
         return question, private, view
 
-    def read(self, number):
+    def read(self, number, *, direct=False):
         with self.locked() as record:
-            return self.decision(number, *record)[2]
+            _, private, view = self.decision(number, *record)
+            if direct and view["restricted"]:
+                require(private["terminal"] and terminal_identity() == private["terminal"], RESTRICTED)
+            return view
 
     def answer(self, number, revision, via, choice=None, *, message=None, authorize=None):
         with self.locked() as (current, journal, trusted):
@@ -307,7 +310,7 @@ class Lead:
             require(not view["restricted"] or via == "session", RESTRICTED)
             if via == "message":
                 require(choice is None)
-                require(private["request"] == message_scope(current, trusted, view["subject"]), STALE)
+                require(private["request"] == revision, STALE)
                 response = roster_answer(self.directory, question, view, journal, trusted["route"], message)
             else:
                 require(via in ("session", "dashboard") and message is None)
@@ -348,11 +351,17 @@ def rows(current):
     return [*current.get("planned", []), *current["queue"]]
 
 
-def message_scope(current, trusted, subject):
-    """A queued reply is about the question as originally sent. A new candidate needs fresh confirmation."""
+def question_revision(current, journal, trusted, question, details):
+    """Bind the original notice and every preview to the same decision and authority."""
+    subject = question["subject"]
     row = next((r for r in rows(current) if r["subject"] == subject), None)
     meta = current["meta"]
-    return model.digest([trusted, row, meta.get("writerGeneration"), meta.get("baseHead"), meta.get("integration")])
+    transfer = next((e for e in reversed(journal) if e["kind"] == "scope.transferred"
+                     and e["data"]["scope"] == "delivery"), None)
+    return model.digest([trusted, journal[0], question, details, row, account(),
+                         meta.get("writerGeneration"), meta.get("baseHead"), meta.get("integration"),
+                         state.holder(journal, "delivery"), transfer, current.get("laneOwnership"),
+                         current.get("laneRegions"), current.get("regionsSettled")])
 
 
 def public_answer(accepted):
@@ -406,7 +415,7 @@ def command(config, args, stop, question=None, details=None):
             print(f"recorded question {number}. Use lead-answer {number} --show in the original terminal.")
             return
         number = question["id"]
-        view = writer.read(number)
+        view = writer.read(number, direct=getattr(args, "session", False))
         require(all(getattr(args, key, None) is None for key in ("by", "text", "choice")), DENIED)
         if getattr(args, "show", False):
             require(terminal_identity(), RESTRICTED)
@@ -553,8 +562,13 @@ def serve(lead, number):
     return 0
 
 
+class DecisionParser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error("Use --delivery with the registered delivery and --question with its question number.")
+
+
 def main(argv):
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = DecisionParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--delivery", required=True)
     parser.add_argument("--question", type=int, required=True)
     args = parser.parse_args(argv)
