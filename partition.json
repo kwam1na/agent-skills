@@ -2848,7 +2848,8 @@
             {
               "expectedSeconds": 1263,
               "label": "tests.test_run_delivery_supervisor",
-              "state": "pending"
+              "startedAt": "2026-12-20T08:33:43.841073Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 14,
@@ -7004,7 +7005,7 @@
         },
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_waits",
