@@ -2631,12 +2631,22 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 291
+        "seq": 339
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-20T10:00:41.950945Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3596",
+          "title": "Batch of 2: V26-3596, V26-4241"
+        }
       }
     },
     {
@@ -10499,6 +10509,19 @@
       },
       "path": "queue[subject=V26-3596]/changeRequest",
       "value": "https://github.com/kwam1na/agent-skills/pull/748"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 339
+      },
+      "path": "queue[subject=V26-3596]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "6ee1ac60d07473db6ad59d11cb06662ded600d97",
+        "reason": "Refuse a second return of the same lens for one round. The lane's fourteen checks plus test_collab_colead_runtime and test_narrator, which journal and read review.lens.returned."
+      }
     },
     {
       "origin": {
