@@ -1661,7 +1661,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 91
+        "seq": 92
       },
       "path": "laneRegions",
       "value": [
@@ -1711,22 +1711,6 @@
           "lane": "lane-1",
           "path": "tests/test_run_delivery.py",
           "start": 14732,
-          "story": "V26-4228"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 79,
-          "lane": "lane-1",
-          "path": "tests/test_run_delivery_pr_review.py",
-          "start": 31,
-          "story": "V26-4228"
-        },
-        {
-          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
-          "end": 853,
-          "lane": "lane-1",
-          "path": "tests/test_run_delivery_pr_review.py",
-          "start": 786,
           "story": "V26-4228"
         },
         {
@@ -1911,6 +1895,30 @@
           "lane": "lane-3",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 23570,
+          "story": "V26-4217"
+        },
+        {
+          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
+          "end": 79,
+          "lane": "lane-1",
+          "path": "tests/test_run_delivery_pr_review.py",
+          "start": 31,
+          "story": "V26-4228"
+        },
+        {
+          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
+          "end": 853,
+          "lane": "lane-1",
+          "path": "tests/test_run_delivery_pr_review.py",
+          "start": 786,
+          "story": "V26-4228"
+        },
+        {
+          "baseHead": "ef51496ce3f4379c337be27d7457eebcd37c69e2",
+          "end": 341,
+          "lane": "lane-3",
+          "path": "tests/test_run_delivery_pr_review.py",
+          "start": 339,
           "story": "V26-4217"
         }
       ]
