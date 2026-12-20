@@ -16873,10 +16873,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 569
+        "seq": 570
       },
       "path": "queue[subject=V26-4187]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
