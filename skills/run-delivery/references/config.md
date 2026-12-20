@@ -408,6 +408,9 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
       "label": "S1",                          // optional short name the plan uses
       "why": "Review found the gap it closes", // a story added after lead-init: its reason, which its `added`
                                               // change carries; registration refuses one added without it
+      "after": ["EPIC-1"],                    // the stories it comes after; once running, lead-plan change --kind
+                                              // changed --subjects EPIC-2 --after [KEYS...] changes it, none for not
+                                              // blocked, and the plan chapter shows the change
       "pinned": ["/api/things/[^/?]+$"],      // request patterns its in-app checks may hold or fail
       "inApp": "checks"
       // none | loaded | checks (a passing hold, a passing fail, and every pinned pattern used; the default when

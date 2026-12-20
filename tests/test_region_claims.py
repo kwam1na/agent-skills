@@ -1003,7 +1003,7 @@ class ClaimsCheckTests(CommandCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3"})
+        cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3", "FX-9": "lane-3"})
 
     def requests(self, out: str) -> list[list[str]]:
         import shlex
@@ -1108,6 +1108,40 @@ class ClaimsCheckTests(CommandCase):
         sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "FX-7: newer", cwd=wt)
         sh("git", "push", "-q", "origin", "HEAD:feature/FX-7", cwd=wt)
         self.assertIn(f"FX-7 (lane-2), its handed head {handed[:12]}", self.flow("lead-claims", "FX-7"))
+
+    def test_claims_check_wait_returns_once_the_lead_grants_the_last_request_and_names_what_remains_when_time_runs_out(
+            self) -> None:
+        import subprocess
+        import sys
+        from tests.test_run_delivery import CACHED_MAIN, commit
+        w = numbered(20, "w")
+        self.push_base({"lib/w.txt": w})
+        wt = self.fx.lane("FX-9")
+        (wt / "lib/w.txt").write_text("".join([*w[:2], "w three, changed\n", *w[3:]]))
+        commit(wt, "FX-9: one line")
+        # Nothing granted: the wait runs out and exits 1, naming what is still needed.
+        code, out = self.fx.flow("claims-check", "FX-9", "--wait", "1", cwd=wt)
+        self.assertEqual(code, 1, out)
+        self.assertIn("lib/w.txt: needs a whole-file claim", out)
+        self.assertIn("still needs a claim after 1s", out)
+        [request] = self.requests(out[out.index("still needs a claim after 1s"):])
+        # The lead grants the file while a longer wait polls: it exits 0 as soon as the grant covers the request.
+        proc = subprocess.Popen([sys.executable, "-B", CACHED_MAIN, str(self.fx.tool), "claims-check", "FX-9", "--wait", "60"],
+                                cwd=wt, env=self.fx.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.wait()))
+        seen = []
+        for line in proc.stdout:
+            seen.append(line)
+            if "run_delivery.py lead-own " in line:
+                break
+        self.assertEqual(self.requests("".join(seen)), [request], "".join(seen))
+        self.flow(*request)
+        rest = proc.stdout.read()
+        self.assertEqual(proc.wait(timeout=60), 0, "".join(seen) + rest)
+        self.assertIn("nothing more to claim", rest)
+        # The request is printed once while it stays the same, and the grant then holds the file.
+        self.assertNotIn("run_delivery.py lead-own ", rest)
+        self.assertIn("holds lib/w.txt", rest)
 
 
 if __name__ == "__main__":
