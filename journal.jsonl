@@ -524,3 +524,4 @@
 {"at":"2026-12-20T13:47:03.900740Z","data":{"head":"83bf5c8c875095eb87ac2680913de3d0b1688c73","lenses":["lens.outcome-correctness","lens.adversarial-testing"],"restart":false,"round":1},"kind":"review.started","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":524},"subject":"V26-4135"}
 {"at":"2026-12-20T13:48:31.695152Z","data":{"batch":["V26-4354","V26-3704"]},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":525},"subject":"V26-4354"}
 {"at":"2026-12-20T13:48:39.968202Z","data":{"batch":["V26-4354","V26-3704"]},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":526},"subject":"V26-3704"}
+{"at":"2026-12-20T13:56:13.618552Z","data":{"findings":{"P0":0,"P1":0,"P2":0,"P3":0},"lens":"lens.outcome-correctness","round":1,"verdict":"approve"},"kind":"review.lens.returned","lane":"lane-3","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":527},"subject":"V26-4187"}
