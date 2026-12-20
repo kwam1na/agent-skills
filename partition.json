@@ -1991,10 +1991,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 26
+        "seq": 49
       },
       "path": "meta/baseHead",
-      "value": "ef51496ce3f4379c337be27d7457eebcd37c69e2"
+      "value": "fe0a43dbe7385d3966c5487bf545a1afffe7c014"
     },
     {
       "origin": {
@@ -3815,5 +3815,5 @@
       "removed": true
     }
   ],
-  "through": 49
+  "through": 51
 }
