@@ -2344,7 +2344,8 @@
             },
             {
               "label": "tests.test_own_deliveries",
-              "state": "pending"
+              "startedAt": "2026-12-20T04:15:21.387258Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery",
@@ -4418,7 +4419,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery",
