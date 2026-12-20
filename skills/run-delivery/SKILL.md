@@ -5,6 +5,22 @@ description: Run the mechanical steps of an agent-skills (orchestrate-work) deli
 
 # run-delivery
 
+## Rehearse a plan
+
+For “Show me what would run if we used the project settings,” use the
+[private rehearsal](references/rehearsal.md) from the trusted project root.
+In Codex run the following command. Use `--host claude-code` in Claude Code.
+
+```sh
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --plan docs/plans/customer-credit.md --host codex --project
+```
+
+This read-only request ends at the comparison. Skip observation, setup,
+run events and dispatch. The lead identifies the committed plan, adds known
+risks and translates the operator's preferences. Keep missing evidence
+unknown. Show the outcome, first decision, changed work and manual monitoring
+path. Discard on request. Starting work needs a separate authorized request.
+
 ## Private model observation
 
 Follow the installed kernel’s private model observation even without a run.
