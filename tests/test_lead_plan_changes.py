@@ -167,6 +167,103 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertEqual([(e["kind"], e["subjects"], e["by"]) for e in drift], [("removed", ["FX-2"], "unrecorded")])
 
 
+    def planned_after(self, fx: Fixture) -> dict:
+        """Each planned story's `after` in the record, as the live view's waits read it."""
+        record = json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+                               "--dir", fx.tmp / "record", "show").stdout)
+        return {p["subject"]: p.get("after", []) for p in record["state"]["planned"]}
+
+    def test_changed_with_after_alone_moves_a_running_story_s_dependencies_and_records_before_and_after(self) -> None:
+        fx, held = self.lead()
+        m = fx.main
+        committed = lambda: json.loads(sh("git", "show", "HEAD:.agents/deliveries/FX-1.json", cwd=m).stdout)["stories"]
+        # From none to a key it did not have.
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after", "FX-2",
+                            "--why", "Thing two renders what thing one loads.", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("recorded c1: changed FX-3", out)
+        self.assertEqual(sh("git", "log", "-1", "--format=%s", cwd=m).stdout.strip(), "FX-1: plan change c1 (changed FX-3)")
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=m).stdout, "")
+        self.assertEqual(committed()["FX-3"]["after"], ["FX-2"])
+        self.assertEqual(committed()["FX-3"]["criteria"], [{"id": "two-renders", "text": "Thing two renders"}])
+        self.assertEqual(self.planned_after(fx), {"FX-2": [], "FX-3": ["FX-2"]})
+        change = self.plan(fx)["changes"][-1]
+        self.assertEqual({k: change.get(k) for k in ("id", "kind", "subjects", "criteria", "by", "why", "before", "after")},
+                         {"id": "c1", "kind": "changed", "subjects": ["FX-3"], "criteria": None, "by": "lead",
+                          "why": "Thing two renders what thing one loads.", "before": "not blocked", "after": "after FX-2"})
+        # From one story to none: the record no longer orders FX-3 after FX-2.
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after",
+                            "--why", "Thing two moves to its own lane.", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("after", committed()["FX-3"])
+        self.assertEqual(self.planned_after(fx), {"FX-2": [], "FX-3": []})
+        changes = self.plan(fx)["changes"]
+        self.assertEqual([(c["id"], c["before"], c["after"]) for c in changes],
+                         [("c1", "not blocked", "after FX-2"), ("c2", "after FX-2", "not blocked")])
+        # The rebuild finds both explained: no unrecorded change joins them.
+        code, out = fx.flow("lead-reconcile", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([c["id"] for c in self.plan(fx)["changes"]], ["c1", "c2"], out)
+        # Each refusal writes nothing.
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after", "FX-2", "FX-2",
+                            "--why", "Back after thing one.", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(committed()["FX-3"]["after"], ["FX-2"], "a key given twice is recorded once")
+        self.assertEqual(self.plan(fx)["changes"][-1]["after"], "after FX-2")
+        # A third story after FX-3, so a cycle can run through a story between.
+        code, out = fx.flow("lead-plan", "change", "--kind", "added", "--subjects", "FX-4", "--title", "Thing three",
+                            "--text", "Thing three works", "--lane", "lane-1", "--after", "FX-3",
+                            "--why", "Thing three builds on thing two.", cwd=m)
+        self.assertEqual(code, 0, out)
+        for argv, words in (
+                (["--kind", "changed", "--subjects", "FX-2", "--after", "FX-4"],
+                 "--after FX-4 would make a cycle: FX-2 after FX-4 after FX-3 after FX-2"),
+                (["--kind", "changed", "--subjects", "FX-2", "--after", "FX-3"],
+                 "--after FX-3 would make a cycle: FX-2 after FX-3 after FX-2"),
+                (["--kind", "changed", "--subjects", "FX-2", "--after", "FX-2"],
+                 "--after FX-2 would make a cycle: FX-2 after FX-2"),
+                (["--kind", "changed", "--subjects", "FX-2", "--after", "FX-9"],
+                 "--after FX-9 isn't a story of FX-1 or of a sibling delivery it has read"),
+                (["--kind", "changed", "--subjects", "FX-2", "--after", "--criterion", "one-loads", "--text", "x"],
+                 "--kind changed takes --after alone or --criterion with --text"),
+                (["--kind", "changed", "--subjects", "FX-2", "FX-3", "--after"],
+                 "--kind changed with --after takes one story in --subjects"),
+                (["--kind", "changed", "--subjects", "FX-3", "--after", "FX-2"], "FX-3 is already after FX-2: nothing to change")):
+            with self.subTest(argv=argv):
+                self.refused(fx, held, argv, words)
+        # A rerun after the record's patch failed patches the planned entry alone, committing and recording nothing.
+        record = json.loads((fx.tmp / "record/state.json").read_text())
+        record["planned"] = [{k: v for k, v in i.items() if k != "after" or i["subject"] != "FX-3"} for i in record["planned"]]
+        (fx.tmp / "record/state.json").write_text(json.dumps(record))  # a fixture shortcut for a failed patch
+        head, logged = sh("git", "rev-parse", "HEAD", cwd=m).stdout, (fx.tmp / "flow-log/plan-changes.jsonl").read_bytes()
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after", "FX-2",
+                            "--why", "Back after thing one.", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("FX-3's planned entry now reads after FX-2, as the delivery file does", out)
+        self.assertEqual(self.planned_after(fx), {"FX-2": [], "FX-3": ["FX-2"], "FX-4": ["FX-3"]})
+        self.assertEqual((sh("git", "rev-parse", "HEAD", cwd=m).stdout, (fx.tmp / "flow-log/plan-changes.jsonl").read_bytes()),
+                         (head, logged))
+        # A running story, handed off and in the queue, still takes a change of its dependencies.
+        record = json.loads((fx.tmp / "record/state.json").read_text())
+        record["queue"].append({"subject": "FX-3", "title": "two", "lane": "lane-2", "stage": "queued", "head": "a" * 40,
+                                "syncedHead": None, "checks": [], "runId": None, "order": 1, "leadInputs": [],
+                                "reportedRounds": 1})
+        record["planned"] = [i for i in record["planned"] if i["subject"] != "FX-3"]
+        (fx.tmp / "record/state.json").write_text(json.dumps(record))  # a fixture shortcut for "it is in the queue"
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after",
+                            "--why", "Thing two no longer waits.", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("after", committed()["FX-3"])
+        self.assertEqual(self.plan(fx)["changes"][-1]["before"], "after FX-2")
+        # A story that has merged keeps the dependencies it merged under.
+        record = json.loads((fx.tmp / "record/state.json").read_text())
+        record["queue"] = [{**i, "stage": "merged", "syncedHead": "a" * 40} if i["subject"] == "FX-3" else i
+                           for i in record["queue"]]
+        (fx.tmp / "record/state.json").write_text(json.dumps(record))  # a fixture shortcut for "it merged"
+        self.refused(fx, held, ["--kind", "changed", "--subjects", "FX-3", "--after", "FX-2"],
+                     "FX-3 has merged, so its dependencies no longer order anything")
+
+
     DECISIONS = ('## Decisions recorded here\n\nDecisions 1 and 2 are the program\'s.\n\n1. **Copy.** "Couldn\'t be loaded." is the error copy.\n'
                  '- A note beside it.\n'
                  '2. **Retries.** None in this delivery.\n'

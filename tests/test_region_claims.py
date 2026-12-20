@@ -1037,7 +1037,8 @@ class ClaimsCheckTests(CommandCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3"})
+        cls.fx, _ = command_fixture(cls, {"FX-5": "lane-1", "FX-7": "lane-2", "FX-8": "lane-3", "FX-9": "lane-3",
+                                               "FX-6": "lane-2"})
 
     def requests(self, out: str) -> list[list[str]]:
         import shlex
@@ -1142,6 +1143,71 @@ class ClaimsCheckTests(CommandCase):
         sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "FX-7: newer", cwd=wt)
         sh("git", "push", "-q", "origin", "HEAD:feature/FX-7", cwd=wt)
         self.assertIn(f"FX-7 (lane-2), its handed head {handed[:12]}", self.flow("lead-claims", "FX-7"))
+
+    def test_claims_check_wait_returns_once_the_lead_grants_the_last_request_and_names_what_remains_when_time_runs_out(
+            self) -> None:
+        import subprocess
+        import sys
+        import time
+        from tests.test_run_delivery import CACHED_MAIN, commit
+        w = numbered(20, "w")
+        self.push_base({"lib/w.txt": w})
+        wt = self.fx.lane("FX-9")
+        (wt / "lib/w.txt").write_text("".join([*w[:2], "w three, changed\n", *w[3:]]))
+        commit(wt, "FX-9: one line")
+        # Nothing granted: the wait runs out and exits 1, naming what is still needed.
+        code, out = self.fx.flow("claims-check", "FX-9", "--wait", "1", cwd=wt)
+        self.assertEqual(code, 1, out)
+        self.assertIn("lib/w.txt: needs a whole-file claim", out)
+        self.assertIn("still needs a claim after 1s", out)
+        [request] = self.requests(out[out.index("still needs a claim after 1s"):])
+        # The lead grants the file while a longer wait polls: it exits 0 as soon as the grant covers the request.
+        proc = subprocess.Popen([sys.executable, "-B", CACHED_MAIN, str(self.fx.tool), "claims-check", "FX-9", "--wait", "60"],
+                                cwd=wt, env=self.fx.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.wait()))
+        seen = []
+        for line in proc.stdout:
+            seen.append(line)
+            if "run_delivery.py lead-own " in line:
+                break
+        self.assertEqual(self.requests("".join(seen)), [request], "".join(seen))
+        # Two polls or more read the same request before the lead grants it; once granted, the next poll ends the wait.
+        time.sleep(5)
+        self.flow(*request)
+        granted = time.monotonic()
+        rest = proc.stdout.read()
+        self.assertEqual(proc.wait(timeout=10), 0, "".join(seen) + rest)
+        self.assertLess(time.monotonic() - granted, 10, "the wait reads the record every 2 seconds")
+        self.assertIn("nothing more to claim", rest)
+        # The request is printed once while it stays the same, and the grant then holds the file.
+        self.assertEqual(self.requests("".join(seen) + rest), [request], "".join(seen) + rest)
+        self.assertIn("holds lib/w.txt", rest)
+
+    def test_claims_check_judges_the_change_from_the_newest_base_the_lead_authorized_the_lane_to_merge(self) -> None:
+        import shlex
+        from tests.test_run_delivery import commit, sh, write_results
+        a = numbered(10, "a")
+        base = self.push_base({"lib/auth.txt": a})
+        self.grant("lib/auth.txt", "lane-2", base, 2, 4)
+        wt = self.fx.lane("FX-6")
+        (wt / "lib/auth.txt").write_text("".join([*a[:2], "a 3 lane\n", *a[3:]]))
+        commit(wt, "FX-6: one line")
+        review = wt / ".orchestration/review/FX-6"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        self.flow("review-prepare", "FX-6", "--round", 1, cwd=wt)
+        write_results(review, 1, "FX-6", self.fx.lenses(wt))
+        self.flow("review-reduce", "FX-6", "--round", 1, cwd=wt)
+        # The base moves outside the lane's span and gains a file no lane owns; the lane merges it as authorized.
+        moved = self.push_base({"lib/auth.txt": [*a[:8], "a 9 landed\n", *a[9:]], "lib/auth-base.txt": ["base\n"]})
+        out = self.flow("base-merge", "FX-6", cwd=wt)
+        sh(*shlex.split(next(line for line in out.splitlines() if line.startswith("git merge "))), cwd=wt)
+        out = self.flow("claims-check", "FX-6", cwd=wt)
+        self.assertIn(f"against {moved[:12]}, its merge base with origin/feature/FX-1 or the newest base it merged", out)
+        self.assertIn("holds lib/auth.txt [3, 4): inside lane-2's [2, 4)", out)
+        self.assertIn("nothing more to claim", out)
+        self.assertNotIn("lib/auth-base.txt", out)
+        self.assertNotIn("[8, 9)", out)
 
 
 if __name__ == "__main__":
