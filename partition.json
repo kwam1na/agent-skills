@@ -2717,13 +2717,15 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 430
+        "seq": 432
       },
       "path": "meta/sources",
       "value": {
         "forge": {
-          "since": "2026-12-20T11:26:00.159949Z",
-          "status": "observed"
+          "lastReadAt": "2026-12-20T11:25:57Z",
+          "reason": "the command exited with 1",
+          "since": "2026-12-20T11:29:07.665824Z",
+          "status": "stale"
         },
         "tracker": {
           "since": "2026-12-20T00:17:39.583898Z",
@@ -12746,5 +12748,5 @@
       "removed": true
     }
   ],
-  "through": 431
+  "through": 432
 }
