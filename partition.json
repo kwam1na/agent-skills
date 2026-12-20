@@ -2665,7 +2665,8 @@
             {
               "expectedSeconds": 16,
               "label": "tests.test_journal_shape",
-              "state": "pending"
+              "startedAt": "2026-12-20T07:43:34.801009Z",
+              "state": "running"
             },
             {
               "label": "tests.test_lead_wait",
@@ -6889,7 +6890,7 @@
         },
         {
           "id": "tests.test_journal_shape",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lead_wait",
@@ -8944,7 +8945,7 @@
         },
         {
           "id": "tests.test_journal_shape",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lead_wait",
