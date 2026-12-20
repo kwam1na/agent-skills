@@ -1968,10 +1968,11 @@
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
-        "seq": 1
+        "seen": {},
+        "seq": 116
       },
       "path": "meta/baseHead",
-      "value": null
+      "value": "d18c1d3e05bc486df43610aae04d76ec7ab0afea"
     },
     {
       "origin": {
