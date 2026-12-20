@@ -18286,6 +18286,15 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 481
+      },
+      "path": "queue[subject=V26-4193]/landedSha",
+      "value": "c3bd4857b29b63e733cef869b73e78f059ed4825"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 426
       },
       "path": "queue[subject=V26-4193]/lane",
@@ -18885,7 +18894,7 @@
         "seq": 481
       },
       "path": "queue[subject=V26-4193]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
