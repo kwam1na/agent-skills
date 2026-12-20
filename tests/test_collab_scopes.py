@@ -293,6 +293,7 @@ class PrivateAnswerScopeTests(ScopeFixture):
         expected_origins = state_tool.read_field_origins(self.a.directory)
         self.assertTrue(expected_origins["regionsSettled"]["seen"])
         carried = decisions.messaging.carried_ledger(self.a.directory, self.a.journal())
+        [attempt] = [line for line in carried if line["outcome"] == "routing"]
         shutil.rmtree(self.a.directory)
         self.assertEqual(self.a.take()["held"], {})
         self.assertEqual(state_tool.read_field_origins(self.a.directory), expected_origins)
@@ -308,6 +309,8 @@ class PrivateAnswerScopeTests(ScopeFixture):
         self.assertEqual(view["revision"], revision)
         self.assertEqual(view["reference"], opened["reference"])
         decisions.messaging.write_ledger(self.a.directory, decisions.messaging.taken_ledger(carried, journal))
+        self.assertIn(attempt, decisions.messaging.read_ledger(self.a.directory))
+        self.assertEqual(owner.read(asked["id"])["notice"]["status"], "sent")
         self.assertEqual(owner.answer(asked["id"], revision, "message", message=received["id"]), expected)
         self.assertEqual(self.a.journal(), journal)
         self.assertEqual(sum(item["kind"] == "question.answered" for item in journal), 1)
@@ -367,8 +370,12 @@ class PrivateAnswerScopeTests(ScopeFixture):
             question=number, truncated=False, text="  WaIT "), route)
         message = state_tool.append_journal(self.a.directory, kind="message.received", data=reply)["id"]
         init = messaging.tracker_publisher.init_id(self.a.journal())
+        marker = decisions.question_marker(KEY, init, asked)
         messaging.write_ledger(self.a.directory, [
-            dict(init=init, journal=number, outcome="post", messageRef="post", route=decisions.model.digest(route)),
+            dict(init=init, outcome="routing", marker=marker, route=decisions.model.digest(route),
+                 destination=decisions.destination(route)),
+            dict(init=init, journal=number, action="post", outcome="post", messageRef="post",
+                 marker=marker, route=decisions.model.digest(route)),
             dict(init=init, journal=message, outcome="received", inbound=reply["messageRef"])])
         return message
 

@@ -961,6 +961,194 @@ class PrivateRosterAnswers(Channel):
             run_delivery.lead_answer(args)
         return output.getvalue()
 
+    def another_destination(self):
+        other = fake.FakeChannel(self.root / "elsewhere.json")
+        adapter = InProcessAdapter(other)
+        for index in (1, 2):
+            self.assertEqual(adapter.post(other.conversation, f"elsewhere-{index}", "Unrelated thread", None),
+                             f"m{index}")
+        other.reply("m2", "u-ama", "unrelated reply")
+        route = self.conf(adapter=other.argv())
+        return other, messaging.Loop(self.state, "V-1", route, adapter)
+
+    def test_an_unrelated_route_cannot_reuse_a_home_cursor_or_question_with_the_same_ids(self):
+        number = self.lead.ask(questions.private_question())
+        received = self.reply(number, "wait")
+        self.assertEqual((self.home_ref(), self.ref_of(number)), ("m1", "m2"))
+        other, switched = self.another_destination()
+        old = self.ledger()
+        with mock.patch.dict(self.authority, route=switched.conf):
+            current = self.lead.read(number)
+            self.assertEqual(current["notice"]["status"], "unconfirmed")
+            with self.assertRaises(run_delivery.Stop):
+                self.record(number, received)
+            self.lead.answer(number, current["revision"], "session", "replan")
+            self.journal("message.sent", text="Follow up here.", inReplyTo=received)
+            snapshot = other.snapshot(), state_tool.show(self.state)
+            self.assertIn("original", switched.pass_once())
+            self.assertEqual((other.snapshot(), state_tool.show(self.state)), snapshot)
+            self.assertEqual(self.ledger(), old)
+        # There was no permanent skip. The original destination can finish once, using its own refs and cursor.
+        self.loop().pass_once()
+        self.assertEqual([p["options"]["reply-to"] for p in self.posts()[2:]], ["m2", "m2"])
+        self.assertEqual([a["options"]["message"] for a in self.amends()], ["m2"])
+        before = self.posts(), self.amends()
+        self.loop().pass_once()
+        self.assertEqual((self.posts(), self.amends()), before)
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "sent")
+        self.assertNotIn("unrelated reply", json.dumps(state_tool.show(self.state)))
+
+    def test_new_policy_can_ask_another_question_without_using_or_rebinding_the_old_thread(self):
+        number = self.lead.ask(questions.private_question())
+        received = self.reply(number, "wait")
+        self.channel.reply(self.ref_of(number), "u-ama", "replan")
+        self.journal("message.sent", text="Original follow-up", inReplyTo=received)
+        flags = {"sessionOnly": ["ambiguous-intent"]}
+        with mock.patch.dict(self.authority, route=self.conf(**flags)):
+            self.assertEqual(self.lead.read(number, direct=True)["notice"]["status"], "unconfirmed")
+            newer = self.lead.ask(questions.private_question())
+            self.loop(**flags).pass_once()
+            fetch = self.channel.calls("fetch")[-1]["options"]
+            self.assertNotIn(self.ref_of(number), fetch["roots"].split(","))
+            self.assertIn(self.ref_of(newer), fetch["roots"].split(","))
+            self.assertEqual(self.lead.read(newer, direct=True)["notice"]["status"], "sent")
+            self.assertEqual(len(self.posts()), 3)
+            self.assertFalse(any(e["data"].get("auto") for e in state_tool.read_journal(self.state)))
+            self.assertEqual(sum(e["kind"] == "message.received" for e in state_tool.read_journal(self.state)), 1)
+            with self.assertRaises(run_delivery.Stop):
+                self.record(number, received)
+        self.loop().pass_once()
+        self.assertEqual(self.posts()[-1]["options"]["reply-to"], self.ref_of(number))
+        self.assertNotIn(self.ref_of(newer), self.channel.calls("fetch")[-1]["options"]["roots"].split(","))
+        # Fetching under the other policy did not advance this thread's cursor.
+        messages = [e for e in state_tool.read_journal(self.state) if e["kind"] == "message.received"]
+        self.assertEqual([e["data"]["question"] for e in messages], [number, number])
+        self.record(number, messages[-1]["id"])
+        self.assertEqual(self.lead.read(number)["receipt"]["choice"], "replan")
+
+    def test_a_lost_private_post_can_only_be_settled_on_the_route_that_attempted_it(self):
+        number = self.lead.ask(questions.private_question())
+        self.channel.fail("post", "lost acknowledgement", None, applied=True)
+        self.assertIn("stopped", self.loop().pass_once())
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "unconfirmed")
+        other, switched = self.another_destination()
+        with mock.patch.dict(self.authority, route=switched.conf):
+            before = other.snapshot()
+            self.assertIn("original", switched.pass_once())
+            self.assertEqual(other.snapshot(), before)
+        changed = {"roster": [*self.conf()["roster"], {"sender": "u-second", "label": "Second operator"}]}
+        with mock.patch.dict(self.authority, route=self.conf(**changed)):
+            newer = self.lead.ask(questions.private_question())
+            self.loop(**changed).pass_once()
+            self.assertEqual(self.lead.read(number)["notice"]["status"], "unconfirmed")
+            self.assertEqual(self.lead.read(newer)["notice"]["status"], "sent")
+            self.assertFalse(any(line.get("journal") == number for line in self.ledger()))
+        self.loop().pass_once()
+        self.loop().pass_once()
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "sent")
+        self.assertEqual(self.lead.read(newer)["notice"]["status"], "unconfirmed")
+        self.assertEqual(len(self.posts()), 3)
+        stamps = [line for line in self.ledger() if line["outcome"] == "routing"]
+        self.assertEqual(len(stamps), 2)
+        self.assertEqual({line["marker"] for line in stamps}, {p["options"]["marker"] for p in self.posts()[1:]})
+        self.assertEqual(self.ref_of(number), "m2")
+
+    def test_an_older_marker_alone_cannot_identify_the_route_but_a_prior_complete_receipt_still_can(self):
+        number = self.lead.ask(questions.private_question())
+        self.loop().pass_once()
+        receipt = [line for line in self.ledger() if line["outcome"] != "routing"]
+        messaging.write_ledger(self.state, [line for line in receipt if line.get("journal") != number])
+        self.assertIn("original", self.loop().pass_once())
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "unconfirmed")
+        self.assertEqual(len(self.posts()), 2)
+        self.assertNotIn("m2", self.channel.calls("fetch")[-1]["options"]["roots"].split(","))
+        messaging.write_ledger(self.state, receipt)
+        self.assertEqual(self.lead.read(number)["notice"]["status"], "sent")
+        self.record(number, self.reply(number, "wait"))
+        self.assertEqual(self.lead.read(number)["receipt"]["choice"], "wait")
+        self.assertEqual(len(self.posts()), 2)
+
+    def test_unverified_question_refs_are_held_including_indirect_replies_and_amendments(self):
+        number = self.lead.ask(questions.private_question())
+        message = self.reply(number, "wait")
+        ref = self.ref_of(number)
+        self.journal("message.sent", text="Following up", inReplyTo=message)
+        self.lead.answer(number, self.lead.read(number)["revision"], "session", "wait")
+        original = self.ledger()
+        self.channel.reply(ref, "u-ama", "follow-up")
+        for field in ("route", "messageRef", "marker"):
+            with self.subTest(field=field):
+                altered = [dict(line) for line in original]
+                next(line for line in altered if line.get("journal") == number).pop(field)
+                messaging.write_ledger(self.state, altered)
+                self.loop().pass_once()
+                self.assertEqual(self.lead.read(number)["notice"]["status"], "unconfirmed")
+                self.assertEqual(len(self.posts()), 2)
+                self.assertEqual(self.amends(), [])
+                self.assertNotIn(ref, self.channel.calls("fetch")[-1]["options"]["roots"].split(","))
+                self.assertEqual(self.ledger(), altered)
+                messaging.write_ledger(self.state, original)
+        self.loop().pass_once()
+        self.assertEqual([p["options"]["reply-to"] for p in self.posts()[2:]], [ref, ref])
+        self.assertEqual([a["options"]["message"] for a in self.amends()], [ref])
+        self.assertEqual(sum(e["kind"] == "message.received" for e in state_tool.read_journal(self.state)), 2)
+
+    def test_short_private_notices_keep_the_entire_delivery_and_reference_through_answer_and_amend(self):
+        for limit in (64, 90, 100):
+            with self.subTest(limit=limit):
+                self.channel.configure(post_limit=limit)
+                before = len(self.posts())
+                numbers = [self.lead.ask(dict(questions.private_question(), text=f"Hidden question {i}"))
+                           for i in range(2)]
+                self.loop().pass_once()
+                opened = self.posts()[before:]
+                self.assertEqual(len(opened), 2)
+                self.assertNotEqual(opened[0]["body"], opened[1]["body"])
+                views = [self.lead.read(n) for n in numbers]
+                for n, view in zip(numbers, views):
+                    self.assertEqual(view["notice"]["status"], "sent")
+                    self.lead.answer(n, view["revision"], "session", "wait")
+                self.loop().pass_once()
+                for i, view in enumerate(views):
+                    amended, answered = self.amends()[-2 + i], self.posts()[-2 + i]
+                    self.assertEqual(amended["options"]["message"], self.ref_of(numbers[i]))
+                    for call in (opened[i], amended, answered):
+                        self.assertLessEqual(len(call["body"]), limit)
+                        self.assertIn("V-1", call["body"])
+                        self.assertIn(view["reference"], call["body"])
+                        self.assertNotIn("Hidden question", call["body"])
+                        self.assertNotIn("private-answer", call["body"])
+                    self.assertIn("lead", opened[i]["body"])
+                    self.assertIn("answer", amended["body"].lower())
+
+    def test_an_impossibly_short_limit_fails_without_an_ambiguous_post_or_amendment(self):
+        older = self.lead.ask(questions.private_question())
+        self.loop().pass_once()
+        self.lead.answer(older, self.lead.read(older)["revision"], "session", "wait")
+        self.channel.configure(post_limit=12)
+        numbers = [self.lead.ask(questions.private_question()) for _ in range(2)]
+        self.loop().pass_once()
+        self.loop().pass_once()
+        self.assertEqual(len(self.posts()), 2)
+        self.assertEqual(self.amends(), [])
+        for number in numbers:
+            notice = self.lead.read(number)["notice"]
+            self.assertEqual(notice["status"], "failed")
+            self.assertIn("Needs you", notice["guidance"])
+        failures = messaging.failed_lines(self.state)
+        self.assertEqual(len(failures), 4)
+        self.assertTrue(all("Needs you" in line["reason"] for line in failures))
+
+    def test_shortening_a_notice_never_skips_the_secret_check_on_either_text(self):
+        self.channel.configure(post_limit=64)
+        for secret in ("Review the choices privately", "Ask the lead."):
+            self.secrets = [secret]
+            number = self.lead.ask(questions.private_question())
+            self.loop().pass_once()
+            self.assertEqual(self.lead.read(number)["notice"]["status"], "failed")
+        self.assertEqual(len(self.posts()), 1, "only the original home post")
+        self.assertEqual(len(messaging.failed_lines(self.state)), 2)
+
     def test_an_immutable_roster_response_survives_restart_without_leaving_private_text_on_the_record(self):
         number = self.lead.ask(questions.private_question())
         message = self.reply(number, "  WaIT ")

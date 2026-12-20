@@ -200,12 +200,13 @@ class RegisteredQuestions(unittest.TestCase):
         self.assertEqual(state_tool.read_journal(state), before)
         registry.write_text(json.dumps(registration, indent=2) + "\n")
 
-        def publish():
+        def publish(*, held=False):
             result = subprocess.run([sys.executable, "-I", "-B", str(fx.tool.with_name("messaging.py")), "serve",
                                      "--repo", str(root), "--state", str(state), "--delivery", "FX-1", "--once"],
                                     cwd=root, env=fx.env, text=True, capture_output=True, timeout=60, check=True)
-            self.assertNotIn("stopped", result.stdout)
+            self.assertEqual("stopped" in result.stdout, held, result.stdout)
 
+        channel.configure(post_limit=64)
         publish()
         ledger = [json.loads(row) for row in (state / "messaging.jsonl").read_text().splitlines()]
         refs = [next(row["messageRef"] for row in ledger if row.get("journal") == int(number)
@@ -231,7 +232,28 @@ class RegisteredQuestions(unittest.TestCase):
                          ("message", "sender-private", "  MoVE "))
         self.assertEqual([e["data"]["question"] for e in state_tool.read_journal(state)
                           if e["kind"] == "question.answered"], [int(first), int(second)])
-        shared = json.dumps([state_tool.show(state), ledger, channel.calls("post")])
+        # Commit a trusted switch between two independent provider stores with the same opaque references.
+        alternate = FakeChannel(fx.tmp / "unrelated.json")
+        for ref in (1, 2, 3):
+            alternate.post("someone", f"Unrelated thread {ref}")
+        original, snapshot = own.read_bytes(), alternate.snapshot()
+        conf["messaging"]["adapter"] = alternate.argv()
+        own.write_text(json.dumps(conf, indent=2) + "\n")
+        tools.commit(root, "Change the notification destination")
+        publish(held=True)
+        self.assertEqual(alternate.snapshot(), snapshot)
+        own.write_bytes(original)
+        tools.commit(root, "Restore the original destination")
+        publish()
+        publish()
+        self.assertEqual(len(channel.calls("post")), 5)
+        self.assertEqual(len(channel.calls("amend")), 2)
+        for i, view in enumerate((direct, roster)):
+            for call in (channel.calls("post")[1 + i], channel.calls("amend")[i]):
+                self.assertIn(view["reference"], call["body"])
+                self.assertIn("FX-1", call["body"])
+                self.assertLessEqual(len(call["body"]), 64)
+        shared = json.dumps([state_tool.show(state), ledger, channel.calls("post"), channel.calls("amend")])
         for value in ("Private pause", "private request", "Private suggestion", "sender-private", "  MoVE ",
                       direct["receipt"]["operation"], roster["receipt"]["operation"]):
             self.assertNotIn(value, shared)

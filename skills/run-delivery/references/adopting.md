@@ -614,6 +614,10 @@ and question reference to the private page or `--show` before replying. A roster
 must give the exact option id in the question thread. The lead cannot change
 the words, sender or choice, or complete a withheld or truncated reply.
 Check **Needs you** manually if the route is missing, failed or unconfirmed.
+If the destination changes, notifications pause. A roster change at the same
+destination permits new questions and leaves earlier threads on hold. Restore
+the original notification settings to continue those threads. If the lead
+cannot verify the original post, use the terminal to answer.
 A posted notification alone cannot prove someone read it. If a reply is lost,
 check the receipt first. A pending answer can be completed only with the same
 response and fresh permission. If the revision changed and the writer can

@@ -1211,7 +1211,7 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "1311ea35c0d15cab13c61c2d44602688a89f9d589890a65e352ea5454b5a2772"
+          "sha256": "060b4a19bc98122ba5c75cf9b8a3fe0def7e38a0008d8f342719ed70303675ba"
         },
         {
           "path": "skills/run-delivery/references/config.md",
@@ -1227,7 +1227,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/decisions.py",
-          "sha256": "d8af83c839fad644ae71136c4a2486b7ee7f7fd10ab954cda9c99b479e8454c7"
+          "sha256": "e373a8c3094590f077e8f4ce6622294e7a7ada36065aae1512ab56cf24eb6259"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1239,7 +1239,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/messaging.py",
-          "sha256": "c9131ff07f32be7bf3ff01a16966fb2593a487e4f8e8d4280ec566b0f4ce4446"
+          "sha256": "3a30aa76ee5e3eec614ea180820b3f5b1d87a4dc36315c127ac9117efab8674d"
         },
         {
           "path": "skills/run-delivery/scripts/model_review.py",

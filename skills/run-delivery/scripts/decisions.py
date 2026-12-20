@@ -107,11 +107,39 @@ def trusted_receiver(root, directory, delivery, route):
 entry_ref = messaging.tracker_publisher.entry_ref
 
 
+def question_marker(delivery, start, question):
+    ref = entry_ref(question)
+    return messaging.marker(delivery, start, f"j{ref}" if isinstance(ref, int) else ref)
+
+
 def question_reference(delivery, start, question):
     """A public display reference from the notification marker. It grants no access."""
-    ref = entry_ref(question)
-    stamp = f"j{ref}" if isinstance(ref, int) else ref
-    return "Q-" + messaging.marker(delivery, start, stamp)[3:15].upper()
+    return "Q-" + question_marker(delivery, start, question)[3:15].upper()
+
+
+def destination(route):
+    """Provider references and cursors belong to one destination, even when the roster changes."""
+    return model.digest([route.get(key) for key in ("adapter", "conversation", "tokenEnv")])
+
+
+def question_post(lines, delivery, start, question, route):
+    """The matching post, {} if still owed, or None when the evidence cannot authorize this route."""
+    stamp = question_marker(delivery, start, question)
+    target, policy = destination(route), model.digest(route)
+    post = {}
+    for line in lines:
+        if line["outcome"] == "routing":
+            if line.get("destination") != target or (line.get("marker") == stamp and line.get("route") != policy):
+                return None
+        if line.get("journal") != question["id"] or line.get("outcome") not in ("post", "failed"):
+            continue
+        if post or line.get("action") != "post" or line.get("marker") != stamp or line.get("route") != policy:
+            return None
+        ref = line.get("messageRef")
+        if line["outcome"] == "post" and (not isinstance(ref, str) or not ref):
+            return None
+        post = line
+    return post
 
 
 def private_file(directory, question, message=None, *, journal=None):
@@ -197,9 +225,9 @@ def roster_answer(directory, question, details, journal, route, number):
     lines = ledger(directory, journal)
     require(any(line.get("outcome") == "received" and line.get("journal") == number
                 and line.get("inbound") == message["messageRef"] for line in lines))
-    require(any(line.get("outcome") == "post" and line.get("journal") == question["id"]
-                and line.get("route") == record["route"]
-                and line.get("messageRef") == message["replyTo"] for line in lines))
+    post = question_post(lines, details["source"]["delivery"], messaging.tracker_publisher.init_id(journal),
+                         question, route)
+    require(post and post["outcome"] == "post" and post["messageRef"] == message["replyTo"])
     choice = next((item["id"] for item in details["options"]
                    if item["id"].casefold() == message["text"].strip().casefold()), None)
     require(choice)
@@ -224,13 +252,14 @@ def local_receipt(accepted, question, journal):
     return local
 
 
-def notice(directory, journal, question, route):
+def notice(directory, journal, question, trusted):
     # A route receipt confirms a post, never the recipient's attention or the requested work.
     status = "absent"
-    if route:
-        route_id = model.digest(route)
-        line = next((row for row in ledger(directory, journal) if row.get("journal") == question
-                     and row.get("action") == "post" and row.get("route") == route_id), {})
+    if trusted["route"]:
+        line = question_post(ledger(directory, journal), trusted["delivery"], messaging.tracker_publisher.init_id(journal),
+                             question, trusted["route"])
+        if line is None:
+            return dict(status="unconfirmed", guidance="Monitor Needs you with the lead. Check the original notification route.")
         status = {"post": "sent", "failed": "failed"}.get(line.get("outcome"), "unconfirmed")
     return dict(status=status, guidance=MONITOR)
 
@@ -332,7 +361,7 @@ class Lead:
                                if r != row and r["stage"] in ("building", "review")],
                     owner="Operator", restricted=restricted, receipt=receipt,
                     status=receipt["status"] if receipt else "open",
-                    notice=notice(self.directory, journal, number, trusted["route"]), **private["details"])
+                    notice=notice(self.directory, journal, question, trusted), **private["details"])
         if stale_acceptance(view):
             view["notice"]["guidance"] = REPLACE
         elif receipt:
