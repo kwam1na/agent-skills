@@ -498,14 +498,14 @@ class Loop:
         self.origins = {entry["id"]: entry["origin"] for entry in journal if isinstance(entry.get("origin"), dict)}
         self.lines = [line for line in read_ledger(self.state_dir) if line.get("init") == self.init]
         self.known: dict[str | None, dict[str, str]] = {}
+        by_id = {entry["id"]: entry for entry in journal}
         if self.private:
-            self.check_routes()
+            self.check_routes(by_id)
         if self.limit is None:
             described = self.describe()
             self.limit, self.can_fetch = described.get("postLimit"), bool(described.get("fetch"))
         if self.home() is None:
             self.post_home()
-        by_id = {entry["id"]: entry for entry in journal}
         kinds = self.registry["kinds"]
         for entry in journal:
             rule = (kinds.get(entry["kind"]) or {}).get("messaging")
@@ -513,7 +513,7 @@ class Loop:
                 self.publish_fact(entry, rule, by_id)
         self.publish_items(quiet)
 
-    def check_routes(self):
+    def check_routes(self, by_id):
         """Hold the whole destination on a switch and only the affected threads on a policy change."""
         import decisions
         if not decisions.trusted_receiver(self.adapter.root, self.state_dir, self.delivery, self.conf):
@@ -541,46 +541,75 @@ class Loop:
             elif post.get("outcome") == "post":
                 confirmed[number] = post
 
+        # Earlier public questions can have been posted before the first private question. Only a
+        # resolved one can carry over. Its thread still has to match the original journal marker.
+        roots = dict(confirmed)
+        for entry in by_id.values():
+            if entry["kind"] == "question.answered" and entry["id"] not in self.answers:
+                number = entry["data"]["question"]
+                post = self.fact_line(number, "post")
+                if post and post["outcome"] == "post":
+                    roots[number] = post
+
         # The backing account can change behind identical settings. Read its root markers once this
-        # pass before using the home, a cursor, or any previously confirmed private question.
+        # pass before using the home, a cursor, or any previously confirmed question.
         home = self.home()
+        verified = {}
         try:
-            if home:
-                if self.settled("home", None) != home:
-                    raise Transient("unconfirmed notification destination")
-            elif any(line["outcome"] in ("post", "cursor", "received", "dropped") for line in self.lines):
-                if not self.can_retry_home(confirmed):
+            if home and self.settled("home", None) != home:
+                raise Transient("unconfirmed notification destination")
+            for number, post in roots.items():
+                what, ref = self.stamp_of(number), post.get("messageRef")
+                if (ref and "replyTo" not in post and post.get("marker") == marker(self.delivery, self.init, what)
+                        and self.settled(what, None) == ref):
+                    verified[number] = ref
+                else:
+                    self.held.add(number)
+                    self.keep_cursor = True
+            if not home and any(l["outcome"] in ("post", "cursor", "received", "dropped") for l in self.lines):
+                if not self.can_retry_home(verified, by_id):
                     raise Transient("missing notification home")
         except Transient:
             for post in confirmed.values():
                 self.verify_thread(post, held=True)
             raise
         for number, post in confirmed.items():
-            held = self.settled(self.stamp_of(number), None) != post["messageRef"]
-            self.verify_thread(post, held=held)
-            if held:
-                self.held.add(number)
-                self.keep_cursor = True
+            self.verify_thread(post, held=number not in verified)
 
-    def can_retry_home(self, confirmed):
+    def can_retry_home(self, verified, by_id):
         """If the first home failed, a confirmed question can still identify the original destination."""
         attempts = [line for line in self.lines if line.get("home")]
-        if not attempts or not confirmed:
+        if not attempts or not verified:
             return False
         stamp = marker(self.delivery, self.init, "home")
-        if any(line["outcome"] != "failed" or line.get("marker") != stamp or line.get("messageRef") is not None
-               for line in attempts):
+        if any(line["outcome"] != "failed" or line.get("marker") != stamp
+               or "messageRef" not in line or line["messageRef"] is not None for line in attempts):
             return False
-        roots = {post["messageRef"] for post in confirmed.values()}
+        roots = {}
         for line in self.lines:
             if line["outcome"] in ("cursor", "received", "dropped"):
                 return False  # Fetching requires a home. This ledger has lost its original receipt.
-            if (line["outcome"] == "post" and line.get("journal") not in self.questions
-                    and line.get("replyTo") not in roots):
+            if line["outcome"] != "post":
+                continue
+            number, ref = line.get("journal"), line.get("messageRef")
+            if (type(number) is not int or number not in by_id or not isinstance(ref, str) or not ref
+                    or self.fact_line(number, "post") is not line):
                 return False
-        # Other questions still need their own marker check before the loop may use those threads.
-        return any(self.settled(self.stamp_of(number), None) == post["messageRef"]
-                   for number, post in confirmed.items())
+            entry = by_id[number]
+            if entry["kind"] == "question.asked":
+                if number not in verified and number not in self.questions:
+                    return False
+                roots[number] = ref
+                continue
+            # An earlier reply belongs to one particular question. Never probe a held sibling.
+            parent = entry["data"].get("question" if entry["kind"] == "question.answered" else "inReplyTo")
+            what = self.stamp_of(number)
+            if (parent not in roots or line.get("replyTo") != roots[parent]
+                    or line.get("marker") != marker(self.delivery, self.init, what)):
+                return False
+            if parent in verified and self.settled(what, verified[parent]) != ref:
+                return False
+        return True
 
     def verify_thread(self, post, *, held):
         import decisions
