@@ -1,0 +1,149 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4338",
+  "headline": "Preview work and readiness",
+  "outcome": {
+    "summary": "Preview work and readiness",
+    "text": "A new operator can compare two proposals in chat and in a paired private page, identify the first blocker and walk away without starting anything."
+  },
+  "baseBranch": "integrate/operator-preview",
+  "integrationTarget": "main",
+  "plan": "docs/plans/operator-experience/preview.md",
+  "laneBrief": "docs/plans/operator-experience/preview.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/operator-experience/preview.lane-notes.md"
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/*",
+        "skills/delivery-views/*",
+        "skills/compound-delivery-kernel/*",
+        "skills/plan-work/*",
+        "tests/test_run_delivery_plan_preview.py",
+        "tests/test_delivery_views_plan.py",
+        "tests/test_run_delivery.py",
+        "tests/test_lead_plan_changes.py",
+        "tests/test_workflow_observation.py",
+        "tests/test_registry.py",
+        "tests/test_release_integration.py",
+        "tests/test_core_boundary.py",
+        "tests/test_profile_inventory.py",
+        "tests/test_catalog.py",
+        "docs/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json",
+        "skills/orchestrate-work/*",
+        "tests/test_delivery_views_page.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/delivery_views_page/*",
+        "hosted/delivery-viewer/*",
+        "tests/test_delivery_views_snapshots.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4339": {
+      "title": "Rehearse a delivery without starting any work",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4339-1",
+          "text": "Build one read-only proposal from trusted choices and delivery facts for both chat and the private page. Explain the impact of each changed choice, affected roles, approvals, checks, actual capability and unknowns."
+        },
+        {
+          "id": "v26-4339-2",
+          "text": "No rehearsal writes a ticket, pins execution or calls a model. Missing meters, sign-in, unsupported advice, unavailable inputs and an absent notification route remain distinct."
+        }
+      ]
+    },
+    "V26-4340": {
+      "title": "Pair a private local dashboard and compare strategies",
+      "lane": "lane-1",
+      "after": [
+        "V26-4339"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4340-1",
+          "text": "Provide an explicitly paired read-only entry, accessible strategy controls, readiness and a before-and-after view. Retain the lead's authorized start path and a usable conversation route."
+        },
+        {
+          "id": "v26-4340-2",
+          "text": "Protect every private read with short-lived revocable access scoped to the right origin, repository and delivery. Shared or inspection links grant nothing. No secret appears in a URL, log or published data."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "Compare the work, checks and approvals each strategy would require without starting a delivery.",
+      "covers": {
+        "criteria": [
+          "v26-4339-1",
+          "v26-4339-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Choices show their impact"
+    },
+    {
+      "id": "finish-2",
+      "text": "Open a private preview on your machine, change one choice and see which tasks would be affected.",
+      "covers": {
+        "criteria": [
+          "v26-4340-1",
+          "v26-4340-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Private access stays private"
+    },
+    {
+      "id": "finish-3",
+      "text": "A new operator can compare two proposals in chat and in a paired private page, identify the first blocker and walk away without starting anything. The lead confirms this on the installed product and records any unavailable paths.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Rehearsal starts no work"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized delivery at plan alignment",
+    "grantedOn": "2026-12-20"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/operator-preview, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Delivery lead under the operator approved independent program"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "No change to hardening ownership, mandatory approvals or inherited defaults. No paid pilot, release from a lane or remote administration."
+  ]
+}

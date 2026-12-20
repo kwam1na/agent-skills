@@ -115,6 +115,26 @@ class Transport:
         return self.clock
 
 
+def preview_copies(flow, root, marker):
+    """Cut actual shared and archived copies while a separate paired reader is open on this project."""
+    from tests.test_delivery_views_hosted_projection import source, public, config
+    doc, runs = source()
+    doc["state"]["meta"]["headline"] = marker
+    shared = public.project(doc, runs, config(), source_fingerprint="1" * 64)
+    work = root / ".orchestration"
+    state = work / "state"
+    state.mkdir(parents=True)
+    (state / "state.json").write_text(json.dumps(doc["state"]))
+    settings = SimpleNamespace(main=root, root=root, state=state, work=".orchestration",
+                               delivery="APP", delivery_path=Path("APP.json"), raw={}, stories={},
+                               flow_log=work / "flow-log", effective_ownership=lambda _: {},
+                               flow_raw={"cleanup": {"archive": str(root.parent / "archive")}})
+    with mock.patch.object(flow, "CFG", settings):
+        archive, _ = flow.archive_delivery(settings)
+    return {"hosted": json.dumps(shared),
+            "archive": "".join(path.read_text() for path in archive.rglob("*") if path.is_file())}
+
+
 class SnapshotCase(unittest.TestCase):
     def run_kind(self, argv: list[str], transport: Transport, environ: dict, cwd: Path | None = None):
         slept: list[float] = []

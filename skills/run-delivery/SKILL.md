@@ -5,6 +5,30 @@ description: Run the mechanical steps of an agent-skills (orchestrate-work) deli
 
 # run-delivery
 
+## Rehearse a plan
+
+For “Show me what would run if we used the project settings,” use the
+[private rehearsal](references/rehearsal.md) from the trusted project root.
+Pass the host for the current session.
+
+```sh example
+# This example uses Codex. For Claude Code, replace --host codex with --host claude-code.
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --plan docs/plans/customer-credit.md --host codex --project
+```
+
+This read-only request ends at the comparison. Skip observation, setup,
+run events and dispatch. The lead identifies the committed plan, adds known
+risks and translates the operator's preferences. Keep missing evidence
+unknown. Show the outcome, first decision, changed work and manual monitoring
+path. Discard on request. Starting work needs a separate authorized request.
+
+When the operator asks “Open a private comparison for this plan,” offer the
+[paired dashboard](references/rehearsal.md#pair-a-private-tab) using the same
+command with `--dashboard`. Use the originating operator’s interactive terminal.
+They compare the local page with that terminal and approve the tab directly.
+Never accept a code by relay or approve on the operator’s behalf. If that
+terminal is unavailable, keep the comparison in the conversation.
+
 ## Private model observation
 
 Follow the installed kernel’s private model observation even without a run.
