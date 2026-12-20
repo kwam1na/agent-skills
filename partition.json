@@ -2345,7 +2345,8 @@
             {
               "expectedSeconds": 1,
               "label": "validate-registry",
-              "state": "pending"
+              "startedAt": "2026-12-20T03:53:13.107086Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 23,
@@ -4156,7 +4157,7 @@
         },
         {
           "id": "validate-registry",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
