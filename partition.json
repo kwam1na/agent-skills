@@ -2370,10 +2370,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 551
+        "seq": 555
       },
       "path": "meta/baseHead",
-      "value": "2c7c5d904d9525552ce2c9270efa7037ecad8936"
+      "value": "bac9e26092c5876e28b123108f102ad6be41ee35"
     },
     {
       "origin": {
@@ -17084,5 +17084,5 @@
       "removed": true
     }
   ],
-  "through": 555
+  "through": 556
 }
