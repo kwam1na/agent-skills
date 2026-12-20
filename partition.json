@@ -2845,7 +2845,8 @@
             },
             {
               "label": "tests.test_merge_queue",
-              "state": "pending"
+              "startedAt": "2026-12-20T13:00:13.119573Z",
+              "state": "running"
             },
             {
               "label": "tests.test_release_integration",
@@ -13861,7 +13862,7 @@
         },
         {
           "id": "tests.test_merge_queue",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_release_integration",
