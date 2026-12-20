@@ -47,7 +47,10 @@
     "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
     "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
     "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
-    "Shared suite status omits the local owner path and process id."
+    "Shared suite status omits the local owner path and process id.",
+    "Private host reports can supply missing facts for the same attempt. Conflicting reports stay separate from confirmed totals.",
+    "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access.",
+    "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its next action, selection and confirmed usage."
   ],
   "expectedFiles": [
     "skills/compound-delivery-kernel/SKILL.md",

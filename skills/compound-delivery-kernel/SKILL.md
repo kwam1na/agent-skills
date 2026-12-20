@@ -83,6 +83,9 @@ For example,
   claude-code. Surface is existing, session, subagent or resume.
 - Leave requested absent for inherited work. Record only actual model and
   effort arguments under selected. Omitted arguments stay null.
+  When policy selects a binding, copy its `selected.class` and the returned
+  `requested` object, including any `roleFloor` and `risks`. Do not infer a
+  missing class from the model name or today's policy.
 
 When known, send `receipt` the attemptId and status completed, interrupted
 or refused. Add observed only for host-confirmed model or effort, with
@@ -94,9 +97,24 @@ three-letter currency for cost) and coverage (full or partial). Time is in
 milliseconds. Use only public identifiers for these fields, never prompts,
 environment values, secrets, tool output or hidden reasoning.
 
+For a late host report, send `receipt` again with both original IDs and
+the same status. Include only fields authenticated by the invoker's host
+session. For example, send `"observed":{"source":"host-metadata","effort":"high"}`
+to fill in missing effort. A source label cannot authenticate an agent claim.
+For an explicit subscription report from the host or authorized account,
+include `"billing":{"kind":"subscription","source":"account"}` or use the
+actual host source. Leave cost absent. Do not turn a subscription into zero
+spend. Record a measured zero as cost only when the host reports that value.
+
+Replays count once. A matching addition keeps its own source and time beside
+the original receipt. A contradiction disputes only that attempt. The
+original receipt and the assignment remain unchanged.
+
 Use `list [SUBJECT]`, `inspect SUBJECT` or `export SUBJECT` for local JSON on
 stdout. Pending starts remain visible. Conflicting receipts count separately
-and contribute no attempts. No record means no evidence. Expected coverage
+and contribute no confirmed usage or spend. `knownAttempts` includes retries
+and disputes. Each meter counts measured and partial attempts separately
+for that unit. No record means no evidence. Expected coverage
 is unknown. Compare unique assignments by slug, round and lens only with
 an independent manifest. The owner-private Git common directory holds
 `model-observations/v1.json` across worktrees. Ended attempts expire after

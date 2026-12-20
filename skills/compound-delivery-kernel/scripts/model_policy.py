@@ -192,6 +192,8 @@ def resolve(policy, live, *, advisory=False):
     requested = dict(policyVersion="1", policyDigest=digest(policy), posture=posture,
                      floor=CLASSES[floor], preference=CLASSES[target], capabilities=required,
                      effort=effort, reasons=["role"] + (["verification"] if "resume" in live else []))
+    if requested["floor"] != minimum:
+        requested["roleFloor"] = minimum
     rejected = []
     eligible = []
     for row in policy.get("hosts", {}).get(host, []):
@@ -239,7 +241,8 @@ def resolve(policy, live, *, advisory=False):
     return dict(status="selected", requested=requested, arguments=args, expected=expected,
                 assessment=row["class"], portable=row["portable"], rejected=rejected,
                 requireConfirmed=policy.get("requireConfirmed", False),
-                selected=dict(host=host, surface=surface, disposition=disposition, bindingDigest=binding, **args))
+                selected={"host": host, "surface": surface, "disposition": disposition, "bindingDigest": binding,
+                          "class": row["class"], **args})
 
 
 def git(*args):
@@ -391,7 +394,7 @@ def assignment(args, payload):
         require(db.execute("SELECT snapshot FROM history WHERE revision=1").fetchone() == (digest([args.work, policy]),),
                 "requirements", "restore the matching history")
         aggregate = dict(floor=live.get("floor", "fast"), required=live.get("required", []))
-        revisions = {}
+        revisions, risks = {}, set()
         for task in tasks:
             fields(task, "task", "subject risks required", "raiseTo reason")
             key = task["subject"]
@@ -405,6 +408,7 @@ def assignment(args, payload):
                         "use the current single-subject requirementsDigest")
                 prior = {}
             current = requirement(task, prior)
+            risks.update(current["risks"])
             if current != prior or args.owner_replan:
                 evidence = dict(task=task, ownerReplan=args.reason if args.owner_replan else None)
                 revisions[key] = db.execute("INSERT INTO history(subject, requirement, evidence) VALUES (?, ?, ?)",
@@ -416,6 +420,9 @@ def assignment(args, payload):
 
     launch = dict(live, **aggregate)
     result = resolve(policy, launch, advisory=True)
+    if risks:
+        result["requested"]["risks"] = sorted(risks)
+        result["requested"]["reasons"].append("risk")
     if result["status"] == "handoff":
         restart = dict(launch, modelControl=True, fresh=True)
         restart.pop("resume", None)

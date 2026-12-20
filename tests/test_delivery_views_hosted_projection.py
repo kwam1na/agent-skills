@@ -450,14 +450,19 @@ class ProjectionTests(unittest.TestCase):
                                      [f'Passed “{title}” on a phone.' for title in expected])
                     self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
 
-        route = '/dashboard/checkout/confirm-subscription'
+        for route, ending in (('/dashboard/checkout/confirm-subscription', 'd/checkout/confirm-subscription'),
+                              ('d/checkout/confirm-reservation', 'd/checkout/confirm-reservation')):
+            self.check_numbered_routes(tool, doc, runs, plan, common, route, ending)
+
+    def check_numbered_routes(self, tool, doc, runs, plan, common, route, ending):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+
         wording = [f'{common} in {month} {route}' for month in ('August', 'September', 'October')]
-        wording.append('Pay … d/checkout/confirm-subscription')
+        wording.append('Pay … ' + ending)
         lines = [dict(line, at=plan['plan']['updated']) for line in tool.named_finish(tool.drafted_finish(wording))]
         titles = [line['label'] for line in lines]
         self.assertEqual([title.split(' … ')[1] for title in titles],
-                         ['d/checkout/confirm-subscription', 'd/checkout/confirm-subscript (2)',
-                          'd/checkout/confirm-subscript (3)', 'd/checkout/confirm-subscription'])
+                         [ending, ending[:28] + ' (2)', ending[:28] + ' (3)', ending])
         plan['plan']['finish'] = lines
         plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines[::-1])
         mark_outcomes(doc, lines)
@@ -468,7 +473,6 @@ class ProjectionTests(unittest.TestCase):
             for block in (plan, None, {'absent': 'docs/plan.md'}, {'unreadable': 'plan.json at finish'}):
                 with self.subTest(last=last, plan=next(iter(block or {}), None)):
                     cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
-                    self.assertEqual([row['text'] for row in cut['document']['state']['finish']], wording)
                     if block is plan:
                         shared = cut['plan']['plan']
                         for rows in (shared['finish'], shared['approved']['snapshot']['finish'][::-1]):
@@ -476,6 +480,7 @@ class ProjectionTests(unittest.TestCase):
                             self.assertEqual([row['text'] for row in rows], wording)
                     self.assertEqual([event['data']['evidence'] for event in cut['document']['journal'][-4:]],
                                      [f'Passed “{title}” on a phone.' for title in titles])
+                    self.assertEqual([row['text'] for row in cut['document']['state']['finish']], wording)
 
     def test_a_private_legacy_title_remains_readable_when_the_plan_omits_its_wording(self):
         from tests.delivery_views_page.sibling_outcomes import mark_outcomes
@@ -510,13 +515,31 @@ class ProjectionTests(unittest.TestCase):
         self.assertNotIn(SIBLING[-7:].encode(), public.encode(cut))
 
     def test_local_attempts_and_consultations_do_not_travel_with_a_named_run(self):
+        from tests.delivery_views_page.model_attempts import exercise_public_views
+
+        def publish(doc, runs, needs, local):
+            plain = public.project(doc, runs, config(), needs=needs, source_fingerprint="1"*64)
+            joined = copy.deepcopy(runs)
+            joined["run-1"].update(models=local, **local)
+            cut = public.project(doc, joined, config(), needs=needs, source_fingerprint="1"*64)
+            self.assertEqual(public.encode(cut), public.encode(plain))
+            return cut
+
+        tracker = dict(takenAt="2026-10-22T12:00:00Z", items=[dict(subject="ENG-101", title="Check the till")])
+        exercise_public_views(self, lambda _: tracker, publish)
         doc, runs = source()
         rows = [{"attemptId": "private-sentinel", "selected": {"model": "never-public"}}]
-        runs["run-1"].update(models={"attempts": rows}, attempts=rows, consultations=rows)
+        runs["run-1"].update(models={"attempts": rows}, attempts=rows, consultations=rows,
+                             disputes=rows, meters={"USD": 12}, knownAttempts=3)
         cut = public.project(doc, runs, config(), source_fingerprint="1"*64)
         self.assertEqual(cut["runs"]["run-1"]["runId"], "run-1")
         self.assertNotIn("private-sentinel", json.dumps(cut))
         self.assertNotIn("never-public", json.dumps(cut))
+        clean = cut["runs"]["run-1"]
+        self.assertFalse({"meters", "knownAttempts", "disputes"} & clean.keys())
+        runs["run-1"] = dict(clean, attempts=rows, schemaVersion="model-observations/1", coverage="unknown",
+                             conflicts=1, expected=None, pending=0)
+        self.assertEqual(public.project(doc, runs, config(), source_fingerprint="1"*64), cut)
 
     def project(self, **kw):
         doc, runs = source()

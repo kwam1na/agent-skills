@@ -258,6 +258,10 @@ for meta in ({"trackerParent": "SHOP-1", "collab": {"key": "TEAM-2"}}, {"collab"
             self.assertEqual(local["delivery"], key)
             self.assertEqual(local["attempts"], [row for row in rows if row["delivery"] == key])
 
+    def test_receipt_supplements_are_bound_to_one_attempt_and_source(self):
+        from tests.delivery_views_page.model_attempts import exercise_receipts
+        exercise_receipts(self, self.invoke, lambda: self.invoke("inspect SHOP-2"), self.root / ".git")
+
     def test_partial_host_confirmation_and_agent_claims_do_not_fill_each_other(self):
         for model, effort in (("model-a", None), (None, "low"), ("model-a", "high")):
             ids = self.invoke("start", dict(self.start, prompt="SECRET-PROMPT",
@@ -511,6 +515,32 @@ class ModelPolicyTests(unittest.TestCase):
         self.assertEqual(self.resolve(role="adversarial")["arguments"]["model"], "two")
         self.policy["roles"]["reviewer"] = dict(minimum="frontier")
         self.assertEqual(self.resolve()["arguments"]["model"], "three")
+
+    def test_observation_captures_the_selected_class_and_previous_minimum_at_decision_time(self):
+        from types import SimpleNamespace
+
+        helper = self.helper
+        self.assertNotIn("roleFloor", self.resolve()["requested"])
+        args = SimpleNamespace(work="shop", digest=helper.digest(self.policy), owner_replan=None, lane_launch=True)
+        live = dict(self.live, role="executor")
+        task = dict(subject="SHOP-1", risks=["financial"], required=[])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "shop.json"
+            path.write_text(json.dumps(self.policy))
+            helper.init_requirements(path.with_suffix(".sqlite"), self.policy)
+            with patch.object(helper, "snapshot_path", return_value=path):
+                decision = helper.assignment(args, dict(tasks=[task], live=live))
+                replay = helper.assignment(args, dict(tasks=[dict(task, risks=[])], live=live))
+                denied = helper.assignment(args, dict(tasks=[task], live=dict(live, available=[])))
+        self.assertEqual(replay, decision)
+        self.assertEqual(decision["requested"]["roleFloor"], "standard")
+        self.assertEqual(decision["requested"]["floor"], "advanced")
+        self.assertEqual(decision["requested"]["risks"], ["financial"])
+        self.assertEqual(decision["selected"]["class"], decision["assessment"])
+        self.assertEqual(decision["arguments"], {"model": "one", "effort": "a"})
+        self.assertEqual(denied["status"], "handoff")
+        self.assertNotIn("class", denied["selected"])
+        self.assertEqual(denied["arguments"], {})
 
     def test_live_constraints_and_permissions_never_relax_the_floor(self):
         for change in (dict(fresh=False), dict(available=[]), dict(surface="session"),

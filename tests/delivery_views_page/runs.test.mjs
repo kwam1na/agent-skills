@@ -382,7 +382,8 @@ test("local choices on both live pages retain the open attempt through receipt u
           identity(w);
           w.dispatchEvent(new w.Event("resize"));
           const choice = w.document.querySelector(".model-choices summary");
-          assert.match(choice.textContent, /advanced requested · Substituted · source unknown/);
+          assert.match(choice.textContent, /Awaiting a host report/);
+          assert.match(choice.parentNode.textContent, /advanced requested · Substituted · source unknown/);
           if (base === map) { assert.ok(choice.closest(".person")); }
           choice.focus();
           choice.click();
@@ -401,7 +402,8 @@ test("local choices on both live pages retain the open attempt through receipt u
           }
           assert.equal(box.querySelector("details").open, true);
           assert.equal(w.document.activeElement, box.querySelector("summary"));
-          for (const fact of ["This clone only", "Incomplete coverage", "risk", "Reported by host", "Host used a different model and effort",
+          assert.match((base === map ? w.document.getElementById("who") : box).textContent, /This clone only · Incomplete coverage/);
+          for (const fact of ["risk", "Reported by host", "Host used a different model and effort",
             "standard minimum · effort high", "selected · effort medium", "actual · effort low",
             "completed", "0 USD · partial", "18 tokens · full", "Consultation · frontier · Timed out"]) {
             assert.ok(box.textContent.includes(fact), fact);
@@ -416,12 +418,12 @@ test("local choices on both live pages retain the open attempt through receipt u
       await openPage(served(local(base, false)), { server: { document: doc }, layout: {}, rendered: () => answers.shift(),
         ...(base === PAGE ? { address: "http://localhost/", fetchAt: "/view/runs.html" } : {}), steps });
     }
-    const token = "1111111111-" + "f".repeat(64);
+    const token = Math.floor(Date.now() / 1000 + 1800) + "-" + "f".repeat(64);
     const pathName = base === PAGE ? "/view/runs.html" : "/view/line-map.html";
     const reported = local(base, false).replace('"receipt":null', '"receipt":{"status":"completed","reported":{"model":"claim","effort":"low"}}');
     let finishFailure;
     const delayedFailure = new Promise((resolve) => { finishFailure = resolve; });
-    const answers = [local(base, false), local(base, true), reported, { refuse: 403, body: "" },
+    const answers = [local(base, false), local(base, true), reported, { refuse: 503, body: "" },
       reported, delayedFailure, local(base, true)];
     const result = await openPage(served(base), { server: { document: doc }, address: "http://localhost" + pathName + "#local-models=" + token,
       layout: {}, fetchAt: pathName, rendered: () => answers.shift(), steps: [
@@ -453,6 +455,153 @@ test("local choices on both live pages retain the open attempt through receipt u
       assert.equal(options.headers["X-Local-Models"], token);
       assert.equal(options.redirect, "error");
       assert.equal(options.cache, "no-store");
+    }
+  }
+});
+
+test("Who explains the recorded minimum, separates retry evidence and retains a focused assignment through a reorder", async () => {
+  const { CORPUS, pageWithRuns } = await import("./support.mjs");
+  const state = readJson(path.join(CORPUS, "source/state.json"));
+  state.meta.collab = { key: "OTHER-1" };
+  const story = "PAY-2365", title = "Check the balance before sending a receipt";
+  state.tickets[story] = { title };
+  const doc = { state, journal: [], focus: {}, stats: {} };
+  const map = pageWithRuns(doc);
+  const first = { story, subject: "private-slot", delivery: state.meta.trackerParent, role: "executor",
+    assignmentId: "a".repeat(32), attemptId: "1".repeat(32), startedAt: Date.parse("2026-10-22T04:41:00Z"),
+    selected: { class: "advanced", host: "codex", surface: "subagent", disposition: "explicit", model: "ledger", effort: "deep" },
+    requested: { roleFloor: "standard", floor: "advanced", preference: "advanced", effort: "high",
+      reasons: ["role", "risk"], risks: ["financial"], posture: "economy" },
+    receipt: { status: "completed", elapsedMs: 60000, endedAt: Date.parse("2026-10-22T04:42:00Z"),
+      observed: { source: "host-response", model: "ledger", effort: "deep" }, cost: { value: 4, unit: "USD", coverage: "full" } } };
+  const retry = { ...first, previous: first.attemptId, attemptId: "2".repeat(32),
+    receipt: { ...first.receipt, observed: { source: "host-response", model: "ledger" },
+      cost: { value: 0, unit: "USD", coverage: "full" } } };
+  const other = { ...first, story: "PAY-2364", attemptId: "3".repeat(32), assignmentId: "b".repeat(32),
+    requested: null, selected: { host: "claude-code", disposition: "inherited", model: "frontier" },
+    receipt: { status: "completed", observed: { source: "host-metadata", effort: "high" },
+      billing: { source: "account", kind: "subscription" } } };
+  const meters = { tokens: { measured: 3, total: 600, partial: 1 }, USD: { measured: 2, total: 4, partial: 0 } };
+  const data = { attempts: [first, retry, other], delivery: first.delivery, consultations: [], meters, knownAttempts: 3 };
+  const privatePage = (value) => map.replace("</head>", '<script type="application/json" id="delivery-models">' +
+    JSON.stringify(value) + "</script></head>");
+  const confirmed = { ...retry, receipt: { ...retry.receipt, observed: first.receipt.observed },
+    supplements: { effort: { value: "deep", source: "host-metadata", at: Date.parse("2026-10-22T04:50:00Z") } } };
+  const disputed = { ...data, attempts: [other, first], disputes: [{ ...retry, conflict: true, receipt: undefined, selected: undefined }],
+    meters: { tokens: { measured: 2, total: 400, partial: 0 }, USD: { measured: 1, total: 4, partial: 0 } } };
+  const reserved = structuredClone(doc);
+  reserved.state.lanes = [{ id: "lane-1", state: "assigned", title: "Sales" }];
+  reserved.state.queue = [];
+  reserved.state.planned = [{ subject: story, lane: "lane-1", stage: "planned" }];
+  const earlier = { ...first, assignmentId: "z".repeat(32), attemptId: "4".repeat(32), story: "SHOP-2",
+    receipt: { status: "refused" }, selected: { host: "codex", disposition: "refused" } };
+  const plan = readJson(path.join(CORPUS, "plan-review/plan.json"));
+  plan.units[0].subject = story;
+  plan.finish = [{ id: "refunds", label: "Refunds reconcile", text: "Reconcile receipts with refunds",
+    covers: { criteria: "all", proofs: ["review"] } }];
+  reserved.state.finish = [{ id: "refunds", met: false }];
+  const reservedPage = pageWithRuns(reserved, {}, { planBlock: { plan } }).replace("</head>", '<script type="application/json" id="delivery-models">' +
+    JSON.stringify({ ...data, attempts: [first, earlier], meters: undefined }) + "</script></head>");
+  const [planned] = await openPage(reservedPage, { layout: {} });
+  assert.match(planned.app.querySelector("#who h2").textContent, /1 assigned/);
+  const linked = planned.app.querySelector(".person .model-choices summary").textContent;
+  assert.match(linked, /Attempt completed · Awaiting a start report from Lane 1/);
+  assert.match(linked, /Model and effort confirmed/);
+  assert.equal(planned.app.querySelector(".person .model-choices a[href='#plan']").textContent, "Refunds reconcile");
+  assert.doesNotMatch(linked, /Not started/);
+  assert.match(planned.app.querySelector("#now").textContent, /1 refused/);
+  assert.match(planned.app.querySelector("#who").textContent, /Refused/);
+  assert.doesNotMatch(planned.app.querySelector("#now").textContent, /Model and effort confirmed for 2/);
+  const pages = [privatePage({ ...data, attempts: [other, confirmed, first] }), privatePage(disputed), map];
+  let focus;
+  await openPage(served(privatePage(data)), { server: { document: doc }, layout: {}, now: "2026-10-22T05:10:00Z",
+    motion: { reduced: true }, rendered: () => pages.shift(), steps: [
+      { run(w) {
+        const who = w.document.getElementById("who");
+        for (const words of ["600 tokens", "3 of 3", "4 USD", "2 of 3", "1 partial", "1 retry", "This clone only"]) {
+          assert.ok(who.textContent.includes(words), words);
+        }
+        const attempt = [...who.querySelectorAll(".model-choices details")].find((row) => row.textContent.includes(retry.attemptId));
+        const button = attempt.querySelector("summary");
+        assert.equal(button.querySelector("strong").textContent, title);
+        assert.match(button.textContent, /Model confirmed · Effort unknown/);
+        assert.doesNotMatch(button.textContent, /private-slot|PAY-2365/);
+        assert.match(attempt.textContent, /Standard to Advanced/);
+        assert.match(attempt.textContent, /financial/);
+        assert.ok(attempt.querySelector(".model-rise"));
+        assert.match(attempt.textContent, /the dev backend lease/);
+        assert.match(attempt.textContent, /0 USD · full/);
+        assert.match(who.textContent, /Subscription/);
+        assert.match(who.textContent, /Class unknown/);
+        assert.match(who.textContent, /Effort confirmed · Model unknown/);
+        assert.match(w.document.getElementById("now").textContent, /Effort unconfirmed for 1 attempt/);
+        focus = button.getAttribute("data-key"); button.focus(); button.click();
+      } },
+      { runs: RUNS_EVENT, wait: 90 },
+      { run(w) {
+        const button = w.document.activeElement;
+        assert.equal(button.getAttribute("data-key"), focus);
+        assert.ok(button.closest("details").open);
+        assert.match(button.textContent, /Model and effort confirmed/);
+        assert.match(button.closest("details").textContent, /Host metadata/);
+        assert.match(button.closest("details").textContent, /Last confirmed2026-10-22 04:50:00 UTC/);
+        assert.doesNotMatch(w.document.getElementById("now").textContent, /Effort unconfirmed/);
+      } },
+      { runs: RUNS_EVENT, wait: 90 },
+      { run(w) {
+        assert.match(w.document.getElementById("who").textContent, /Conflicting reports/);
+        assert.match(w.document.getElementById("now").textContent, /1 disputed/);
+        assert.match(w.document.getElementById("who").textContent, /400 tokens/);
+        assert.equal(w.document.activeElement.getAttribute("data-key"), focus);
+      } },
+      { runs: RUNS_EVENT, wait: 90 },
+      { run(w) {
+        assert.doesNotMatch(w.document.getElementById("app").textContent, /400 tokens|Conflicting reports|ledger|1 disputed/);
+        assert.match(w.document.getElementById("who").textContent, /the dev backend lease/);
+      } },
+    ] });
+});
+
+test("a late response cannot restore local inspection after expiry, page exit or loss of the live connection", async () => {
+  const { CORPUS, pageWithRuns } = await import("./support.mjs");
+  const state = readJson(path.join(CORPUS, "source/state.json"));
+  const doc = { state, journal: [], focus: {}, stats: {} };
+  const expires = Math.floor(Date.now() / 1000 + 1800);
+  const token = expires + "-" + "a".repeat(64);
+  for (const base of [PAGE, pageWithRuns(doc)]) {
+    const servedPage = served(base);
+    const page = base === PAGE ? "/view/runs.html" : "/view/line-map.html";
+    const data = { delivery: state.meta.trackerParent, attempts: [{ run: INSIDE_PLAN, role: "executor",
+      subject: "PAY-2361", attemptId: "b".repeat(32), selected: { model: "private-slot", host: "codex" },
+      receipt: { status: "completed", observed: { source: "host-response", model: "private-host" } } }],
+      consultations: [], knownAttempts: 1, meters: { USD: { measured: 1, total: 4731, partial: 0 } } };
+    const local = base.replace("</head>", '<script type="application/json" id="delivery-models">' + JSON.stringify(data) + "</script></head>");
+    for (const loss of ["expiry", "exit", "disconnect", "refusal"]) {
+      let release;
+      const late = new Promise((resolve) => { release = resolve; });
+      const answers = [local, late, { refuse: 403, body: "" }];
+      const result = await openPage(servedPage, { server: { document: doc }, layout: {},
+        address: "http://localhost" + page + "#local-models=" + token, fetchAt: page, rendered: () => answers.shift(),
+        steps: [
+          { asked: 1, wait: 50 },
+          { run(w) { assert.match(w.document.getElementById("app").textContent, /private-host/); } },
+          { tick: true }, { asked: 2 },
+          ...(loss === "refusal" ? [{ tick: true }, { asked: 3, wait: 40 }] :
+            loss === "disconnect" ? [{ dropped: true }] : [{ run(w) {
+              if (loss === "exit") { w.dispatchEvent(new w.Event("pagehide")); }
+              else { w.Date.now = () => expires * 1000; w.document.dispatchEvent(new w.Event("visibilitychange")); }
+            } }]),
+          { run(w) {
+            assert.equal(w.document.querySelector(".model-choices"), null, loss);
+            release(local);
+          }, wait: 50 },
+          { run(w) {
+            assert.doesNotMatch(w.document.getElementById("app").textContent, /private-host|private-slot|4731/);
+            assert.equal(w.document.getElementById("delivery-models"), null);
+            assert.ok(w.document.querySelector(base === PAGE ? "[data-run]" : ".person"));
+          } },
+        ] });
+      assert.equal(result.fetchOptions.length, loss === "refusal" ? 3 : 2);
     }
   }
 });

@@ -257,16 +257,17 @@
       if (number !== readNumber) { return; }
       var found = /<script type="application\/json" id="delivery-run-page">([^<]*)<\/script>/.exec(body);
       var seen = /<script type="application\/json" id="delivery-run-page-view">([^<]*)<\/script>/.exec(body);
-      if (!found) { return; }
+      if (!found) { throw new Error(); }
       var next = JSON.parse(found[1]);
-      if (!isObject(next)) { return; }
+      if (!isObject(next)) { throw new Error(); }
       record = next;
       var local = /<script type="application\/json" id="delivery-models">([^<]*)<\/script>/.exec(body);
-      models = local ? JSON.parse(local[1]) : null;
+      models = local && (!store || !store.localAccess || store.localAccess()) ? JSON.parse(local[1]) : null;
+      if (!models) { clearLocalChoices(); }
       if (seen) { VIEW = JSON.parse(seen[1]) || VIEW; }
       page.redraw(draw, why);
     }).catch(function () {
-      if (number === readNumber && models) { models = null; page.redraw(draw, why); }
+      if (number === readNumber && models) { models = null; clearLocalChoices(); page.redraw(draw, why); }
     });
   }
 
@@ -275,6 +276,9 @@
   page.start({ chapters: function () { return [CHAPTER]; }, show: function () {} });
   var store = globalThis.deliveryStateStore;
   if (isObject(store)) {
+    if (store.onLocalAccessLost) {
+      store.onLocalAccessLost(function () { readNumber += 1; models = null; clearLocalChoices(); });
+    }
     if (typeof store.onRuns === "function") { try { store.onRuns(function () { refetch("runs"); }); } catch (error) { /* the page stays as rendered */ } }
     if (typeof store.subscribe === "function") { try { store.subscribe(function () { refetch("push"); }); } catch (error) { /* likewise */ } }
   }

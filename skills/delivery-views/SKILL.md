@@ -21,10 +21,20 @@ the server stops. Never post, log or share it. The page drops the fragment
 and keeps the grant in memory for this visit. Reloading drops access.
 Expand an assignment to compare requested effort, launch arguments and
 host evidence. A requested class is a preference. A self-report cannot
-confirm what ran. Consultations are separate story decisions. A failed,
+confirm what ran. The selected class comes from the launch decision.
+Older attempts can lack a class. Model and effort each need their own
+host evidence. Each retry has its own receipt and a later confirmation
+retains its source and time. Disputed reports stay out of the totals.
+The meter shows how many known attempts reported a value in that unit,
+including measured zero. Subscription coverage requires an explicit report.
+Consultations are separate story decisions. A failed,
 stale or timed-out consultation hands the obligation back to the lead.
 Only this clone contributes observations, so coverage is incomplete even
 on a shared delivery. A missing row proves nothing about a launch.
+Follow the link in Now to see the work, owner and next action in Who.
+A reserved lane awaits a start report in the delivery record even if a
+linked attempt already has a private receipt. Leaving the page, losing
+the live connection or reaching the grant's expiry clears the local rows.
 
 From the same checkout use
 `python3 -B .agent-skills/current/skills/orchestrate-work/scripts/render_state.py models PATH`

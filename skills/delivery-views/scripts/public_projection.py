@@ -432,9 +432,16 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
         needs = {**needs, 'items': [_public_need(item) for item in needs['items']]}
     named = render.named_runs(document)
     # A caller accidentally joining the local block to a summary must not publish it.
-    selected = {key: {field: fact for field, fact in value.items()
-                      if field not in ("models", "attempts", "consultations")} if isinstance(value, dict) else value
-                for key, value in runs.items() if key in named}
+    def public_run(value):
+        if not isinstance(value, dict):
+            return value
+        private = {"models", "attempts", "consultations", "disputes", "knownAttempts", "meters"}
+        if "attempts" in value and "consultations" in value:
+            private.update(("coverage", "delivery"))
+        if value.get("schemaVersion") == "model-observations/1":
+            private.update(("schemaVersion", "expected", "coverage", "pending", "conflicts"))
+        return {key: fact for key, fact in value.items() if key not in private}
+    selected = {key: public_run(value) for key, value in runs.items() if key in named}
     # Remove private links before narration and link discovery. A quoted fragment in confirmation evidence
     # can otherwise look like a commit id and get its own forge link, even after the text has been cleaned.
     sources = dict(document=document, runs=selected, config=config, plan=plan, needs=needs, files=files,

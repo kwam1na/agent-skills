@@ -26,7 +26,8 @@
         "Selected reviews hold results until the dispatcher qualifies the final host response.",
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
         "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
-        "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision."
+        "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision.",
+        "Private host reports can supply missing facts for the same attempt. Conflicting reports stay separate from confirmed totals."
       ],
       "dependencies": [],
       "externalTools": [],
@@ -240,7 +241,8 @@
         "On the program hub a member from another repository whose hosted page can't be read keeps the copy from its last read, or reads plan-side without one, and a keyed row that names neither a plan in the program's folder nor a repository is warned about; a program plan that declares no groups lists its lines flat in plan order.",
         "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available.",
         "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
-        "Shared suite status omits the local owner path and process id."
+        "Shared suite status omits the local owner path and process id.",
+        "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its next action, selection and confirmed usage."
       ],
       "dependencies": [
         {
@@ -624,7 +626,8 @@
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
         "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
         "A claim behind the machine's first waiting claim starts by backfill when it isn't exclusive, fits the slots free now, has a measured cost and ends, by its slowest passed run, before the first waiter could start or within the slots it leaves spare, never once that waiter has waited 1800 seconds; machine.py status, a waiting line, the ledger's blockedBy and a lead-wait claim wake say what each waiting claim waits on.",
-        "A candidate queued while the queue's turn waits for machine slots joins that turn, unless the queue is held or its base awaits repair: the turn's claim keeps its place in the line and takes the larger set's slots and label, turn.joined names the joiner, and once the claim is admitted the members are fixed and run as one batch. A candidate queued after admission waits for the next turn."
+        "A candidate queued while the queue's turn waits for machine slots joins that turn, unless the queue is held or its base awaits repair: the turn's claim keeps its place in the line and takes the larger set's slots and label, turn.joined names the joiner, and once the claim is admitted the members are fixed and run as one batch. A candidate queued after admission waits for the next turn.",
+        "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access."
       ],
       "dependencies": [
         {
