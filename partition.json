@@ -2289,19 +2289,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 455
+        "seq": 471
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4354 review round 1"
+      "value": "assigned V26-3704"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 455
+        "seq": 471
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T11:58:26.884375Z"
+      "value": "2026-12-20T12:42:17.235115Z"
     },
     {
       "origin": {
@@ -2322,7 +2322,7 @@
         "seq": 471
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T12:42:06.188958Z"
+      "value": "2026-12-20T12:42:13.231112Z"
     },
     {
       "origin": {
@@ -2331,16 +2331,16 @@
         "seq": 471
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 452
+        "seq": 471
       },
       "path": "lanes[id=lane-1]/title",
-      "value": "Pin the held wording for a follow-up the tracker refuses"
+      "value": "Pin lead-add-lane's lead-checkout and record-exists refusals"
     },
     {
       "origin": {
@@ -2349,7 +2349,7 @@
         "seq": 471
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-4354"
+      "value": null
     },
     {
       "origin": {
@@ -3215,10 +3215,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 471
       },
       "path": "planned[subject=V26-3704]/lane",
-      "value": "lane-3"
+      "value": "lane-1"
     },
     {
       "origin": {
