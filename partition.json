@@ -1889,50 +1889,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 510
+        "seq": 558
       },
       "path": "knownFailures",
-      "value": [
-        {
-          "baseHead": "059ee64582770c28e34b9443eb33c6f79b727d9d",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-60313bdcf9cd",
-            "seq": 508
-          },
-          "reason": "Redeclared at the moved base (decision 400).",
-          "repair": "V26-4264",
-          "tests": [
-            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
-          ]
-        },
-        {
-          "baseHead": "059ee64582770c28e34b9443eb33c6f79b727d9d",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-60313bdcf9cd",
-            "seq": 509
-          },
-          "reason": "Redeclared at the moved base (decision 401).",
-          "repair": "V26-4264",
-          "tests": [
-            ".*LiveViewAddressTests\\.test_.*"
-          ]
-        },
-        {
-          "baseHead": "059ee64582770c28e34b9443eb33c6f79b727d9d",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-60313bdcf9cd",
-            "seq": 510
-          },
-          "reason": "Redeclared at the moved base (decision 402).",
-          "repair": "V26-4264",
-          "tests": [
-            ".*EventTests\\.test_each_event_ends_a_running_wait_and_is_named.*"
-          ]
-        }
-      ]
+      "value": []
     },
     {
       "origin": {
@@ -2182,37 +2142,58 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 546
+        "seq": 558
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4326 handed off again at 818ca1c5 (listings left out of the merge check)"
+      "value": "V26-4326 merged"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 546
+        "seq": 558
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T17:08:04.171660Z"
+      "value": "2026-12-20T18:56:29.319444Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 546
+        "seq": 558
+      },
+      "path": "lanes[id=lane-1]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 558
+      },
+      "path": "lanes[id=lane-1]/restedFrom",
+      "value": {
+        "at": "2026-12-20T17:08:04.171660Z",
+        "state": "working"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 558
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T17:08:04.171355Z"
+      "value": "2026-12-20T18:56:28.949786Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 546
+        "seq": 558
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "working"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2382,10 +2363,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 498
+        "seq": 558
       },
       "path": "meta/baseHead",
-      "value": "059ee64582770c28e34b9443eb33c6f79b727d9d"
+      "value": "0bc041c4adeb0b53ecba0cb8fa72659363286742"
     },
     {
       "origin": {
@@ -22392,6 +22373,15 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 558
+      },
+      "path": "queue[subject=V26-4326]/landedSha",
+      "value": "0bc041c4adeb0b53ecba0cb8fa72659363286742"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 503
       },
       "path": "queue[subject=V26-4326]/lane",
@@ -22822,7 +22812,7 @@
         "seq": 558
       },
       "path": "queue[subject=V26-4326]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -25549,24 +25539,6 @@
           "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
         }
       }
-    },
-    {
-      "origin": {
-        "seat": "s-60313bdcf9cd",
-        "seen": {},
-        "seq": 545
-      },
-      "path": "lanes[id=lane-1]/focusBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-60313bdcf9cd",
-        "seen": {},
-        "seq": 545
-      },
-      "path": "lanes[id=lane-1]/restedFrom",
-      "removed": true
     },
     {
       "origin": {
