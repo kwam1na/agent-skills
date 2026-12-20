@@ -2398,7 +2398,8 @@
             {
               "expectedSeconds": 391,
               "label": "tests.test_run_delivery_tracker",
-              "state": "pending"
+              "startedAt": "2026-12-20T08:08:16.050703Z",
+              "state": "running"
             },
             {
               "label": "tests.test_forge_adapters",
@@ -9191,7 +9192,7 @@
         },
         {
           "id": "tests.test_run_delivery_tracker",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_forge_adapters",
