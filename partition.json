@@ -23465,16 +23465,16 @@
         "seq": 666
       },
       "path": "queue[subject=V26-4260]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 662
+        "seq": 666
       },
       "path": "queue[subject=V26-4260]/syncedHead",
-      "value": null
+      "value": "af832be98d98f6fb57a20f881a4c4e2803d42f50"
     },
     {
       "origin": {
