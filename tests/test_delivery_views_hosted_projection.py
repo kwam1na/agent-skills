@@ -158,20 +158,24 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(self.project(needs={'items': blockers})['needs']['items'], blockers)
 
     def test_outcome_labels_never_draw_from_local_attempts_or_sibling_read_links(self):
-        from tests.delivery_views_page.sibling_outcomes import linked_lines
+        from tests.delivery_views_page.sibling_outcomes import BOUNDARIES, linked_lines, mark_outcomes
         from tests.test_run_delivery import load_tool
 
         tool = load_tool('delivery_for_sibling_titles')
         doc, runs, plan, needs, files = full_record()
-        last = doc['journal'][-1]
-        doc['journal'].append(dict(id=last['id'] + 1, at=last['at'], kind='finish.met', subject='finish-1',
-                                   lane=None, data={'finish': 'finish-1', 'by': 'lead', 'evidence': 'Refunds checked'}))
+        doc['journal'][-2]['data']['text'] = 'Keep the totals from commit 1a2b3c4d.'
         for legacy in (False, True):
             previous = None
             for marker in ('fabc1234', 'cbad9876'):
-                link = SIBLING[:-32] + marker * 4
+                link = 'https://delivery.example.invalid/d/' + 'e' * 32 + marker * 4
                 doc['state']['siblings'][0]['link'] = link
-                wording, lines, frozen = linked_lines(tool.drafted_finish, link, plan['plan']['updated'])
+                wording, lines, frozen = linked_lines(tool, link, plan['plan']['updated'])
+                expected = [s.replace(link, 'web') for s in wording]
+                for index, (size, _) in enumerate(BOUNDARIES, start=6):
+                    self.assertEqual(len(wording[index]), 600)
+                    visible = link if size == 600 else link[:599 - size]
+                    self.assertTrue(wording[index].endswith(visible + ('…' if size > 600 else '')))
+                    expected[index] = wording[index].replace(visible, 'web')
                 self.assertEqual([line['text'] for line in lines], wording)
                 for line in lines:
                     self.assertNotIn('https://', line['label'])
@@ -181,19 +185,29 @@ class ProjectionTests(unittest.TestCase):
                 lines[3]['label'] = 'Confirm totals'
                 plan['plan']['finish'] = lines
                 plan['plan']['approved']['snapshot']['finish'] = frozen
-                doc['state']['finish'] = [dict(id=line['id'], text=line['text'], met=line['id'] == 'finish-1') for line in lines]
+                mark_outcomes(doc, lines)
                 runs['run-1']['models'] = {'attempts': [{'criterion': 'PRIVATE-CRITERION-' + marker}]}
                 original = copy.deepcopy((doc, plan, runs))
                 cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files)
                 self.assertEqual((doc, plan, runs), original)
-                for forbidden in (marker, 'PRIVATE-CRITERION', SIBLING[:45], 'e' * 16, link[-30:]):
+                for forbidden in (marker, 'PRIVATE-CRITERION', link[:45], 'e' * 16, link[-30:], '/d/ee'):
                     self.assertNotIn(forbidden.encode(), public.encode(cut))
+                self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
                 shared = cut['plan']['plan']
-                self.assertIn(shared['finish'][0]['label'], json.dumps(cut['document']['story']['beats']))
+                spoken = json.dumps(cut['document']['story']['beats'], ensure_ascii=False)
+                self.assertGreater(len(expected[1]), 80)
+                self.assertEqual([line['text'] for line in cut['document']['state']['finish']], expected)
                 for source in (shared, shared['approved']['snapshot']):
-                    self.assertEqual([line['text'] for line in source['finish']], [s.replace(link, 'web') for s in wording])
+                    self.assertEqual([line['text'] for line in source['finish']], expected)
+                    self.assertEqual([line['label'] for line in source['finish'][4:6]],
+                                     ['Confirm the refund before … delivery', 'Confirm the refund before … collection'])
                     for line, word in zip(source['finish'], ('refunds', 'invoices', 'receipts')):
                         self.assertIn(word, line['label'])
+                    self.assertTrue(all(len(line['label']) <= 80 for line in source['finish']))
+                marks = [entry['data'] for entry in cut['document']['journal'] if entry['kind'] == 'finish.met']
+                for line, mark in zip(shared['finish'], marks, strict=True):
+                    self.assertIn(line['label'], spoken)
+                    self.assertEqual(mark['evidence'], f'Passed “{line["label"]}” on a phone.')
                 self.assertEqual(shared['finish'][3]['label'], 'Confirm totals')
                 if previous is not None:
                     self.assertEqual(shared, previous)

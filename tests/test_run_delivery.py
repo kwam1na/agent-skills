@@ -7255,6 +7255,11 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(labels[4], "Publish the new statement")
         self.assertEqual([line["text"] for line in prepared], [line["text"] for line in lines])
         self.assertTrue(all(len(label) <= 80 for label in labels))
+        renamed = {"id": "release", "text": "Show the latest statement.", "label": "Statement ready",
+                   "generatedLabel": labels[4]}
+        tool.set_finish_label(renamed, [renamed])
+        self.assertEqual(renamed["label"], "Statement ready")
+        self.assertNotIn("generatedLabel", renamed)
 
     def test_a_long_outcome_ends_at_a_clause_or_word_boundary_and_keeps_all_the_evidence(self) -> None:
         tool = load_tool("run_delivery_for_receipt_names")

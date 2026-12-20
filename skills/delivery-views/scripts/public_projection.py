@@ -246,37 +246,58 @@ def _without_capabilities(value: dict) -> None:
                 if isinstance(entry, dict) and entry.get('kind') == 'sibling.added' and isinstance(entry.get('data'), dict)]
     names = {}
     for row in holders:
-        link = row.pop('link', None)
+        link = row.get('link')
         if isinstance(link, str) and link:
             names[link] = str(row.get('name') or row.get('sibling') or 'the sibling')
 
+    if not names:
+        return
+    omit_links = {id(row) for row in holders}
+    replacements = dict(names)
+    # The plan reader clips a long outcome to 599 characters and an ellipsis, even inside a link.
+    clipped = re.compile(r'(https?://[^\s…]+) ?…')
+
+    def replace_prefix(match):
+        matches = [name for link, name in names.items() if link.startswith(match[1])]
+        if not matches:
+            return match[0]
+        return (matches[0] if len(matches) == 1 else 'the sibling') + '…'
+
     def scrub(node):
         if isinstance(node, str):
-            for link, name in names.items():
+            for link, name in replacements.items():
                 node = node.replace(link, name)
-            return node
+            return clipped.sub(replace_prefix, node) if '…' in node else node
         if isinstance(node, list):
             return [scrub(entry) for entry in node]
         if isinstance(node, dict):
-            return {scrub(key): scrub(entry) for key, entry in node.items()}
+            return {scrub(key): scrub(entry) for key, entry in node.items()
+                    if key != 'link' or id(node) not in omit_links}
         return node
-    if names:
-        # Older automatic names could clip either end of a sibling URL. Use the already scrubbed wording
-        # for those names, and replace any copy the narrator made when the line was marked complete.
-        plan = (value.get('plan') or {}).get('plan') or {}
-        titles = {}
-        for source in (plan, plan.get('approved', {}).get('snapshot', {})):
-            for line in source.get('finish', []):
-                label = line.get('label', '')
-                if '…' not in label:
-                    continue
-                fragments = re.findall(r'https?://[^\s…]+|(?<=… )[\w-]{8,}', label)
-                if any(fragment in link for fragment in fragments for link in names):
-                    words = scrub(line.get('text', '')).strip()
-                    line['label'] = words if len(words) <= 80 else (words[:80].rpartition(' ')[0] or words[:79]) + '…'
-                    titles.setdefault(label, line['label'])
-        names.update(titles)
-        value.update(scrub(value))
+
+    # Older automatic titles took the start and end of a line, sometimes after the reader clipped it.
+    # Compare a trailing fragment only with the private identifier. A hostname word can be an ordinary title.
+    def private_tail(label):
+        # A second cut at the end of the old 31-character excerpt can leave just part of the /d/ path.
+        for tail in re.findall(r'… ([\w./:-]{8,})', label):
+            for link in names:
+                if tail in (link if '/' in tail else link.rpartition('/')[2]):
+                    return True
+        return False
+
+    value['plan'] = copy.deepcopy(value.get('plan'))
+    plan = (value['plan'] or {}).get('plan') or {}
+    for source in (plan, plan.get('approved', {}).get('snapshot', {})):
+        for line in source.get('finish', []):
+            label = line.get('label', '')
+            if '…' not in label:
+                continue
+            if clipped.sub(replace_prefix, label) != label or private_tail(label):
+                words = scrub(line.get('text', '')).strip()
+                line['label'] = words if len(words) <= 80 else (words[:80].rpartition(' ')[0] or words[:79]) + '…'
+                # The narrator and a lead's confirmation can both quote the original title.
+                replacements.setdefault(label, line['label'])
+    value.update(scrub(value))
 
 
 def _without_merge_nonces(document: dict) -> dict:
@@ -330,8 +351,13 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     selected = {key: {field: fact for field, fact in value.items()
                       if field not in ("models", "attempts", "consultations")} if isinstance(value, dict) else value
                 for key, value in runs.items() if key in named}
-    data = render.line_map_data(document, selected, config, theme_key='hosted-delivery', history=None,
-                                plan=plan, needs=needs, files=files, repository=repository, forge=forge)
+    # Remove private links before narration and link discovery. A quoted fragment in confirmation evidence
+    # can otherwise look like a commit id and get its own forge link, even after the text has been cleaned.
+    sources = dict(document=document, runs=selected, config=config, plan=plan, needs=needs, files=files,
+                   forge=forge, program=program)
+    _without_capabilities(sources)
+    program = sources.pop('program')
+    data = render.line_map_data(**sources, theme_key='hosted-delivery', history=None, repository=repository)
     # A review note's file reference opens its file on the forge, as on the local page, when the forge names a fileUrl
     # and the reference names one file in the reviewed tree. Without one the links hold no files at all.
     links = {key: value for key, value in data['links'].items() if key != 'files'}
@@ -344,7 +370,6 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
         data = {**data, 'view': {**data['view'], 'program': copy.deepcopy(kept)}}
     value = copy.deepcopy({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint, **data})
-    _without_capabilities(value)
     validate(value, secret_values=secret_values)
     return value
 

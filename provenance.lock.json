@@ -234,7 +234,7 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "d7c255f68b9e57e459aa84d7993be359c13c2b9b7db94d32fec251224ad754bf"
+          "sha256": "d2b458e7e38d8c600324abc81661f54a5e22969773e29af690693a879870f182"
         },
         {
           "path": "skills/delivery-views/assets/page.js",
@@ -298,7 +298,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/public_projection.py",
-          "sha256": "19666876fc7a724d8b46a89071ae15009e29314eb9f1937143622a5a453a99a3"
+          "sha256": "3512bc4074bb0622be8a950d13bb9e4a0720322a05e0de8c4f240fddebffca51"
         },
         {
           "path": "skills/delivery-views/scripts/render.py",

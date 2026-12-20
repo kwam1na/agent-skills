@@ -644,9 +644,36 @@ test("a finish line waiting for no-change acceptance names the lead until settle
   document.journal = [];
   piece.stage = "settled";
   piece.noChange.settledAt = minute(10);
-  const settled = await first(document, plan);
+  const [, { app: settled }] = await open(render(document, plan), { steps: [{ click: "#left .pm-more" }] });
   expect(outcomes(settled, ".pm-count")).toEqual(Array(3).fill("1 of 1 unit proven"));
   expect(outcomes(settled, ".pm-state")).toEqual(Array(3).fill("Awaiting verification"));
+  expect(outcomes(settled, ".pm-next")).toEqual(Array(3).fill("Supervisor · Verify the evidence before recording completion"));
+  expect(outcomes(settled, ".pm-result")).toEqual(["Review · closed, no change needed"]);
+});
+
+test("a finish line keeps producer results while the lead considers a no-change handoff", async () => {
+  const finish = [finishLine("screen", { criteria: [], proofs: ["app"] }),
+    finishLine("mixed", { criteria: "all", proofs: ["review", "handed", "app", "clip"] })];
+  const noChange = { evidence: "A.1 passed on the base", baseHead: headOf("main"), handedAt: minute(5) };
+  const document = record({ planned: [{ subject: "A", title: "Work A", stage: "review", lane: "lane-1", noChange }],
+    finish: finish.map(({ id, text }) => ({ id, text, met: id === "screen" })) });
+  const kinds = [...RECORD_KINDS, APP_KIND, { id: "clip", label: "Clip", source: "producer" }];
+  const plan = planFor([unit("A")], { kinds, finish, evidence: { A: {
+    app: { state: "done", head: noChange.baseHead, items: ["Checked invoices on mobile"] },
+    clip: { state: "waived", head: noChange.baseHead, reason: "No capture device", items: ["Manual checklist"] },
+  } } });
+  const [, , { app }] = await open(render(document, plan), { steps: [{ click: "#left .pm-more" }, { click: "#left .pm-more", index: 1 }] });
+  expect(outcomes(app, ".pm-state")).toEqual(["Complete", "In progress"]);
+  expect(outcomes(app, ".pm-count")).toEqual(["1 of 1 unit proven", "0 of 1 criterion proven"]);
+  expect(outcomes(app, ".pm-next")).toEqual(["In-app check · Work A", "Lead · Accept the no-change evidence for “Work A”"]);
+  const [producer, mixed] = app.querySelectorAll("#left .pm-details");
+  const results = (row) => [...row.querySelectorAll(".pm-result")].map((node) => node.textContent);
+  const passed = "In-app check · done · Checked invoices on mobile";
+  expect(results(producer)).toEqual([passed]);
+  expect(producer.textContent).not.toContain(noChange.evidence);
+  expect(results(mixed)).toEqual(["Waiting for the lead to accept the no-change evidence.", passed,
+    "Clip · waived · No capture device · Manual checklist"]);
+  expect(mixed.textContent.split(noChange.evidence)).toHaveLength(2);
 });
 
 test("a finish line uses the reassigned lane for stopped checks and flags an absent assignment", async () => {
@@ -700,10 +727,22 @@ test("a shared title never exposes either end of a sibling link in new or previo
   if (shared.status !== 0) throw new Error(shared.stderr);
   const names = [];
   for (const cut of shared.stdout.trim().split("\n").map((line) => JSON.parse(line))) {
-    const [, opened] = await open(render(cut.document, undefined, { planBlock: cut.plan }), { steps: [{ click: "#left .pm-more" }] });
-    expect(opened.app.textContent).not.toMatch(/fabc1234|cbad9876|e{16}|deliveries\.example\.com/);
+    const cases = cut.plan.plan.finish.map((_, index) => index).slice(6);
+    const openedRows = [1, 4, 5, ...cases];
+    const opened = (await open(render(cut.document, undefined, { planBlock: cut.plan }),
+      { steps: [0, ...openedRows].map((index) => ({ click: "#left .pm-more", index })) })).at(-1);
+    expect(opened.app.textContent).not.toMatch(/fabc1234|cbad9876|e{16}|delivery\.example\.invalid|\/d\/ee/);
     const labels = outcomes(opened.app, ".pm-label");
     for (const [index, word] of ["refunds", "invoices", "receipts"].entries()) expect(labels[index]).toContain(word);
+    expect(labels.every((label) => label.length <= 80)).toBe(true);
+    expect(labels.slice(4, 6)).toEqual(["Confirm the refund before … delivery", "Confirm the refund before … collection"]);
+    const details = opened.app.querySelectorAll("#left .pm-details");
+    for (const index of openedRows) {
+      expect(details[index].querySelector(".pm-confirmed").textContent).toBe("Passed “" + labels[index] + "” on a phone.");
+      expect(opened.app.querySelector("#happened").textContent).toContain(labels[index]);
+    }
+    expect(details[6].querySelector(".pm-full").textContent).toMatch(/ from web$/);
+    for (const index of cases.slice(1)) expect(details[index].querySelector(".pm-full").textContent).toMatch(/ from web…$/);
     names.push(labels);
   }
   expect(names).toHaveLength(4);

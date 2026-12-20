@@ -4720,16 +4720,17 @@
       row.criteria.forEach(function (criterion) {
         unit.appendChild(el("p", "pm-criterion", text(criterion.text) || "Criterion unavailable"));
       });
-      if (row.noChange && row.owed.length) {
+      var waiting = row.noChange && row.owed.some(function (kind) { return row.proof.states[kind].state !== "done"; });
+      if (waiting) {
         unit.appendChild(el("p", "pm-result", closed ? "The lead did not accept the no-change evidence before close."
           : "Waiting for the lead to accept the no-change evidence."));
         if (text(row.noChange.evidence)) { unit.appendChild(el("p", null, text(row.noChange.evidence))); }
-        box.appendChild(unit);
-        return;
       }
       if (!row.owed.length) { unit.appendChild(el("p", null, "No check required.")); }
       row.owed.forEach(function (kind) {
         var result = row.proof.states[kind];
+        // Lead acceptance settles the outstanding record proofs together. Keep each producer's own evidence.
+        if (waiting && kindSource(kind) !== "producer" && result.state !== "done") { return; }
         var proof = own(own(plan.evidence, subject), kind);
         var items = isObject(proof) && !row.proof.settled ? list(proof.items).map(text).filter(Boolean) : [];
         var note = add(el("p", "pm-result"), el("strong", null, kindLabel(kind)), " · ", result.words,
