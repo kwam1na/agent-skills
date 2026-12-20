@@ -22567,10 +22567,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 540
+        "seq": 554
       },
       "path": "queue[subject=V26-3928]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -22963,5 +22963,5 @@
       "removed": true
     }
   ],
-  "through": 554
+  "through": 556
 }
