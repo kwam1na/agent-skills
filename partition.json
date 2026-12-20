@@ -2417,7 +2417,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 477
+        "seq": 549
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2425,11 +2425,11 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              13,
               12,
               17,
               18,
-              11
+              11,
+              13
             ]
           },
           "tests.test_declared_mechanics_corpus": {
@@ -2472,14 +2472,20 @@
               0
             ]
           },
+          "tests.test_lead_add_lane": {
+            "flakes": 0,
+            "seconds": [
+              47
+            ]
+          },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              177,
               115,
               78,
               93,
-              77
+              77,
+              108
             ]
           },
           "tests.test_live_address_corpus": {
@@ -2515,21 +2521,21 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              167,
               71,
               96,
               69,
-              45
+              45,
+              80
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              93,
               87,
               75,
               59,
-              43
+              43,
+              61
             ]
           },
           "tests.test_release_integration": {
@@ -2580,6 +2586,12 @@
               126
             ]
           },
+          "tests.test_run_delivery_supervisor": {
+            "flakes": 0,
+            "seconds": [
+              1337
+            ]
+          },
           "tests.test_run_delivery_tracker": {
             "flakes": 0,
             "seconds": [
@@ -2609,17 +2621,17 @@
               1,
               1,
               1,
-              1,
-              0
+              0,
+              1
             ]
           }
         },
         "runs": [
-          3836,
           2062,
           3123,
           1190,
-          3784
+          3784,
+          1736
         ]
       }
     },
@@ -17068,5 +17080,5 @@
       "removed": true
     }
   ],
-  "through": 549
+  "through": 550
 }
