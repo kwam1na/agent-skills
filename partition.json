@@ -1880,37 +1880,37 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 75
+        "seq": 76
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4228: review-prepare refuses the two ungranted lines; asked the lead"
+      "value": "V26-4228: built at 736aa575; round 1 waits for V26-4242 to land and the Doctor.rows/DOCTOR_LABELS grants"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 75
+        "seq": 76
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T01:11:38.829201Z"
+      "value": "2026-12-20T01:23:35.622649Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 75
+        "seq": 76
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T01:11:38.825789Z"
+      "value": "2026-12-20T01:23:35.601950Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 75
+        "seq": 76
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "blocked"
+      "value": "waiting"
     },
     {
       "origin": {
@@ -1934,10 +1934,22 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 75
+        "seq": 76
+      },
+      "path": "lanes[id=lane-1]/waitingFrom",
+      "value": {
+        "at": "2026-12-20T01:23:35.622666Z",
+        "state": "blocked"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 76
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "lead"
+      "value": "V26-4242"
     },
     {
       "origin": {
