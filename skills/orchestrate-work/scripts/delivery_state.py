@@ -3520,6 +3520,16 @@ def append_journal(
             if lane is None or owner != lane:
                 raise StateError("writer_not_owned", f"{subject} is not {lane}'s work")
         entries = read_journal(directory)
+        if kind == "review.lens.returned":
+            # A lens returns once to each start of a round: a second return, journaled by another reader that saw the
+            # same result, writes nothing.
+            start = next((entry["id"] for entry in reversed(entries)
+                          if entry["subject"] == subject and entry["kind"] == "review.started"), 0)
+            if any(entry["id"] > start and entry["subject"] == subject and entry["kind"] == kind
+                   and entry["data"].get("round") == data.get("round") and entry["data"].get("lens") == data.get("lens")
+                   for entry in entries):
+                raise StateError("lens_return_duplicate", f"{data.get('lens')} has already returned to round "
+                                 f"{data.get('round')} of {subject} since its latest review.started")
         if kind == AUTHORIZATION_KIND:
             if writer == "lane" and data.get("by") != "lane":
                 raise StateError("writer_not_owned", "a lane authorizes only its own base merge, with by: lane; "
@@ -3832,6 +3842,48 @@ def _read_review_file(path: Path, limit: int, budget: list[int] | None = None) -
     return data
 
 
+def _read_captured(directory: Path, capture: dict, budget: list[int] | None = None) -> bytes:
+    """The bytes of the artifact a ``review.recorded`` entry names. One a peer seat captured that hasn't reached this
+    record is named by its digest and that seat, from the entry's origin; this seat's own, which no partition brings
+    back, is named as missing."""
+    digest = capture["data"]["digest"]
+    path = _review_artifact_path(directory, digest)
+    if not path.exists() and not path.is_symlink():
+        seat = (capture.get("origin") or {}).get("seat")
+        collab = collab_of(read_state(directory)) if seat is not None else None
+        if seat is not None and seat != (local_seat(directory, collab["key"]) if collab else None):
+            raise StateError("review_artifact_invalid", f"review artifact {digest}, recorded by seat {seat}, hasn't reached "
+                             "this record; it arrives with that seat's next partition push")
+        raise StateError("review_artifact_invalid", f"review artifact {digest} is missing from this record")
+    return _read_review_file(path, REVIEW_ARTIFACT_LIMIT, budget)
+
+
+def store_carried_review_artifact(directory: Path, digest: str, raw: bytes) -> bool:
+    """Keep the artifact a peer's partition carries for its ``review.recorded`` entry, when this record has no file of
+    that name: whether it was written. Its bytes aren't checked against the digest here: every reader checks them, so a
+    damaged one is refused there as a local one is. A symlink is refused, and an existing file is never overwritten."""
+    path = _review_artifact_path(directory, digest)
+    if path.exists() or path.is_symlink():
+        return False
+    if len(raw) > REVIEW_ARTIFACT_LIMIT:
+        raise StateError("review_artifact_invalid", "review artifact exceeds its byte limit")
+    path.parent.mkdir(exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # A link never replaces a file another writer put there first.
+        os.link(temporary, path)
+    except FileExistsError:
+        return False
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+    return True
+
+
 @writer_operation
 def capture_review(directory: Path, *, subject: str, candidate: str, outcomes: list[Path]) -> dict:
     """Keep exact native outcome bytes and append their observational reference once."""
@@ -3856,7 +3908,7 @@ def capture_review(directory: Path, *, subject: str, candidate: str, outcomes: l
                              if entry["subject"] == subject and entry["kind"] == CAPTURE_KIND), None)
             if previous is not None:
                 old_ref = previous["data"]
-                old_raw = _read_review_file(_review_artifact_path(directory, old_ref["digest"]), REVIEW_ARTIFACT_LIMIT)
+                old_raw = _read_captured(directory, previous)
                 if hashlib.sha256(old_raw).hexdigest() != old_ref["digest"]:
                     raise StateError("review_artifact_invalid", "retained review history is damaged")
                 old = _review_json(old_raw)
@@ -3885,7 +3937,7 @@ def aligned_capture(directory: Path, journal: list[dict], subject: str, lane: st
             or latest["id"] >= capture["id"] or capture["data"]["candidateRef"] != reviewed):
         raise StateError("carry_invalid", "the handing lane needs its latest captured review at the exact reviewed head")
     reference = capture["data"]
-    data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT)
+    data = _read_captured(directory, capture)
     if hashlib.sha256(data).hexdigest() != reference["digest"]:
         raise StateError("carry_invalid", "the captured review artifact is damaged")
     outcomes = _review_outcomes(_review_json(data), subject, reviewed)
@@ -3983,7 +4035,7 @@ def carry_review(directory: Path, *, subject: str, from_head: str, to_head: str,
         queued_at = handed_item(state, journal, subject)["head"]  # type: ignore[index]
         if queued_at != to_head:
             raise StateError("carry_invalid", f"{subject} is queued at {queued_at}, not {to_head}")
-        data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT)
+        data = _read_captured(directory, capture)
         if hashlib.sha256(data).hexdigest() != reference["digest"]:
             raise StateError("carry_invalid", "the captured review artifact is damaged")
         outcomes = _review_outcomes(_review_json(data), subject, reference["candidateRef"])
@@ -4027,7 +4079,7 @@ def review_observations(directory: Path, state: dict, journal: list[dict]) -> di
                 raise StateError("review_artifact_invalid", "no review round is journaled for this capture")
             if latest is not None and latest["id"] > event["id"]:
                 raise StateError("review_artifact_invalid", "a later review has not been captured")
-            data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT, budget)
+            data = _read_captured(directory, event, budget)
             if hashlib.sha256(data).hexdigest() != reference["digest"]:
                 raise StateError("review_artifact_invalid", "review artifact digest mismatch")
             outcomes = _review_outcomes(_review_json(data), subject, candidate)
@@ -5628,7 +5680,7 @@ def _files(hint: dict, *, queued: bool) -> tuple[list[str], str]:
 # Every sentence a wait is said in: read through WAIT_WORDS_FILE, which a test may point at a copy.
 WAIT_WORDS_FILE = Path(__file__).resolve().parent.parent / "references" / "wait-words.json"
 # The causes, in the order a story's waits are shown.
-WAIT_CAUSES = ("order", "sibling", "files", "lane", "claim", "slot", "review", "held")
+WAIT_CAUSES = ("order", "queued", "sibling", "files", "lane", "claim", "slot", "review", "held")
 
 
 def load_wait_words(path: Path | None = None) -> dict:
@@ -5664,6 +5716,20 @@ def _holds(journal: list[dict]) -> dict[str, dict]:
     return held
 
 
+def pending_assignments(document: dict) -> dict[str, dict]:
+    """The assignments the lead queued on a blocker that still wait for it, by story: each story's latest
+    ``assignment.queued`` that no later ``lane.assigned`` or ``assignment.withdrawn`` for it has ended. Reads the
+    journal alone."""
+    pending: dict[str, dict] = {}
+    for entry in document.get("journal") or []:
+        subject = entry.get("subject")
+        if entry["kind"] == "assignment.queued" and subject:
+            pending[subject] = entry
+        elif entry["kind"] in ("lane.assigned", "assignment.withdrawn") and subject in pending:
+            del pending[subject]
+    return pending
+
+
 def _round_in_flight(journal: list[dict], subject: str) -> tuple[dict, list[str]] | None:
     """The story's review round still running, as its latest ``review.started`` and the lenses back since, or None: a
     round ends at its ``review.round``, a later start, or the story's hand-off or reassignment."""
@@ -5689,7 +5755,9 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
     """Every wait the record holds, each ``{subject, on, cause, stage, frees, since?, needsSomeone, words}``.
 
     A planned story that has not started waits, in this order, for each of its
-    ``after`` keys that has not landed (``order``), or, in a record with
+    ``after`` keys that has not landed (``order``), or, for the blocker an
+    assignment the lead queued waits on, until that blocker merges
+    (``queued``), or, in a record with
     siblings, for an ``after`` key no story of its own holds (``sibling``): one a
     same-epic sibling's last kept read holds unlanded, or one no sibling lists;
     for each unlanded story of
@@ -5712,6 +5780,7 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
     rows = {row["id"]: row for row in state["lanes"]}
     ownership = state.get("laneOwnership") or {}
     held = _holds(journal)
+    pending = pending_assignments(document)
     rounds: dict[str, int] = {}
     for entry in journal:
         if entry["kind"] == "review.round" and entry.get("subject") and isinstance((entry.get("data") or {}).get("round"), int):
@@ -5779,7 +5848,18 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
         if entry["stage"] != "planned":
             continue
         subject, found = entry["subject"], []
+        queued_on = pending.get(subject)
+        if queued_on is not None:
+            # The assignment the lead queued says what the story waits on: its blocker's merge, on the lane it names.
+            data = queued_on["data"]
+            blocker_item = items.get(data["after"])
+            found.append(({"subject": subject, "on": data["after"], "cause": "queued",
+                           "stage": blocker_item["stage"] if blocker_item else "planned", "frees": "landed",
+                           "since": queued_on["at"], "needsSomeone": False},
+                          {"on": data["after"], "lane": data["lane"]}))
         for key in entry.get("after", []):
+            if queued_on is not None and key == queued_on["data"]["after"]:
+                continue
             if key in items and key not in landed:
                 other = items[key]
                 fields = {"on": key, "where": wait_said(table, "stages", "where",
@@ -5826,6 +5906,8 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
             continue
         following = next((entry for entry in planned if entry["lane"] == row["id"] and entry["stage"] == "planned"), None)
         for wait, fields in told.get(following["subject"], []) if following else []:
+            if wait["cause"] == "queued" and fields["lane"] != row["id"]:
+                continue  # it starts on the lane its queued assignment names, not this one
             said = wait_said(table, "lanes", wait["cause"], {**fields, "subject": row["id"], "next": following["subject"]})
             result.append({"subject": row["id"], "on": following["subject"], "cause": wait["cause"], "stage": "planned",
                            "frees": wait["frees"], **({"since": wait["since"]} if "since" in wait else {}),
@@ -7006,6 +7088,19 @@ WAIT_KINDS = frozenset({"candidate.handed", "check.failed", "candidate.merged", 
                         "feedback.raised", "scope.requested", "seat.requested",
                         # An operator's message from the messaging channel, which only the lead acts on.
                         "message.received"})
+
+
+def is_wake(entry: dict, entries: list[dict]) -> bool:
+    """Whether an entry wakes the lead's wait: one of ``WAIT_KINDS``, or a ``lane.assigned`` that answers an
+    ``assignment.queued``, which the supervisor gave when the blocker merged and whose message the lead sends."""
+    if entry["kind"] in WAIT_KINDS:
+        return True
+    if entry["kind"] != "lane.assigned" or not entry.get("answers"):
+        return False
+    queued = {other["id"] for other in entries if other["kind"] == "assignment.queued"}
+    return bool(queued.intersection(entry["answers"]))
+
+
 # 0 is a wake and 1 an error, so a lead can tell what ended a wait left running in the background.
 WAIT_EXPIRED_EXIT = 3
 # The state tool's two repairs for a standing break, as a wait it ends names them.
@@ -7211,7 +7306,7 @@ def wait_for_lead(
             after = through
         if after > through:
             raise StateError("wait_invalid", f"--after {after} is past the journal's last entry, {through}")
-        events = [entry for entry in entries if entry["id"] > after and entry["kind"] in WAIT_KINDS]
+        events = [entry for entry in entries if entry["id"] > after and is_wake(entry, entries)]
 
         lanes = {_blocked_token(lane): lane for lane in state["lanes"] if lane["state"] == "blocked"}
         newly_blocked = sorted(set(lanes) - held_blocked)
