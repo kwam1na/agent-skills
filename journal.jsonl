@@ -116,3 +116,4 @@
 {"at":"2026-12-20T03:49:09.417921Z","data":{"title":"Count only a story's own changes and its resolutions after an authorized base merge"},"kind":"lane.assigned","lane":"lane-1","origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":116},"subject":"V26-4241"}
 {"at":"2026-12-20T03:54:56.935041Z","data":{},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":117},"subject":"V26-4192"}
 {"at":"2026-12-20T03:55:57.586344Z","data":{"check":"tests.test_linear_qualification","from":"V26-4192","head":"7f1274094cfebc35a3ecc3eda954c8b68456d4a6"},"kind":"check.reused","lane":"lane-1","origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":118},"subject":"V26-4192"}
+{"at":"2026-12-20T03:56:20.787582Z","data":{"check":"tests.test_registry","from":"V26-4192","head":"7f1274094cfebc35a3ecc3eda954c8b68456d4a6"},"kind":"check.reused","lane":"lane-1","origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":119},"subject":"V26-4192"}
