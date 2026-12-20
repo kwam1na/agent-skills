@@ -1924,7 +1924,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 419
+        "seq": 449
       },
       "path": "laneRegions",
       "value": [
@@ -1963,30 +1963,6 @@
           "path": "tests/test_region_claims.py",
           "start": 999,
           "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 3418,
-          "lane": "lane-1",
-          "path": "tests/test_run_delivery.py",
-          "start": 3227,
-          "story": "V26-4185"
-        },
-        {
-          "baseHead": "1b6137c590b36f66f36d7075c5c49f0faff62644",
-          "end": 3742,
-          "lane": "lane-1",
-          "path": "tests/test_run_delivery.py",
-          "start": 3484,
-          "story": "V26-4185"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 997,
-          "lane": "lane-1",
-          "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "start": 996,
-          "story": "V26-4185"
         },
         {
           "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
@@ -2115,30 +2091,6 @@
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 25793,
           "story": "V26-4193"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 7224,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 7160,
-          "story": "V26-4185"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 7276,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 7274,
-          "story": "V26-4185"
-        },
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 7158,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 7152,
-          "story": "V26-4185"
         },
         {
           "baseHead": "e23836613eb04d3aeddf9fcbaf0ca8e8b997aaa2",
@@ -17745,12 +17697,12 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 368
+        "seq": 449
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-60313bdcf9cd",
-        "seq": 358
+        "seq": 444
       }
     },
     {
@@ -17979,5 +17931,5 @@
       "removed": true
     }
   ],
-  "through": 449
+  "through": 452
 }
