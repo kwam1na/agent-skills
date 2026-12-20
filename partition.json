@@ -1920,19 +1920,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 286
+        "seq": 295
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4259 review round 1"
+      "value": "assigned V26-4261"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 286
+        "seq": 295
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T07:34:49.149169Z"
+      "value": "2026-12-20T07:49:51.754745Z"
     },
     {
       "origin": {
@@ -1953,7 +1953,7 @@
         "seq": 295
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T07:49:40.973766Z"
+      "value": "2026-12-20T07:49:47.208777Z"
     },
     {
       "origin": {
@@ -1962,16 +1962,16 @@
         "seq": 295
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 236
+        "seq": 295
       },
       "path": "lanes[id=lane-1]/title",
-      "value": "Share one forge listing between the deliveries on a repository"
+      "value": "Confirm a merge the forge accepted, and retry a write that is safe to repeat"
     },
     {
       "origin": {
@@ -1980,7 +1980,7 @@
         "seq": 295
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-4259"
+      "value": null
     },
     {
       "origin": {
