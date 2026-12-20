@@ -2827,7 +2827,8 @@
             {
               "expectedSeconds": 14,
               "label": "tests.test_waits",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:35:15.313493Z",
+              "state": "running"
             },
             {
               "label": "tests.test_waits_review",
@@ -18105,7 +18106,7 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_waits_review",
