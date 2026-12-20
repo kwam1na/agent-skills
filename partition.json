@@ -1843,7 +1843,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 555
+        "seq": 557
       },
       "path": "knownFailures",
       "value": [
@@ -1858,6 +1858,19 @@
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+          ]
+        },
+        {
+          "baseHead": "bac9e26092c5876e28b123108f102ad6be41ee35",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 557
+          },
+          "reason": "Load-only live-view rows, redeclared at the moved base.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*LiveViewAddressTests\\.test_.*"
           ]
         }
       ]
@@ -2625,65 +2638,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 549
+        "seq": 557
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T13:48:47.711785Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-20T14:17:08.642432Z",
-              "label": "tests.test_run_delivery_supervisor",
-              "startedAt": "2026-12-20T13:54:46.208170Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 93,
-              "finishedAt": "2026-12-20T13:51:16.136256Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-20T13:49:21.042438Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 75,
-              "finishedAt": "2026-12-20T13:52:31.186386Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-20T13:51:22.702110Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 71,
-              "finishedAt": "2026-12-20T13:54:04.992829Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-20T13:52:38.111796Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T14:18:10.460902Z",
-              "label": "tests.test_lead_add_lane",
-              "startedAt": "2026-12-20T14:17:15.782015Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T13:54:40.428619Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T13:54:34.004711Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 13,
-              "finishedAt": "2026-12-20T13:54:28.140101Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T13:54:10.120323Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4354",
-          "title": "Batch of 2: V26-4354, V26-3704"
-        }
+        "now": null
       }
     },
     {
@@ -17084,5 +17044,5 @@
       "removed": true
     }
   ],
-  "through": 556
+  "through": 557
 }
