@@ -2503,7 +2503,7 @@ def review_prepare(args) -> None:
         raise Stop(f"fill in 'Evidence so far' in {context} first (the rest is seeded from the plan)")
     candidate = clean_head()
     tree = git("rev-parse", "HEAD^{tree}")
-    merge_base = git("merge-base", c.base_ref, "HEAD")
+    merge_base = story_base(c, key, candidate)
     lane = check_candidate_ownership(c, key, merge_base, candidate)
     verify_shared(c, key, candidate)
     prior_rounds = [json.loads(p.read_text()) for p in round_files(folder)]
@@ -3052,7 +3052,7 @@ def review_reduce(args) -> None:
     if done_path.exists():  # reduced already: never rewrite it, only finish the journaling if that failed
         outcome = json.loads(done_path.read_text())
         candidate = outcome["entries"][0]["binding"]["candidateRef"]
-        lane = check_candidate_ownership(c, key, git("merge-base", c.base_ref, candidate), candidate)
+        lane = check_candidate_ownership(c, key, story_base(c, key, candidate), candidate)
         ensure_recorded(key, outcome, lane, folder)
         summarize(key, outcome)
         return
@@ -3061,7 +3061,7 @@ def review_reduce(args) -> None:
         raise Stop(f"round {n} was never prepared: run review-prepare {key} --round {n} first")
     meta = json.loads(meta_path.read_text())
     candidate = meta["candidate"]
-    lane = check_candidate_ownership(c, key, git("merge-base", c.base_ref, candidate), candidate)
+    lane = check_candidate_ownership(c, key, story_base(c, key, candidate), candidate)
     verify_shared(c, key, candidate)
     expected, _ = story_lens_set(c, folder)
     if meta["lenses"] != expected:
@@ -7379,7 +7379,7 @@ def handoff(args) -> None:
             raise Stop(f"the approved round reviewed {reviewed[:10]}, but HEAD is {head[:10]}; "
                        f"review the new head: {error}") from error
         granted_shown = ", ".join(f"{path} ({counts})" for path, counts in base_merge.pop("grantedLines", {}).items())
-    lane = check_candidate_ownership(c, key, git("merge-base", c.base_ref, head), head)
+    lane = check_candidate_ownership(c, key, story_base(c, key, head), head)
     if (c.binding.get("regenerable") or {}).get("listings"):
         # The merge queue stops a candidate that changes what a regenerable listing lists when its lane doesn't own
         # the listing. Its own check, asked here, says so before the lead accepts rather than after.
@@ -10317,6 +10317,30 @@ def tracked_at_base(c) -> list[str]:
     return tracked_at(files_ref(c))
 
 
+def authorized_merges(key: str, head: str) -> list[tuple[str, str]]:
+    """Each two-parent merge on ``head``'s first-parent history whose second parent a ``base.merge.authorized`` entry
+    for ``key`` names, newest first, as (merge, the base it merged in)."""
+    authorized = {commit for entry in load_state()["journal"]
+                  if entry.get("kind") == "base.merge.authorized" and entry.get("subject") == key
+                  for commit in (entry.get("data") or {}).get("baseCommits") or []}
+    if not authorized:
+        return []
+    found = []
+    for line in git("rev-list", "--first-parent", "--parents", "--min-parents=2", head).splitlines():
+        merge, *parents = line.split()
+        if len(parents) == 2 and parents[1] in authorized:
+            found.append((merge, parents[1]))
+    return found
+
+
+def story_base(c, key: str, head: str) -> str:
+    """Decision 6: the base ``key``'s change at ``head`` is judged from. The merge base of the base and ``head``, unless
+    ``head`` merged a base the record authorized for ``key``: then the newest such base the merge base is an ancestor
+    of, read from the record and the history, so a remote-tracking ref not fetched past the merge reads no older."""
+    base = git("merge-base", c.base_ref, head)
+    return next((merged for _, merged in authorized_merges(key, head) if is_ancestor(base, merged)), base)
+
+
 def tracked_at(ref: str) -> list[str]:
     """The files at `ref` a story can change: not the installed release, which no lane edits."""
     installed = Path(RECEIPT).parent.as_posix() + "/"
@@ -10332,7 +10356,12 @@ def check_candidate_ownership(c, key: str, base: str, head: str) -> str:
             raise Stop(f"{key} has a hand-off from {queued['lane']}; the lead must settle or return it first")
         changed, outside = candidate_ownership(c, lane, base, head, state)
         if outside:
-            raise Stop(f"writer_not_owned: {key} changes files outside {lane}'s: {outside}"
+            # Decision 7: a path an authorized base merge's resolution changed says so beside it.
+            resolved = {path: merge for merge, _ in reversed(authorized_merges(key, head))
+                        for path in merge_resolutions(merge)}
+            said = [next((f"{item} (changed by the base merge {resolved[path]}'s resolution)" for path in resolved
+                          if item == path or item.startswith(f"{path}: ")), item) for item in outside]
+            raise Stop(f"writer_not_owned: {key} changes files outside {lane}'s: {said}"
                        + whole_file_requests(c, lane, [path for path in outside if path in changed], state))
     return lane
 
