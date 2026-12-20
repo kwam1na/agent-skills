@@ -214,6 +214,62 @@ class PlanReviewProjectionTests(unittest.TestCase):
 DEFERRED = ROOT / "tests" / "fixtures" / "delivery-views" / "round-card-deferred" / "document.json"
 
 
+class ClosureOnceTests(unittest.TestCase):
+    """A closure counts once: the same lens listing a closure again, with no raise of the finding since, adds no
+    settled note and changes no state, in both projections."""
+
+    COMMITS = {number: str(number) * 40 for number in range(1, 5)}
+
+    def relisted(self) -> list[dict]:
+        return [
+            outcome(1, {A: ("changes-requested", [finding("oc-r1-1")], []), B: ("aligned", [], [])}),
+            outcome(2, {A: ("aligned", [], [closure("oc-r1-1")]), B: ("aligned", [], [])}),
+            outcome(3, {A: ("aligned", [], [closure("oc-r1-1", "closed", "Still fixed.")]), B: ("aligned", [], [])},
+                    aligned=True),
+        ]
+
+    def settled(self, rounds: list[dict]) -> list[list[tuple]]:
+        return [[(note["lens"], note["id"], note["state"]) for note in row["settled"]] for row in rounds]
+
+    def test_the_same_lens_closing_a_finding_again_adds_no_note_in_either_projection(self) -> None:
+        for commits in (self.COMMITS, None):
+            with self.subTest(plan=commits is not None):
+                rounds = review_projection.round_detail(self.relisted(), commits)
+                self.assertEqual(self.settled(rounds), [[], [(A, "oc-r1-1", "fixed")], []])
+                self.assertEqual(rounds[0]["raised"][0]["state"], "resolved")
+        review = review_projection.fit_plan_review(review_projection.round_detail(self.relisted(), self.COMMITS),
+                                                   [A, B], "closed")
+        self.assertEqual(sum(len(row["settled"]) + row.get("clipped", {}).get("closures", 0)
+                             for row in review["rounds"]), 1)
+        self.assertEqual(review["rounds"][1]["settled"][0]["fixCommit"], "2" * 40)
+
+    def test_a_finding_raised_again_and_closed_again_counts_again(self) -> None:
+        outcomes = self.relisted()[:2] + [
+            outcome(3, {A: ("changes-requested", [finding("oc-r1-1")], []), B: ("aligned", [], [])}),
+            outcome(4, {A: ("aligned", [], [closure("oc-r1-1")]), B: ("aligned", [], [])}, candidate=self.COMMITS[4],
+                    aligned=True),
+        ]
+        for commits in (self.COMMITS, None):
+            with self.subTest(plan=commits is not None):
+                rounds = review_projection.round_detail(outcomes, commits)
+                self.assertEqual(self.settled(rounds), [[], [(A, "oc-r1-1", "fixed")], [], [(A, "oc-r1-1", "fixed")]])
+                self.assertEqual(rounds[2]["raised"][0]["state"], "resolved")
+                if commits is not None:
+                    self.assertEqual(rounds[3]["settled"][0]["fixCommit"], "4" * 40)
+
+    def test_another_lens_closing_the_same_id_settles_as_today_and_leaves_the_finding_alone(self) -> None:
+        outcomes = [
+            outcome(1, {A: ("changes-requested", [finding("oc-r1-1")], []), B: ("aligned", [], [])}),
+            outcome(2, {A: ("changes-requested", [], []), B: ("aligned", [], [closure("oc-r1-1")])}),
+            outcome(3, {A: ("changes-requested", [], []), B: ("aligned", [], [closure("oc-r1-1")])}),
+        ]
+        for commits in (self.COMMITS, None):
+            with self.subTest(plan=commits is not None):
+                rounds = review_projection.round_detail(outcomes, commits)
+                self.assertEqual(self.settled(rounds)[1], [(B, "oc-r1-1", "fixed")])
+                self.assertEqual(rounds[0]["raised"][0]["state"], "unresolved")
+
+
 class FiledStateTests(unittest.TestCase):
     """A raised finding keeps how its lens filed it beside the state later rounds give it, on both projections."""
 
