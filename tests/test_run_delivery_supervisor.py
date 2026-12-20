@@ -82,6 +82,15 @@ elif args.c == "open":
 elif args.c == "ready":
     if os.environ.get("FAKE_FORGE_READY") == "refuse":
         sys.exit("ready refused: the token may not edit pull requests")
+    if os.environ.get("FAKE_FORGE_READY", "").startswith("transient"):
+        # "transient" fails every time; "transient:N" the first N times, counted beside the state.
+        counted = state + ".readies"
+        failed = int(open(counted).read()) if os.path.exists(counted) else 0
+        limit = os.environ["FAKE_FORGE_READY"].partition(":")[2]
+        if not limit or failed < int(limit):
+            open(counted, "w").write(str(failed + 1))
+            sys.stderr.write("forge: 503 Service Unavailable\n")
+            sys.exit(75)
     prs[args.url]["draft"] = False
     json.dump(prs, open(state, "w")); print(json.dumps({"url": args.url, "draft": False}))
 else:
@@ -3857,6 +3866,25 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("forgeSnapshot:") for line in last["reconcile"]), last["reconcile"])
         self.assertNotIn("FX-4", [p["subject"] for p in record(fx)["state"]["planned"]])
         self.assertEqual(changes.read_bytes(), logged, "an added change with no reason was recorded")
+
+    def test_a_transient_ready_is_retried_for_120_seconds(self) -> None:
+        outs = {}
+        for readies, code, sleeps in (("transient", 1, [5, 10, 20, 40, 45]), ("transient:2", 0, [5, 10])):
+            with self.subTest(readies):
+                fx, _ = self.handed_fixture()
+                clocked = fx.tmp / "clock.json"
+                clocked.write_text(json.dumps({"now": 1_800_000_000}))
+                said, outs[readies] = fx.flow("lead-accept", "FX-2", cwd=fx.main, env={
+                    **fx.env, "FAKE_FORGE_READY": readies, "RUN_DELIVERY_CLOCK": str(clocked)})
+                self.assertEqual(said, code, outs[readies])
+                self.assertEqual(json.loads(clocked.read_text())["sleeps"], sleeps)
+                item = next(q for q in record(fx)["state"]["queue"] if q["subject"] == "FX-2")
+                draft = json.loads((fx.tmp / "forge.json").read_text())["https://forge.test/pr/1"]["draft"]
+                self.assertEqual((bool(item.get("pending")), draft), (code != 0, code != 0), outs[readies])
+        self.assertIn("couldn't be marked ready, so the hand-off stays pending", outs["transient"])
+        self.assertIn("forge ready failed transiently (exit 75): forge: 503 Service Unavailable", outs["transient"])
+        self.assertIn("retried for 120 seconds", outs["transient"])
+        self.assertIn("accepted FX-2", outs["transient:2"])
 
     def test_a_failed_ready_leaves_the_hand_off_pending_and_names_the_adapter(self) -> None:
         fx, _ = self.handed_fixture()
