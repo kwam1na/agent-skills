@@ -3918,7 +3918,9 @@ class SupervisorPassTests(unittest.TestCase):
         return kinds(fx, "assignment.queued")[-1]
 
     def given(self, fx: Fixture, key: str = "FX-3") -> list[dict]:
-        return [entry for entry in kinds(fx, "lane.assigned") if entry["subject"] == key]
+        # lead-init's seeded assignment of a lane's first story is not one the lead or the supervisor gave.
+        return [entry for entry in kinds(fx, "lane.assigned")
+                if entry["subject"] == key and not entry["data"].get("seeded")]
 
     def test_a_queued_assignment_is_given_once_its_blocker_merges_from_its_merge_commit(self) -> None:
         fx = self.fixture()
