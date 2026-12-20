@@ -382,7 +382,7 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         hooks = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-path", "hooks", cwd=wt).stdout.strip())
         hooks.mkdir(parents=True, exist_ok=True)
         for hook in ("pre-commit", "commit-msg"):
-            (hooks / hook).write_text("#!/bin/sh\necho refused by the repository's hook >&2\nexit 1\n")
+            (hooks / hook).write_text("#!/bin/sh\necho refused by the repository hook >&2\nexit 1\n")
             (hooks / hook).chmod(0o755)
         # Staged with the listing recomputed: neither side's digest survives, and it commits with no --keep.
         resolve(BOTH)
