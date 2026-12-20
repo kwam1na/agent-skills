@@ -58,3 +58,4 @@
 {"at":"2026-12-20T01:01:39.565209Z","data":{"path":"profiles/linear.json"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":58},"subject":null}
 {"at":"2026-12-20T01:01:51.736799Z","data":{"path":"profiles/run-delivery.json"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":59},"subject":null}
 {"at":"2026-12-20T01:02:02.377790Z","data":{"path":"skills/delivery-views/scripts/snapshot.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":60},"subject":null}
+{"at":"2026-12-20T01:02:18.140803Z","data":{"text":"ran lens V26-4242 oc doctor report at once, stepping off the machine's wait","why":"rerun to read the one failure"},"kind":"decision.recorded","lane":null,"origin":{"seat":"s-b99736ab18b3","seen":{},"seq":61},"subject":"V26-4252"}
