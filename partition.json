@@ -2762,7 +2762,8 @@
             {
               "expectedSeconds": 107,
               "label": "tests.test_lead_assign_owns",
-              "state": "pending"
+              "startedAt": "2026-12-20T10:20:52.248070Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1,
@@ -9672,7 +9673,7 @@
         },
         {
           "id": "tests.test_lead_assign_owns",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
@@ -11005,7 +11006,7 @@
         },
         {
           "id": "tests.test_lead_assign_owns",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
