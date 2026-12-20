@@ -10323,6 +10323,30 @@ def tracked_at(ref: str) -> list[str]:
     return [f for f in git("ls-tree", "-r", "--name-only", ref, check=False).splitlines() if not f.startswith(installed)]
 
 
+def before_carries(c, state: dict, regions: list[dict], base: str) -> list[dict]:
+    """``regions`` as a head whose merge base is ``base`` is judged by: each claim a carry moved to a commit ``base``
+    doesn't hold is put back at its ``was`` anchor and ``from`` span, read from the ``ownership.carried`` entry whose
+    path, ``to`` span and ``base.head`` match it, as often as it was carried. The record keeps the carried claim."""
+    ahead = [claim for claim in regions if not is_ancestor(claim["baseHead"], base)]
+    if not ahead:
+        return regions
+    carries = [entry for entry in reversed(load_state()["journal"]) if entry.get("kind") == "ownership.carried"]
+    judged = {}
+    for claim in ahead:
+        before = claim
+        while not is_ancestor(before["baseHead"], base):
+            data = next((entry["data"] for entry in carries if entry.get("lane") == before["lane"]
+                         and entry["data"].get("path") == before["path"]
+                         and entry["data"].get("to") == {"first": before["start"], "after": before["end"]}
+                         and (entry["data"].get("base") or {}).get("head") == before["baseHead"]
+                         and entry["data"].get("was") != before["baseHead"]), None)
+            if data is None:
+                break
+            before = {**before, "baseHead": data["was"], "start": data["from"]["first"], "end": data["from"]["after"]}
+        judged[id(claim)] = before
+    return [judged.get(id(claim), claim) for claim in regions]
+
+
 def check_candidate_ownership(c, key: str, base: str, head: str) -> str:
     state = c.record_state()
     lane = c.lane_of(key, state)
@@ -10330,6 +10354,8 @@ def check_candidate_ownership(c, key: str, base: str, head: str) -> str:
         queued = next((item for item in state["queue"] if item["subject"] == key), None)
         if queued and queued.get("assignedLane", queued["lane"]) != queued["lane"] and queued["stage"] != "stopped":
             raise Stop(f"{key} has a hand-off from {queued['lane']}; the lead must settle or return it first")
+        if state.get("laneRegions"):
+            state = {**state, "laneRegions": before_carries(c, state, state["laneRegions"], base)}
         changed, outside = candidate_ownership(c, lane, base, head, state)
         if outside:
             raise Stop(f"writer_not_owned: {key} changes files outside {lane}'s: {outside}"
@@ -15099,6 +15125,8 @@ def accept_named(c, args) -> None:
     judged = taken_state(c, key, lane, base, head, doc["state"], takes) if takes and not merged else doc["state"]
     if takes and merged:
         raise Stop(f"{key} has merged: --take grants a file to a candidate waiting for acceptance")
+    if judged.get("laneRegions") and not merged:  # as review and hand-off judge a head forked before a carry
+        judged = {**judged, "laneRegions": before_carries(c, judged, judged["laneRegions"], base)}
     changed, outside = ([], []) if merged else candidate_ownership(c, lane, base, head, judged)
     if not merged:
         # Decision 11: at the handed head, the hand-off's own verification stands, read from the lane's kept results;
