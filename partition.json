@@ -1769,7 +1769,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 334
+        "seq": 339
       },
       "path": "laneRegions",
       "value": [
@@ -1880,6 +1880,38 @@
           "lane": "lane-1",
           "path": "tests/test_run_delivery_supervisor.py",
           "start": 3860,
+          "story": "V26-4261"
+        },
+        {
+          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
+          "end": 368,
+          "lane": "lane-3",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 367,
+          "story": "V26-4190"
+        },
+        {
+          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
+          "end": 328,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 327,
+          "story": "V26-4235"
+        },
+        {
+          "baseHead": "550cdc078059b7a9e66f091ad3a30d185a634254",
+          "end": 347,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 346,
+          "story": "V26-4261"
+        },
+        {
+          "baseHead": "550cdc078059b7a9e66f091ad3a30d185a634254",
+          "end": 356,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 355,
           "story": "V26-4261"
         },
         {
@@ -2011,35 +2043,11 @@
           "story": "V26-4261"
         },
         {
-          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-          "end": 368,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 367,
-          "story": "V26-4190"
-        },
-        {
-          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-          "end": 328,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 327,
-          "story": "V26-4235"
-        },
-        {
           "baseHead": "550cdc078059b7a9e66f091ad3a30d185a634254",
-          "end": 347,
+          "end": 6464,
           "lane": "lane-1",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 346,
-          "story": "V26-4261"
-        },
-        {
-          "baseHead": "550cdc078059b7a9e66f091ad3a30d185a634254",
-          "end": 356,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 355,
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 6462,
           "story": "V26-4261"
         }
       ]
@@ -11871,5 +11879,5 @@
       "removed": true
     }
   ],
-  "through": 339
+  "through": 340
 }
