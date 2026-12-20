@@ -2530,7 +2530,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 363
+        "seq": 456
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2538,11 +2538,11 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              21,
               11,
               13,
               12,
-              17
+              17,
+              18
             ]
           },
           "tests.test_declared_mechanics_corpus": {
@@ -2586,7 +2586,8 @@
             "seconds": [
               177,
               115,
-              78
+              78,
+              93
             ]
           },
           "tests.test_live_address_corpus": {
@@ -2616,7 +2617,8 @@
             "seconds": [
               167,
               71,
-              96
+              96,
+              69
             ]
           },
           "tests.test_registry": {
@@ -2624,7 +2626,8 @@
             "seconds": [
               93,
               87,
-              75
+              75,
+              59
             ]
           },
           "tests.test_review_bound_corpus": {
@@ -2648,7 +2651,8 @@
             "seconds": [
               1953,
               1256,
-              1198
+              1198,
+              869
             ]
           },
           "tests.test_run_delivery_pr_review": {
@@ -2699,7 +2703,8 @@
         "runs": [
           3836,
           2062,
-          3123
+          3123,
+          1190
         ]
       }
     },
@@ -13186,10 +13191,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 445
+        "seq": 456
       },
       "path": "queue[subject=V26-4188]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
