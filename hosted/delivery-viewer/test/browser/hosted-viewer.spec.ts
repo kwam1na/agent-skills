@@ -264,9 +264,9 @@ test("outcome names stay literal and keyboard focus follows the evidence across 
   const body = fixture("valid-plan-review.json");
   const plan = body.plan.plan;
   const literal = "<em>Finance</em>";
-  const task = "Show the remaining balance on the receipt for " + "A".repeat(128);
+  const task = "Show the remaining balance on the receipt for " + "W".repeat(260);
   body.document.state.queue.push({
-    subject: "SHOP-2", title: task, lane: "lane-1", stage: "queued", head: "b".repeat(40),
+    subject: "SHOP-2", title: task, order: 2, lane: "lane-1", stage: "queued", head: "b".repeat(40),
   });
   const lines = [
     { label: literal, text: "Statements are handed off.", proofs: ["handed"] },
@@ -285,22 +285,37 @@ test("outcome names stay literal and keyboard focus follows the evidence across 
   await publish(id, body);
   await page.goto(`${origin}/d/${id}`);
   // A name at the right end of the opening line must not push the chapter menu off a phone.
-  const stop = page.locator(".starting-stop").filter({ hasText: task });
+  const stop = page.locator(".starting-stop").last();
+  await expect(stop).toContainText(task);
+  await page.evaluate(() => document.fonts.ready);
+  expect(await stop.evaluate((node) => node.getBoundingClientRect().left > innerWidth / 2)).toBe(true);
   await stop.focus();
   const hint = stop.locator(".starting-name");
+  await expect(hint).toBeVisible();
   await expect(hint).toHaveCSS("opacity", "1");
   expect(await hint.evaluate((node) => {
     const rect = node.getBoundingClientRect();
-    return rect.left >= 0 && rect.right <= document.documentElement.clientWidth &&
-      node.scrollWidth <= node.clientWidth + 1;
+    const doc = document.documentElement;
+    return rect.left >= 0 && rect.right <= doc.clientWidth &&
+      rect.top + scrollY >= 0 && rect.bottom + scrollY <= doc.scrollHeight + 1 &&
+      node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1;
   })).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await openChapter(page, "left");
   const left = page.locator("#left");
   const title = left.locator(".left-title").filter({ hasText: task });
   await expect(title).toHaveText(task);
-  expect(await title.evaluate((node) => node.scrollWidth <= node.clientWidth + 1 &&
-    node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+  await expect(title.locator("..").locator(".left-state")).toBeVisible();
+  expect(await title.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const others = node.parentElement!.querySelectorAll(".left-state, .issue-link, .left-wait");
+    return node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1 &&
+      box.left >= 0 && box.right <= document.documentElement.clientWidth &&
+      Array.from(others).every((sibling) => {
+        const rect = sibling.getBoundingClientRect();
+        return rect.bottom <= box.top || rect.top >= box.bottom || rect.right <= box.left || rect.left >= box.right;
+      });
+  })).toBe(true);
   await expect(title).toHaveAccessibleName(task + " — View on the line");
   const names = left.getByRole("heading", { level: 3 });
   const buttons = left.locator(".pm-more");

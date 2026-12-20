@@ -1482,15 +1482,14 @@ body.paged .chapter-now.is-fresh > .inner { margin-bottom: 0; }
 .starting-stop { display: block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--c, var(--edge)); background: var(--paper);
   transition: transform .2s var(--ease), background .2s; animation: starting-in .5s var(--ease) both; animation-delay: calc(var(--i, 0) * 40ms); }
 .starting-stop:hover, .starting-stop:focus-visible { transform: scale(1.3); background: color-mix(in oklab, var(--c, var(--edge)) 18%, var(--paper)); outline: none; }
-.starting-name { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translate(-50%, 4px); padding: 4px 9px; border-radius: 7px;
-  background: var(--ink); color: var(--paper); font-size: 12px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s var(--ease); }
-.starting-stop:hover .starting-name, .starting-stop:focus-visible .starting-name { opacity: 1; transform: translate(-50%, 0); }
-/* A stop grows to 130% on focus. Half the track still fits the two thirds on its opening side. */
-.starting-name { width: max-content; max-width: min(320px, 50cqi); white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
-.opens-right .starting-name { left: -6px; transform: translate(0, 4px); }
-.opens-left .starting-name { left: auto; right: -6px; transform: translate(0, 4px); }
-.opens-right:hover .starting-name, .opens-right:focus-visible .starting-name,
-.opens-left:hover .starting-name, .opens-left:focus-visible .starting-name { transform: translate(0, 0); }
+/* Open below, where even a long title can scroll into view. Hidden names must not stretch the page.
+   The stop grows to 130% on focus. Half the track still fits the two thirds on its opening side. */
+.starting-name { display: none; position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: min(320px, 50cqi); padding: 4px 9px; border-radius: 7px; background: var(--ink); color: var(--paper);
+  font-size: 12px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; pointer-events: none; }
+.starting-stop:hover .starting-name, .starting-stop:focus-visible .starting-name { display: block; }
+.opens-right .starting-name { left: -6px; transform: none; }
+.opens-left .starting-name { left: auto; right: -6px; transform: none; }
 .starting-post { display: grid; place-items: center; }
 /* Each starting stop as the line draws its piece: dotted while not started, a ring while built or reviewed, half filled
    when ready to be checked, a diamond while the lead has yet to accept it, an arc while it is checked, a triangle when
