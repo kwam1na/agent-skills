@@ -2762,7 +2762,8 @@
             },
             {
               "label": "tests.test_lead_add_lane",
-              "state": "pending"
+              "startedAt": "2026-12-20T13:08:55.230872Z",
+              "state": "running"
             },
             {
               "label": "tests.test_lead_plan_changes",
@@ -16780,7 +16781,7 @@
         },
         {
           "id": "tests.test_lead_add_lane",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lead_plan_changes",
