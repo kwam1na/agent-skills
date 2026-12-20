@@ -18055,14 +18055,20 @@ def tracker_item(item: dict) -> dict:
 
 
 def messaging_needs(c) -> list[dict]:
-    """A post the messaging loop couldn't make, or refused to, as the tracker ledger's are: only shown, and it stays."""
+    """Show failed posts and edits without holding the delivery or clearing the ledger."""
     items = []
     for line in messaging.failed_lines(c.state):
         what = (f"journal entry {line['journal']}" if isinstance(line.get("journal"), int)
                 else "the home post" if line.get("home") else "an operator item")
-        detail = f"{what}: {line.get('reason') or 'refused'}"
-        items.append({"holding": False, "source": f"{messaging.LEDGER} in the record", "text": f"The messaging loop "
-                      f"didn't post {detail}", "clears": "nothing: it stays listed for the friction note",
+        reason = line.get("reason") or "refused"
+        if line.get("action") == "amend":
+            text = f"The messaging loop could not update the existing message for {what}. {reason}"
+            detail = text.removesuffix(".")
+        else:
+            detail = f"{what}: {reason}"
+            text = f"The messaging loop didn't post {detail}"
+        items.append({"holding": False, "source": f"{messaging.LEDGER} in the record", "text": text,
+                      "clears": "nothing: it stays listed for the friction note",
                       "kind": "messagingLedger", "who": "lead", "fields": {"detail": detail}})
     return items
 

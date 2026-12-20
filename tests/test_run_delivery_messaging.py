@@ -1101,6 +1101,18 @@ class PrivateRosterAnswers(Channel):
                 self.assertEqual(len([a for a in self.amends() if a["options"]["message"] == root]),
                                  0 if limit == 12 else 1)
                 self.assertEqual(messaging.failed_lines(self.state), [lines[1]] if limit == 12 else [])
+                needs = run_delivery.messaging_needs(SimpleNamespace(state=self.state))
+                if limit == 2000:
+                    self.assertEqual(needs, [])
+                else:
+                    [item] = needs
+                    for words in (item["text"], item["fields"]["detail"]):
+                        self.assertIn("could not update the existing message", words)
+                        self.assertIn(f"journal entry {receipt['entry']}", words)
+                        self.assertIn("Needs you", words)
+                        for value in ("didn't post", "Answer recorded", "lost acknowledgement", "private-answer",
+                                      receipt["actor"], receipt["operation"], reply["messageRef"], root):
+                            self.assertNotIn(value, words)
 
     def test_reused_provider_ids_cannot_receive_or_supply_private_replies_even_on_the_same_route(self):
         number = self.lead.ask(questions.private_question())
