@@ -2822,6 +2822,12 @@
             "head": "059ee64582770c28e34b9443eb33c6f79b727d9d",
             "ref": "integrate/reviewed-work"
           },
+          "baseRerun": {
+            "checks": [
+              "tests.test_run_delivery"
+            ],
+            "startedAt": "2026-12-20T14:56:54.354250Z"
+          },
           "startedAt": "2026-12-20T14:09:49.533326Z",
           "steps": [
             {
@@ -22292,5 +22298,5 @@
       "removed": true
     }
   ],
-  "through": 518
+  "through": 519
 }
