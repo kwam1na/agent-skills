@@ -2290,7 +2290,8 @@
             },
             {
               "label": "tests.test_run_delivery_pr_review_gates",
-              "state": "pending"
+              "startedAt": "2026-12-20T04:03:42.586998Z",
+              "state": "running"
             },
             {
               "label": "tests.test_declared_mechanics_corpus",
@@ -4076,7 +4077,7 @@
         },
         {
           "id": "tests.test_run_delivery_pr_review_gates",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
