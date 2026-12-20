@@ -1381,7 +1381,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 26
+        "seq": 27
       },
       "path": "laneRegions",
       "value": [
@@ -1455,6 +1455,14 @@
           "lane": "lane-3",
           "path": "skills/orchestrate-work/SKILL.md",
           "start": 950,
+          "story": "V26-4194"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 879,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/SKILL.md",
+          "start": 867,
           "story": "V26-4194"
         }
       ]
@@ -2478,5 +2486,5 @@
       "value": 0
     }
   ],
-  "through": 27
+  "through": 28
 }
