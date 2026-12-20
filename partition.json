@@ -2831,7 +2831,8 @@
             {
               "expectedSeconds": 131,
               "label": "tests.test_region_claims",
-              "state": "pending"
+              "startedAt": "2026-12-20T11:47:25.800998Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_peers",
@@ -13448,7 +13449,7 @@
         },
         {
           "id": "tests.test_region_claims",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_peers",
@@ -14810,7 +14811,7 @@
         },
         {
           "id": "tests.test_region_claims",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_peers",
