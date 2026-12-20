@@ -50,6 +50,13 @@ KNOWLEDGE_ADAPTER_FILES = (
 
 
 class ReleaseIntegrationTests(unittest.TestCase):
+    def test_strategy_is_the_same_installed_kernel_command_in_every_selected_profile(self):
+        name = "skills/compound-delivery-kernel/scripts/delivery_strategy.py"
+        self.assertNotIn(name, _release_view(ROOT, "bootstrap"))
+        for profile in ("core", "delivery-views", "run-delivery", "linear", "jira"):
+            with self.subTest(profile=profile):
+                self.assertEqual(_release_view(ROOT, profile)[name], (ROOT / name).read_bytes())
+
     def test_model_observer_ships_with_the_kernel(self):
         name = "skills/compound-delivery-kernel/scripts/model_observation.py"
         for profile in ("core", "delivery-views", "run-delivery", "linear", "jira"):
