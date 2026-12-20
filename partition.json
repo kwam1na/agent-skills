@@ -2155,46 +2155,46 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 341
+        "seq": 344
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4185 handed off (PR #751); waiting for the lead's acceptance and next story"
+      "value": "assigned V26-4326"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 341
+        "seq": 344
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T10:06:58.241835Z"
+      "value": "2026-12-20T10:08:14.014774Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 341
+        "seq": 344
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T10:06:58.234706Z"
+      "value": "2026-12-20T10:08:10.162000Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 341
+        "seq": 344
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "working"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 224
+        "seq": 344
       },
       "path": "lanes[id=lane-1]/title",
-      "value": "Carry a reviewed story across a base merge when its lock differs only in recomputed digests"
+      "value": "Check an integration's merge from main as a tool"
     },
     {
       "origin": {
