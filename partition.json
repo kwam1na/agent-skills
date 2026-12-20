@@ -19975,12 +19975,12 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 483
+        "seq": 500
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-60313bdcf9cd",
-        "seq": 482
+        "seq": 499
       }
     },
     {
