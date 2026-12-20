@@ -1122,5 +1122,46 @@ class MissingViewInputTests(unittest.TestCase):
         self.assertNotIn('role="alert"', page)
 
 
+@unittest.skipIf(os.name == "nt", "The rehearsal uses the installed POSIX delivery reader.")
+class PrivateRehearsalContractTests(unittest.TestCase):
+    """The installed comparison shared with the private page, against the strategy's frozen examples."""
+
+    def test_both_installed_hosts_preserve_the_exact_subject_result_and_absences(self):
+        from tests.test_run_delivery_plan_preview import RehearsalCheckout
+        shop = RehearsalCheckout(self)
+        commit = shop.register()
+        for host in ("codex", "claude-code"):
+            setup = shop.read(host=host)["source"]
+            shop.observe(setup, host)
+            for n, name in enumerate(("filter", "credit")):
+                with self.subTest(host=host, subject=name):
+                    expected = shop.examples["installed"][name]
+                    flags = [part for key, value in expected["preferences"].items() for part in ("--" + key, value)]
+                    view = shop.read(*flags, host=host)
+                    row = view["stories"][n]
+                    result = row["proposal"]
+                    self.assertEqual(result["choices"], expected["choices"])
+                    self.assertEqual(result["source"]["commit"], commit)
+                    self.assertEqual(result["unknown"], ["cost", "notification"])
+                    self.assertEqual({c["name"]: c["role"] for c in result["checks"]}, expected["checks"])
+                    self.assertEqual(row["asks"], expected["approvals"])
+                    for key in ("approvals", "eligible"):
+                        self.assertEqual({k: v[key] for k, v in result["decisions"].items()}, expected[key])
+                    intellect = result["choices"]["intelligence"]["value"]
+                    frozen = next(x for x in shop.examples["expected"] if x["subject"] == name
+                                  and x["role"] == "executor" and x["intelligence"] == intellect)
+                    role, = result["roles"]
+                    self.assertEqual(role["host"], host)
+                    for key in ("role", "floor", "model", "effort", "class", "reason"):
+                        self.assertEqual(role[key], frozen[key])
+                    self.assertEqual(result["concurrency"], {"value": 4, "source": "repository",
+                                     "limits": {"repository": 4, "host": 6, "grant": 4}})
+                    self.assertIn("tests", result["decisions"]["integration"]["missing"])
+                    self.assertEqual(row["coverage"]["status"], "incomplete")
+                    self.assertEqual(view["stories"][2]["proposal"]["roles"], [])
+                    self.assertFalse(view["notifications"]["verified"])
+                    self.assertNotIn("arguments", json.dumps(view))
+
+
 if __name__ == "__main__":
     unittest.main()

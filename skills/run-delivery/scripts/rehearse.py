@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Read one committed plan or existing delivery. Never call a setup command, adapter or host."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+from types import SimpleNamespace
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rehearsal  # noqa: E402
+import run_delivery as flow  # noqa: E402
+
+model, strategy = rehearsal.model, rehearsal.strategy
+
+
+def committed(head, path):
+    """Read a literal regular file at the fixed commit, ignoring edits, symlinks and replace refs."""
+    model.require(not path.is_absolute() and ".." not in path.parts and path.suffix == ".md",
+                  "plan", "use a repository-relative Markdown plan")
+    name = path.as_posix()
+    entry = model.git("ls-tree", "--full-tree", head, "--", ":(literal)" + name)
+    model.require(entry.startswith((b"100644 blob ", b"100755 blob ")), "plan", "commit the plan first")
+    return model.git("cat-file", "blob", head + ":" + name).decode()
+
+
+def read_project(head, path, delivery):
+    if delivery:
+        model.token(delivery, "delivery")
+        setup = model.registered_document(head, f".agents/deliveries/{delivery}.json", "setup", {})
+        model.require(setup.get("schemaVersion") == "delivery-flow-delivery/1" and setup.get("delivery") == delivery,
+                      "delivery", "use the matching committed setup file in the lead checkout")
+        path = setup["plan"]
+    else:
+        setup = {}
+    plan = Path(path)
+    text = committed(head, plan)
+    slug = flow.review_slug(plan, text)
+    if not slug or not re.fullmatch("[a-z][a-z0-9-]{0,62}", slug):
+        slug = "plan-" + model.digest(plan.as_posix())[:20]
+    config = SimpleNamespace(release=flow.GENERATION)
+    # The existing reader constructs both halves in memory. Calling plan-view would publish them.
+    built, seed = flow.build_preview(config, plan, text, head, "", Path(".orchestration/plan-review") / slug, None)
+    title = setup.get("headline") or (flow.setup_headline(SimpleNamespace(key=delivery, headline=None, plan=plan), text)
+                                      if flow.plan_title(text) else plan.stem)
+    outcome = setup.get("outcome") or flow.setup_outcome(title, None, text) or dict(summary=title)
+    rows = {item["subject"]: item for item in seed["planned"]}
+    criteria = {item["subject"]: item["criteria"] for item in built["units"]}
+    sections = flow.plan_sections(text)
+    for subject, row in rows.items():
+        row.update(criteria=criteria[subject], after=row.get("after", []))
+        # The public plan preview can infer a lane from its table. Setup still needs the story's opening sentence.
+        if not flow.story_plan(flow.story_section(sections, subject) or ""):
+            row["lane"] = None
+    if setup:
+        rows = {key: dict(subject=key, title=value["title"], lane=value.get("lane"), stage="unknown",
+                          after=value.get("after", []), criteria=value.get("criteria", []))
+                for key, value in setup["stories"].items()}
+    return dict(plan=plan.as_posix(), delivery=slug, outcome=outcome, rows=rows, setup=setup, target=head,
+                approvals=setup.get("approvals", built.get("approvals", [])),
+                finish=[dict(text=line["text"], label=line.get("label")) for line in setup.get("finish", seed["finish"])])
+
+
+def live_order(project, binding, warnings):
+    """Read the installed state validator and wait projection without opening or creating a writer lock."""
+    setup, rows = project["setup"], project["rows"]
+    relative = binding.get("state", {}).get("directory", ".orchestration/state")
+    directory = Path(relative)
+    if (directory.is_absolute() or ".." in directory.parts or setup.get("stateDirectory")
+            or not directory.resolve().is_relative_to(Path.cwd())):
+        warnings.append("The lead needs to verify this custom record location.")
+        for row in rows.values():
+            row["stage"] = "unknown"
+        return None
+    if not (directory / "state.json").is_file():
+        if setup:
+            warnings.append("No live record in this checkout. Confirm the current order with the lead.")
+        return None
+    reader = flow.state_reader(flow.GENERATION / flow.STATE_TOOL)
+    if reader is None:
+        raise ValueError("record: missing installed reader")
+    try:
+        state = reader.read_state(directory)
+        parent = state["meta"].get("trackerParent")
+        subjects = {entry["subject"] for entry in [*state.get("planned", []), *state["queue"]]}
+        if not setup and not subjects.intersection(rows):
+            return None
+        model.require(parent == setup.get("delivery") and parent, "record", "confirm the matching delivery")
+        journal = reader.read_journal(directory)
+        model.require(state == reader.read_state(directory), "record", "retry after this update")
+        waits = reader.waits({"state": state, "journal": journal})
+    except (reader.StateError, OSError, ValueError, KeyError, TypeError):
+        warnings.append("Unverified live order. Ask the lead to refresh the matching delivery record.")
+        for row in rows.values():
+            row["stage"] = "unknown"
+        return None
+    ordered = {}
+    project["target"] = state["meta"].get("baseHead") or project["target"]
+    for entry in [*state.get("planned", []), *state["queue"]]:
+        key = entry["subject"]
+        row = rows.get(key, dict(subject=key, title=entry.get("title", key), criteria=[]))
+        row.update(stage=entry["stage"], lane=entry.get("lane"), after=entry.get("after", []),
+                   waits=[item["words"] for item in waits if item["subject"] == key])
+        if state["meta"].get("hold") and entry["stage"] == "planned":
+            row["waits"].insert(0, "The lead has put this delivery on hold.")
+        ordered[key] = row
+    project["rows"] = {**ordered, **rows}
+    return state["version"]
+
+
+def settings(head):
+    # Config() may evaluate a harness or refresh the remote. Rehearsal reads only descriptive setup fields.
+    own = model.registered_document(head, ".agents/run-delivery.json", "setup", None)
+    if own is None:
+        own = model.registered_document(head, ".agents/flow.json", "setup", {})
+    binding = model.registered_document(head, ".agents/orchestration.json", "binding", {})
+    gates = own.get("gates")
+    if gates is None:
+        gates = [] if any(binding.get(k) for k in ("provider", "alwaysRun", "profiles")) else binding.get("fallback", [])
+    names = [gate if isinstance(gate, str) else gate["id"] for gate in ([] if gates == "none" else gates)]
+    return own, binding, names
+
+
+def notification_route(own, policy_commit):
+    route = flow.messaging.settings(own)
+    if route["problems"]:
+        return {"status": "unavailable"}
+    if not route["conf"]:
+        return {"status": "absent"}
+    registered = model.registered_document(policy_commit, ".agents/run-delivery.json", "route", {})
+    if registered.get("messaging") != own.get("messaging"):
+        return {"status": "unverified"}
+    return dict(status="configured", identity=model.digest(own["messaging"]),
+                recipients=[entry["sender"] for entry in route["conf"]["roster"]])
+
+
+def observations(source, now):
+    """Only the originating lead can supply observations, outside the checkout and outside a draft."""
+    slug = source["delivery"]
+    try:
+        snapshot = strategy.private_facts(slug + ".rehearsal")
+        if snapshot is not None:
+            strategy.version(snapshot, "observations", "source observedAt actor subjects",
+                             "expiresAt signIn installation meter estimate notification leadWake")
+            model.token(snapshot["actor"], "actor")
+            if not isinstance(snapshot["subjects"], dict):
+                raise ValueError()
+            if snapshot["source"] != source["identity"] or not rehearsal.current(snapshot, now):
+                return {}, "Refresh stale observations for this plan, host and revision."
+            return snapshot, None
+        # Original strategy snapshots concern exactly one subject. Never apply it to another story.
+        facts = strategy.private_facts(slug)
+        if facts is not None:
+            return dict(subjects={facts["scope"]["subject"]: facts}, actor=facts.get("grant", {}).get("operator")), None
+    except (KeyError, ValueError, TypeError, AttributeError, OSError, RecursionError):
+        return {}, "Ask the lead to verify the owner-private observations."
+    return {}, None
+
+
+def read_context(plan, host, *, delivery=None, risks=()):
+    """Collect descriptive inputs once, from the root of the originating trusted checkout."""
+    model.enum(host, model.HOSTS, "host")
+    model.require(model.git("rev-parse", "--show-prefix").strip() == b"", "checkout", "run from the project root")
+    head = model.git("rev-parse", "--verify", "HEAD").decode().strip()
+    commit = model.registered_commit()
+    policy = model.registered_document(commit, ".agents/model-policy.json", "policy", model.OFF)
+    rules = model.registered_document(commit, ".agents/delivery-strategy.json", "strategy", {"version": 1})
+    model.validate(policy)
+    strategy.settings({}, {}, policy, rules)
+    project = read_project(head, plan, delivery)
+    own, binding, gates = settings(head)
+    route = notification_route(own, commit)
+    warnings = []
+    version = live_order(project, binding, warnings)
+    rows = list(project["rows"].values())
+    previous = {}
+    for story in rows:
+        story["addedRisks"] = []
+        story.setdefault("waits", ["Wait for " + project["rows"].get(key, {}).get("title", key) + "."
+                                   for key in story["after"]])
+        lane = story["lane"]
+        if lane and story["stage"] in ("planned", "building", "review"):
+            if lane in previous and story["stage"] == "planned":
+                story["waits"].append("The same lane has earlier work — " + previous[lane] + ".")
+            previous[lane] = story["title"]
+    for addition in risks:
+        subject, _, risk = addition.partition("=")
+        model.require(subject in project["rows"], "risk", "use a story in this plan")
+        model.require(risk in model.ADVANCED | {"disputed-invariant"}, "risk", "use a recognized risk")
+        additions = project["rows"][subject]["addedRisks"]
+        if risk not in additions:
+            additions.append(risk)
+    source = dict(head=head, target=project["target"], policyCommit=commit, host=host, plan=project["plan"],
+                  delivery=project["delivery"], record=delivery, version=version or 1,
+                  route=route.get("identity"), generation=flow.GENERATION.name)
+    source["identity"] = model.digest([str(model.store().resolve()), source])
+    now = int(time.time())
+    observed, unknown = observations(source, now)
+    installation = observed.get("installation", "available")
+    if not Path(flow.RECEIPT).is_file():
+        installation = "missing"
+    elif (Path(".agent-skills/current").resolve() != flow.GENERATION
+          or model.read_json(Path(flow.RECEIPT), "installation").get("generation") != flow.GENERATION.name):
+        installation = "unknown"
+        warnings.append("Check the active installation against this command.")
+    if installation not in ("missing", "available", "unknown"):
+        installation = "unknown"
+    sign_in = observed.get("signIn", "unknown")
+    if sign_in not in ("required", "verified", "unknown"):
+        sign_in = "unknown"
+    notices = rehearsal.notification(route, observed, now)
+    inputs = model.digest([source, rows, {k: v for k, v in observed.items() if k != "estimate"},
+                           unknown, notices, installation, sign_in, warnings])
+    revision = model.digest([inputs, observed.get("estimate")])
+    return dict(source=source, sourceRevision=revision, inputs=inputs, stories=rows, policy=policy, strategy=rules,
+                observed=observed, unknown=unknown, warnings=warnings, installation=installation,
+                signIn=sign_in, notifications=notices, gates=gates, lenses=list(flow.MANDATED_LENSES),
+                guards=[row["id"] for row in binding.get("alwaysRun", [])],
+                outcome=project["outcome"], approvals=project["approvals"], finish=project["finish"])
+
+
+def arguments(argv):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--plan", help="Committed Markdown plan in this project")
+    target.add_argument("--delivery", help="Existing delivery in this lead checkout")
+    parser.add_argument("--host", required=True, choices=model.HOSTS)
+    parser.add_argument("--project", action="store_true", help="Use project settings, keeping all mandatory limits")
+    parser.add_argument("--ambiguous", action="store_true", help="Keep an unclear request as a draft")
+    parser.add_argument("--risk", action="append", default=[], metavar="STORY=RISK", help="Add a risk for this preview")
+    parser.add_argument("--preset")
+    parser.add_argument("--concurrency", type=int)
+    parser.add_argument("--json", action="store_true", help="Private comparison with sources and decision details")
+    for axis, options in strategy.AXES.items():
+        parser.add_argument("--" + axis, help=" / ".join(options))
+    args = parser.parse_args(argv)
+    choices = {key: getattr(args, key) for key in (*strategy.AXES, "preset", "concurrency")
+               if getattr(args, key) is not None}
+    edit = {"preferences": choices} if choices else {}
+    if args.project:
+        edit["useRepositorySettings"] = True
+    if args.ambiguous:
+        edit["ambiguous"] = True
+    return args, edit
+
+
+def main(argv):
+    args, edit = arguments(argv)
+    # A partial clone must not fetch missing objects as a side effect of a read.
+    os.environ.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
+    try:
+        context = read_context(args.plan, args.host, delivery=args.delivery, risks=args.risk)
+        view = rehearsal.compare(context, edit)
+    except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError, flow.Stop) as error:
+        key = str(error).partition(":")[0].split(".")[0]
+        reason = {
+            "plan": "Choose a committed Markdown plan under this project root.",
+            "delivery": "Choose the matching setup file from the delivery's lead checkout.",
+            "risk": "Use a story from this plan and a recognized risk.",
+            "source": "Ask the lead to verify the trusted registration and its exact local commit.",
+            "strategy": "Ask the lead to repair the registered strategy settings.",
+            "policy": "Ask the lead to repair the registered model policy.",
+        }.get(key, "Verify the committed plan, trusted registration and setup inputs with the lead.")
+        print(json.dumps(dict(advisory=True, status="blocked", firstDecision=reason)) if args.json else reason)
+        return 1
+    print(json.dumps(view, indent=2) if args.json else rehearsal.describe(view))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

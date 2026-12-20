@@ -1760,5 +1760,442 @@ class ServedPreviewTests(unittest.TestCase):
         self.assertFalse(folder(self.fx, "adopt-none").exists())
 
 
+REHEARSAL_PLAN = """---
+title: Sell on credit
+reviewSlug: customer-credit
+---
+
+## Goal
+
+Find a product, record credit and show the remaining balance.
+
+## Units and order
+
+| Tier | Lane | Items, in order | Owns |
+| --- | --- | --- | --- |
+| 1 | 1 | SHOP-11 | `filter` |
+| 1 | 2 | SHOP-12 | `credit` |
+| 2 | 1 | SHOP-13 | `receipt` |
+
+## Stories
+
+### SHOP-11. Add a category filter
+
+Lane 1, tier 1, not blocked.
+
+### SHOP-12. Record credit on a balance
+
+Lane 2, tier 1, not blocked.
+
+Done when:
+
+- Repeating the sale cannot double the balance.
+
+### SHOP-13. Show the receipt
+
+Lane 1, tier 2, after SHOP-12.
+
+## Approval handoffs
+
+1. A supervisor checks the totals.
+
+## Finish line
+
+1. The balance agrees with the ledger.
+"""
+
+
+def rehearsal_vectors():
+    return json.loads((Path(__file__).parent / "fixtures/model-selection/strategy.json").read_bytes())
+
+
+class RehearsalCheckout:
+    """One temporary clone, real host projections and private observations. Never write into the generation."""
+
+    plan_path = "docs/plans/customer-credit.md"
+    script = "skills/run-delivery/scripts/rehearse.py"
+
+    def __init__(self, test):
+        self.test = test
+        self.release = installed_release()
+        self.examples = rehearsal_vectors()
+        self.home = Path(test.enterContext(tempfile.TemporaryDirectory()))
+        self.root = self.home / "shop"
+        sh("git", "init", "-q", "-b", "main", self.root)
+        quieten(self.root)
+        (self.root / ".agent-skills").mkdir()
+        (self.root / ".agent-skills/current").symlink_to(self.release.generation)
+        shutil.copy2(self.release.receipt, self.root / ".agent-skills/active.json")
+        (self.root / ".gitignore").write_text(".orchestration/\n.agent-skills/\n")
+        self.plan = self.root / self.plan_path
+        self.plan.parent.mkdir(parents=True)
+        self.plan.write_text(REHEARSAL_PLAN)
+        self.config = self.root / ".agents"
+        self.config.mkdir()
+        self.flow = {"schemaVersion": "delivery-flow/1", "gates": [{"id": "lint", "argv": ["unsafe"]}],
+                     "messaging": {"adapter": ["unsafe"], "conversation": "operators",
+                                   "roster": [{"sender": "maintainer", "label": "Owner"}]}}
+        (self.config / "run-delivery.json").write_text(json.dumps(self.flow))
+        self.registration = self.root / ".git/model-selection/source.json"
+        self.private = self.root / ".git/delivery-strategy/customer-credit.rehearsal.json"
+        self.marker = self.home / "external-calls"
+        for name in ("unsafe", "claude", "codex", "gh", "curl", "node", "git-remote-https"):
+            fake = self.home / name
+            fake.write_text(f'#!/bin/sh\necho called >> "{self.marker}"\nexit 1\n')
+            fake.chmod(0o700)
+        self.env = dict(os.environ, PATH=str(self.home) + os.pathsep + os.environ["PATH"])
+        commit(self.root, "Plan and setup")
+
+    def register(self, mode="select"):
+        (self.config / "model-policy.json").write_text(json.dumps(self.examples["model"] | {"mode": mode}))
+        (self.config / "delivery-strategy.json").write_text(json.dumps(self.examples["strategy"]))
+        commit(self.root, "Register the strategy")
+        self.registration.parent.mkdir(mode=0o700, exist_ok=True)
+        head = sh("git", "rev-parse", "HEAD", cwd=self.root).stdout.strip()
+        self.registration.write_text(json.dumps({"commit": head}))
+        return head
+
+    def observe(self, source, host="codex"):
+        facts = {}
+        for subject, name in (("SHOP-11", "filter"), ("SHOP-12", "credit")):
+            item = json.loads(json.dumps(self.examples[name]["facts"]))
+            item["scope"] = dict(delivery="customer-credit", subject=subject, candidate=source["head"],
+                                 target=source["head"], revision=source["version"])
+            item["grant"]["scope"] = item["scope"].copy()
+            item["live"][0]["host"] = host
+            facts[subject] = item
+        snapshot = dict(version=1, source=source["identity"], observedAt=int(time.time()),
+                        actor="maintainer", subjects=facts, installation="available", signIn="verified")
+        self.save(snapshot)
+        return snapshot
+
+    def save(self, snapshot):
+        self.private.parent.mkdir(mode=0o700, exist_ok=True)
+        self.private.write_text(json.dumps(snapshot))
+        self.private.chmod(0o600)
+
+    def reader(self):
+        """Load the installed command for fine-grained sensor cases, with no host process available."""
+        spec = importlib.util.spec_from_file_location("private_rehearsal", self.release.generation / self.script)
+        module = importlib.util.module_from_spec(spec)
+        with unittest.mock.patch.dict(sys.modules), unittest.mock.patch.object(sys, "path", list(sys.path)), \
+                unittest.mock.patch.object(sys, "dont_write_bytecode", True):
+            for name in ("rehearsal", "run_delivery"):
+                sys.modules.pop(name, None)
+            spec.loader.exec_module(module)
+        return module
+
+    def read(self, *flags, host="codex", plain=False, plan=None, error=False):
+        projection = ".agents" if host == "codex" else ".claude"
+        script = self.release.install / projection / self.script
+        self.test.assertEqual(script.resolve(), (self.root / ".agent-skills/current" / self.script).resolve())
+        before = files_of(self.root)
+        result = sh(sys.executable, "-I", "-B", script, *(plan or ("--plan", self.plan_path)),
+                    "--host", host, *flags, *([] if plain else ["--json"]),
+                    cwd=self.root, env=self.env, check=False)
+        self.test.assertEqual(result.returncode, int(error), result)
+        self.test.assertEqual(result.stderr, "")
+        self.test.assertFalse(self.marker.exists())
+        self.test.assertEqual(files_of(self.root), before)
+        return result.stdout if plain else json.loads(result.stdout)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class DeliveryRehearsalTests(unittest.TestCase):
+    def setUp(self):
+        self.shop = RehearsalCheckout(self)
+
+    def test_one_plan_reports_real_work_and_unknown_authority_without_private_files(self):
+        view = self.shop.read("--project", "--risk", "SHOP-12=financial")
+        self.assertTrue(view["advisory"])
+        self.assertEqual(view["outcome"]["summary"], "Sell on credit")
+        self.assertEqual(view["gates"], ["lint"])
+        self.assertEqual(view["approvals"][0]["text"], "A supervisor checks the totals.")
+        first, second, third = view["stories"]
+        self.assertEqual([s["lane"] for s in view["stories"]], ["lane-1", "lane-2", "lane-1"])
+        self.assertEqual(third["after"], ["SHOP-12"])
+        self.assertEqual(second["riskFloor"], "advanced")
+        self.assertIsNone(first["riskFloor"])
+        self.assertEqual(first["proposal"]["execution"], "inherited")
+        self.assertEqual(first["proposal"]["permissions"], [])
+        self.assertEqual(first["readiness"]["status"], "unknown")
+        self.assertEqual(view["ready"], [])
+        self.assertIn("assignment", first["asks"]["assignment"])
+        self.assertFalse(self.shop.private.parent.exists())
+        self.assertFalse(self.shop.registration.parent.exists())
+        self.assertFalse((self.shop.root / ".orchestration").exists())
+        prose = self.shop.read(plain=True)
+        for phrase in ("Sell on credit", "Advisory", "Unknown", "Show the receipt", "lead", "monitor"):
+            self.assertIn(phrase, prose)
+
+    def test_registration_is_independent_of_candidate_files_and_drafts_disappear(self):
+        head = self.shop.register()
+        before = self.shop.read()
+        self.shop.observe(before["source"])
+        original = self.shop.read()
+        (self.shop.config / "delivery-strategy.json").write_text('{"version":0}')
+        self.shop.plan.write_text("candidate sentinel")
+        edited = self.shop.read("--intelligence", "quality", "--assurance", "critical")
+        self.assertNotIn("candidate sentinel", json.dumps(edited))
+        self.assertEqual(edited["source"]["policyCommit"], head)
+        self.assertEqual(edited["sourceRevision"], original["sourceRevision"])
+        self.assertNotEqual(edited["revision"], original["revision"])
+        self.assertEqual(edited["stories"][0]["before"], original["stories"][0]["proposal"])
+        self.assertEqual(edited["stories"][1]["proposal"]["roles"][0]["model"], "sample-strong")
+        self.assertEqual(edited["stories"][2]["proposal"]["roles"], [])
+        self.assertEqual(edited["stories"][2]["proposal"]["permissions"], [])
+        self.assertEqual(self.shop.read(), original)
+        self.assertEqual(self.shop.read("--ambiguous")["status"], "draft")
+        self.assertEqual(self.shop.read("--intelligence", "unsupported")["status"], "blocked")
+        self.shop.registration.write_text('{"commit":"untrusted"}')
+        refused = self.shop.read(error=True)
+        self.assertEqual(refused["status"], "blocked")
+        self.assertNotIn("untrusted", json.dumps(refused))
+
+    def test_bad_observation_or_changed_scope_never_relaxes_a_minimum(self):
+        self.shop.register()
+        basis = self.shop.read()["source"]
+        for field, value in (("source", "old"), ("observedAt", 1), ("actor", "other")):
+            snapshot = self.shop.observe(basis)
+            self.shop.save(snapshot | {field: value})
+            view = self.shop.read("--autonomy", "autonomous")
+            self.assertFalse(view["ready"])
+            self.assertFalse(view["stories"][0]["proposal"]["permissions"])
+        for field, value in (("subject", "SHOP-11"), ("candidate", "other"), ("revision", 2), ("target", "next")):
+            snapshot = self.shop.observe(basis)
+            credit = snapshot["subjects"]["SHOP-12"]
+            credit["scope"][field] = credit["grant"]["scope"][field] = value
+            self.shop.save(snapshot)
+            credit = self.shop.read()["stories"][1]
+            self.assertEqual(credit["readiness"]["status"], "unknown")
+            self.assertFalse(credit["proposal"]["permissions"])
+        self.shop.observe(basis)
+        self.assertEqual(self.shop.read("--risk", "SHOP-12=financial")["stories"][1]["riskFloor"], "advanced")
+        self.assertEqual(self.shop.read()["stories"][1]["riskFloor"], "advanced")
+        self.shop.private.chmod(0o644)
+        self.assertFalse(self.shop.read()["ready"])
+
+    def test_live_setup_and_active_work_survive_an_edit_and_discard(self):
+        shop = self.shop
+        (shop.config / "deliveries").mkdir()
+        stories = {"SHOP-11": {"title": "Add a category filter", "lane": "lane-1"},
+                   "SHOP-12": {"title": "Record credit on a balance", "lane": "lane-2"},
+                   "SHOP-13": {"title": "Show the receipt", "lane": "lane-1", "after": ["SHOP-12"]}}
+        setup = dict(schemaVersion="delivery-flow-delivery/1", plan=shop.plan_path, delivery="SHOP-10",
+                     headline="Live credit", stories=stories, finish=[dict(id="finish-1", text="The legacy goal.")])
+        (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
+        shop.register()
+        planned = [dict(subject=key, stage="building" if key == "SHOP-11" else "planned", **value)
+                   for key, value in stories.items()]
+        # The recorded reassignment supersedes setup.
+        planned[1]["lane"] = "lane-3"
+        seed = dict(meta={"trackerParent": "SHOP-10"}, planned=planned)
+        sh(sys.executable, "-B", shop.release.generation / "skills/orchestrate-work/scripts/delivery_state.py",
+           "--dir", ".orchestration/state", "init", "--headline", "Live credit", "--seed", json.dumps(seed),
+           cwd=shop.root)
+        target = ("--delivery", "SHOP-10")
+        baseline = shop.read(plan=target)
+        self.assertEqual(baseline["outcome"]["summary"], "Live credit")
+        self.assertEqual(baseline["finish"], [{"label": None, "text": "The legacy goal."}])
+        self.assertEqual(baseline["stories"][1]["lane"], "lane-3")
+        shop.observe(baseline["source"])
+        initial = shop.read(plan=target)
+        edited = shop.read("--intelligence", "quality", plan=target)
+        self.assertEqual(edited["stories"][0], initial["stories"][0])
+        self.assertEqual(edited["stories"][0]["readiness"]["status"], "active")
+        self.assertIsNone(edited["stories"][0]["proposal"])
+        self.assertEqual(edited["stories"][1]["proposal"]["roles"][0]["class"], "frontier")
+        self.assertEqual(edited["stories"][2]["readiness"]["status"], "waiting")
+        self.assertEqual(shop.read(plan=target), initial)
+
+    def test_only_fresh_independent_evidence_for_the_actual_route_and_operator_counts(self):
+        shop = self.shop
+        shop.register()
+        source = shop.read()["source"]
+        snapshot = shop.observe(source)
+        proof = dict(recipient="maintainer", route=source["route"], record="receipt", independent=True,
+                     observedAt=int(time.time()), result="reached", exitCode=0)
+        for delta in ({"recipient": "other"}, {"recipient": None}, {"route": "other"},
+                      {"observedAt": 1}, {"independent": False}, {"record": ""}, {"result": "sent"}):
+            with self.subTest(delta=delta):
+                shop.save(snapshot | {"notification": proof | delta})
+                notice = shop.read()["notifications"]
+                self.assertFalse(notice["verified"])
+                self.assertEqual(notice["status"], "unverified")
+                self.assertIn("monitor", notice["guidance"])
+        for state in ("failed", "no-listener", "reached"):
+            shop.save(snapshot | {"notification": proof | {"result": state}})
+            notice = shop.read()["notifications"]
+            self.assertEqual(notice["verified"], state == "reached")
+            self.assertEqual(notice["status"], "verified" if state == "reached" else state)
+        view = shop.reader().rehearsal
+        self.assertEqual(view.notification({"status": "absent"}, {}, 1)["status"], "absent")
+        self.assertEqual(view.notification({"status": "absent"}, {"leadWake": True}, 1)["status"], "lead-only")
+
+    def test_zero_measurement_is_distinct_from_unavailable_and_an_incomplete_estimate(self):
+        shop = self.shop
+        shop.register()
+        snapshot = shop.observe(shop.read()["source"])
+        snapshot["meter"] = {"value": 0, "unit": "USD", "coverage": "partial"}
+        shop.save(snapshot)
+        basis = shop.read()
+        self.assertEqual(basis["cost"]["meter"], {"status": "measured", **snapshot["meter"]})
+        estimate = dict(source="approved rate sheet", range=[0, 2], coverage="executor only", unit="USD")
+        snapshot["estimate"] = dict(estimate, revision=basis["revision"])
+        shop.save(snapshot)
+        self.assertEqual(shop.read()["cost"]["estimate"], estimate)
+        self.assertIsNone(shop.read("--intelligence", "quality")["cost"]["estimate"])
+        for key in ("source", "range", "coverage"):
+            shop.save(snapshot | {"estimate": {k: v for k, v in snapshot["estimate"].items() if k != key}})
+            result = shop.read()["cost"]
+            self.assertIsNone(result["estimate"])
+            self.assertEqual(result["missing"], [key])
+        shop.save(snapshot | {"meter": "unavailable"})
+        self.assertEqual(shop.read()["cost"]["meter"], {"status": "unavailable"})
+
+    def test_every_edit_is_pure_and_holds_the_same_scope(self):
+        shop = self.shop
+        shop.register()
+        reader = shop.reader()
+        with contextlib.chdir(shop.root):
+            shop.observe(reader.read_context(shop.plan_path, "codex")["source"])
+            before = files_of(shop.root)
+            with unittest.mock.patch.object(reader.flow, "draft_delivery", side_effect=AssertionError), \
+                    unittest.mock.patch.object(reader.flow, "setup_tracker_snapshot", side_effect=AssertionError), \
+                    unittest.mock.patch.object(reader.model, "pin", side_effect=AssertionError), \
+                    unittest.mock.patch.object(reader.model, "assignment", side_effect=AssertionError), \
+                    unittest.mock.patch.object(socket, "create_connection", side_effect=AssertionError):
+                source = reader.read_context(shop.plan_path, "codex")
+                initial = json.dumps(source)
+                with unittest.mock.patch.object(subprocess, "Popen", side_effect=AssertionError):
+                    for axis, choices in reader.strategy.AXES.items():
+                        for choice in choices:
+                            with self.subTest(axis=axis, choice=choice):
+                                edit = {"preferences": {axis: choice}}
+                                view = reader.rehearsal.compare(source, edit)
+                                for story in view["stories"][:2]:
+                                    self.assertEqual(story["proposal"]["choices"][axis],
+                                                     {"value": choice, "source": "delivery"})
+                                    self.assertEqual(story["proposal"]["scope"], story["before"]["scope"])
+                                    self.assertIn(axis, [change["kind"] for change in story["changes"]])
+                                stale = reader.rehearsal.compare(source, edit, expected="older")
+                                self.assertEqual((stale["status"], stale["ready"]), ("stale", []))
+                    for injected in ("policy", "grant", "actor", "observed", "delivery", "facts", "decisions"):
+                        with self.assertRaises(ValueError):
+                            reader.rehearsal.compare(source, {injected: "data"})
+                self.assertEqual(json.dumps(source), initial)
+                self.assertEqual(files_of(shop.root), before)
+
+    def test_capability_denials_and_missing_evidence_remain_distinct(self):
+        shop = self.shop
+        shop.register()
+        reader = shop.reader()
+        with contextlib.chdir(shop.root):
+            shop.observe(reader.read_context(shop.plan_path, "codex")["source"])
+            source = reader.read_context(shop.plan_path, "codex")
+
+        def row(context):
+            return reader.rehearsal.compare(context, {"preferences": {"autonomy": "autonomous"}})["stories"][0]
+
+        self.assertEqual(row(source)["readiness"]["status"], "eligible")
+        for mode in ("off", "observe"):
+            context = source | {"policy": source["policy"] | {"mode": mode}}
+            inherited = reader.rehearsal.compare(context)
+            self.assertEqual(inherited["advice"], "unsupported")
+            self.assertEqual(inherited["stories"][0]["proposal"]["execution"], "inherited")
+            self.assertEqual("model" in inherited["stories"][0]["proposal"]["roles"][0], mode == "observe")
+        for delta, reason in (({"installation": "missing"}, "Install"), ({"signIn": "required"}, "Sign in")):
+            self.assertIn(reason, row(source | delta)["readiness"]["reason"])
+        original = json.dumps(source)
+        context = json.loads(original)
+        facts = context["observed"]["subjects"]["SHOP-11"]
+        facts["grant"]["permissions"].remove("assign")
+        self.assertEqual(row(context)["readiness"]["status"], "blocked")
+        del facts["grant"]
+        self.assertEqual(row(context)["readiness"]["status"], "unknown")
+        extra = json.loads(original)
+        extra["stories"][0]["addedRisks"] = ["financial"]
+        protected = row(extra)
+        self.assertEqual(protected["minimums"]["executor"], "advanced")
+        self.assertFalse(protected["proposal"]["permissions"])
+        self.assertFalse(protected["proposal"]["decisions"]["assignment"]["eligible"])
+        limited = reader.rehearsal.compare(source, {"preferences": {"autonomy": "autonomous", "concurrency": 1}})
+        self.assertEqual(limited["ready"], ["SHOP-11"])
+        self.assertEqual(limited["stories"][1]["readiness"]["status"], "waiting")
+        for change, status in (({"available": []}, "unavailable"), ({"capabilities": []}, "blocked"),
+                               ({"role": "planner"}, "unknown"), ({"fresh": False}, "blocked"),
+                               ({"host": "claude-code"}, "unknown"), ({"surface": "other"}, "unknown")):
+            context = json.loads(original)
+            context["observed"]["subjects"]["SHOP-11"]["live"][0].update(change)
+            self.assertEqual(row(context)["readiness"]["status"], status, change)
+        for result in ("partial", "timeout", "unavailable", "refused", "rate-limited", "passed"):
+            facts = source["observed"]["subjects"]["SHOP-11"]
+            facts["evidence"] = {"tests": dict(scope=facts["scope"], check="tests", fresh=True,
+                                               role="command", record="run", result=result)}
+            record = row(source)
+            self.assertEqual(record["coverage"]["checks"][0]["status"], result)
+            self.assertEqual(record["coverage"]["status"], "incomplete")  # smoke is missing
+            self.assertIn("smoke", record["proposal"]["decisions"]["integration"]["missing"])
+
+    def test_a_table_only_lane_does_not_qualify_an_assignment_and_no_installation_is_distinct(self):
+        shop = self.shop
+        shop.plan.write_text(REHEARSAL_PLAN.replace("Lane 1, tier 1, not blocked.", "No lane sentence."))
+        shop.register()
+        shop.observe(shop.read()["source"])
+        one, two, _ = shop.read("--autonomy", "autonomous")["stories"]
+        self.assertIsNone(one["lane"])
+        self.assertIn("confirm the lane", one["readiness"]["reason"])
+        self.assertEqual(two["readiness"]["status"], "eligible")
+        (shop.root / ".agent-skills/active.json").unlink()
+        view = shop.read("--autonomy", "autonomous")
+        self.assertEqual(view["installation"], "missing")
+        self.assertFalse(view["ready"])
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class RehearsalInputsTests(unittest.TestCase):
+    """Characterize the two installed readers independently, before combining their results."""
+
+    def test_plan_order_and_each_independent_host_decision(self):
+        release = installed_release()
+        fx = Fixture(release.generation, release.receipt)
+        self.addCleanup(fx.close)
+        (fx.main / ".agents/delivery-views.json").write_text(json.dumps(HOSTED))
+        (fx.main / "docs/plan.md").write_text(REHEARSAL_PLAN)
+        case = rehearsal_vectors()
+        for name, key in (("model-policy", "model"), ("delivery-strategy", "strategy")):
+            (fx.main / f".agents/{name}.json").write_text(json.dumps(case[key]))
+        commit(fx.main, "Credit plan and privately registered rules")
+        code, message = fx.flow("plan-view", "--plan", "docs/plan.md", cwd=fx.main)
+        self.assertEqual(code, 0, message)
+        state = json.loads((folder(fx, "customer-credit") / "state.json").read_bytes())
+        self.assertEqual([(row["subject"], row["lane"], row.get("after", [])) for row in state["planned"]],
+                         [("SHOP-11", "lane-1", []), ("SHOP-12", "lane-2", []), ("SHOP-13", "lane-1", ["SHOP-12"])])
+        registration = fx.main / ".git/model-selection"
+        registration.mkdir(mode=0o700)
+        head = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        (registration / "source.json").write_text(json.dumps({"commit": head}))
+        private = fx.main / ".git/delivery-strategy"
+        private.mkdir(mode=0o700)
+        for projection, host in ((".agents", "codex"), (".claude", "claude-code")):
+            script = release.install / projection / "skills/compound-delivery-kernel/scripts/delivery_strategy.py"
+            for name, expected in case["installed"].items():
+                with self.subTest(host=host, subject=name):
+                    request = case[name]["request"] | {"preferences": expected["preferences"]}
+                    facts = case[name]["facts"]
+                    facts["live"][0]["host"] = host
+                    path = private / (request["delivery"] + ".json")
+                    path.write_text(json.dumps(facts))
+                    path.chmod(0o600)
+                    result = json.loads(sh(sys.executable, "-I", "-B", script, cwd=fx.main,
+                                           input=json.dumps(request)).stdout)
+                    self.assertEqual(result["source"]["commit"], head)
+                    self.assertEqual(result["choices"], expected["choices"])
+                    self.assertEqual({c["name"]: c["role"] for c in result["checks"]}, expected["checks"])
+                    self.assertEqual(result["roles"][0]["floor"], "advanced" if name == "credit" else "standard")
+                    for key in ("approvals", "eligible"):
+                        self.assertEqual({k: v[key] for k, v in result["decisions"].items()}, expected[key])
+
+
 if __name__ == "__main__":
     unittest.main()
