@@ -2760,7 +2760,8 @@
             },
             {
               "label": "tests.test_shared_outputs",
-              "state": "pending"
+              "startedAt": "2026-12-20T11:58:21.279647Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 68,
@@ -13259,7 +13260,7 @@
         },
         {
           "id": "tests.test_shared_outputs",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -15133,7 +15134,7 @@
         },
         {
           "id": "tests.test_shared_outputs",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
