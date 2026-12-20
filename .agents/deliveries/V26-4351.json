@@ -84,6 +84,20 @@
           "text": "The guide distinguishes merged, released, applied and independently verified behavior. Record failed or unavailable exercises accurately. An operator can restore inherited behavior without discarding pending decisions."
         }
       ]
+    },
+    "V26-4355": {
+      "title": "Coordinate delivery leads through the adopter\u2019s configured forge",
+      "lane": "lane-1",
+      "why": "Adopters choose their own forge for lead handoffs.",
+      "criteria": [
+        {
+          "id": "v26-4355-1",
+          "text": "Use the configured delivery forge to exchange a request, acknowledgement, conflict and landing across two machines. Keep the existing repository thread, prior writer grants and pending receipts usable. Adopters can select their own trusted adapter without installing a GitHub client."
+        }
+      ],
+      "after": [
+        "V26-4352"
+      ]
     }
   },
   "finish": [
