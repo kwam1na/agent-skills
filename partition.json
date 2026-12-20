@@ -21186,10 +21186,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 615
+        "seq": 616
       },
       "path": "queue[subject=V26-4235]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
