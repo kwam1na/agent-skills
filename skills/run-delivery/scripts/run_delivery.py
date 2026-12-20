@@ -17792,7 +17792,13 @@ FULL_HEALTH_RUNNING_CLEARS = "the run ending, or lead-close, which stops it"
 
 def tracker_item(item: dict) -> dict:
     """A tracker "Needs you" item with where it comes from and what clears it: the publisher's lag, marked `lag`,
-    clears when it posts; a ledger line stays. Neither holds the close: the tracker is a mirror."""
+    clears when it posts; a held create, marked `held`, when it is filed; a ledger line stays. None holds the close:
+    the tracker is a mirror."""
+    if item.get("held"):
+        shown = {key: value for key, value in item.items() if key != "held"}
+        return {**shown, "source": "tracker ledger", "clears": "the follow-up being filed, on the pass after its "
+                "settings change or by tracker-retry --archive once the record is closed",
+                "kind": "trackerHeld", "who": "lead", "fields": {"detail": item["text"]}}
     if not item.get("lag"):
         return {**item, "source": "tracker ledger", "clears": "nothing: it stays listed for the friction note",
                 "kind": "trackerLedger", "who": "lead", "fields": {"detail": item["text"]}}
@@ -18279,8 +18285,8 @@ NEED_WORDS = ("headline", "why", "clears", "who")
 # saw it, for what only that machine can do or read. A blocker is its lane's, else its journal entry's seat's, and a
 # scope asked for is its holder's: `<scope>` is the scope the item names.
 NEED_SCOPES = {
-    "trackerLedger": "delivery", "trackerLag": "delivery", "messagingLedger": "delivery", "compounding": "delivery",
-    "regrant": "delivery",
+    "trackerLedger": "delivery", "trackerLag": "delivery", "trackerHeld": "delivery", "messagingLedger": "delivery",
+    "compounding": "delivery", "regrant": "delivery",
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
@@ -19921,8 +19927,13 @@ def tracker_left(c, doc: dict) -> dict | None:
     marks = {mark["journal"]: mark["followup"] for mark in tracker_publisher.read_flow(c.flow_log, c.delivery,
                                                                                       tracker_publisher.MARKS)
              if mark.get("followup") and mark.get("journal") in unposted}
+    init = tracker_publisher.init_id(sorted(doc["journal"], key=lambda e: e["id"]))
+    last = {line["journal"]: line for line in tracker_publisher.read_ledger(c.state) if line.get("init") == init}
+    held = [last[number] for number in unposted if (last.get(number) or {}).get("outcome") == "held"]
     return {"unposted": unposted,
             "unfiled": [f"{marks[number]['story']}-{marks[number]['finding']}" for number in sorted(marks)],
+            "held": [{"followup": line.get("followup"), "type": line.get("type"),
+                      "fields": [field["id"] for field in line.get("fields") or []]} for line in held],
             "error": (tracker_publisher.read_error(c.state) or {}).get("error")}
 
 
@@ -19939,6 +19950,11 @@ def tracker_words(tracker: dict | None, archive: Path) -> list[str]:
     if tracker["unfiled"]:
         said.append(f"the tracker hasn't filed follow-ups {', '.join(tracker['unfiled'])}: the same tracker-retry "
                     "files them")
+    for held in tracker.get("held") or []:
+        if held["fields"]:
+            keys = ", ".join(f"tracker.createFields.{held['type']}.{field}" for field in held["fields"])
+            said.append(f"the tracker refused the follow-up {held['followup']} for a field it requires: set {keys} "
+                        "in .agents/run-delivery.json before that tracker-retry")
     return said
 
 
@@ -23221,6 +23237,7 @@ class Doctor:
             ("forge-write", "forge write access", ("config",), self.forge_write),
             ("tracker-scope", "tracker snapshot scope", ("config", "binding"), self.tracker_scope),
             ("tracker-token", "tracker snapshot token", ("binding",), self.tracker_token),
+            ("tracker-fields", "tracker create fields", ("config", "binding"), self.tracker_fields),
             ("publishing", "snapshots and publishers", ("config", "binding"), self.publishing),
             ("messaging", "messaging channel", ("config",), self.messaging),
             ("hosted", "hosted delivery", ("config",), self.hosted),
@@ -23656,6 +23673,44 @@ class Doctor:
                                f"snapshot or adapter reads {'it' if len(unset) == 1 else 'them'}; fix: export "
                                f"{', '.join(unset)}")
         return "ok", f"{', '.join(names) or 'no variables'} set"
+
+    def tracker_fields(self):
+        """The fields a follow-up's create needs that the configuration doesn't give: the adapter's `fields` for the
+        follow-up type in the tracker's project, against `tracker.createFields`. A doctor row, not a refusal: a
+        delivery may file no follow-up at all."""
+        conf = tracker_publisher.settings(self.root, self.c.flow_raw, self.binding or {})
+        if conf["mode"] != "publisher" or not conf["publisher"] or conf["problems"]:
+            return self.not_applicable("no tracker publisher files follow-ups")
+        if OFFLINE:
+            return "skipped", "(--offline)"
+        project = tracker_publisher.project_of(conf, self.args.doctor_delivery or self.args.delivery
+                                               or setting("RUN_DELIVERY_DELIVERY"))
+        if not project:
+            return self.not_applicable("no tracker project to file follow-ups in")
+        kind = conf["followupType"]
+        try:
+            answer = tracker_publisher.Adapter(conf, self.root).call("fields", "--project", project, "--type", kind)
+        except (tracker_publisher.AdapterFailure, tracker_publisher.Transient) as error:
+            if conf["adapter"]["name"] == "argv":
+                return "skipped", f"(the tracker adapter doesn't answer `fields`: {error})"
+            if isinstance(error, tracker_publisher.Transient) or error.status is None:
+                return "warn", (f"the tracker couldn't be asked what a {kind} follow-up needs: {error}; a follow-up "
+                                "it refuses is held and named in Needs you")
+            return "wrong", (f"the tracker adapter's `fields` failed: {error}; fix: check the tracker's settings and "
+                             "token, or run doctor with --offline")
+        required = answer.get("required")
+        if not isinstance(required, list):
+            return "skipped", "(the tracker adapter doesn't answer `fields`: it printed no `required` list)"
+        named = tracker_publisher.named_fields(required)
+        given = (conf["createFields"] or {}).get(kind) or {}
+        missing = [field for field in named if field["id"] not in given]
+        if missing:
+            needs = ", ".join(f"{field['name']} ({field['id']})" for field in missing)
+            keys = ", ".join(f"tracker.createFields.{kind}.{field['id']}" for field in missing)
+            return "wrong", (f"a {kind} follow-up in {project} needs {needs}, which tracker.createFields.{kind} doesn't "
+                             f"give, so its create would be held; fix: set {keys} in .agents/run-delivery.json")
+        return "ok", (f"a {kind} follow-up in {project} needs no field the configuration doesn't give"
+                      + (f" ({', '.join(field['id'] for field in named)} given)" if named else ""))
 
     def tracker_scope(self):
         """The Jira snapshot's --scope and --status-state, against the project: run with --check, it names each

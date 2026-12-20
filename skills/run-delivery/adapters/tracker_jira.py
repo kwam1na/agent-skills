@@ -7,14 +7,19 @@
   markers     --project P --marker LABEL  -> {"items": [{"key"}]}: the project's items carrying that label
   comment     --ticket KEY --marker M --body-file F    -> {}
   transition  --ticket KEY --name NAME --marker M      -> {}
-  create      --project P --title T --body-file F --marker LABEL [--parent KEY] [--type Task] -> {"key"}
+  create      --project P --title T --body-file F --marker LABEL [--parent KEY] [--type Task] [--fields-file F]
+                                          -> {"key"}
+  fields      --project P --type T        -> {"required": [{"id", "name"}]}: what a create of that type requires
 
 The same command-line shape and credential variables as the delivery-views Jira snapshot: with --user-env, basic
 auth with that user and the token; without it, a bearer token. A ticket's markers are issue entity properties, and a
 comment's marker is also set on the comment itself, in the same request, so a crash between the post and the property
 leaves the marker readable. A created item's marker is a label, searched by JQL within the project: Jira without an
-app can't search issue properties. Prints one JSON object; on a failure exits 3 and prints {"error", "httpStatus"},
-httpStatus null when Jira wasn't reached. Neither a token nor its encoded form is ever printed.
+app can't search issue properties. A create sets the --fields-file object's fields as given, beside those it sets
+itself, which the file can't give; `fields` names the fields the type's create metadata requires that have no default
+and that the adapter doesn't set. Prints one JSON object; on a failure exits 3 and prints {"error", "httpStatus"},
+httpStatus null when Jira wasn't reached, and a refused create adds `fields`, each field Jira's refusal named:
+[{"id", "name"}]. Neither a token nor its encoded form is ever printed.
 """
 
 import argparse
@@ -30,12 +35,14 @@ sys.dont_write_bytecode = True
 COMMENT_LIMIT = 32767
 TIMEOUT_SECONDS = 25
 MAX_PAGES = 50
+# The fields a create sets itself: a --fields-file can't give them, and `fields` never names them.
+SETS = ("project", "summary", "issuetype", "labels", "description", "parent")
 
 
 class Failed(Exception):
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, fields=None):
         super().__init__(message)
-        self.status = status
+        self.status, self.fields = status, fields or []
 
 
 def authorization(args):
@@ -76,14 +83,15 @@ class Jira:
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 text = response.read().decode("utf-8")
         except urllib.error.HTTPError as error:
-            detail = ""
+            detail, named = "", []
             try:
                 answer = json.loads(error.read().decode("utf-8"))
                 detail = "; ".join([*answer.get("errorMessages", []), *map(str, (answer.get("errors") or {}).values())])
+                named = [key for key in answer.get("errors") or {} if isinstance(key, str)]
             except (ValueError, AttributeError, UnicodeDecodeError):
                 pass
             raise Failed(f"{method} {path.split('?')[0]}: HTTP {error.code}" + (f": {detail[:300]}" if detail else ""),
-                         error.code) from None
+                         error.code, named) from None
         except (urllib.error.URLError, OSError) as error:
             raise Failed(f"could not reach {urllib.parse.urlsplit(self.site).hostname}: "
                          f"{type(getattr(error, 'reason', error)).__name__}") from None
@@ -161,12 +169,66 @@ def transition(jira, args):
     return {}
 
 
+def paged(jira, path, key):
+    """Every item of a create-metadata listing, following its pages."""
+    items, start = [], 0
+    for _ in range(MAX_PAGES):
+        page = jira.request("GET", path, query={"startAt": str(start), "maxResults": "50"})
+        found = page.get(key) or page.get("values") or []
+        items += [item for item in found if isinstance(item, dict)]
+        start += len(found)
+        if not found or page.get("isLast") or start >= page.get("total", 0):
+            break
+    return items
+
+
+def type_fields(jira, project, kind):
+    """The create metadata of an issue type in a project: each of its fields."""
+    types = paged(jira, f"issue/createmeta/{quote(project)}/issuetypes", "issueTypes")
+    match = next((t for t in types if t.get("name") == kind), None)
+    if match is None:
+        raise Failed(f"{project} has no issue type {kind}", 404)
+    return paged(jira, f"issue/createmeta/{quote(project)}/issuetypes/{quote(str(match['id']))}", "fields")
+
+
+def fields(jira, args):
+    return {"required": [{"id": field["fieldId"], "name": field.get("name") or field["fieldId"]}
+                         for field in type_fields(jira, args.project, args.type)
+                         if field.get("required") and not field.get("hasDefaultValue")
+                         and field.get("fieldId") and field["fieldId"] not in SETS]}
+
+
 def create(jira, args):
-    fields = {"project": {"key": args.project}, "summary": args.title[:255], "issuetype": {"name": args.type},
-              "labels": [args.marker], "description": adf(read_body(args.body_file)[:COMMENT_LIMIT])}
+    given = {}
+    if args.fields_file:
+        try:
+            with open(args.fields_file, encoding="utf-8") as handle:
+                given = json.load(handle)
+        except (OSError, ValueError) as error:
+            raise Failed(f"--fields-file can't be read as JSON: {error}") from None
+        if not isinstance(given, dict):
+            raise Failed("--fields-file must hold a JSON object of field ids and values")
+        own = sorted(set(given) & set(SETS))
+        if own:
+            raise Failed(f"--fields-file can't give {', '.join(own)}: the adapter sets it itself")
+    fields = {**given, "project": {"key": args.project}, "summary": args.title[:255],
+              "issuetype": {"name": args.type}, "labels": [args.marker],
+              "description": adf(read_body(args.body_file)[:COMMENT_LIMIT])}
     if args.parent:
         fields["parent"] = {"key": args.parent}
-    answer = jira.request("POST", "issue", {"fields": fields})
+    try:
+        answer = jira.request("POST", "issue", {"fields": fields})
+    except Failed as failure:
+        if failure.fields:
+            # Named as the type's create metadata names them, or by the id where it can't be read.
+            try:
+                names = {field.get("fieldId"): field.get("name") for field in type_fields(jira, args.project, args.type)}
+            except Failed:
+                names = {}
+            # A field the adapter sets itself is no createFields key: the refusal is then read for its words alone.
+            failure.fields = [{"id": field, "name": names.get(field) or field} for field in failure.fields
+                              if field not in SETS]
+        raise
     if not answer.get("key"):
         raise Failed("Jira created an item but named no key")
     return {"key": answer["key"]}
@@ -191,7 +253,9 @@ def parser():
     k = commands.add_parser("create")
     k.add_argument("--project", required=True); k.add_argument("--title", required=True)
     k.add_argument("--body-file", required=True); k.add_argument("--marker", required=True)
-    k.add_argument("--parent"); k.add_argument("--type", default="Task")
+    k.add_argument("--parent"); k.add_argument("--type", default="Task"); k.add_argument("--fields-file")
+    f = commands.add_parser("fields")
+    f.add_argument("--project", required=True); f.add_argument("--type", default="Task")
     return p
 
 
@@ -206,9 +270,10 @@ def main(argv=None):
             raise Failed("markers --project takes --marker")
         jira = Jira(check_site(args.site), authorization(args))
         answer = {"status": status, "markers": markers, "comment": comment, "transition": transition,
-                  "create": create}[args.command](jira, args)
+                  "create": create, "fields": fields}[args.command](jira, args)
     except Failed as failure:
-        print(json.dumps({"error": str(failure), "httpStatus": failure.status}))
+        print(json.dumps({"error": str(failure), "httpStatus": failure.status,
+                          **({"fields": failure.fields} if args.command == "create" and failure.fields else {})}))
         return 3
     print(json.dumps(answer))
     return 0
