@@ -2632,22 +2632,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 574
+        "seq": 575
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T14:54:46.423234Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4135",
-          "title": "Pin that a closing supervisor whose final step fails doesn't say it drew the views one last time"
-        }
+        "now": null
       }
     },
     {
