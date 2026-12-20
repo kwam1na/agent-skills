@@ -1190,6 +1190,17 @@ class LostSignalTests(unittest.TestCase):
             self.assertFalse(sup.stop_asked())
             self.assertFalse((Path(tmp) / flow.SUPERVISOR_FILE).exists())
 
+    def test_a_recorded_stop_request_ends_the_wait(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "state.json").write_text("{}\n")
+            sup = self.supervisor(Path(tmp))
+            sup.keep_alive = mock.Mock(side_effect=AssertionError("the wait went on after the stop request"))
+            flow.lead_file(sup.c, "supervisor.stop").write_text("{}\n")
+            began = time.monotonic()
+            sup.wait_between_passes(30)
+            self.assertLess(time.monotonic() - began, 5)
+            sup.keep_alive.assert_not_called()
+
 
 # -- an integration step's target peers and the settle the supervisor journals, decided in-process
 
