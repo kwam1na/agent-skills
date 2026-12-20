@@ -1710,7 +1710,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 231
+        "seq": 310
       },
       "path": "laneOwnership",
       "value": {
@@ -1747,7 +1747,6 @@
           "skills/orchestrate-work/references/wait-words.json",
           "skills/orchestrate-work/references/orchestration-guide.md",
           "tests/test_run_delivery_tracker.py",
-          "tests/test_run_delivery_supervisor.py",
           "tests/test_merge_queue.py",
           "tests/test_journal_kinds.py",
           "tests/test_journal_shape.py",
@@ -11379,5 +11378,5 @@
       "removed": true
     }
   ],
-  "through": 309
+  "through": 311
 }
