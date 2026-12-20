@@ -663,6 +663,26 @@ it, round 3 lists the closure again: round 3 has no settled note for F, in the n
 (`commits` given), and `fit_plan_review`'s closure count is 1. F raised again in round 3 and closed in round 4: round
 4's note stands. Another lens closing F's id: settled as today, F's own state unchanged.
 
+### V26-4326. Check that both sides' changes survive a hand-resolved merge conflict
+
+Lane 1, tier 1, not blocked; added after approval, on the operator's 2026-12-19 ruling. Test-first. Files:
+`skills/run-delivery/scripts/run_delivery.py` (a region grant on `lead-integrate merged` and `base-merge`'s finish),
+`skills/run-delivery/SKILL.md` (a region grant on their rows), and a new test module, `tests/test_merge_check.py`.
+
+**Design.** For each conflicted path, the check reads the merge base, `HEAD` and `MERGE_HEAD` from `git merge-base HEAD
+MERGE_HEAD`, never git's index stages, which `git add` empties. Every inserted or replaced hunk of each side, against
+the merge base, must appear verbatim in the resolved file; a hunk the other side's addition sits inside is set aside
+once that addition is taken out. For a Python file it also parses the result and names every test defined more than
+once. `lead-integrate merged --conflict PATH` and the lane's `base-merge` finish run it before recording the merge and
+refuse while anything is missing, unless the lead names the hunk with `--keep PATH:LINE --why TEXT`, which is journalled
+with the merge. `merge-check` runs it alone, during a conflicted merge, and writes nothing.
+
+**Test scenarios.** In `tests/test_merge_check.py`, on a fixture repository where one side moves a block of tests into
+a new class and the other adds a subtest inside the block: taking either side whole is refused, naming the lost hunk;
+the correct resolution passes, before and after `git add`; keeping both sides is refused, naming each test defined twice
+or the parse error; a named `--keep` is journalled and the merge recorded; a hunk that fails only because the other
+side's insertion sits inside it passes once that insertion is set aside.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:

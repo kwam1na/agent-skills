@@ -113,6 +113,11 @@
       "after": [
         "V26-3599"
       ]
+    },
+    "V26-4326": {
+      "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge",
+      "lane": "lane-1",
+      "why": "Wave 1's integration merge of main into epic 2 needed a hand-written script to prove two moved-code conflicts kept both sides; the operator ruled on 2026-12-19 that the check belongs in the workflow."
     }
   },
   "finish": [
