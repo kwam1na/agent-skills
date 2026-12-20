@@ -2471,7 +2471,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 190
+        "seq": 228
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2580,6 +2580,12 @@
             "seconds": [
               5,
               2
+            ]
+          },
+          "tests.test_run_delivery": {
+            "flakes": 0,
+            "seconds": [
+              1283
             ]
           },
           "tests.test_run_delivery_lens_request": {
@@ -6695,10 +6701,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 200
+        "seq": 228
       },
       "path": "queue[subject=V26-4194]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
