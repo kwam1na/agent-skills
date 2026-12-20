@@ -2658,7 +2658,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 253
+        "seq": 255
       },
       "path": "meta/checking",
       "value": {
@@ -2687,7 +2687,8 @@
             },
             {
               "label": "tests.test_region_claims",
-              "state": "pending"
+              "startedAt": "2026-12-20T07:49:43.885798Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_supervisor",
@@ -6909,7 +6910,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 253
+        "seq": 255
       },
       "path": "queue[subject=V26-4227]/checks",
       "value": [
@@ -7027,7 +7028,7 @@
         },
         {
           "id": "tests.test_region_claims",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_supervisor",
@@ -9320,7 +9321,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 253
+        "seq": 255
       },
       "path": "queue[subject=V26-4241]/checks",
       "value": [
@@ -9438,7 +9439,7 @@
         },
         {
           "id": "tests.test_region_claims",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_supervisor",
