@@ -846,6 +846,27 @@ class LinearTests(SnapshotCase):
         self.assertNotEqual(code, 0)
         self.failed(err, "ENG-100", "limbo")
 
+    def test_a_duplicate_reads_as_canceled_and_a_state_type_it_does_not_know_stays_refused(self) -> None:
+        pages = copy.deepcopy(LINEAR)
+        child = pages["page-1"]["data"]["issue"]["children"]["nodes"][0]
+        child["state"]["type"] = "duplicate"
+        pages["page-1"]["data"]["issue"]["state"] = {"type": "duplicate"}
+        code, out, err = self.run_kind(LINEAR_ARGS, Transport((GRAPHQL, 200, pages["page-1"]),
+                                                              (GRAPHQL, 200, pages["page-2"])), LINEAR_ENV)
+        self.assertEqual(code, 0, err)
+        document = self.checked(out, parent="ENG-100")
+        states = {item["subject"]: item["state"] for item in document["items"]}
+        self.assertEqual(states[child["identifier"]], "canceled")
+        # Every other child reads as the recorded answer gives it.
+        self.assertEqual({k: v for k, v in states.items() if k != child["identifier"]},
+                         {item["subject"]: item["state"] for item in CAPTURED["tracker"]["items"]
+                          if item["subject"] != child["identifier"]})
+        self.assertEqual(document["parent"], {"subject": "ENG-100", "state": "canceled"})
+        child["state"]["type"] = "superseded"
+        code, _, err = self.run_kind(LINEAR_ARGS, Transport((GRAPHQL, 200, pages["page-1"])), LINEAR_ENV)
+        self.assertNotEqual(code, 0)
+        self.failed(err, child["identifier"], "superseded")
+
     def test_refusals(self) -> None:
         for label, script, needle in (
             ("unknown state", [(GRAPHQL, 200, LINEAR["unknown-state"])], "limbo"),

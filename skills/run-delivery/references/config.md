@@ -116,6 +116,9 @@ checks may need no file at all.
                                               // its --site, else https://api.linear.app
     "project": "APP",                         // where follow-ups are filed; default: the delivery key's prefix
     "followupType": "Task",                   // the issue type a follow-up is filed as
+    "createFields": {"Task": {"components": [{"name": "Core"}]}},
+                                              // per issue type, fields a create sets as given (Jira's `fields`,
+                                              // Linear's IssueCreateInput); never one the adapter sets itself
     "transitions": {                          // every status move; absent: none
       "source": "https://wiki/workflow",      // the team's workflow page
       "start": ["Refined", "Start work"],     // a story's start, in order: the publisher makes it on lane.assigned
@@ -264,6 +267,8 @@ with the stories whose brief asks for it.
                                               // before it is absent (default 300)
   "reviewers": [
     { "id": "gatekeeper", "account": "{a1b2...}", "required": true },
+    { "id": "pipeline-bot", "account": ["{c3d4...}", "{e5f6...}"], "required": true },
+                                              // posts under either account, run to run: either one counts
     { "id": "second-look", "author": "Review Bot", "signature": "<!-- second-look -->", "required": false }
   ]
 }
@@ -271,17 +276,21 @@ with the stories whose brief asks for it.
 
 - **A reviewer** is `{id, account?, author?, signature?, required?, gate?, report?}`. `id` is lowercase letters, digits
   and hyphens, starting with a letter, and each is its own. It needs `account`, the forge's account id (Bitbucket's
-  `user.uuid`, GitHub's login), or `author`, the display name it posts as. `required` is `true` unless set `false`.
+  `user.uuid`, GitHub's login), or `author`, the display name it posts as. Either takes one string, or a non-empty
+  list of distinct non-empty strings for a reviewer that posts under any one of several identities, such as a pipeline
+  bot whose runs post under different accounts. `required` is `true` unless set `false`.
   `gate` is `"approval"` or `"verdict"`, and `"approval"` needs `account`. `report` is a non-empty string.
-- **What is refused.** Any other member, a duplicate or malformed `id`, an empty list, a negative or non-integer number
+- **What is refused.** Any other member, a duplicate or malformed `id`, an empty `reviewers` list, an `account` or
+  `author` list that is empty or holds an empty string, a duplicate or anything but a string, a negative or non-integer number
   (a string among them) and an `"approval"` gate without `account` are refused by every reader, naming the reviewer and
   the member: `pr-review`, `pr-review-current`, `handoff`, `lead-accept`, `lead-brief`, and the doctor, which reports it
   `wrong`. The doctor warns, without failing, when a reviewer has neither `account` nor `signature`, since a display
-  name alone also matches another bot posting under it, and when two reviewers share an `account` or an `author` and
-  neither has a `signature`.
-- **Matching.** A PR comment is a reviewer's when its `account` equals the reviewer's `account`, if set, else when its
-  author is the reviewer's `author`; with `signature`, its body must also contain that text, as plain text, not a
-  pattern. A comment with an empty body never matches. The reviewer's review is its latest matching comment.
+  name alone also matches another bot posting under it, and when two reviewers share an `account` or an `author`,
+  one of a list's values included, and neither has a `signature`.
+- **Matching.** A PR comment is a reviewer's when its `account` is the reviewer's `account`, or any one of its list, if
+  set, else when its author is the reviewer's `author`, or any one of its list; with `signature`, its body must also
+  contain that text, as plain text, not a pattern. An `"approval"` gate is met by an approval from any one of the
+  reviewer's accounts. The record keeps the matched comment's own `account`. A comment with an empty body never matches. The reviewer's review is its latest matching comment.
 - **Current, pending, absent, silent.** Each read classifies every reviewer. It is `current` once every check at the head
   passed and its review is no earlier than the latest check. The settle starts when every check has passed, at the
   latest `doneAt` among them (a check without one counts its `at`), and ends `settleSeconds` later, the end itself
@@ -597,7 +606,8 @@ gate is checked nowhere. Without `gate`, the review only has to be current, as b
   `^\*\*Verdict:\*\*\s*(.+)$`; later lines are ignored. It says approve when its first word, lowercased and stripped of
   punctuation, is `approve` or `approved`: `Approve`, `Approved.` and `APPROVE` do, `Not approved` and `Request changes`
   don't. A review with no such line is unmet, saying the line is missing.
-- `"approval"` needs the reviewer's `account`, and is met when one of the PR's approvals has that `account`. Display
+- `"approval"` needs the reviewer's `account`, and is met when one of the PR's approvals has that `account`, or any one
+  of the reviewer's listed accounts. Display
   names are never compared. For it, `reviews` also prints `"approvals": [{account, name, at, commit?}]`: the GitHub
   adapter's are each account's latest deciding review (approved, changes requested or dismissed) when it approved,
   each with the `commit` it was given at, and the Bitbucket
@@ -915,7 +925,8 @@ can't be read stops the run until it is repaired.
 **The ledger.** The publisher keeps `tracker-published.jsonl` beside the record, one JSON line per journal id and
 outcome: `{"journal", "init", "outcome", "writer", "at", "ticket"?, "action"?, "move"?, "transition"?, "reason"?, "error"?,
 "final"?}`. The outcomes are `comment`, `transition` and `create` for an action taken, `skip` for an entry with nothing
-to post, `handled` for a move not offered from the ticket's status, and `failed` for a permanent rejection. Every entry
+to post, `handled` for a move not offered from the ticket's status, `failed` for a permanent rejection, and `held` for a
+follow-up's create the tracker refused for good, which is never final. Every entry
 gets at least one line; the ledger covers an entry once a command's line names it or the publisher's line for it is
 `final`. `init` is the record's init id (below): a ledger left beside a replaced record covers none of the new
 record's entries. A lane or lead command that posts or moves for an entry it journals takes the ledger's lock
@@ -926,7 +937,14 @@ and the publisher posts it later. A run that finds the lock held exits 0 at once
 **What is posted.** Entries are taken in id order. A transient failure stops the run, and the next retries from there:
 a network error, a timeout, a 5xx, 409, 423, 429 or 401, or a 403 that the status read of the epic (or, with no epic or
 an unreadable one, of the project) also gets. Any other 4xx writes `failed` and the run goes on; nothing is journalled,
-and the failure shows in "Needs you". Each comment is cut to the adapter's `commentLimit`, with a pointer to the record.
+and the failure shows in "Needs you". A follow-up's create is the exception, the one write whose loss loses work: a
+create refused so is `held`, with the `error`, the `fields` its refusal named (`[{"id", "name"}]`), the `followup` and
+its `type`, and `settings`, a digest of what the create sends: the project, the epic it files under, the follow-up type
+and that type's `createFields`. The whole entry waits, and a later one goes on. A run skips a held entry while that
+digest is unchanged and files it on the first run after it changes; `tracker-retry --archive` always tries it again.
+"Needs you" shows it as the `trackerHeld` item, holding nothing: the field the tracker named and the
+`tracker.createFields.<type>.<field id>` key that gives it, or the tracker's refusal when it named none. A comment or
+move refused permanently is `failed`, as before. Each comment is cut to the adapter's `commentLimit`, with a pointer to the record.
 Where each kind posts, and under what heading, is its `tracker` in the registry of kinds
 (`skills/orchestrate-work/references/journal-kinds.json`), which the publisher reads each run and keeps no copy of: a
 kind with none gets a `skip` line. An entry is posted in its kind's words, its head and then its line, as the
@@ -972,7 +990,8 @@ it is never inferred from `review.pr`.
 `trackerLag` item, naming the unposted entries and its last error, and it holds nothing; the close-out files its
 follow-ups into the record and journals `delivery.closed` without waiting for the publisher. What the ledger didn't
 cover when the close archived the record goes into `closed.json` as `tracker`: `{"unposted": [journal ids],
-"unfiled": [follow-up ids], "error"}`, absent when the tracker had everything. The same `closed.json` is written at the
+"unfiled": [follow-up ids], "held": [{"followup", "type", "fields": [field ids]}], "error"}`, absent when the tracker had
+everything; `held` lists the follow-ups whose create was held, and the close's words name the key each field needs. The same `closed.json` is written at the
 archive's top, and the close-out summary and the archived friction note's "What the close-out left to you" list them
 with the command that posts them: `tracker-retry --archive PATH`. It runs the publisher over the archived record, its
 ledger, its marks and its delivery, with the tracker settings of the checkout it runs in, and needs no lead checkout.
@@ -1027,13 +1046,21 @@ The command is called with one of these, and prints one JSON object on stdout:
   `markers --project P --marker LABEL` prints `{"items": [{"key"}]}`, the project's items carrying that label.
 - `comment --ticket KEY --marker M --body-file F` posts the file as a comment, storing the marker with it.
 - `transition --ticket KEY --name NAME --marker M` makes the move, storing the marker with it.
-- `create --project P --title T --body-file F --marker LABEL [--parent KEY] [--type TYPE]` files an item carrying the
-  label, and prints `{"key"}`.
+- `create --project P --title T --body-file F --marker LABEL [--parent KEY] [--type TYPE] [--fields-file F]` files an
+  item carrying the label, and prints `{"key"}`. `--fields-file` is a JSON object of fields the create sets as given,
+  the type's `createFields`; the publisher passes it only when the type has some.
+- `fields --project P --type TYPE` prints `{"required": [{"id", "name"}]}`: the fields a create of that type requires
+  that have no default and that the adapter doesn't set itself. Doctor's `tracker-fields` row asks it. It is optional:
+  an adapter that doesn't answer it leaves that row skipped.
 
-A failure exits non-zero and prints `{"error", "httpStatus"}`, `httpStatus` null when the tracker wasn't reached. The
+A failure exits non-zero and prints `{"error", "httpStatus"}`, `httpStatus` null when the tracker wasn't reached. A
+failed `create` may add `fields`, the fields the tracker's refusal named, as ids or as `{"id", "name"}`; it is optional,
+and the contract stays `tracker-adapter/1`. The
 shipped Jira adapter, `tracker_jira.py` in the skill's adapters folder, takes `--site`, `--user-env` and `--token-env` before the operation,
 as the delivery-views Jira snapshot does; it stores markers as issue properties and on the comment or move itself,
-and labels follow-ups, which it finds by JQL within the project.
+and labels follow-ups, which it finds by JQL within the project. Its `fields` reads the type's create metadata
+(`issue/createmeta/{project}/issuetypes`, then the type's), and a refused create names each key of Jira's `errors`,
+with its name from that metadata.
 
 The shipped Linear adapter, `tracker_linear.py` beside it, takes `--token-env` (default `LINEAR_API_KEY`) before the
 operation, and sends that personal key to Linear's GraphQL API as it is, as the delivery-views Linear snapshot does.
@@ -1049,7 +1076,8 @@ It keeps this contract exactly:
   leaves the ticket in its target status with no marker, which the publisher reads as made by someone else.
 - `--project` is the team key; `create` labels the item with its marker, reusing a workspace label or the team's own
   of that name and making one otherwise, cuts its title to 255 characters, and ignores `--type`, as Linear has no
-  issue types.
+  issue types. `--fields-file` sets its keys in the IssueCreateInput, and `fields` names none: Linear's create
+  requires nothing of the caller.
 - `commentLimit` is 99,000 UTF-16 code units: Linear refuses a body over 100,000, and the rest is the marker's room.
 - Linear reports a failure as GraphQL `errors`, at HTTP 200 or otherwise. The adapter maps it whatever the HTTP status:
   `RATELIMITED` to 429, `AUTHENTICATION_ERROR` to 401 and `FORBIDDEN` to 403, in that order when an answer carries

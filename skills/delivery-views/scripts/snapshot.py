@@ -877,8 +877,9 @@ def _ship_keys(args: argparse.Namespace, cwd: Path | None) -> tuple[list[str], d
 
 LINEAR_API = "https://api.linear.app/graphql"
 LINEAR_PAGE_SIZE = 100
+# A duplicate is closed as another issue's copy, so it reads as canceled; a type not listed here is refused.
 LINEAR_STATES = {"triage": "backlog", "backlog": "backlog", "unstarted": "backlog", "started": "started",
-                 "completed": "completed", "canceled": "canceled"}
+                 "completed": "completed", "canceled": "canceled", "duplicate": "canceled"}
 # Linear's personal keys: any of them in a refusal is taken out, not only the one in use.
 LINEAR_KEY = re.compile(r"lin_api_[A-Za-z0-9]+", re.IGNORECASE)
 LINEAR_QUERY = f"""query Children($parent: String!, $after: String) {{

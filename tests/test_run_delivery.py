@@ -5391,6 +5391,9 @@ LOG, MODE = os.environ["FAKE_HTTP_LOG"], os.environ.get("FAKE_HTTP_MODE", "ok")
 PR = {"links": {"html": {"href": "https://bitbucket.org/ws/repo/pull-requests/7"}}, "state": "OPEN",
       "source": {"commit": {"hash": "abc"}, "branch": {"name": "feature/X-1"}}, "destination": {"branch": {"name": "main"}}}
 def answer(request, timeout=None):
+    # The fake stands in for Bitbucket alone: any other host, such as the tracker's, is unreachable.
+    if not request.full_url.startswith("https://api.bitbucket.org/"):
+        raise urllib.error.URLError("no route to " + request.full_url.split("/")[2])
     with open(LOG, "a") as log:
         log.write(json.dumps({"method": request.get_method(), "url": request.full_url,
                               "body": json.loads(request.data) if request.data else None}) + "\n")
@@ -9084,7 +9087,7 @@ DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candida
                  "lens lens.outcome-correctness", "lens lens.adversarial-testing", "release generation",
                  "host hooks", "release on the delivery base", "gates", "lane checkouts ignored", "tracker issue URL",
                  "pipeline PR review", "gh", "forge find", "forge write access", "forge rate budget", "tracker snapshot scope",
-                 "tracker snapshot token", "snapshots and publishers", "messaging channel",
+                 "tracker snapshot token", "tracker create fields", "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
                  "plan sections", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
