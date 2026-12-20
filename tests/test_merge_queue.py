@@ -9270,9 +9270,11 @@ class ServeRefreshTests(MergeQueueTestCase):
         (adopter.state / state_tool.PARKED_FILE).write_text(json.dumps(
             {"schemaVersion": "parked/1", "since": "2026-10-21T10:00:00Z", "through": through, "why": ["a question"]}))
 
-    def reads(self, adopter: Adopter, ticks: int, at: float | None = None, **entry: object) -> list[float]:
-        """Serve on a 30-second poll for ``ticks`` sleeps, journalling ``entry`` once the clock reaches ``at``: the
-        moments of the loops that read the tracker."""
+    def reads(self, adopter: Adopter, ticks: int, at: float | None = None, repark: bool = False,
+              **entry: object) -> list[float]:
+        """Serve on a 30-second poll for ``ticks`` sleeps, journalling ``entry`` once the clock reaches ``at``, and with
+        ``repark`` parking the delivery again past it before serve's next loop, as a supervisor pass can: the moments
+        of the loops that read the tracker."""
         read: list[float] = []
         loop = [0.0, 0]  # the moment the last loop began, and the reads counted so far
 
@@ -9283,6 +9285,8 @@ class ServeRefreshTests(MergeQueueTestCase):
             loop[0] = moment
             if entry and moment == at:
                 state_tool.append_journal(adopter.state, **entry)
+                if repark:
+                    self.park(adopter)
 
         self.serve_for(adopter, ticks, between=between)
         return read
@@ -9303,6 +9307,13 @@ class ServeRefreshTests(MergeQueueTestCase):
         read = self.reads(adopter, 40, at=600.0, kind="snapshot.stale", data={"source": "tracker", "cause": "timed_out"},
                           writer="runner")
         self.assertEqual(read, [0.0], "a snapshot note leaves the delivery parked")
+        # Parked again past the entry before serve's next loop: that loop still reads, then the parked interval runs on.
+        self.fresh()
+        adopter = self.refreshing("tracker", parkedRefreshSeconds=1800)
+        self.park(adopter)
+        read = self.reads(adopter, 40, at=600.0, repark=True, kind="decision.recorded",
+                          data={"text": "go on", "why": "asked"})
+        self.assertEqual(read, [0.0, 600.0])
 
     def test_a_parked_interval_of_zero_never_parks(self) -> None:
         adopter = self.refreshing("tracker", refreshSeconds=600, parkedRefreshSeconds=0)

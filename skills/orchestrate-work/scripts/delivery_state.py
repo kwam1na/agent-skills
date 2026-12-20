@@ -6564,11 +6564,15 @@ def parked_interval(directory: Path, member: dict) -> int | None:
         through = parked["through"]
     except (OSError, UnicodeDecodeError, ValueError, TypeError, KeyError):
         return None
-    if not interval or not isinstance(through, int) or isinstance(through, bool):
-        return None
-    if any(entry["id"] > through and entry["kind"] not in SNAPSHOT_NOTES for entry in read_journal(directory)):
+    if not interval or not isinstance(through, int) or isinstance(through, bool) or last_moved(directory) > through:
         return None
     return interval
+
+
+def last_moved(directory: Path) -> int:
+    """The id of the journal's last entry other than a snapshot note, 0 when it has none: what parks and unparks a
+    delivery is measured against it."""
+    return max((entry["id"] for entry in read_journal(directory) if entry["kind"] not in SNAPSHOT_NOTES), default=0)
 
 
 def _run_bounded(argv: list[str], timeout: int, limit: int, cwd: Path | None = None, *,

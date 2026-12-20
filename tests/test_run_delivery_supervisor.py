@@ -3145,11 +3145,15 @@ class ParkedByTests(unittest.TestCase):
         for name, queue, lanes, needs in (
                 ("a lead-held item beside it", merged, idle, [question, lead]),
                 ("a queued candidate", [{"subject": "FX-4", "stage": "queued"}], idle, [question]),
-                ("a hand-off waiting for acceptance", [{"subject": "FX-4", "stage": "queued", "pending": True}], idle,
+                ("a hand-off waiting for acceptance", [{"subject": "FX-4", "stage": "stopped", "pending": True}], idle,
                  [question]),
+                ("a candidate being checked", [{"subject": "FX-4", "stage": "checking"}], idle, [question]),
+                ("a candidate checked", [{"subject": "FX-4", "stage": "synced"}], idle, [question]),
                 ("a candidate merging", [{"subject": "FX-4", "stage": "merging"}], idle, [question]),
                 ("an assigned lane", merged, [{"id": "lane-1", "state": "assigned"}], [question]),
                 ("a working lane", merged, [{"id": "lane-1", "state": "working"}], [question]),
+                ("a lane in review", merged, [{"id": "lane-1", "state": "reviewing"}], [question]),
+                ("a lane handed off", merged, [{"id": "lane-1", "state": "handed"}], [question]),
                 ("nothing holding", merged, idle, [note])):
             with self.subTest(name):
                 self.assertEqual(self.parked(queue, lanes, needs), [])
@@ -3914,6 +3918,9 @@ class SupervisorPassTests(unittest.TestCase):
         written = json.loads((directory / delivery_state.PARKED_FILE).read_text())
         self.assertEqual(written["why"], [item["text"] for item in last["needsYou"] if item["kind"] == "question"])
         self.assertEqual(delivery_state.parked_interval(directory, member), 1800)
+        # A second pass parked keeps when it was parked.
+        self.once(fx)
+        self.assertEqual(json.loads((directory / delivery_state.PARKED_FILE).read_text())["since"], written["since"])
         # The answer is a journal entry: serve reads the sources at once, and the next pass unparks the delivery.
         question = max(entry["id"] for entry in record(fx)["journal"] if entry["kind"] == "question.asked")
         code, out = fx.flow("lead-answer", str(question), "--text", "Ship it.", "--by", "ama", "--session", cwd=fx.main)
@@ -3923,6 +3930,18 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertFalse([item for item in last["needsYou"] if item["kind"] == "parked"], last["needsYou"])
         self.assertFalse((directory / delivery_state.PARKED_FILE).exists())
         self.assertIsNone(delivery_state.parked_interval(directory, member))
+        # A binding that never parks: the same wait writes no file and no item.
+        binding = fx.main / ".agents/orchestration.json"
+        kept = binding.read_text()
+        self.addCleanup(binding.write_text, kept)
+        binding.write_text(json.dumps({**json.loads(kept), "state": {**member, "parkedRefreshSeconds": 0}}, indent=2))
+        code, out = fx.flow("lead-ask", "--text", "Ship the next one?", "--recommend", "Ship it.", "--reason",
+                            "release-approval", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        last = self.once(fx)
+        self.assertTrue([item for item in last["needsYou"] if item["kind"] == "question"], last["needsYou"])
+        self.assertFalse([item for item in last["needsYou"] if item["kind"] == "parked"], last["needsYou"])
+        self.assertFalse((directory / delivery_state.PARKED_FILE).exists())
 
     def test_a_transient_ready_is_retried_for_120_seconds(self) -> None:
         outs = {}

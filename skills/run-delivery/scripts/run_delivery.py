@@ -18146,8 +18146,8 @@ def park_step(c, doc: dict, needs: list[dict]) -> dict | None:
     except (OSError, ValueError, TypeError, KeyError):
         since = now()
     try:
-        # The local journal's last id, as serve reads it: any later entry but a snapshot note unparks the delivery.
-        through = max((entry["id"] for entry in delivery_state.read_journal(c.state)), default=0)
+        # The local journal's last entry, as serve reads it: any later entry but a snapshot note unparks the delivery.
+        through = delivery_state.last_moved(c.state)
     except (delivery_state.StateError, OSError):
         path.unlink(missing_ok=True)
         return None
@@ -18156,7 +18156,7 @@ def park_step(c, doc: dict, needs: list[dict]) -> dict | None:
     item = {"holding": False, "source": delivery_state.PARKED_FILE,
             "text": f"Parked: only the operator can move the delivery, so serve reads the forge and tracker every "
             f"{seconds} seconds until something happens",
-            "clears": "any journal entry but a snapshot note", "kind": "parked", "who": "operator", "since": since,
+            "clears": "any journal entry but a snapshot note", "kind": "parked", "who": "lead", "since": since,
             "fields": {"seconds": seconds}}
     return say_needs(c, doc, [item])[0]
 
