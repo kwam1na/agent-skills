@@ -7155,6 +7155,16 @@ def separator_marked(hunk: list) -> list:
     return [line for index, line in enumerate(marked) if index not in taken]
 
 
+DIGEST_RUN = "(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])"
+
+
+def digests_masked(hunk: list) -> list:
+    """Decision 8: one hunk's lines, bytes or str, with each run of 64 lowercase hex digits read as one placeholder,
+    so a listing's recomputed sha256 reads as the line it replaced."""
+    return [re.sub(DIGEST_RUN, "<sha256>", line) if isinstance(line, str)
+            else re.sub(DIGEST_RUN.encode(), b"<sha256>", line) for line in hunk]
+
+
 def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
     text = [line.decode("utf-8", "replace") for line in lines[:limit]]
     if len(lines) > limit:
@@ -7163,10 +7173,12 @@ def shown_lines(lines: list[bytes], limit: int = 10) -> list[str]:
 
 
 def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old_base: str, new_base: str,
-                           merges_after: bool = False) -> None:
+                           merges_after: bool = False, key: str | None = None) -> None:
     """Decision 1's carry: the story's own change, `old_base..prior`, reads the same as `new_base..head`. The same
     paths, each with the same status and modes and the same hunks in order, compared both ways. Who owns what the base
-    touched doesn't matter; a region claim must still map from the old base to the new one, for ownership."""
+    touched doesn't matter; a region claim must still map from the old base to the new one, for ownership. Decision 8:
+    a listing the base binding declares reads the same when the story adds and removes none of its outputs and its
+    hunks differ only in recomputed digests."""
     helper = _region_ownership()
     regions = [claim for claim in state.get("laneRegions", []) if claim["lane"] == lane]
     differing = []
@@ -7191,6 +7203,24 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
             raise Stop(f"{claim['path']} [{claim['start']}, {claim['end']}) at {claim['baseHead'][:12]} does not map across "
                        f"the base merge {head[:12]} ({error}): the lead regrants it at {new_base[:12]}, the base the "
                        f"merge brings in") from error
+    listings = {entry["path"]: entry["argv"] for entry in ((c.binding or {}).get("regenerable") or {}).get("listings") or []}
+    reading: list = []
+
+    def same_outputs(path: str) -> bool:
+        """Whether the story adds and removes none of the outputs ``path`` lists: the same set at the old base and
+        the reviewed head, and at the new base and the merge. Read only for a listing whose raw hunks differ."""
+        if not reading:
+            reading.extend(listing_reader(c, key, head))
+        merge_queue, reader, values = reading
+        try:
+            old_base_set, prior_set, new_base_set, head_set = (
+                set(reader.listed_outputs(repo(), path, listings[path], commit, which, values))
+                for commit, which in ((old_base, "old base"), (prior, "reviewed head"), (new_base, "new base"),
+                                      (head, "merge")))
+        except merge_queue.Stop:
+            return False
+        return old_base_set == prior_set and new_base_set == head_set
+
     try:
         before, after = (delta_entries(helper, c.root, base, tip)
                          for base, tip in ((old_base, prior), (new_base, head)))
@@ -7200,7 +7230,9 @@ def check_base_merge_delta(c, state: dict, lane: str, prior: str, head: str, old
                    delta_hunks(helper, c.root, old_base, prior, raw_path) if raw_path in before else [])
             new = (after.get(raw_path),
                    delta_hunks(helper, c.root, new_base, head, raw_path) if raw_path in after else [])
-            if old == new:
+            if old == new or (path in listings and old[0] == new[0]
+                              and [digests_masked(h) for h in old[1]] == [digests_masked(h) for h in new[1]]
+                              and same_outputs(path)):
                 continue
             differing.append(path)
             if first is None:
@@ -7277,7 +7309,7 @@ def verify_base_merge(c, key: str, lane: str, reviewed: str, head: str, doc: dic
             raise Stop(f"{base} does not advance the candidate's delivery-base ancestor")
         following = lineage[history[index + 1]] if index + 1 < len(history) else []
         check_base_merge_delta(c, doc["state"], lane, prior, merge, old_base, new_base,
-                               merges_after=len(following) == 2 and following[0] == merge)
+                               merges_after=len(following) == 2 and following[0] == merge, key=key)
         base_commits.append(base)
         prior = merge
     return {"reviewed": reviewed, "baseCommits": base_commits}
@@ -21456,6 +21488,17 @@ class Supervisor:
         if self.signalled is not None:
             self.on_signal(self.signalled, None)
 
+    def wait_between_passes(self, seconds: float) -> None:
+        """Wait out the time between passes, keeping the children up, until it ends, a stop is asked or the record is
+        lost. A signal recorded before or during the wait, its raise lost, is honoured here."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not self.stop_asked():
+            self.honour_signal()
+            if self.lose():
+                break
+            self.keep_alive()
+            time.sleep(0.2)
+
     def stop_children(self) -> None:
         for proc in self.children.values():
             if proc.poll() is None:
@@ -21791,13 +21834,7 @@ class Supervisor:
                 self.honour_signal()
                 if closed or self.once or self.stop_asked() or self.lose():
                     break
-                deadline = time.monotonic() + supervisor_pass_seconds(c)
-                while time.monotonic() < deadline and not self.stop_asked():
-                    self.honour_signal()
-                    if self.lose():
-                        break
-                    self.keep_alive()
-                    time.sleep(0.2)
+                self.wait_between_passes(supervisor_pass_seconds(c))
                 if self.stop_asked() or self.lost or self.moved_to:
                     break
             if not closed and self.stop_asked():
