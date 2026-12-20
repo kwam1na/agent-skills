@@ -7912,7 +7912,23 @@ def usable_finish_name(line: dict, words: str) -> bool:
     return bool(words and words != line["id"] and not re.fullmatch(r"finish(?:[ ._-]+line)?[ ._-]+\d+", words, re.I))
 
 
-def finish_label(line: dict, taken=(), *, distinguish=False) -> str:
+def finish_wording(line: dict) -> str:
+    """Keep a sibling URL out of any excerpt. The complete outcome stays on the line."""
+    text = " ".join(line["text"].split()).removesuffix(".") if isinstance(line.get("text"), str) else ""
+    return re.sub(r"(?:(?:the )?linked page )?https?://\S+", "the linked page", text, flags=re.I)
+
+
+def short_finish_name(sentence: str) -> str:
+    if len(sentence) <= 80:
+        return sentence
+    clause = re.split(r"[,;:] | [—–-] | including ", sentence, maxsplit=1)[0]
+    if len(clause.split()) >= 3 and len(clause) <= 80:
+        return clause
+    excerpt = sentence[:80].rpartition(" ")[0] or sentence[:79]
+    return re.sub(r" (?:that|which|and|the|a|an)$", "", excerpt) + "…"
+
+
+def finish_label(line: dict, taken=(), *, shared=()) -> str:
     """Name the outcome from its own wording. Keep an authored name, including one longer than an automatic one."""
     label = line.get("label", "")
     if not isinstance(label, str):
@@ -7920,25 +7936,19 @@ def finish_label(line: dict, taken=(), *, distinguish=False) -> str:
     label = label.strip()
     if usable_finish_name(line, label):
         return label
-    text = " ".join(line["text"].split()).removesuffix(".") if isinstance(line.get("text"), str) else ""
+    text = finish_wording(line)
     if not usable_finish_name(line, text):
         return "Outcome unavailable"
-    # A sibling URL can grant read access. Never split it into fragments the shared cut cannot recognize.
-    text = re.sub(r"https?://\S+", "the linked page", text, flags=re.I)
-    # Prefer a sentence or clause that can stand alone. Only splice in the ending to tell similar lines apart.
-    name = text.split(". ", 1)[0]
-    if len(name) > 80:
-        clause = re.split(r"[,;:] | [—–-] ", name, maxsplit=1)[0]
-        if len(clause.split()) >= 3 and len(clause) <= 80:
-            name = clause
-        else:
-            name = (name[:80].rpartition(" ")[0] or name[:79]) + "…"
-    if distinguish or not usable_finish_name(line, name) or name in taken:
-        name = text
-        if len(text) > 80:
-            start = text[:46].rpartition(" ")[0] or text[:46]
-            end = text[-31:].partition(" ")[2] or text[-31:]
-            name = f"{start} … {end}"
+    # Prefer one distinctive sentence. Some outcomes differ only at the very end of a long sentence.
+    for sentence in text.split(". "):
+        name = short_finish_name(sentence)
+        if usable_finish_name(line, name) and name not in taken and name not in shared:
+            return name
+    name = text
+    if len(text) > 80:
+        start = text[:46].rpartition(" ")[0] or text[:46]
+        end = text[-31:].partition(" ")[2] or text[-31:]
+        name = f"{start} … {end}"
     if name in taken:
         for n in range(2, len(taken) + 2):
             numbered = f"{name[:75].rstrip()} ({n})"
@@ -7961,10 +7971,12 @@ def set_finish_label(line: dict, lines: list[dict]) -> None:
 def named_finish(lines: list[dict]) -> list[dict]:
     """Resolve older unnamed lines together too. Reserve the authored titles before choosing any new ones."""
     taken = {line["label"].strip() for line in lines if isinstance(line.get("label"), str)}
-    names = [finish_label(line) for line in lines]
+    counts = collections.Counter(name for line in lines
+                                 for name in {short_finish_name(s) for s in finish_wording(line).split(". ")})
+    shared = {name for name, count in counts.items() if count > 1}
     named = []
-    for line, name in zip(lines, names):
-        label = finish_label(line, taken, distinguish=names.count(name) > 1)
+    for line in lines:
+        label = finish_label(line, taken, shared=shared)
         named.append({**line, "label": label})
         if isinstance(label, str):
             taken.add(label)

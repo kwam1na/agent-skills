@@ -7259,11 +7259,19 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
     def test_a_long_outcome_ends_at_a_clause_or_word_boundary_and_keeps_all_the_evidence(self) -> None:
         tool = load_tool("run_delivery_for_receipt_names")
         wording = ["The receipt shows the amount still owed, even when a returning customer opens the receipt from a phone.",
-                   "The customer can download an itemized list of refunds from every statement during the previous month."]
+                   "The customer can download an itemized list of refunds from every statement during the previous month.",
+                   "A cashier can find each receipt. Totals must remain correct for every sale including an additional "
+                   "payment shown on the linked page https://delivery.example.invalid/d/" + "a" * 64,
+                   "A cashier can find each receipt. The record must preserve additions to the balance and subtract any "
+                   "refunds that were successfully posted.",
+                   "Open the linked page https://delivery.example.invalid/d/" + "b" * 64]
         lines = tool.drafted_finish(wording)
         self.assertEqual([line["text"] for line in lines], wording)
         self.assertEqual(lines[0]["label"], "The receipt shows the amount still owed")
         self.assertEqual(lines[1]["label"], "The customer can download an itemized list of refunds from every statement…")
+        self.assertEqual(lines[2]["label"], "Totals must remain correct for every sale")
+        self.assertEqual(lines[3]["label"], "The record must preserve additions to the balance and subtract any refunds…")
+        self.assertEqual(lines[4]["label"], "Open the linked page")
 
     def test_the_supervisor_never_marks_a_drafted_finish_line_met_once_every_proof_lands(self) -> None:
         fx = self.fixture()

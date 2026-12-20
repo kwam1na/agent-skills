@@ -657,7 +657,7 @@ test("a finish line uses the reassigned lane for stopped checks and flags an abs
   const app = await first(document, plan);
   expect(outcomes(app, ".pm-state")).toEqual(["In progress", "Not started"]);
   expect(outcomes(app, ".pm-next")).toEqual(["Lane 2 · Resolve the stopped checks for “Work A”",
-    "Lead · Reconcile the missing assignment for “Work B”"]);
+    "Lead · Confirm who owns “Work B”"]);
 });
 
 test("a shared check is one result, a unit owing none still counts, and a waiver never passes the check", async () => {

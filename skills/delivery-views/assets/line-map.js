@@ -4656,7 +4656,7 @@
     }
     if (closed) { return title + " · " + (result.state === "waived" ? kindLabel(kind) + " was waived." : proofSaid(kind, row.proof, true)); }
     var assigned = row.piece && ((row.piece.stage === "stopped" && text(row.piece.assignedLane)) || text(row.piece.lane));
-    if (!assigned) { return "Lead · Reconcile the missing assignment for " + title; }
+    if (!assigned) { return "Lead · Confirm who owns " + title; }
     var lane = laneLabel(assigned);
     if (kind === "review") {
       return "Reviewer · Check " + title + (result.state === "stale" ? " again on the current commit" : "");
