@@ -1803,24 +1803,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 478
+        "seq": 481
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-b99736ab18b3",
-            "seq": 461
-          },
-          "reason": "Redeclared at the moved base (decision 451).",
-          "repair": "V26-4354",
-          "tests": [
-            ".*SupervisorFollowUpTests\\.test_a_follow_up_refused_for_good_is_shown_not_retried_and_doesnt_hold_the_close",
-            ".*LiveViewAddressTests\\.test_.*"
-          ]
-        },
         {
           "baseHead": "142865580767ae8da5e5552390f03137161233d6",
           "check": "tests.test_run_delivery_peers",
@@ -1832,6 +1818,20 @@
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+          ]
+        },
+        {
+          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 481
+          },
+          "reason": "Redeclared at the moved base until V26-4354 lands (decision 451).",
+          "repair": "V26-4354",
+          "tests": [
+            ".*SupervisorFollowUpTests\\.test_a_follow_up_refused_for_good_is_shown_not_retried_and_doesnt_hold_the_close",
+            ".*LiveViewAddressTests\\.test_.*"
           ]
         }
       ]
@@ -15849,5 +15849,5 @@
       "removed": true
     }
   ],
-  "through": 480
+  "through": 481
 }
