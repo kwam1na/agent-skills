@@ -9846,6 +9846,10 @@ class LiveLeadChangesTests(unittest.TestCase):
             review = wt / ".orchestration/review/FX-2"
             seen.update(wt=wt, head=sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip(),
                         gates=json.loads((review / "gates.json").read_text()))
+            # Before check runs anything, unit's only record is the gate's: it is not refused, the other two are.
+            code, out = fx.flow("handoff", "FX-2", "--pr", url, "--checks", "unit,other,excluded", cwd=wt)
+            self.assertNotEqual(code, 0, out)
+            seen["refused"] = out
             code, out = fx.flow("check", "FX-2", "check,unit", cwd=wt, env=lane_env)
             self.assertEqual(code, 0, out)
             seen.update(out=out, kept=[json.loads(line) for line in (review / "checks.jsonl").read_text().splitlines()])
@@ -9853,17 +9857,17 @@ class LiveLeadChangesTests(unittest.TestCase):
                          "--remote", "origin", "--base", "feature/FX-1", "run-checks", "--head", seen["head"], "--checks",
                          "check,unit", cwd=wt, env=lane_env)
             seen["printed"] = json.loads(printed.stdout)
-            code, out = fx.flow("handoff", "FX-2", "--pr", url, "--checks", "unit,other,excluded", cwd=wt)
-            self.assertNotEqual(code, 0, out)
-            seen["refused"] = out
-            # A run of other before the lane's last commit: its record, at the parent, is the one the lane keeps.
+            # A run of other before the lane's last commit: its record, at the parent, is the one the lane keeps. A
+            # failed run of excluded, which reuse excludes: a record all the same, though the hand-off carries none.
             parent = sh("git", "rev-parse", "HEAD~1", cwd=wt).stdout.strip()
-            older = {**next(r for r in seen["kept"] if r["check"] == "unit"), "check": "other", "head": parent}
+            unit = next(r for r in seen["kept"] if r["check"] == "unit")
+            older = {**unit, "check": "other", "head": parent}
             with (review / "checks.jsonl").open("a") as kept:
                 kept.write(json.dumps(older) + "\n")
+                kept.write(json.dumps({**unit, "check": "excluded", "result": "failed"}) + "\n")
             seen.update(parent=parent, older=older)
 
-        out = hand_off(fx, "FX-2", "lane-1", checks="unit,other", before=before)
+        out = hand_off(fx, "FX-2", "lane-1", checks="unit,other,excluded", before=before)
         head, kept = seen["head"], seen["kept"]
         timeless = lambda r: {k: v for k, v in r.items() if k not in ("at", "seconds")}
         with self.subTest("check keeps what run-checks prints, at HEAD, and says each check's median and the prepare"):
@@ -9889,8 +9893,9 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertIn(" check FX-2 other,excluded", seen["refused"])
             self.assertNotIn("Hand-off", seen["refused"])
         with self.subTest("the hand-off carries the latest record of each check, and shows each --checks id"):
-            self.assertIn(f"- checks run: unit, other\n- checks run, as recorded: unit recorded at {head[:10]}: passed; "
-                          f"other recorded at {seen['parent'][:10]}: passed\n", out)
+            self.assertIn(f"- checks run: unit, other, excluded\n- checks run, as recorded: unit recorded at {head[:10]}: "
+                          f"passed; other recorded at {seen['parent'][:10]}: passed; excluded recorded, with no record "
+                          "the hand-off carries\n", out)
             self.assertIn(f"- check records: check passed at {head[:10]} (runner); other passed at {seen['parent'][:10]} "
                           f"(runner); unit passed at {head[:10]} (runner)", out)
             item = next(i for i in record(fx)["state"]["queue"] if i["subject"] == "FX-2")
