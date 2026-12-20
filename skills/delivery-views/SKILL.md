@@ -806,8 +806,10 @@ counts at face value, and the unit's open row says "before hand-off".
   supply before the supervisor can mark the line. When every covered proof
   looks complete but the record lacks the mark, the row reads “Awaiting
   verification”. Only the matching record id establishes completion, even if
-  a proof later goes stale. With both lists empty, the lead supplies the
-  confirmation and evidence. That row and unmatched record rows have no bar.
+  a proof later goes stale. A line with `[]` and no proofs has nothing to
+  count, so it shows no bar and says so: it is the lead's line, which the
+  supervisor never marks met. The lead records the decision and its supporting
+  evidence. Unmatched record rows also have no bar.
 
 ### What needs the engineer
 
