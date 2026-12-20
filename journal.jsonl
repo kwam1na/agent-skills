@@ -471,3 +471,4 @@
 {"at":"2026-12-20T12:42:06.192489Z","because":[{"seat":"s-b99736ab18b3","seq":470}],"data":{"settled":false},"kind":"handoff.accepted","lane":null,"origin":{"seat":"s-b99736ab18b3","seen":{},"seq":471},"subject":"V26-4354"}
 {"at":"2026-12-20T12:44:04.620156Z","data":{"title":"Pin lead-add-lane's lead-checkout and record-exists refusals"},"kind":"lane.assigned","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":472},"subject":"V26-3704"}
 {"at":"2026-12-20T12:47:43.987951Z","data":{"movedFrom":"lane-3","path":"tests/test_lead_add_lane.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":473},"subject":null}
+{"at":"2026-12-20T12:49:19.352259Z","data":{"head":"6111e144c66c0cf5a7f90f24ff626f9e4e0f339c","lenses":["lens.outcome-correctness","lens.adversarial-testing"],"restart":false,"round":1},"kind":"review.started","lane":"lane-1","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":474},"subject":"V26-3704"}
