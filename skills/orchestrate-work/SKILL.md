@@ -1068,7 +1068,7 @@ an unshared record every step runs, as before. run-delivery's
 
 | Step | Runs on |
 | --- | --- |
-| `reconcile`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried` | the machine whose seat holds `delivery` |
+| `reconcile`, `assignments`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried` | the machine whose seat holds `delivery` |
 | `fullHealth` | the machine whose seat holds `queue` |
 | `lenses`, `cleanup`, `deferrals` | every machine, for the stories of the lanes its seat holds, whose checkouts and review rounds are there |
 | `blockers` | every machine, journalling only blockers about its own supervisor's children |
@@ -1122,6 +1122,7 @@ replaced, by the journal.
 | `evidence-page.json`, `evidence-notes.json` | written only by `delivery`'s holder, which carries the notes when it passes delivery on; the seat taking it sets its own earlier page and merged-base recordings aside |
 | `friction.md` | carried by `delivery`'s holder |
 | `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
+| `assignments/{key}.md` | local to `delivery`'s holder, whose `assignments` step writes a queued assignment's message there when it gives it; the record's `lane.assigned` entry, which answers the `assignment.queued` one, is what reaches peers |
 | flow log `resolutions` | carried by the resolving seat, keyed by the resolved entry's origin |
 | flow log `targets`, `target-quiet.json`, `target-settle.lock` | local to `delivery`'s holder, whose `target` step alone reads them and who alone sets the window; a settle and a delivery handover hold the lock in turn, so the handover carries every settle made before it and none follows it; what it settles reaches peers as the record's `target.settled` entries. Passing delivery on carries the window and, for each target peer, the head of the last merge it settled: the seat taking it marks the merge its own reading of that peer's journal gives the head, and starts its quiet window at the take |
 | flow log `finish` | replaced: by the record's `finish.met` entries, whatever their origin |

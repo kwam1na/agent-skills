@@ -550,15 +550,15 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "c6de1698fa58f68b7d2c0b61909d68ae61b413416ceaebe6194609f01171419f"
+          "sha256": "23be873096fd31b9afe8483143c45c504d8ddbad7dd1c5a5b7a9ddb540f61c5a"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "eea7baad19048c0d0d349e34a93ffce4a7715542dbc6aa4e1e38f2f69a820bb2"
+          "sha256": "087b7bcdfe6923509a4adc2a79212da05ee6f6c7466843147f0d76fa77824438"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "e89fc226544794587c3ad2e3ad18b12de125eab4c15a7ccb254b47bcd67316f0"
+          "sha256": "a447fc184c73df37d9db2796404c1fdce4a8c01fae77dfdcfee3786b50272a0e"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "4d4be60c96423ddcd616a7d4c3aa9fdeec87111e5ed5c88d2aa3d98790fa5cdf"
+          "sha256": "d3c28427b6f213c5bbb76880f6b55d2a5045d419ff118feefce1ddb5ea5c4944"
         },
         {
           "path": "skills/orchestrate-work/scripts/check_failures.py",
@@ -582,7 +582,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "c537a4f56585f44590afd30ab32fd1932c84790965641f32760c797e018c46ca"
+          "sha256": "e8743dfbcc20c3031ec738529eeb7537151c669b2d84814e9a22ec018da76a99"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -602,7 +602,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/region_ownership.py",
-          "sha256": "2d71b377bde3b78815cb8886f06d6b4e4a596f98a5ce90048cbea2a371b40b9d"
+          "sha256": "2336b6ea6ea0d5d2de52171970c19a43390299f55b399fe69cd8a29f40747e59"
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
@@ -1135,7 +1135,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "8e96395956d0fd3ed5b4b4d25c98ab94fdea9d70eb959dee3dc914ee177a20ab"
+          "sha256": "89d94952cc08412dc528c8c769421f79c8813397d05f8a6e19be9fc171034c24"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "8289c5ed09f9b41d8162c966bb77cabb46f4f8d6577b2e1693ac832ca4019cfe"
+          "sha256": "d3203729201e000b6a76b9bf5418febddcc31dedfb0ff0639311b67e75387368"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
