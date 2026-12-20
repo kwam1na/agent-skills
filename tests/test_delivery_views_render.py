@@ -1865,16 +1865,40 @@ for host in ("127.0.0.1", "192.0.2.1"):
                 line_path.write_text(render.render_line_map(doc, {}, config(), theme_key="k", history=None))
                 empty = block(read("line-map.html", line_token), "delivery-models")
                 self.assertEqual((empty["attempts"], empty["coverage"]), ([], "incomplete"))
-                for key, count in [("OTHER", 0), ("APP", 2)]:
-                    plan = {"state": {"meta": {"collab": {"key": key}}, "planned": [], "queue": []}}
+                for parent, key, count in [("APP", "OTHER", 2), ("OTHER", "APP", 0),
+                                           (None, "OTHER", 0), (None, "APP", 2)]:
+                    meta = {"collab": {"key": key}}
+                    if parent:
+                        meta["trackerParent"] = parent
+                    plan = {"state": {"meta": meta, "planned": [], "queue": []}}
                     line_path.write_text(render.render_line_map(plan, {}, config(), theme_key="k", history=None))
                     shared = block(read("line-map.html", line_token), "delivery-models")
                     self.assertEqual((shared["delivery"], len(shared["attempts"]), shared["coverage"]),
-                                     (key, count, "incomplete"))
+                                     (parent or key, count, "incomplete"))
                 self.assertFalse(any(b"private-sentinel" in p.read_bytes()
                                      for p in (root / "state").rglob("*") if p.is_file()))
                 observe("receipt", **ids, status="interrupted")
                 self.assertNotIn("private-sentinel", read("runs.html", token))
+                conflict = block(read("runs.html", token), "delivery-models")
+                self.assertEqual([row["attemptId"] for row in conflict["disputes"]], [ids["attemptId"]])
+                self.assertEqual(conflict["attempts"], [])
+                from tests.delivery_views_page.model_attempts import exercise_receipts
+
+                def send(command, data, fails=False):
+                    if fails:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            observe(command, **data)
+                    else:
+                        return observe(command, **data)
+
+                doc["state"]["meta"] = {"trackerParent": "SHOP-1", "collab": {"key": "APP"}}
+                saved = render.render_line_map(doc, {}, config(), theme_key="k", history=None)
+                line_path.write_text(saved)
+                exercise_receipts(self, send, lambda: block(read("line-map.html", line_token), "delivery-models"),
+                                  root / ".git")
+                self.assertEqual(line_path.read_text(), saved)
+                self.assertNotIn("private-ledger", read("line-map.html", token))
+                self.assertNotIn("private-ledger", read("line-map.html", ""))
             finally:
                 # Stopped by the PID this test recorded.
                 live.terminate()

@@ -338,6 +338,25 @@ class LeadFinishReadsTests(unittest.TestCase):
                                                     "journal": []})):
             self.enterContext(mock.patch.object(self.tool, name, value))
 
+    def test_one_check_for_two_criteria_and_a_unit_owing_none_never_turn_a_waiver_into_a_pass(self):
+        unit = dict(subject="FX-2", proofs=["app"], criteria=[{"id": "first"}, {"id": "second"}])
+        other = dict(subject="FX-3", proofs=[], criteria=[])
+        proof = {"state": "waived", "head": "h", "reason": "Device unavailable"}
+        plan = {"units": [unit, other], "evidence": {"FX-2": {"app": proof}},
+                "proofKinds": [{"id": "app", "source": "producer"}],
+                "finish": [{"id": "deploy", "covers": {"criteria": "all", "proofs": ["app"]}},
+                           {"id": "units", "covers": {"criteria": [], "proofs": ["app"]}}]}
+        doc = {"state": {"queue": [{"subject": "FX-2", "head": "h"}]}}
+        (self.tmp / self.tool.PLAN_FILE).write_text(json.dumps(plan))
+        self.assertEqual(self.tool.finished_lines(self.c, plan, doc), [])
+        with self.assertRaisesRegex(self.tool.Stop, "the supervisor marks it"):
+            self.finish_line()
+        self.assertEqual(self.calls, [])
+        proof.update(state="done", head="old")
+        self.assertEqual(self.tool.finished_lines(self.c, plan, doc), [])
+        proof.update(head="h")
+        self.assertEqual(self.tool.finished_lines(self.c, plan, doc), ["deploy", "units"])
+
     def finish_line(self, line: str = "deploy") -> str:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

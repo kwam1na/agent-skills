@@ -234,6 +234,34 @@ class ModelObservationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_inspection_matches_the_tracker_parent_before_the_shared_delivery_key(self):
+        # Two otherwise identical attempts, including the same run. Only the record selects which one to show.
+        for key in ("SHOP-1", "TEAM-2"):
+            self.invoke("start", dict(self.start, delivery=key, run="shared-run"))
+        rows = self.invoke("inspect plan-a")["attempts"]
+        self.assertEqual({row["delivery"] for row in rows}, {"SHOP-1", "TEAM-2"})
+        inspect = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import render_state
+for meta in ({"trackerParent": "SHOP-1", "collab": {"key": "TEAM-2"}}, {"collab": {"key": "TEAM-2"}}):
+    record = {"state": {"meta": meta, "planned": [{"runId": "shared-run"}]}}
+    page = '<script type="application/json" id="delivery-state">' + json.dumps(record) + '</script>'
+    print(json.dumps(render_state._local_models(Path(".git"), page)))
+"""
+        outputs = subprocess.check_output([sys.executable, "-B", "-c", inspect, ROOT / "skills/orchestrate-work/scripts"],
+                                          cwd=self.root, text=True).splitlines()
+        self.assertEqual(len(outputs), 2)
+        for key, value in zip(("SHOP-1", "TEAM-2"), outputs):
+            local = json.loads(value)
+            self.assertEqual(local["delivery"], key)
+            self.assertEqual(local["attempts"], [row for row in rows if row["delivery"] == key])
+
+    def test_receipt_supplements_are_bound_to_one_attempt_and_source(self):
+        from tests.delivery_views_page.model_attempts import exercise_receipts
+        exercise_receipts(self, self.invoke, lambda: self.invoke("inspect SHOP-2"), self.root / ".git")
+
     def test_partial_host_confirmation_and_agent_claims_do_not_fill_each_other(self):
         for model, effort in (("model-a", None), (None, "low"), ("model-a", "high")):
             ids = self.invoke("start", dict(self.start, prompt="SECRET-PROMPT",
@@ -487,6 +515,62 @@ class ModelPolicyTests(unittest.TestCase):
         self.assertEqual(self.resolve(role="adversarial")["arguments"]["model"], "two")
         self.policy["roles"]["reviewer"] = dict(minimum="frontier")
         self.assertEqual(self.resolve()["arguments"]["model"], "three")
+
+    def test_observation_captures_the_selected_class_and_previous_minimum_at_decision_time(self):
+        import runpy
+        from types import SimpleNamespace
+
+        helper = self.helper
+        self.assertNotIn("roleFloor", self.resolve()["requested"])
+        args = SimpleNamespace(work="shop", digest=helper.digest(self.policy), owner_replan=None, lane_launch=True)
+        live = dict(self.live, role="executor")
+        task = dict(subject="SHOP-1", risks=["financial"], required=[])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "shop.json"
+            path.write_text(json.dumps(self.policy))
+            helper.init_requirements(path.with_suffix(".sqlite"), self.policy)
+            with patch.object(helper, "snapshot_path", return_value=path):
+                decision = helper.assignment(args, dict(tasks=[task], live=live))
+                replay = helper.assignment(args, dict(tasks=[dict(task, risks=[])], live=live))
+                denied = helper.assignment(args, dict(tasks=[task], live=dict(live, available=[])))
+                explicit = dict(task, subject="SHOP-2", raiseTo="frontier", reason="Private reason")
+                raised = helper.assignment(args, dict(tasks=[explicit], live=live))
+                again = helper.assignment(args, dict(tasks=[dict(task, subject="SHOP-2", risks=[])], live=live))
+                floor = helper.assignment(args, dict(tasks=[dict(task, subject="SHOP-3", risks=[])],
+                                                     live=dict(live, floor="frontier")))
+                lower = dict(explicit, subject="SHOP-4", risks=[], raiseTo="advanced")
+                overshadowed = helper.assignment(args, dict(tasks=[lower], live=dict(live, floor="frontier")))
+                handoff = helper.assignment(args, dict(tasks=[explicit], live=dict(live, modelControl=False)))
+                alone = helper.assignment(args, dict(tasks=[dict(explicit, subject="SHOP-5", risks=[])], live=live))
+        self.assertEqual(raised, again)
+        self.assertEqual(raised["arguments"], floor["arguments"])
+        for choice in (raised, again, handoff["recommendation"]):
+            request = choice["requested"]
+            self.assertEqual((request["roleFloor"], request["floor"]), ("standard", "frontier"))
+            self.assertEqual(request["risks"], ["financial"])
+            self.assertIn("risk", request["reasons"])
+            self.assertIn("task-minimum", request["reasons"])
+            self.assertNotIn("Private reason", json.dumps(choice))
+        self.assertIn("task-minimum", alone["requested"]["reasons"])
+        self.assertNotIn("risk", alone["requested"]["reasons"])
+        self.assertNotIn("task-minimum", floor["requested"]["reasons"])
+        self.assertNotIn("task-minimum", overshadowed["requested"]["reasons"])
+        self.assertEqual(handoff["recommendation"]["requested"], raised["requested"])
+        self.assertNotIn("task-minimum", decision["requested"]["reasons"])
+        observer = runpy.run_path(str(self.script.with_name("model_observation.py")))
+        attempt = dict(subject="SHOP-2", stage="execute", role="executor",
+                       requested=raised["requested"], selected=raised["selected"])
+        self.assertEqual(observer["assignment"](attempt)["requested"], raised["requested"])
+        self.assertEqual(denied["recommendation"]["requested"], decision["requested"])
+        self.assertEqual(replay, decision)
+        self.assertEqual(decision["requested"]["roleFloor"], "standard")
+        self.assertEqual(decision["requested"]["floor"], "advanced")
+        self.assertEqual(decision["requested"]["risks"], ["financial"])
+        self.assertEqual(decision["selected"]["class"], decision["assessment"])
+        self.assertEqual(decision["arguments"], {"model": "one", "effort": "a"})
+        self.assertEqual(denied["status"], "handoff")
+        self.assertNotIn("class", denied["selected"])
+        self.assertEqual(denied["arguments"], {})
 
     def test_live_constraints_and_permissions_never_relax_the_floor(self):
         for change in (dict(fresh=False), dict(available=[]), dict(surface="session"),

@@ -637,6 +637,66 @@ class CollectionTests(unittest.TestCase):
              mock.patch.object(hosted.render,'read_needs_block',side_effect=final_optional):
             with self.assertRaisesRegex(hosted.PublishError,'source_changed'):hosted.collect(self.inputs)
 
+    def test_run_view_clock_ticks_are_stable_only_in_their_own_fields(self):
+        captures=json.loads((ROOT/'tests/fixtures/delivery-views/runs/runs-commands.json').read_text())
+        self.config['runs']={'argv':[sys.executable,'-c','unused'],'timeoutSeconds':3}
+        def collect(first,second):
+            views=iter([first,second])
+            def answer(argv,**kwargs):
+                return json.loads(captures['runs list --json']) if 'list' in argv else next(views)
+            with mock.patch.object(hosted.views,'run_json',side_effect=answer):
+                return hosted.collect(self.inputs)
+        def work(view):
+            return next(section for section in view['sections'] if section['id']=='work')['items']
+        for run_id in ('run-ended-plan-then-execute-1','run-open-execute-entered-again-1'):
+            self.document['planned'][0]['runId']=run_id
+            self.write_state()
+            original=json.loads(captures[f'runs view {run_id} --json'])
+            later=copy.deepcopy(original)
+            later['asOf']='2026-11-20T07:00:03.180Z'
+            for item in work(later):
+                next(field for field in item['fields'] if field['label']=='Elapsed since start')['value']='3s'
+            baseline=collect(original,original)
+            self.assertIn(run_id,baseline['runs'])
+            self.assertEqual(baseline,collect(original,later))
+            self.assertEqual(baseline,collect(later,later))
+        self.assertNotEqual(work(later),work(original))
+        for change in ('Freshness','Owner','Last observed','State','Elapsed since start','asOf','remove-field',
+                       'add-item','remove-item','other-section'):
+            modified=copy.deepcopy(later)
+            items=work(modified)
+            fields=items[0]['fields']
+            if change=='remove-field':
+                fields.remove(next(field for field in fields if field['label']=='Elapsed since start'))
+            elif change=='asOf':
+                modified[change]='2026-11-20'
+            elif change=='add-item':
+                items.append(copy.deepcopy(items[0]))
+            elif change=='remove-item':
+                items.pop()
+            elif change=='other-section':
+                for view in (original,modified):
+                    view['sections'].append({'id':'other','items':copy.deepcopy(work(view))})
+            else:
+                next(field for field in fields if field['label']==change)['value']='changed'
+            with self.subTest(change=change),self.assertRaisesRegex(hosted.PublishError,'source_changed'):
+                collect(original,modified)
+        # Neither inventory nor artifact responses are display clocks, even with a matching field name.
+        captures=json.loads((ROOT/'tests/fixtures/delivery-views/line-map/parked-round-reports/runs-commands.json').read_text())
+        self.document['planned'][0]['runId']='run-7'
+        self.write_state()
+        for source in ('list','artifact'):
+            ticks=iter(['2026-11-20T07:00:01Z','2026-11-20T07:00:02Z'])
+            def changing(argv,**kwargs):
+                args=argv[argv.index('runs'):]
+                result=json.loads(captures[' '.join(args)])
+                if args[1]==source and (source=='list' or args[3]=='artifact-round-1'):
+                    result['asOf']=next(ticks)
+                return result
+            with self.subTest(source=source),mock.patch.object(hosted.views,'run_json',side_effect=changing), \
+                    self.assertRaisesRegex(hosted.PublishError,'source_changed'):
+                hosted.collect(self.inputs)
+
     def test_a_shared_records_cut_reads_no_seat(self):
         """The hosted page has no seat: collecting a shared record never asks which seat this checkout holds, and its cut
         names none, while the shared list's stamps and wordings go with it."""

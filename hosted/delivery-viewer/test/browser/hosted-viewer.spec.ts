@@ -259,6 +259,102 @@ test("signed-out data-only view enforces CSP, headers, no-referrer and no opener
   });
 });
 
+test("outcome names stay literal and keyboard focus follows the evidence across a new snapshot", async ({ page }, info) => {
+  const id = randomBytes(32).toString("hex");
+  const body = fixture("valid-plan-review.json");
+  const plan = body.plan.plan;
+  const literal = "<em>Finance</em>";
+  const task = "Show the remaining balance on the receipt for " + "W".repeat(260);
+  body.document.state.queue.push({
+    subject: "SHOP-2", title: task, order: 2, lane: "lane-1", stage: "queued", head: "b".repeat(40),
+  });
+  const lines = [
+    { label: literal, text: "Statements are handed off.", proofs: ["handed"] },
+    { label: "Finish 2", text: literal + " reviews refunds.", proofs: ["review"] },
+    { label: " ", text: "Publish the report for " + "a".repeat(200), proofs: ["merged"] },
+    { label: "finish-4", text: "Approve the opening balance.", proofs: [] },
+  ].map(({ label, text, proofs }, index) => ({
+    id: "finish-" + (index + 1), label, text, at: plan.updated, covers: { criteria: [], proofs },
+  }));
+  plan.finish = lines;
+  plan.approved.snapshot.finish = lines.map((line) => ({ ...line, label: line.id }));
+  body.document.state.finish = lines.map(({ id, text }, index) => ({ id, text, met: index === 0 }));
+  const mobile = info.project.name === "mobile";
+  if (mobile) await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ colorScheme: mobile ? "dark" : "light" });
+  await publish(id, body);
+  await page.goto(`${origin}/d/${id}`);
+  // A name at the right end of the opening line must not push the chapter menu off a phone.
+  const stop = page.locator(".starting-stop").last();
+  const visibleHints = page.locator(".starting-name:visible");
+  await expect(stop).toContainText(task);
+  await expect(visibleHints).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
+  expect(await stop.evaluate((node) => node.getBoundingClientRect().left > innerWidth / 2)).toBe(true);
+  const hint = stop.locator(".starting-name");
+  if (!mobile) {
+    await stop.hover();
+    await expect(hint).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(visibleHints).toHaveCount(0);
+  }
+  await stop.focus();
+  await expect(hint).toBeVisible();
+  await expect(visibleHints).toHaveCount(1);
+  await expect(hint).toHaveCSS("opacity", "1");
+  expect(await hint.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    const doc = document.documentElement;
+    return rect.left >= 0 && rect.right <= doc.clientWidth &&
+      rect.top + scrollY >= 0 && rect.bottom + scrollY <= doc.scrollHeight + 1 &&
+      node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1;
+  })).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.keyboard.press("Tab");
+  await expect(visibleHints).toHaveCount(0);
+  await openChapter(page, "left");
+  const left = page.locator("#left");
+  const title = left.locator(".left-title").filter({ hasText: task });
+  await expect(title).toHaveText(task);
+  await expect(title.locator("..").locator(".left-state")).toBeVisible();
+  expect(await title.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const others = node.parentElement!.querySelectorAll(".left-state, .issue-link, .left-wait");
+    return node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1 &&
+      box.left >= 0 && box.right <= document.documentElement.clientWidth &&
+      Array.from(others).every((sibling) => {
+        const rect = sibling.getBoundingClientRect();
+        return rect.bottom <= box.top || rect.top >= box.bottom || rect.right <= box.left || rect.left >= box.right;
+      });
+  })).toBe(true);
+  await expect(title).toHaveAccessibleName(task + " — View on the line");
+  const names = left.getByRole("heading", { level: 3 });
+  const buttons = left.locator(".pm-more");
+  await expect(names).toHaveText([literal, lines[1].text, lines[2].text, lines[3].text]);
+  await expect(left.locator(".plan-meter em")).toHaveCount(0);
+  await expect(buttons.first()).toHaveAccessibleName("Details for " + literal);
+  await expect(buttons.nth(1)).toHaveAccessibleName("Details for " + lines[1].text);
+  await buttons.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(left.locator(".pm-details").first()).toContainText(lines[0].text);
+  await expect(left.locator(".pm-next").last()).toContainText("Lead · Record");
+  lines[0].label = literal + " checks deposits";
+  lines[1].text = literal + " reviews every refund.";
+  body.document.state.finish[1].text = lines[1].text;
+  plan.finish = [...lines].reverse();
+  await publish(id, body, 2);
+  await expect(names).toHaveText([lines[3].text, lines[2].text, lines[1].text, lines[0].label]);
+  await expect(buttons.last()).toBeFocused();
+  await expect(buttons.last()).toHaveAttribute("aria-expanded", "true");
+  await expect(buttons.last()).toHaveAccessibleName("Details for " + lines[0].label);
+  await expect(buttons.nth(2)).toHaveAccessibleName("Details for " + lines[1].text);
+  await expect(left.locator(".plan-meter em")).toHaveCount(0);
+  await expect(left).not.toContainText(/finish-\d|Finish \d/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.keyboard.press("Space");
+  await expect(buttons.last()).toHaveAttribute("aria-expanded", "false");
+});
+
 test("polling preserves keyboard selection, folds, viewport and mobile line position", async ({
   page,
 }, info) => {

@@ -750,6 +750,18 @@ PULLS = "https://api.github.com/repos/example-org/example-repo/pulls?"
 
 
 class LinearTests(SnapshotCase):
+    def test_private_receipts_leave_the_tracker_snapshot_and_archived_wait_unchanged(self):
+        from tests.delivery_views_page.model_attempts import exercise_public_views
+
+        def take(root):
+            transport = Transport((GRAPHQL, 200, LINEAR["page-1"]), (GRAPHQL, 200, LINEAR["page-2"]))
+            code, out, _ = self.run_kind(LINEAR_ARGS, transport, LINEAR_ENV, cwd=root)
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out), CAPTURED["tracker"])
+            return self.checked(out, parent="ENG-100")
+
+        exercise_public_views(self, take)
+
     def test_site_names_the_graphql_origin_the_linear_adapter_posts_to(self) -> None:
         site = "https://linear.example.test"
         transport = Transport((site + "/graphql", 200, LINEAR["page-1"]), (site + "/graphql", 200, LINEAR["page-2"]))

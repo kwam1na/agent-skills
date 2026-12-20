@@ -1336,10 +1336,35 @@ _LIVE_ADAPTER = """
   };
   if (grant) {
     /* Keep the bearer in this closure only. Never send it to a redirected URL. */
-    globalThis.deliveryStateStore.readLocalPage = function () {
+    var store = globalThis.deliveryStateStore, clear = [], request = 0, connected = true;
+    var expires = Number(grant[1].split("-")[0]) * 1000;
+    function revoke() {
+      if (!grant) { return; }
+      grant = null;
+      clear.forEach(function (fn) { fn(); });
+    }
+    function current() {
+      if (Date.now() >= expires) { revoke(); }
+      return connected && Boolean(grant);
+    }
+    store.onLocalAccessLost = function (fn) { if (!current()) { fn(); } clear.push(fn); };
+    store.localAccess = current;
+    store.readLocalPage = function () {
+      var number = ++request;
       return fetch(location.pathname, { cache: "no-store", mode: "same-origin", redirect: "error",
-        headers: { "X-Local-Models": grant[1] } });
+        headers: current() ? { "X-Local-Models": grant[1] } : {} }).then(function (answer) {
+          if (number === request && (answer.status === 401 || answer.status === 403)) { revoke(); }
+          return answer;
+        });
     };
+    /* Drop the old cut synchronously, even if no more requests complete. */
+    statuses.push(function (live) {
+      connected = live;
+      if (!live) { clear.forEach(function (fn) { fn(); }); }
+    });
+    window.addEventListener("pagehide", revoke);
+    document.addEventListener("visibilitychange", current);
+    setTimeout(current, Math.min(2147483647, Math.max(0, expires - Date.now())));
     function update() { runs.forEach(function (fn) { fn({}); }); }
     document.addEventListener("DOMContentLoaded", update);
     setInterval(update, 10000);
@@ -2226,7 +2251,7 @@ def _local_models(common: Path, page: str) -> dict:
     cutoff = time.time_ns() // 1000000 - observer.MONTH
     attempts = []
     for row in rows.values():
-        if row["conflict"] or (row["receipt"] and row["receipt"]["endedAt"] <= cutoff):
+        if row["receipt"] and row["receipt"]["endedAt"] <= cutoff:
             continue
         if state and row.get("delivery"):
             if parent != row["delivery"]:
@@ -2240,7 +2265,7 @@ def _local_models(common: Path, page: str) -> dict:
               if parent or (row["delivery"], row["story"]) in pairs]
     if not attempts and not advice and not isinstance(shared, dict):
         return {}
-    return dict(attempts=attempts, consultations=advice, delivery=parent, coverage="incomplete")
+    return dict(**observer.evidence(attempts), consultations=advice, delivery=parent, coverage="incomplete")
 
 
 def _with_local_models(common: Path | None, page: str) -> str:

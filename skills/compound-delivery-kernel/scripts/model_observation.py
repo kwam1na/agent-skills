@@ -1,5 +1,6 @@
 """Optional, private assignment receipts. No dispatch, review or run-event authority."""
 import fcntl
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,9 @@ ID = r"[A-Za-z0-9][A-Za-z0-9_.:+-]{0,127}"
 OPAQUE = r"[0-9a-f]{32}"
 DIGEST = r"[0-9a-f]{64}"
 CLASSES = "fast standard advanced frontier"
+HOSTS = "host-response host-metadata host-session"
+USAGE = "tokens|input-tokens|output-tokens|seconds"
+RISKS = "data security financial contract design cross-system weak-verification disputed-invariant"
 
 
 def require(condition):
@@ -47,12 +51,17 @@ def integer(value, limit=2**53):
 def request(data):
     if data is None:
         return None
-    return dict(policyVersion=token(data["policyVersion"]), policyDigest=token(data["policyDigest"], DIGEST),
+    result = dict(policyVersion=token(data["policyVersion"]), policyDigest=token(data["policyDigest"], DIGEST),
                 posture=choice(data["posture"], "balanced quality economy"),
                 floor=choice(data["floor"], CLASSES), preference=choice(data["preference"], CLASSES),
                 capabilities=codes(data["capabilities"], "vision tools reasoning write read"),
                 effort=choice(data["effort"], "low medium high"),
-                reasons=codes(data["reasons"], "role risk complexity verification retry availability operator"))
+                reasons=codes(data["reasons"], "role risk task-minimum complexity verification retry availability operator"))
+    if "roleFloor" in data:
+        result["roleFloor"] = choice(data["roleFloor"], CLASSES)
+    if "risks" in data:
+        result["risks"] = codes(data["risks"], RISKS)
+    return result
 
 
 def pairing(data):
@@ -73,6 +82,8 @@ def assignment(data):
                                          "inherited explicit substituted refused"),
                       bindingDigest=None if binding is None else token(binding, DIGEST),
                       **pairing(selected)))
+    if "class" in selected:
+        result["selected"]["class"] = choice(selected["class"], CLASSES)
     for key in ("run", "delivery", "story", "lane", "reviewSlug", "lens", "candidate"):
         if key in data:
             result[key] = token(data[key])
@@ -97,13 +108,92 @@ def meter(data, units):
 def receipt(data):
     observed = data.get("observed")
     if observed is not None:
-        observed = dict(source=choice(observed["source"], "host-response host-metadata host-session"),
+        observed = dict(source=choice(observed["source"], HOSTS),
                         **pairing(observed))
     reported = data.get("reported")
-    return dict(status=choice(data["status"], "completed interrupted refused"),
-                observed=observed, reported=None if reported is None else pairing(reported),
-                usage=meter(data.get("usage"), "tokens|input-tokens|output-tokens|seconds"),
-                cost=meter(data.get("cost"), "[A-Z]{3}"))
+    result = dict(status=choice(data["status"], "completed interrupted refused"),
+                  observed=observed, reported=None if reported is None else pairing(reported),
+                  usage=meter(data.get("usage"), USAGE), cost=meter(data.get("cost"), "[A-Z]{3}"))
+    if "billing" in data:
+        bill = data["billing"]
+        require(result["cost"] is None)
+        result["billing"] = dict(kind=choice(bill["kind"], "subscription"), source=choice(bill["source"], HOSTS + " account"))
+    return result
+
+
+def confirmed(row):
+    """Read additions without changing either the original receipt or its confirmation time."""
+    end = row["receipt"]
+    if not row.get("supplements"):
+        return end
+    end = dict(end)
+    for key, fact in row["supplements"].items():
+        source, value = fact["source"], fact["value"]
+        choice(source, HOSTS + " account" if key == "billing" else HOSTS)
+        require(set(fact) == {"source", "value", "at"} and integer(fact["at"]) >= end["endedAt"])
+        if key in ("model", "effort"):
+            observed = end["observed"] or dict(source=source, model=None, effort=None)
+            require(observed[key] is None)
+            end["observed"] = {**observed, key: token(value)}
+        else:
+            require(key in ("usage", "cost", "billing") and end.get(key) is None and value is not None)
+            if key == "billing":
+                require(value["source"] == source)
+            end[key] = value
+    require(dict(receipt(end), endedAt=end["endedAt"], elapsedMs=end["elapsedMs"]) == end)
+    return end
+
+
+def supplement(row, result, data, now):
+    """A replay can repeat any known subset. A different known fact disputes just this attempt."""
+    end = confirmed(row)
+    before, after = end["observed"] or {}, result["observed"] or {}
+    additions = {}
+    conflict = end["status"] != result["status"]
+    for key in ("model", "effort", "usage", "cost", "billing"):
+        old, new = (before, after) if key in ("model", "effort") else (end, result)
+        value = new.get(key)
+        if value is None:
+            continue
+        if old.get(key) is not None:
+            # Two trusted reports of the same subscription can come from different sources.
+            conflict |= (value["kind"] != old[key]["kind"] if key == "billing" else value != old[key])
+        elif (key == "billing" and end["cost"] is not None) or (key == "cost" and "billing" in end):
+            conflict = True
+        else:
+            source = value["source"] if key == "billing" else choice(after.get("source"), HOSTS)
+            additions[key] = dict(value=value, source=source, at=now)
+    if conflict or additions:
+        require(data.get("assignmentId") == row["assignmentId"])
+    if conflict:
+        row["conflict"] = True
+    elif additions and not row["conflict"]:
+        require(now >= end["endedAt"])
+        row.setdefault("supplements", {}).update(additions)
+
+
+def evidence(rows):
+    """Count known attempts, including retries. Never count a disputed receipt towards a meter."""
+    valid, disputes, meters = [], [], {}
+    for row in rows:
+        if row["conflict"]:
+            # Keep the attempt and retry visible, without either disputed pair or meter.
+            disputes.append({key: value for key, value in row.items()
+                             if key not in ("selected", "requested", "receipt", "supplements")})
+            continue
+        end = confirmed(row)
+        valid.append(dict(row, receipt=end))
+        for key in ("usage", "cost"):
+            value = (end or {}).get(key)
+            if value is not None:
+                total = meters.setdefault(value["unit"], dict(total=0, measured=0, partial=0))
+                total["total"] += Decimal(str(value["value"]))
+                total["measured"] += 1
+                total["partial"] += int(value["coverage"] == "partial")
+    for meter in meters.values():
+        amount = meter["total"]
+        meter["total"] = int(amount) if amount == int(amount) else float(amount)
+    return dict(attempts=valid, disputes=disputes, knownAttempts=len(valid) + len(disputes), meters=meters)
 
 
 def validate(row):
@@ -112,9 +202,14 @@ def validate(row):
     end = row["receipt"]
     if end is not None:
         end = dict(receipt(end), endedAt=integer(end["endedAt"]), elapsedMs=integer(end["elapsedMs"]))
-    require(row == dict(assignment(row), assignmentId=token(row["assignmentId"], OPAQUE),
-                        attemptId=token(row["attemptId"], OPAQUE), startedAt=integer(row["startedAt"]),
-                        receipt=end, conflict=row["conflict"]))
+    expected = dict(assignment(row), assignmentId=token(row["assignmentId"], OPAQUE),
+                    attemptId=token(row["attemptId"], OPAQUE), startedAt=integer(row["startedAt"]),
+                    receipt=end, conflict=row["conflict"])
+    if "supplements" in row:
+        require(end and isinstance(row["supplements"], dict) and row["supplements"])
+        confirmed(row)
+        expected["supplements"] = row["supplements"]
+    require(row == expected)
 
 
 def apply(rows, command, data, now):
@@ -134,12 +229,14 @@ def apply(rows, command, data, now):
         return ids
     if command == "receipt":
         row = rows[token(data["attemptId"], OPAQUE)]
-        require(data.get("assignmentId", row["assignmentId"]) == row["assignmentId"])
+        for key in ("assignmentId", "subject", "role", "stage", "run", "delivery", "story", "lane", "candidate",
+                    "parent", "previous", "lens", "round", "reviewSlug"):
+            require(key not in data or key in row and type(data[key]) is type(row[key]) and data[key] == row[key])
         result = receipt(data)
         if row["receipt"] is None:
             row["receipt"] = dict(result, endedAt=now, elapsedMs=max(0, now - row["startedAt"]))
-        elif receipt(row["receipt"]) != result:
-            row["conflict"] = True
+        else:
+            supplement(row, result, data, now)
         return dict(conflict=row["conflict"])
     if command == "purge":
         matching = [key for key, row in rows.items() if row["subject"] == data]
@@ -147,11 +244,11 @@ def apply(rows, command, data, now):
             del rows[key]
         return dict(purged=len(matching))
     matching = [r for r in rows.values() if data is None or r["subject"] == data]
-    valid = [r for r in matching if not r["conflict"]]
-    return dict(schemaVersion=VERSION, attempts=valid, expected=None,
+    local = evidence(matching)
+    return dict(schemaVersion=VERSION, **local, expected=None,
                 coverage="unknown" if matching else "no-evidence",
-                conflicts=len(matching) - len(valid),
-                pending=sum(r["receipt"] is None for r in valid))
+                conflicts=len(local["disputes"]),
+                pending=sum(r["receipt"] is None for r in local["attempts"]))
 
 
 def private(fd, kind):

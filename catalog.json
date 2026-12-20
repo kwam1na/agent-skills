@@ -26,7 +26,8 @@
         "Selected reviews hold results until the dispatcher qualifies the final host response.",
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
         "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
-        "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision."
+        "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision.",
+        "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals."
       ],
       "dependencies": [],
       "externalTools": [],
@@ -239,6 +240,10 @@
         "While the integration suite runs at the integration's head, Now's Suite mark is live with its clock and its sentence names the head and what follows; a finished run that failed stops the mark until a later run there passes, whatever a round says. A row under the marks draws the run with its clock, a bar with the budget marked and its over-budget state, and the last finished run is one line; a start with no usual time or budget draws no bar, and a finished run that names no tests or log says what it has. While the run goes the local page draws its progress under the row, units done of all, tests passed and each failure as it lands with its first line and log, from the suite-progress.json its fullHealth keeps beside the record, read only while its commit is the running head and it is not final; without one the row draws its clock alone, and the hosted page never carries it.",
         "On the program hub a member from another repository whose hosted page can't be read keeps the copy from its last read, or reads plan-side without one, and a keyed row that names neither a plan in the program's folder nor a repository is warned about; a program plan that declares no groups lists its lines flat in plan order.",
         "Local runs and the line map show requested class and evidence source with incomplete clone coverage when available.",
+        "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
+        "Long task names wrap on the opening line and in What's left, keeping the full title and chapter menu available on phones.",
+        "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
+        "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
         "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access."
       ],
       "dependencies": [
@@ -623,7 +628,8 @@
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
         "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
         "A claim behind the machine's first waiting claim starts by backfill when it isn't exclusive, fits the slots free now, has a measured cost and ends, by its slowest passed run, before the first waiter could start or within the slots it leaves spare, never once that waiter has waited 1800 seconds; machine.py status, a waiting line, the ledger's blockedBy and a lead-wait claim wake say what each waiting claim waits on.",
-        "A candidate queued while the queue's turn waits for machine slots joins that turn, unless the queue is held or its base awaits repair: the turn's claim keeps its place in the line and takes the larger set's slots and label, turn.joined names the joiner, and once the claim is admitted the members are fixed and run as one batch. A candidate queued after admission waits for the next turn."
+        "A candidate queued while the queue's turn waits for machine slots joins that turn, unless the queue is held or its base awaits repair: the turn's claim keeps its place in the line and takes the larger set's slots and label, turn.joined names the joiner, and once the claim is admitted the members are fixed and run as one batch. A candidate queued after admission waits for the next turn.",
+        "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access."
       ],
       "dependencies": [
         {
@@ -805,6 +811,7 @@
         "Unavailable, stale or exhausted read-only consultation routes to the lead with the owner still in control.",
         "Closed consultations retain the original outcome code without advice or host responses.",
         "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it.",
+        "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
         "Rehearse a plan in the current host without starting work. The preview names any missing permissions, measurements or notification routes.",
         "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails."
       ],
