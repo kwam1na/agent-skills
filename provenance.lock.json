@@ -1199,7 +1199,7 @@
         },
         {
           "path": "skills/run-delivery/references/rehearsal.md",
-          "sha256": "5d803fa18e16a8c38f51977deca38cb4f5938be8572ee095e841404009b0e0c3"
+          "sha256": "bbcfaf021aacbfb455fb3595006a31493a841691bac4a5b3787b2063261021fe"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1227,11 +1227,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/rehearsal.py",
-          "sha256": "c5381c4dd0ec304e74a180e25f407b426a36d6479927a07f66f8e4fae0e74da2"
+          "sha256": "740886913c688978ec6bcf6934126e2b7cbeacd1b0e21a2aa6dc015f13d1788b"
         },
         {
           "path": "skills/run-delivery/scripts/rehearse.py",
-          "sha256": "c65156afb9f20266968b49bc5f0b8375b408cbb6526f0ed5e769dda247150c08"
+          "sha256": "3c811f0351aed436b06704fc1d391e2699e80afc9c568ea5099bbe8f717876dd"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",

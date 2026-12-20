@@ -66,14 +66,42 @@ def read_project(head, path, delivery):
                 finish=[dict(text=line["text"], label=line.get("label")) for line in setup.get("finish", seed["finish"])])
 
 
-def live_order(project, binding, warnings):
+def record_directory(setup, own, binding):
+    """Use the workflow's two ordinary locations, without a Config constructor, overrides or redirects."""
+    relative = Path(binding.get("state", {}).get("directory", ".orchestration/state"))
+    model.require(not relative.is_absolute() and not setup.get("stateDirectory")
+                  and not os.environ.get("DELIVERY_STATE"), "record", "verify this custom location")
+    if not setup:
+        locations = [Path.cwd() / relative]
+    else:
+        key = setup["delivery"]
+        main = model.store().parent.resolve().parent
+        pattern = own.get("laneCheckout", ".orchestration/lanes/{key}")
+        work_root = binding.get("workRoot")
+        work = Path(work_root).parent if work_root else Path(own.get("workDirectory", ".orchestration"))
+        model.require("{key}" in pattern and not Path(pattern).is_absolute() and not pattern.startswith("~")
+                      and not work.is_absolute(), "record", "verify these checkout settings")
+        lead = main / flow.expand(pattern, key=key)
+        model.require(Path.cwd() in (main, lead), "record", "use the originating checkout")
+        paths = SimpleNamespace(main=main, state_rel=relative, work=work, lane_checkout=lambda _: lead)
+        paths.record_apart = lambda subject: flow.Config.record_apart(paths, subject)
+        locations = [lead / relative, paths.record_apart(key)]
+        model.require(all(path.is_relative_to(main) for path in locations), "record", "verify this location")
+    for directory in locations:
+        for name in ("state.json", "journal.jsonl"):
+            path = directory / name
+            model.require(not {"..", ".git"}.intersection(path.parts) and path.resolve() == path and
+                          (not path.exists() or path.is_file()), "record", "verify this record with the lead")
+    return flow.Config.state_of(paths, key, setup) if setup else locations[0]
+
+
+def live_order(project, own, binding, warnings):
     """Read the installed state validator and wait projection without opening or creating a writer lock."""
     setup, rows = project["setup"], project["rows"]
-    relative = binding.get("state", {}).get("directory", ".orchestration/state")
-    directory = Path(relative)
-    if (directory.is_absolute() or ".." in directory.parts or setup.get("stateDirectory")
-            or not directory.resolve().is_relative_to(Path.cwd())):
-        warnings.append("The lead needs to verify this custom record location.")
+    try:
+        directory = record_directory(setup, own, binding)
+    except (OSError, ValueError, RuntimeError, TypeError, flow.Stop):
+        warnings.append("The lead needs to verify the record location and rule out conflicting copies.")
         for row in rows.values():
             row["stage"] = "unknown"
         return None
@@ -176,7 +204,7 @@ def read_context(plan, host, *, delivery=None, risks=()):
     own, binding, gates = settings(head)
     route = notification_route(own, commit)
     warnings = []
-    version = live_order(project, binding, warnings)
+    version = live_order(project, own, binding, warnings)
     rows = list(project["rows"].values())
     previous = {}
     for story in rows:
@@ -198,9 +226,13 @@ def read_context(plan, host, *, delivery=None, risks=()):
     source = dict(head=head, target=project["target"], policyCommit=commit, host=host, plan=project["plan"],
                   delivery=project["delivery"], record=delivery, version=version or 1,
                   route=route.get("identity"), generation=flow.GENERATION.name)
-    source["identity"] = model.digest([str(model.store().resolve()), source])
+    # An absent record and version one are different readings even when the setup commit is unchanged.
+    source["identity"] = model.digest([str(model.store().resolve()), source, version])
     now = int(time.time())
-    observed, unknown = observations(source, now)
+    if delivery and version is None:
+        observed, unknown = {}, "Verify the live record before using private observations."
+    else:
+        observed, unknown = observations(source, now)
     installation = observed.get("installation", "available")
     if not Path(flow.RECEIPT).is_file():
         installation = "missing"
@@ -217,10 +249,11 @@ def read_context(plan, host, *, delivery=None, risks=()):
     inputs = model.digest([source, rows, {k: v for k, v in observed.items() if k != "estimate"},
                            unknown, notices, installation, sign_in, warnings])
     revision = model.digest([inputs, observed.get("estimate")])
+    guards = flow.guard_ids(binding) + [row["id"] for row in binding.get("alwaysRun", [])]
     return dict(source=source, sourceRevision=revision, inputs=inputs, stories=rows, policy=policy, strategy=rules,
                 observed=observed, unknown=unknown, warnings=warnings, installation=installation,
                 signIn=sign_in, notifications=notices, gates=gates, lenses=list(flow.MANDATED_LENSES),
-                guards=[row["id"] for row in binding.get("alwaysRun", [])],
+                guards=list(dict.fromkeys(guards)),
                 outcome=project["outcome"], approvals=project["approvals"], finish=project["finish"])
 
 

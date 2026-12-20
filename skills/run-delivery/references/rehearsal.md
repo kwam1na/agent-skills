@@ -15,6 +15,8 @@ Replace `--project` with `--assurance thorough` for the second reading. The oper
 change. Keep all mandatory limits. Omitting preferences keeps inherited project and program settings.
 Use `--project` to ignore program preferences while keeping program restrictions. For existing work use
 `--delivery KEY` in the lead checkout instead of `--plan PATH`. Active assignments keep their choices.
+The reader checks the ordinary lead and separate delivery folders. If the record is missing, redirected,
+custom or in both places, have the lead verify the live order and authority before relying on them.
 If the installed command is absent, tell the operator the feature is unavailable on that installation.
 Continue the existing authorized workflow.
 

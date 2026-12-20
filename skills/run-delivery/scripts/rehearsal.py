@@ -141,6 +141,9 @@ def readiness(context, story, result, facts, unavailable):
         return answer("unknown", "The lead needs the current assignment record.")
     if story["waits"]:
         return answer("waiting", story["waits"][0])
+    for approval in context["approvals"]:
+        if approval.get("blocking") is True and approval.get("state") != "done":
+            return answer("blocked", "Sign-off required — " + approval["text"])
     if not story["lane"] or story["lane"] == "unassigned":
         return answer("unknown", "Ask the lead to confirm the lane and order.")
     if context["installation"] == "missing":
@@ -151,12 +154,16 @@ def readiness(context, story, result, facts, unavailable):
         return answer("unavailable", "This host has no approved model bindings.")
     if unavailable:
         return answer("unknown", unavailable)
+    if any(not entry["fresh"] for entry in facts["live"]):
+        return answer("unknown", "Refresh the host capabilities for this story.")
     roles = {row["role"]: row for row in result["roles"]}
     for row in roles.values():
         if row["status"] == "handoff":
             rejected = set(row.get("rejected", ()))
             if "unsupported-host" in rejected:
                 return answer("unavailable", "This host has no approved model bindings.")
+            if "unconfirmed-inheritance" in rejected:
+                return answer("unknown", "Confirm the inherited model and effort on this host.")
             if rejected == {"unavailable-or-refused"}:
                 return answer("unavailable", "No approved model is available. Check access with the lead.")
             return answer("blocked", "The host cannot meet the role requirements. Check the rejected choices.")
@@ -290,32 +297,45 @@ def approval_name(key):
             "human": "the evidence", "retry": "a retry"}.get(key, key.replace("checkpoint:", ""))
 
 
-def decision_text(asks, action):
-    steps = asks[action]
-    extra = [approval_name(key) for key in steps if key.startswith("checkpoint:")]
-    if "human" in steps:
-        extra.append("human review of the evidence")
-    if action in steps:
-        return "asks first" + (" and needs " + " and ".join(extra) if extra else "")
-    return "needs " + " and ".join(extra) if extra else "runs within the grant"
+def choice_text(row):
+    values = []
+    for axis, choice in row["proposal"]["choices"].items():
+        old, new = row["before"]["choices"][axis]["value"].capitalize(), choice["value"].capitalize()
+        values.append((old + " → " if old != new else "") + new + " (" + choice["source"] + ")")
+    return " · ".join(values)
 
 
 def requirements(row):
     old, new = obligations(row["before"]), row["asks"]
-    lines = []
-    if "strategy" in new["acceptance"]:
-        lines.append("Approve the strategy first.")
-    else:
-        lines.append("Autonomous work needs explicit delegation.")
+    lines = ["Approve the strategy first." if "strategy" in new["acceptance"]
+             else "Autonomous work needs explicit delegation."]
+    lines.extend("Checkpoint — " + approval_name(key) + "." for key in new["acceptance"]
+                 if key.startswith("checkpoint:"))
     for action in ("assignment", "integration"):
-        before, after = (decision_text(asks, action) for asks in (old, new))
-        lines.append(action.capitalize() + " " + (before + " → " if before != after else "") + after + ".")
-    outstanding = [item["name"] for item in row["proposal"]["checks"] if not item["satisfied"]]
-    if outstanding:
-        names = {"independent": "independent review of the highest-risk change",
-                 "adversarial": "separate adversarial assessment"}
-        lines.append("Still required — " + ", ".join(names.get(item, item) for item in outstanding) + ".")
+        previous, required = (action in asks[action] for asks in (old, new))
+        label = "Each assignment" if action == "assignment" else "Integration"
+        if required:
+            lines.append(label + (" needs approval." if previous else " now needs approval."))
+        elif previous:
+            lines.append(label + " no longer needs separate approval.")
+        else:
+            lines.append("No extra " + action + " approval.")
+    if "human" in new["integration"]:
+        lines.append("A person must review the evidence before integration.")
     return " ".join(lines)
+
+
+def check_text(row):
+    names = {"independent": "independent review of the highest-risk change",
+             "adversarial": "separate adversarial assessment"}
+    old = [item["name"] for item in row["before"]["checks"]]
+    new = [item["name"] for item in row["proposal"]["checks"]]
+    due = [item["name"] for item in row["proposal"]["checks"] if not item["satisfied"]]
+    for label, checks in (("Added", [k for k in new if k not in old]),
+                          ("Still required", [k for k in due if k in old]),
+                          ("No longer required by this strategy", [k for k in old if k not in new])):
+        if checks:
+            yield label + " — " + ", ".join(names.get(k, k) for k in checks)
 
 
 def describe(view):
@@ -326,36 +346,40 @@ def describe(view):
             row["title"] for row in view["stories"] if row["subject"] in view["ready"]) + ".")
     else:
         lines.append("No new assignment is confirmed ready.")
-    shown, repeated = set(), set()
     if view["lanes"]:
         count = len(view["lanes"])
         limit = view["concurrencyLimit"]
         lines.append(f"{count} lane{'s' if count != 1 else ''} planned. " +
                      (f"Known concurrency limit {limit}." if limit else "Concurrency limit unverified."))
+    proposals = [row for row in view["stories"] if row["proposal"] and "choices" in row["proposal"]]
+    shared = []
+    for summary in (choice_text, requirements):
+        values = {summary(row) for row in proposals}
+        if len(values) == 1:
+            lines.append(values.pop())
+            shared.append(summary)
+    labels = {"asks": "Approval needed", "eligible": "Eligible for recheck"}
     for row in view["stories"]:
         result = row["proposal"]
+        state = row["readiness"]
+        lane = row["lane"].replace("lane-", "Lane ") if row.get("lane") else "Lane unknown"
+        label = labels.get(state["status"], state["status"].capitalize())
+        lines.append(lane + " · " + row["title"] + " · " + label + " — " + state["reason"])
         detail = []
         if result and "choices" in result:
-            choices = result["choices"]
-            before = row["before"]["choices"]
-            values = []
-            for axis, choice in choices.items():
-                old, new = before[axis]["value"].capitalize(), choice["value"].capitalize()
-                values.append((old + " → " if old != new else "") + new + " (" + choice["source"] + ")")
-            sentence = " · ".join(values)
-            if sentence not in shown:
-                lines.append("\n" + sentence)
-                shown.add(sentence)
-            rules = requirements(row)
-            if rules not in repeated:
-                lines.append(rules)
-                repeated.add(rules)
+            for summary in (choice_text, requirements):
+                if summary not in shared:
+                    lines.append("  " + summary(row))
+            if any(issue.startswith("grant:") for issue in result["issues"]):
+                detail.append("Authority unverified")
+            elif "assign" not in result["permissions"]:
+                detail.append("Assignment outside the current permissions")
             for role in result["roles"]:
                 was = next((r for r in row["before"]["roles"] if role["role"] == r["role"]), {})
                 previous = was.get("class")
                 value = role.get("class", role["status"])
                 change = previous.capitalize() + " → " if previous and previous != value else ""
-                detail.append(role["role"] + " " + change + value.capitalize() +
+                detail.append(role["role"].capitalize() + " " + change + value.capitalize() +
                               (" (" + role["model"] + ")" if "model" in role else ""))
             if row["riskFloor"] and row["risks"]:
                 detail.append(", ".join(row["risks"]).capitalize() + " risk requires at least " +
@@ -363,16 +387,16 @@ def describe(view):
             if "executor" in row["unverifiedRoles"]:
                 detail.append("Executor minimum " + row["minimums"]["executor"].capitalize() +
                               (". Other risks unverified" if not row["riskVerified"] else ""))
-            if row["unverifiedRoles"] and result["roles"]:
-                detail.append("Unverified roles — " + ", ".join(row["unverifiedRoles"]))
-        state = row["readiness"]
-        lane = row["lane"].replace("lane-", "Lane ") if row.get("lane") else "Lane unknown"
-        lines.append(lane + " · " + row["title"] + " · " + state["status"].capitalize() + " — " + state["reason"])
+            detail.extend(check_text(row))
+            if "reviewer" in row["unverifiedRoles"]:
+                detail.append("Reviewer availability unverified")
+            if "adversarial" in row["unverifiedRoles"] and "reviewer" not in row["unverifiedRoles"]:
+                detail.append("Adversarial reviewer availability unverified")
         if detail:
             lines.append("  " + ". ".join(detail) + ".")
     lines.append("")
     if view["advice"] == "unsupported":
-        lines.append("Execution stays inherited. Selected consultations are unavailable.")
+        lines.append("Execution stays inherited. Extra advice is unavailable.")
     lines.append("Installation " + view["installation"] + ". Sign-in " + view["signIn"] + ".")
     if view["gates"] or view["guards"]:
         lines.append("Fixed checks — " + ", ".join(dict.fromkeys([*view["gates"], *view["guards"]])) + ".")

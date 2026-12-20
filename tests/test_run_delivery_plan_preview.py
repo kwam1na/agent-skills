@@ -1978,10 +1978,13 @@ class DeliveryRehearsalTests(unittest.TestCase):
     def test_live_setup_and_active_work_survive_an_edit_and_discard(self):
         shop = self.shop
         (shop.config / "deliveries").mkdir()
+        (shop.config / "orchestration.json").write_text(json.dumps(
+            dict(alwaysRun=[dict(id="smoke")], selection=dict(guards=["registry", "smoke"]))))
         stories = {"SHOP-11": {"title": "Add a category filter", "lane": "lane-1"},
                    "SHOP-12": {"title": "Record credit on a balance", "lane": "lane-2"},
                    "SHOP-13": {"title": "Show the receipt", "lane": "lane-1", "after": ["SHOP-12"]}}
         setup = dict(schemaVersion="delivery-flow-delivery/1", plan=shop.plan_path, delivery="SHOP-10",
+                     approvals=[dict(text="Confirm the limit.", state="waiting", blocking=True)],
                      headline="Live credit", stories=stories, finish=[dict(id="finish-1", text="The legacy goal.")])
         (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
         shop.register()
@@ -1991,11 +1994,13 @@ class DeliveryRehearsalTests(unittest.TestCase):
         planned[1]["lane"] = "lane-3"
         seed = dict(meta={"trackerParent": "SHOP-10"}, planned=planned)
         sh(sys.executable, "-B", shop.release.generation / "skills/orchestrate-work/scripts/delivery_state.py",
-           "--dir", ".orchestration/state", "init", "--headline", "Live credit", "--seed", json.dumps(seed),
+           "--dir", ".orchestration/lanes/SHOP-10/.orchestration/state", "init", "--headline", "Live credit",
+           "--seed", json.dumps(seed),
            cwd=shop.root)
         target = ("--delivery", "SHOP-10")
         baseline = shop.read(plan=target)
         self.assertEqual(baseline["outcome"]["summary"], "Live credit")
+        self.assertCountEqual(baseline["guards"], ["registry", "smoke"])
         self.assertEqual(baseline["finish"], [{"label": None, "text": "The legacy goal."}])
         self.assertEqual(baseline["stories"][1]["lane"], "lane-3")
         shop.observe(baseline["source"])
@@ -2005,8 +2010,68 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertEqual(edited["stories"][0]["readiness"]["status"], "active")
         self.assertIsNone(edited["stories"][0]["proposal"])
         self.assertEqual(edited["stories"][1]["proposal"]["roles"][0]["class"], "frontier")
+        self.assertEqual(edited["stories"][1]["readiness"]["status"], "blocked")
+        self.assertIn("Confirm the limit.", edited["stories"][1]["readiness"]["reason"])
         self.assertEqual(edited["stories"][2]["readiness"]["status"], "waiting")
         self.assertEqual(shop.read(plan=target), initial)
+        state = shop.root / ".orchestration/lanes/SHOP-10/.orchestration/state/state.json"
+        state.unlink()
+        missing = shop.read(plan=target)
+        self.assertNotEqual(initial["source"]["identity"], missing["source"]["identity"])
+        self.assertFalse(missing["ready"])
+        self.assertFalse(missing["stories"][1]["proposal"]["permissions"])
+
+    def test_the_installed_setup_finds_its_record_and_refuses_ambiguity_and_redirects(self):
+        release = self.shop.release
+        fx = Fixture(release.generation, release.receipt)
+        self.addCleanup(fx.close)
+        (fx.main / "docs/plan.md").write_text(REHEARSAL_PLAN)
+        commit(fx.main, "Credit plan")
+        fx.env["RUN_DELIVERY_LOCAL"] = "1"
+        code, message = fx.flow("lead-setup", "SHOP-10", "--plan", "docs/plan.md", "--base", "feature/FX-1",
+                                "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, message)
+        commit(fx.main, "Credit setup")
+        code, message = fx.flow("--delivery", "SHOP-10", "lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, message)
+        lead = fx.main / "lanes/SHOP-10/.orchestration/state"
+        apart = fx.main / ".orchestration/deliveries/SHOP-10/.orchestration/state"
+        self.assertTrue((lead / "state.json").is_file())
+        self.assertFalse((fx.main / "lanes/SHOP-10/.git").exists())
+        self.shop.root = fx.main
+        target = ("--delivery", "SHOP-10")
+        known = self.shop.read(plan=target)
+        self.assertEqual([row["stage"] for row in known["stories"]], ["planned"] * 3)
+        self.assertFalse(known["warnings"])
+        shutil.copytree(lead, apart)
+        ambiguous = self.shop.read(plan=target)
+        self.assertTrue(ambiguous["warnings"])
+        self.assertTrue(all(row["stage"] == "unknown" for row in ambiguous["stories"]))
+        shutil.rmtree(lead)
+        self.assertEqual(self.shop.read(plan=target), known)
+        lead.symlink_to(apart)
+        self.assertTrue(self.shop.read(plan=target)["warnings"])
+        lead.unlink()
+        self.shop.env["DELIVERY_STATE"] = str(apart)
+        self.assertTrue(self.shop.read(plan=target)["warnings"])
+
+    def test_chat_names_each_changed_check_and_missing_authority_without_repeating_the_rules(self):
+        shop = self.shop
+        shop.register()
+        shop.observe(shop.read()["source"])
+        chat = shop.read("--assurance", "thorough", plain=True)
+        self.assertEqual(chat.count("No extra assignment approval."), 1)
+        self.assertNotIn("runs within the grant", chat)
+        self.assertNotIn("Selected consultations", chat)
+        self.assertIn("Approval needed", chat)
+        self.assertIn("Reviewer availability unverified", chat)
+        segments = re.split(r"\nLane [12] · ", chat)
+        self.assertEqual(len(segments), 4)
+        for part in segments[1:]:
+            self.assertIn("Added — independent review", part)
+        self.assertIn("Authority unverified.", segments[-1])
+        self.assertNotIn("smoke", segments[-1])
+        self.assertIn("smoke", segments[1])
 
     def test_only_fresh_independent_evidence_for_the_actual_route_and_operator_counts(self):
         shop = self.shop
@@ -2098,6 +2163,9 @@ class DeliveryRehearsalTests(unittest.TestCase):
             return reader.rehearsal.compare(context, {"preferences": {"autonomy": "autonomous"}})["stories"][0]
 
         self.assertEqual(row(source)["readiness"]["status"], "eligible")
+        request = dict(text="Sign off.", state="waiting", blocking=True)
+        self.assertEqual(row(source | {"approvals": [request]})["readiness"]["status"], "blocked")
+        self.assertEqual(row(source | {"approvals": [request | {"state": "done"}]})["readiness"]["status"], "eligible")
         for mode in ("off", "observe"):
             context = source | {"policy": source["policy"] | {"mode": mode}}
             inherited = reader.rehearsal.compare(context)
@@ -2123,7 +2191,7 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertEqual(limited["ready"], ["SHOP-11"])
         self.assertEqual(limited["stories"][1]["readiness"]["status"], "waiting")
         for change, status in (({"available": []}, "unavailable"), ({"capabilities": []}, "blocked"),
-                               ({"role": "planner"}, "unknown"), ({"fresh": False}, "blocked"),
+                               ({"role": "planner"}, "unknown"), ({"fresh": False}, "unknown"),
                                ({"host": "claude-code"}, "unknown"), ({"surface": "other"}, "unknown")):
             context = json.loads(original)
             context["observed"]["subjects"]["SHOP-11"]["live"][0].update(change)
