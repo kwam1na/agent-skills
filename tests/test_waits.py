@@ -230,6 +230,63 @@ class QueuedTests(unittest.TestCase):
         self.assertEqual(state_tool.pending_assignments(document), {"APP-3": third})
 
 
+class StrandedAssignmentTests(unittest.TestCase):
+    """A queued assignment whose blocker closed without merging is one "Needs you" item; a blocker stopped or put back
+    in the queue, or one completed with a merged row, leaves it waiting."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.c = SimpleNamespace(release=PRODUCT_ROOT, state=Path(folder.name),
+                                 stories={key: {"title": key} for key in ("APP-1", "APP-2", "APP-3", "APP-4")})
+        self.document = record()
+        self.queued = journal(self.document, "assignment.queued", "APP-2",
+                              {"lane": "lane-1", "title": "Lane 1", "after": "APP-1"}, lane="lane-1")
+
+    def snapshot(self, **states: str) -> None:
+        (self.c.state / "snapshots").mkdir(exist_ok=True)
+        (self.c.state / "snapshots/tracker.json").write_text(json.dumps({
+            "source": "tracker", "takenAt": "2026-12-20T00:00:00Z",
+            "items": [{"subject": key, "state": state} for key, state in states.items()]}))
+
+    def stranded(self) -> list[str]:
+        return [key for key, _ in run_delivery.stranded_assignments(self.c, self.document)]
+
+    def test_a_blocker_that_left_the_delivery_strands_it_once_as_one_item_holding_nothing(self) -> None:
+        self.assertEqual(self.stranded(), [])
+        del self.c.stories["APP-1"]
+        self.assertEqual(self.stranded(), ["APP-2"])
+        [item] = run_delivery.stranded_needs(self.c, self.document)
+        self.assertEqual({name: item[name] for name in ("holding", "kind", "who", "subject", "lane", "fields", "source")},
+                         {"holding": False, "kind": "assignmentStranded", "who": "lead", "subject": "APP-2",
+                          "lane": "lane-1", "fields": {"on": "APP-1"},
+                          "source": f"journal entry {self.queued['id']} (assignment.queued)"})
+        self.assertEqual(item["text"], "APP-2 was to start on lane-1 when APP-1 merged, and APP-1 closed without merging")
+        self.assertIn("lead-assign APP-2 --lane lane-1 --title 'Lane 1', or ", item["clears"])
+        self.assertTrue(item["clears"].endswith("lead-assign APP-2 --withdraw"), item["clears"])
+        # Withdrawn or assigned, it is gone.
+        journal(self.document, "assignment.withdrawn", "APP-2", lane="lane-1")
+        self.assertEqual(self.stranded(), [])
+
+    def test_a_blocker_the_tracker_reads_canceled_or_completed_unmerged_strands_it_until_assigned(self) -> None:
+        for state in ("canceled", "completed"):
+            with self.subTest(state=state):
+                self.snapshot(**{"APP-1": state})
+                self.assertEqual(self.stranded(), ["APP-2"])
+        journal(self.document, "lane.assigned", "APP-2", {"title": "APP-2"}, lane="lane-1")
+        self.assertEqual(self.stranded(), [])
+
+    def test_a_blocker_stopped_put_back_or_completed_with_a_merged_row_leaves_it_waiting(self) -> None:
+        self.snapshot(**{"APP-1": "started"})
+        queue(self.document, "APP-1", "stopped")
+        self.assertEqual(self.stranded(), [])
+        self.document["state"]["queue"][-1]["stage"] = "queued"
+        self.assertEqual(self.stranded(), [])
+        self.document["state"]["queue"][-1]["stage"] = "merged"
+        self.snapshot(**{"APP-1": "completed"})
+        self.assertEqual(self.stranded(), [])
+
+
 class FilesTests(unittest.TestCase):
     """c2: a planned story whose files another lane holds says which lane, and for which story."""
 

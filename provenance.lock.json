@@ -554,11 +554,11 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "eea7baad19048c0d0d349e34a93ffce4a7715542dbc6aa4e1e38f2f69a820bb2"
+          "sha256": "6bed4f25264e1948b561cf2090a2aed1d3544edb2ac6d83ed77109fa3682bbd6"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "46048cf87e32c17d308175d202a748e42a5c2f583d0ed6975fcf2291c3fee6eb"
+          "sha256": "73cb670bf99b640e93141354bc5221ed984a63f4defcb0ec671d625653d105d3"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -570,7 +570,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "4d4be60c96423ddcd616a7d4c3aa9fdeec87111e5ed5c88d2aa3d98790fa5cdf"
+          "sha256": "d3c28427b6f213c5bbb76880f6b55d2a5045d419ff118feefce1ddb5ea5c4944"
         },
         {
           "path": "skills/orchestrate-work/scripts/check_failures.py",
@@ -582,7 +582,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "5dd5b27ada46248fadae75314a4e999307f0901c3382fc5937cbdf35da2e3f4a"
+          "sha256": "d42d8a3d41152c138adbf42f37318bf917e99f5d84213827042116468c5fa4d2"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -602,7 +602,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/region_ownership.py",
-          "sha256": "ee6b83dbc0db84ac6afa967baf50382591e678d9f5dcd05da50ac8582aacc68a"
+          "sha256": "73267f2a56a098eb672f199a065cb6949a21e1c079f9ff90e6444679158e5b3c"
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
@@ -1135,7 +1135,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "761840006bd1b6498e0cd2f5ffd3373c1a8de224ca9fa22f8800afbb0ec32d4e"
+          "sha256": "dc9f0c42007c3478710781abd0a0d0e2771f63d480cd03f2aebe67527489a247"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1191,7 +1191,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "b059f29ebdbbde585a967766b4820594ac71f96f2232440dd28fb748d9b9af2d"
+          "sha256": "1057f83f580c4e72b4d076ed5f942e7611df6ff61f04ca815e64573584a15cee"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

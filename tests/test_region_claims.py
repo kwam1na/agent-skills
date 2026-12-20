@@ -595,6 +595,40 @@ class LandingTests(CommandCase):
         self.state("patch", "--writer", "lead", "--version", str(state["version"]), "--patch",
                    json.dumps({"regionsSettled": self.entries("candidate.merged")[-1]["id"]}))
 
+    def test_a_story_landed_beside_two_outside_commits_settles_and_carries_its_lane_s_claim(self) -> None:
+        from tests.test_run_delivery import commit, sh
+        lines = numbered(12, "s")
+        base = self.push_base({"lib/s.txt": lines})
+        self.one_pass()
+        self.grant("lib/s.txt", "lane-1", base, 2, 5, "--story", "FX-5")
+        self.grant("lib/s.txt", "lane-1", base, 8, 10)
+        main = self.fx.main
+        # FX-5's synced head, from the base, changes a line inside its story's claim.
+        sh("git", "checkout", "-q", "-b", "fx5-beside", base, cwd=main)
+        (main / "lib/s.txt").write_text("".join([*lines[:3], "s story\n", *lines[4:]]))
+        commit(main, "FX-5: its change")
+        head = sh("git", "rev-parse", "HEAD", cwd=main).stdout.strip()
+        sh("git", "checkout", "-q", "feature/FX-1", cwd=main)
+        # Two commits land on the base outside the queue, then the queue lands FX-5 beside them.
+        for name in ("a", "b"):
+            self.push_base({f"lib/outside-{name}.txt": [f"outside {name}\n"]}, f"FX-1: outside {name}")
+        beside = sh("git", "rev-list", "--reverse", "HEAD~2..HEAD", cwd=main).stdout.split()
+        sh("git", "merge", "-q", "--no-ff", "-m", "Merge feature/FX-5", head, cwd=main)
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=main)
+        landed = sh("git", "rev-parse", "HEAD", cwd=main).stdout.strip()
+        since = self.last_id()
+        self.state("journal", "--kind", "candidate.merged", "--subject", "FX-5",
+                   "--data", json.dumps({"head": head, "beside": beside}))
+        merged_id = self.last_id()
+        last = self.one_pass()
+        self.assertEqual(self.record()["state"]["regionsSettled"], merged_id, last.get("regions"))
+        self.assertEqual(self.claims("lib/s.txt"),
+                         [{"lane": "lane-1", "path": "lib/s.txt", "baseHead": landed, "start": 8, "end": 10}])
+        [released] = self.entries("ownership.released", since)
+        self.assertEqual((released["subject"], released["data"]["merge"]), ("FX-5", landed))
+        [carried] = self.entries("ownership.carried", since)
+        self.assertEqual(carried["data"]["base"]["head"], landed)
+
     def test_the_settle_waits_for_the_ownership_lock(self) -> None:
         import fcntl
         lines = numbered(10, "l")

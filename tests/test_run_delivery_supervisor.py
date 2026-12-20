@@ -3834,6 +3834,102 @@ class SupervisorPassTests(unittest.TestCase):
         self.assertTrue([e for e in kinds(fx, "candidate.merged") if e.get("subject") == key], record(fx)["journal"][-3:])
         return wt
 
+    def queue_after(self, fx: Fixture, key: str = "FX-3", after: str = "FX-2", lane: str = "lane-2") -> dict:
+        """The lead queues ``key``'s assignment on ``after``'s merge; returns its assignment.queued."""
+        code, out = fx.flow("lead-assign", key, "--lane", lane, "--title", "Lane 2", "--after", after, cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"queued {key} for {lane}: the supervisor assigns it when {after} merges", out)
+        return kinds(fx, "assignment.queued")[-1]
+
+    def given(self, fx: Fixture, key: str = "FX-3") -> list[dict]:
+        return [entry for entry in kinds(fx, "lane.assigned") if entry["subject"] == key]
+
+    def test_a_queued_assignment_is_given_once_its_blocker_merges_from_its_merge_commit(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        for argv, said in ((("--after", "FX-2", "--own-co-changed"), "--after with --own-co-changed is refused"),
+                           (("--after", "FX-9"), "--after FX-9 isn't another story of FX-1"),
+                           (("--after", "FX-3"), "--after FX-3 isn't another story of FX-1")):
+            code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", *argv, cwd=m)
+            self.assertEqual(code, 2, out)
+            self.assertIn(said, out)
+        self.assertEqual(kinds(fx, "assignment.queued"), [])
+        queued = self.queue_after(fx)
+        assert_facts(self, queued, "assignment.queued", {"lane": "lane-2", "title": "Lane 2", "after": "FX-2"})
+        self.assertEqual(self.given(fx), [])
+        [wait] = [w for w in delivery_state.waits(record(fx)) if w["subject"] == "FX-3"]
+        self.assertEqual((wait["cause"], wait["on"], wait["words"]), ("queued", "FX-2", "Starts on Lane 2 when FX-2 merges."))
+        # Another pass before the blocker merges gives nothing.
+        last = self.once(fx)
+        self.assertEqual(last["assignments"], "FX-3 waits for FX-2 to merge")
+        self.assertEqual(self.given(fx), [])
+        self.merged(fx, "FX-2", "lane-1")
+        sh("git", "fetch", "-q", "origin", cwd=m)
+        landed = sh("git", "rev-parse", "origin/feature/FX-1", cwd=m).stdout.strip()
+        last = self.once(fx)
+        message = fx.tmp / "flow-log/FX-1.assignments/FX-3.md"
+        self.assertEqual(last["assignments"], f"assigned FX-3 to lane-2 from {landed[:12]}, where FX-2 landed; its "
+                         f"message is {message}")
+        [given] = self.given(fx)
+        assert_facts(self, given, "lane.assigned", {"title": "Thing two", "base": landed}, answers=(queued,))
+        said = message.read_text()
+        self.assertTrue(said.startswith("You are lane-2 in the FX-1 delivery."), said)
+        self.assertIn(f"Its blocker landed at {landed[:12]}; feature/FX-1 holds it, so begin from there.", said)
+        self.assertEqual(next(row for row in record(fx)["state"]["lanes"] if row["id"] == "lane-2")["state"], "assigned")
+        self.assertEqual(delivery_state.pending_assignments(record(fx)), {})
+        # The next pass gives nothing more.
+        last = self.once(fx)
+        self.assertEqual(last["assignments"], "none queued")
+        self.assertEqual(len(self.given(fx)), 1)
+
+    def test_a_plain_assignment_or_a_withdrawal_ends_a_queued_one_and_the_step_then_gives_nothing(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        code, out = fx.flow("lead-assign", "FX-3", "--withdraw", cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("FX-3 has no queued assignment to withdraw; nothing was withdrawn", out)
+        first = self.queue_after(fx)
+        code, out = fx.flow("lead-assign", "FX-3", "--withdraw", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("withdrew FX-3's queued assignment: it was to start on lane-2 when FX-2 merged", out)
+        assert_facts(self, kinds(fx, "assignment.withdrawn")[-1], "assignment.withdrawn", {}, answers=(first,))
+        second = self.queue_after(fx)
+        code, out = fx.flow("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", cwd=m)
+        self.assertEqual(code, 0, out)
+        [given] = self.given(fx)
+        self.assertEqual(given["answers"], [second["id"]])
+        self.assertNotIn("base", given["data"])
+        self.assertEqual(delivery_state.pending_assignments(record(fx)), {})
+        self.merged(fx, "FX-2", "lane-1")
+        self.assertEqual(self.once(fx)["assignments"], "none queued")
+        self.assertEqual(len(self.given(fx)), 1)
+
+    def test_a_blocker_landed_beside_two_outside_commits_gives_the_assignment_from_its_landed_commit(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        queued = self.queue_after(fx)
+        wt = hand_off(fx, "FX-2", "lane-1")
+        head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        for name in ("outside-a", "outside-b"):
+            (m / f"{name}.txt").write_text(f"{name}\n")
+            commit(m, f"FX-1: {name}, outside the queue")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        beside = sh("git", "rev-list", "--reverse", "HEAD~2..HEAD", cwd=m).stdout.split()
+        state_tool(fx, "journal", "--kind", "candidate.merged", "--subject", "FX-2",
+                   "--data", json.dumps({"head": head, "beside": beside}))
+        # The base holds the outside commits, not the landing: nothing is given, and the pass says why.
+        last = self.once(fx)
+        self.assertEqual(last["assignments"], "FX-3 waits for FX-2's merge to reach origin/feature/FX-1")
+        self.assertEqual(self.given(fx), [])
+        sh("git", "fetch", "-q", "origin", "feature/FX-2", cwd=m)
+        sh("git", "merge", "-q", "--no-ff", "-m", "FX-1: land FX-2 beside the outside commits", "FETCH_HEAD", cwd=m)
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        landed = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        self.once(fx)
+        [given] = self.given(fx)
+        self.assertEqual((given["data"]["base"], given["answers"]), (landed, [queued["id"]]))
+        self.assertNotEqual(landed, beside[-1])
+
     def test_a_story_added_without_its_why_holds_neither_an_acceptance_nor_a_pass(self) -> None:
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
