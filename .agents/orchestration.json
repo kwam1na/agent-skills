@@ -2718,6 +2718,7 @@
           "skills/orchestrate-work/scripts/delivery_state.py",
           "skills/orchestrate-work/scripts/merge_queue.py",
           "skills/run-delivery/scripts/run_delivery.py",
+          "skills/run-delivery/scripts/decisions.py",
           "skills/orchestrate-work/scripts/collab.py",
           "skills/orchestrate-work/references/journal-kinds.json"
         ],

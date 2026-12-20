@@ -569,7 +569,68 @@ answer with `lead-answer --message`. [The configuration reference](config.md) li
 defaults. Run `doctor` (section 5): it refuses a malformed block naming the field, and a missing token variable on the
 machine that would run the loop. Commit and push the file, as the configuration was.
 
-**Another provider.** An adapter for another provider is a command implementing `messaging-adapter/1`, its argv set as
+#### Private questions
+
+The operator can ask the lead to keep decisions private.
+Use the installed commands in the registered lead checkout. Finish earlier public
+questions first. The first private question keeps this record on the private
+path for its lifetime, even if the page closes or the local files are missing.
+Other deliveries can still use the original public questions.
+
+Give two to six clear options with their consequences. In the original conversation,
+tell the operator where to review the options privately. Here the question is
+entry 8 and a roster member's reply to it is entry 9. Use the actual entry numbers.
+
+```sh example
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-ask --private --subject SHOP-11 --text "Should review wait?" --reason ambiguous-intent --recommend "Wait because the reviewer knows the changes." --option "wait=Wait for this reviewer" --option "replan=Ask for a new review"
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-answer 8 --show
+# The operator chooses one path.
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-answer 8 --session
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/decisions.py --delivery SHOP-10 --question 8
+# For an eligible reply the lead can record the original message.
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-answer 8 --message 9
+```
+
+The trusted boundary is the operator's local operating-system account and its
+original foreground terminal. Processes with that account's file and terminal
+access share its authority. Use a private terminal on a trusted machine.
+Keep question wording out of saved shell history. The lead and the main checkout
+must use the same installation, ordinary record location and committed messaging
+settings. The local files in `.operator-questions` beside the state directory
+hold private choices, received answers and receipts. Keep them private while
+the delivery is open. Shared records and archives carry only progress.
+
+On your own page select **Pair this tab**. At the terminal prompt, enter
+`allow` and the displayed code to read or `answer` and the code to confirm
+one answer to that question. Access lasts five minutes. Use `revoke` to end
+all tab access or `quit` to close the page service. Never share a code, accept
+a relayed answer or enter a code on someone else's behalf. For a question covered
+by `sessionOnly`, the page shows only its status and where to resume. Review
+its choices, confirm the answer and check the receipt in the terminal that
+asked it. An answer accepted under this restriction stays in that terminal
+even if the policy changes. This includes a pending answer and its replacement.
+The terminal remains available when the page closes.
+
+The existing notifier posts a prompt to return to the lead. Match its delivery
+and question reference to the private page or `--show` before replying. A roster reply
+must give the exact option id in the question thread. The lead cannot change
+the words, sender or choice, or complete a withheld or truncated reply.
+Check **Needs you** manually if the route is missing, failed or unconfirmed.
+If the destination changes, notifications pause. A roster change at the same
+destination permits new questions and leaves earlier threads on hold. Restore
+the original notification settings to continue those threads. If a previously
+confirmed thread cannot be verified, avoid replies there. The receipt stays
+available. Check the decision in the original terminal while the notifier
+tries to verify the original posts again.
+A posted notification alone cannot prove someone read it. If a reply is lost,
+check the receipt first. A pending answer can be completed only with the same
+response and fresh permission. If the revision changed and the writer can
+verify that no answer was recorded, use `--session` to review the current
+choices and explicitly replace the pending answer. A recorded answer starts no work.
+
+#### Another provider
+
+An adapter for another provider is a command implementing `messaging-adapter/1`, its argv set as
 `messaging.adapter` in place of `"discord"`. Its five operations, `describe`, `post`, `amend`, `markers` and `fetch`,
 and their output are in [the configuration reference](config.md#the-messaging-adapter-contract-messaging-adapter1).
 Every reference it prints is opaque to the tool, so a provider's own fields stay in the adapter. An adapter whose

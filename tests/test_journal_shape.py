@@ -23,6 +23,7 @@ SCRIPTS = {
     "delivery_state.py": ROOT / "skills/orchestrate-work/scripts/delivery_state.py",
     "merge_queue.py": ROOT / "skills/orchestrate-work/scripts/merge_queue.py",
     "run_delivery.py": ROOT / "skills/run-delivery/scripts/run_delivery.py",
+    "decisions.py": ROOT / "skills/run-delivery/scripts/decisions.py",
     "collab.py": ROOT / "skills/orchestrate-work/scripts/collab.py",
 }
 # The journal command's own call: the state tool checks the kind it is given when it runs.
@@ -93,6 +94,10 @@ INVENTORY = {
         _key("Runner.stopped", {"candidate.stopped"}): 2,
         _key("hold_for_setup", {"serving.held"}): 1,
         _key("serve", {"turn.joined"}): 1,
+    }),
+    "decisions.py": Counter({
+        _key("Lead.ask", {"question.asked"}): 1,
+        _key("Lead.answer", {"question.answered"}): 1,
     }),
     "run_delivery.py": Counter({
         _key("ensure_journaled", {"review.round"}): 1,

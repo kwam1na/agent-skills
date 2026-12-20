@@ -210,6 +210,11 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   it offered; a question offers 2 to 6 options whose ids differ compared without
   case. A `message.received` names only a `question.asked` it replies to, and a
   `message.sent` names the `message.received` or `question.asked` it replies to.
+  The first private question reserves this delivery's questions and answers for
+  the original lead writer. A private entry carries only public progress.
+  Its options, the operator's words, identity and receipt stay beside the record
+  in the original checkout. A paired dashboard can record one permitted answer.
+  A peer can receive its progress without inheriting permission to answer.
 - **A kind is added in the registry, and nowhere else.** Give it every member a
   kind has, with words that reach each of its bracketed parts and variants, and
   add vectors for them beside the registry's own test. Kinds beginning `x.` are

@@ -156,7 +156,7 @@ TABLE = {
     "feedback.raised": ("S", "note", "anchor *text* blocking", "", "-"),
     "feedback.resolved": ("S", "decision", "outcome reason", "answers:feedback.raised", "-"),
     "queue.stopped": ("S", "note", "seat", "", "-"),
-    "question.asked": ("H", "note", "*text* recommendation reason options? holding", "", "-"),
+    "question.asked": ("H", "note", "*text* recommendation reason options? private? holding", "", "-"),
     "question.answered": ("H", "decision", "question answer choice? by via message?", "", "-"),
     "message.received": ("S", "note", "sender senderRef messageRef replyTo *text?* withheld? truncated question? choice?", "", "-"),
     "message.sent": ("S", "note", "*text* inReplyTo auto?", "", "-"),

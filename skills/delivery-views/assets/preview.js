@@ -25,6 +25,9 @@
   let access = null, expires = 0, pending = null, epoch = 0, serial = 0, reading = false;
   let draft = null, revision = null, timer = null, checking = false, hidden = false;
   let selected = {}, visit = 0;
+  // The private decision service alone loads this companion. All tabs use the same proof and lifecycle.
+  const question = window.privateDecision?.({app, element, paragraph, button, details, say, submit});
+  let submitting = false;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -276,11 +279,13 @@
   // Retire every outstanding draw on discard, sign-out or a change in visibility. Never restore a cached proposal.
   function hide() {
     epoch++;
+    submitting = false;
+    question?.clear();
     reading = checking = false;
     app.replaceChildren();
     app.hidden = true;
     app.removeAttribute("aria-busy");
-    byId("identity").textContent = "Private preview";
+    byId("identity").textContent = question ? "Private decision" : "Private preview";
     page.open(byId("conversation"), false);
     byId("request").textContent = "";
     byId("copy").disabled = false;
@@ -296,7 +301,7 @@
     clearTimeout(timer);
     selected = {};
     if (kind !== "stale") draft = null;
-    const reason = {
+    const reason = question ? question.reason(kind) : {
       stale: "The source changed. Your draft is stale. Ask the lead for a fresh preview.",
       denied: "Access ended or was refused. Pair this tab again in the original terminal.",
       unavailable: "The private preview is unavailable. Return to the lead to check the connection."
@@ -304,7 +309,7 @@
     gate.hidden = hidden;
     pair.disabled = false;
     pair.hidden = kind === "stale";
-    byId("gate-title").textContent = "Private preview closed";
+    byId("gate-title").textContent = question ? "Decision unavailable" : "Private preview closed";
     byId("instruction").textContent = reason;
     say(reason);
   }
@@ -350,7 +355,7 @@
     return true;
   }
   async function refresh(why) {
-    if (!access || hidden) return;
+    if (!access || hidden || submitting) return;
     const version = epoch, pairing = visit, id = ++serial;
     reading = true;
     updateRequest();
@@ -362,8 +367,13 @@
       if (!await current(version, result.view.sourceRevision) || id !== serial || epoch !== version) return;
       if (revision && revision !== result.view.sourceRevision) return leave("stale");
       revision = result.view.sourceRevision;
-      draft = result.view.draft;
-      render(result, why);
+      draft = result.view.draft ?? null;
+      if (question) {
+        app.hidden = false;
+        gate.hidden = true;
+        byId("identity").textContent = result.view.unavailable ? "Paired · Read only" : "Paired · Private decision";
+        question.draw(result.view, why, id);
+      } else render(result, why);
     } catch (error) {
       failure(error, version, pairing, id === serial);
     } finally {
@@ -374,9 +384,31 @@
       }
     }
   }
+  async function submit(payload) {
+    if (!question || !access || hidden || submitting || reading || payload.serial !== serial) {
+      say("Review the latest choices before confirming.");
+      return;
+    }
+    const version = epoch;
+    submitting = true;
+    question.wait();
+    try {
+      await post("/answer", {...access, ...payload});
+    } catch (error) {
+      // A lost response can follow a confirmed write. Never repeat a write or infer the answer here.
+      if (version === epoch && error.message === "stale") leave("stale");
+    } finally {
+      if (version === epoch) {
+        submitting = false;
+        await refresh("status");
+      }
+    }
+  }
   function showCode() {
     byId("gate-title").textContent = "Confirm this tab";
-    byId("instruction").textContent = "In the original terminal, allow the code below. It expires in 90 seconds. Never use a code from someone else.";
+    byId("instruction").textContent = question ?
+      "In the original terminal type allow for read only or answer to record this decision, followed by your code. It expires in 90 seconds. Never approve someone else’s code." :
+      "In the original terminal, allow the code below. It expires in 90 seconds. Never use a code from someone else.";
     byId("code").textContent = pending.code;
     byId("code").hidden = false;
     pair.hidden = true;
@@ -454,6 +486,10 @@
   });
   page.fold({button: byId("back"), region: byId("conversation")}, {key: "preview-back", onSettle: updateRequest});
   function updateRequest() {
+    if (question) {
+      byId("request").textContent = "Please check the current question and confirm which answer the lead has recorded before taking any action.";
+      return;
+    }
     byId("copy").disabled = reading;
     if (byId("conversation").hidden || reading) {
       byId("request").textContent = reading && !byId("conversation").hidden ? "Comparing choices…" : "";

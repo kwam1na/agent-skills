@@ -320,9 +320,17 @@ def delivery_taken(directory: Path, journal: list[dict] | None = None) -> bool |
     """On a shared record: whether this seat holds delivery and has taken what the seat that passed it here carried,
     so its publishers may run; None on an unshared record."""
     tool = _state_tool()
-    collab = tool.collab_of(tool.read_state(directory))
+    try:
+        current = tool.read_state(directory)
+    except tool.StateError as error:
+        if error.code == "state_missing" and tool.private_recovery_pending(directory):
+            return False
+        raise
+    collab = tool.collab_of(current)
     if collab is None:
         return None
+    if tool.private_recovery_pending(directory, current):
+        return False
     journal = tool.read_journal(directory) if journal is None else journal
     seat = tool.local_seat(directory, collab["key"])
     if seat is None or not tool.holds(journal, seat, "delivery"):
@@ -494,6 +502,7 @@ def build_partition(directory: Path) -> tuple[dict, str]:
     with tool.file_lock(directory / tool.STATE_LOCK):
         state = tool.read_state(directory)
         journal = tool.read_journal(directory)
+        tool.require_private_recovery_complete(directory, state, journal)
         origins = tool.read_field_origins(directory)
     collab = tool.collab_of(state)
     if collab is None:
@@ -903,13 +912,8 @@ def _journal_hold(directory: Path, current: dict, journal: list[dict], seat: str
 
 def _new_record(directory: Path, key: str) -> None:
     """An empty shared record for a checkout with none, for its first ingest to fill."""
-    tool = _state_tool()
-    tool.init(directory, "")
-    with tool.file_lock(directory / tool.STATE_LOCK), _as_sync():
-        current = tool.read_state(directory)
-        shared = copy.deepcopy(current)
-        shared["meta"]["collab"] = {"key": key, "seats": {}, "peers": {}}
-        tool._with_state(directory, current, shared)
+    with _as_sync():
+        _state_tool()._init(directory, "", shared_key=key)
 
 
 def ingest(directory: Path, *, key: str | None = None) -> dict:
@@ -926,8 +930,8 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
         _new_record(directory, key)
     key = _key_of(directory)
     own = tool.local_seat(directory, key)
-    # This seat's own chain is read only by a record that holds none of it, such as one rebuilt after it was lost.
-    own_held = own is not None and tool.seat_counts(tool._raw_journal(directory)).get(own, 0) > 0
+    # Restore a lost record, including an interrupted restore of the seat's published private history.
+    own_held = tool.prepare_own_ingest(directory, key, own)
     loaded: dict[str, tuple[dict, list[dict]]] = {}
     held: dict[str, str] = {}
     for name in _git(directory, "for-each-ref", "--format=%(refname)", f"{PEER_REFS}/{key}/").stdout.split():
@@ -987,6 +991,7 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
         updated = copy.deepcopy(current)
         changed = bool(ingested)
         counts = tool.seat_counts(journal)
+        recovering = tool.private_recovery_pending(directory, current)
         for seat in sorted(set(loaded) - set(held)):
             trial, trial_origins = copy.deepcopy(updated), copy.deepcopy(origins)
             if not _apply_slice(trial, trial_origins, journal, seat, loaded[seat][0], counts.get(seat, 0)):
@@ -995,6 +1000,13 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
             if tool.state_errors(trial):
                 held[seat] = "slice_invalid"
                 continue
+            if recovering and seat == own:
+                # A restored seat may publish again. Keep the causal clock of each field it actually installed.
+                for item in loaded[seat][0]["slice"]:
+                    local = trial_origins.get(item["path"], {})
+                    if (local.get("seat") == seat and local["seq"] == item["origin"]["seq"]
+                            and "seen" in item["origin"]):
+                        local["seen"] = item["origin"]["seen"]
             updated, origins, changed = trial, trial_origins, True
         peers = updated["meta"]["collab"]["peers"]
         before = copy.deepcopy(peers)
@@ -1007,10 +1019,12 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
                 stale = time.time() - tool._parse_time(previous["fetchedAt"]).timestamp() >= FETCHED_REFRESH_SECONDS
             if changed or stale or previous.get("through") != through or previous.get("heldReason") != held.get(seat):
                 peers[seat] = {"through": through, "fetchedAt": at, "heldReason": held.get(seat)}
-        if updated != current:
+        if updated != current or recovering and origins != tool.read_field_origins(directory):
             # The origins go first: the state's write orders its elements by them.
             tool._write_atomically(directory / tool.FIELD_ORIGINS_FILE, tool.dumps(origins))
             current = tool._with_state(directory, current, updated)
+        if recovering:
+            tool.finish_private_recovery(directory, current, journal, origins, loaded.get(own) if own not in held else None)
         if own is not None and (current["meta"]["collab"]["seats"].get(own) or {}).get("admitted"):
             for seat in sorted(set(before) | set(peers)):
                 was, now = (before.get(seat) or {}).get("heldReason"), (peers.get(seat) or {}).get("heldReason")

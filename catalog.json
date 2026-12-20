@@ -244,7 +244,8 @@
         "Long task names wrap on the opening line and in What's left, keeping the full title and chapter menu available on phones.",
         "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
         "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
-        "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access."
+        "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access.",
+        "The private decision page confirms one answer in place. Closing or refreshing a tab never confirms work."
       ],
       "dependencies": [
         {
@@ -570,6 +571,7 @@
       ],
       "degradedBehavior": [
         "The lead records each question to the operator as question.asked, with its reason and recommendation, before it waits on it, and the answer as question.answered wherever it was given; message.received joins the kinds that wake the lead's wait, and question.asked, question.answered, message.sent and delivery.closed are the only kinds whose messaging property posts.",
+        "A private question records public progress through the originating writer. Its wording and personal receipt stay outside the shared record.",
         "On a shared record \"Needs you\" names a held peer partition, a peer on another release and this checkout's seat split on the machine that reads them, a seat asking to join for the delivery holder, and a scope asked for for its holder.",
         "On a shared record, \"you\" in \"Needs you\" is the seat that holds the call: each item names its owning scope and seat, and no seat reads \"you\" for another seat's call.",
         "target.settled joins the kinds that wake the lead's wait, and the integration recipe waits for the target to settle before a review round or a full-suite run.",
@@ -813,7 +815,8 @@
         "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it.",
         "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
         "Rehearse a plan in the current host without starting work. The preview names any missing permissions, measurements or notification routes.",
-        "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails."
+        "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails.",
+        "Private answers require the registered lead and a direct response, an eligible roster reply or a tab explicitly paired for that question. Session restrictions still apply."
       ],
       "dependencies": [
         {

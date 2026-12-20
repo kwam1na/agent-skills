@@ -657,7 +657,7 @@ class StandingBinding(unittest.TestCase):
         # One entry, fourth: after the skill-prose reader and before the test-module reader the position pins name.
         entry = readers[3]
         self.assertEqual(entry, {"paths": read, "checks": ["tests.test_journal_shape"]})
-        self.assertEqual(len(read), 5, read)
+        self.assertEqual(len(read), 6, read)
         for changed, brought in (*(([path], True) for path in read),
                                  (["README.md", "skills/run-delivery/scripts/run_delivery.py"], True),
                                  (["docs/own-deliveries.md"], False),
@@ -674,8 +674,8 @@ class StandingBinding(unittest.TestCase):
                 else:
                     self.assertNotIn("tests.test_journal_shape", [row["id"] for row in added])
         text = " ".join((ROOT / "docs/own-deliveries.md").read_text(encoding="utf-8").split())
-        self.assertIn("A change to any of the four scripts that write the journal, `delivery_state.py`, "
-                      "`merge_queue.py`, `run_delivery.py` and `collab.py`, or to "
+        self.assertIn("A change to any of the five scripts that write the journal, `delivery_state.py`, "
+                      "`merge_queue.py`, `run_delivery.py`, `decisions.py` and `collab.py`, or to "
                       "`skills/orchestrate-work/references/journal-kinds.json` brings `tests.test_journal_shape`,", text)
 
     def test_a_changed_doc_or_needs_producer_brings_the_needs_kinds_check(self) -> None:

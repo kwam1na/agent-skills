@@ -285,9 +285,12 @@ def delivery_publishes(c,folder=None):
     this seat holds delivery and has taken what the seat that passed it here carried."""
     state=getattr(c,'state',None)
     if folder is None and state is None:return True
-    if not (json_object(Path(folder or state)/'state.json').get('meta') or {}).get('collab'):return True
+    directory=Path(folder or state)
+    record=json_object(directory/'state.json')
+    if record and not (record.get('meta') or {}).get('collab'):return True
     tool=_validator(c.release)
-    try:return tool._collab().delivery_taken(Path(folder or state)) is not False
+    if not record:return not tool.private_recovery_pending(directory)
+    try:return tool._collab().delivery_taken(directory) is not False
     except (OSError,ValueError,tool.StateError):return True
 
 
@@ -18052,14 +18055,20 @@ def tracker_item(item: dict) -> dict:
 
 
 def messaging_needs(c) -> list[dict]:
-    """A post the messaging loop couldn't make, or refused to, as the tracker ledger's are: only shown, and it stays."""
+    """Show failed posts and edits without holding the delivery or clearing the ledger."""
     items = []
     for line in messaging.failed_lines(c.state):
         what = (f"journal entry {line['journal']}" if isinstance(line.get("journal"), int)
                 else "the home post" if line.get("home") else "an operator item")
-        detail = f"{what}: {line.get('reason') or 'refused'}"
-        items.append({"holding": False, "source": f"{messaging.LEDGER} in the record", "text": f"The messaging loop "
-                      f"didn't post {detail}", "clears": "nothing: it stays listed for the friction note",
+        reason = line.get("reason") or "refused"
+        if line.get("action") == "amend":
+            text = f"The messaging loop could not update the existing message for {what}. {reason}"
+            detail = text.removesuffix(".")
+        else:
+            detail = f"{what}: {reason}"
+            text = f"The messaging loop didn't post {detail}"
+        items.append({"holding": False, "source": f"{messaging.LEDGER} in the record", "text": text,
+                      "clears": "nothing: it stays listed for the friction note",
                       "kind": "messagingLedger", "who": "lead", "fields": {"detail": detail}})
     return items
 
@@ -18271,6 +18280,7 @@ def question_needs(doc: dict) -> list[dict]:
     automatic reply names a message without answering it."""
     journal = doc["journal"]
     answered = {e["data"]["question"] for e in journal if e["kind"] == ANSWER_KIND}
+    private = {e["id"] for e in journal if e["kind"] == QUESTION_KIND and e["data"].get("private")}
     named = {e["data"]["message"] for e in journal if e["kind"] == ANSWER_KIND and "message" in e["data"]}
     named |= {e["data"]["inReplyTo"] for e in journal if e["kind"] == REPLY_KIND and "auto" not in e["data"]}
     named |= {target for e in journal if e["kind"] == "decision.recorded" for target in e.get("because", [])}
@@ -18279,11 +18289,15 @@ def question_needs(doc: dict) -> list[dict]:
         data = entry["data"]
         if entry["kind"] == QUESTION_KIND and entry["id"] not in answered:
             text, recommendation = data["text"][:300], data["recommendation"][:300]
+            prompt = (f"Question {entry['id']} for the operator: {text}. The lead recommends: "
+                      f"{recommendation}. Record the answer with {flow_command()} lead-answer {entry['id']} --text T "
+                      "--by WHO --session")
+            clears = f"{flow_command()} lead-answer {entry['id']}"
+            if data.get("private"):
+                prompt = f"{text} {recommendation}"
+                clears = "The operator confirms an answer privately with the lead."
             items.append({"holding": data["holding"], "source": f"journal entry {entry['id']} ({QUESTION_KIND})",
-                          "text": f"Question {entry['id']} for the operator: {text}. The lead recommends: "
-                          f"{recommendation}. Record the answer with {flow_command()} lead-answer {entry['id']} --text T "
-                          "--by WHO --session",
-                          "clears": f"{flow_command()} lead-answer {entry['id']}", "kind": "question", "who": "operator",
+                          "text": prompt, "clears": clears, "kind": "question", "who": "operator",
                           "since": entry.get("at"), **({"subject": entry["subject"]} if entry.get("subject") else {}),
                           "fields": {"entry": entry["id"], "detail": text, "recommendation": recommendation}})
         elif entry["kind"] == MESSAGE_KIND and entry["id"] not in named:
@@ -18297,6 +18311,9 @@ def question_needs(doc: dict) -> list[dict]:
                           "because of it", "kind": "unansweredMessage", "who": "lead", "since": entry.get("at"),
                           "fields": {"entry": entry["id"], "sender": data["sender"], "question": data.get("question"),
                                      "detail": said}})
+            if data.get("question") in private:
+                items[-1].update(text=f"Reply to question {data['question']}. Check the original response privately.",
+                                 clears="The lead checks the reply and records the outcome.")
     return items
 
 
@@ -22734,27 +22751,47 @@ def question_options(c, said: list[str]) -> list[dict]:
         if not re.fullmatch(form["pattern"], option_id) or len(option_id) > form["maxLength"]:
             raise Stop(f"--option id {option_id!r} is not an option id: letters, digits, dots, dashes and underscores, "
                        f"starting with a letter or digit, at most {form['maxLength']}")
-        same = seen.setdefault(option_id.casefold(), option_id)
-        if same != option_id:
+        same = seen.get(option_id.casefold())
+        if same is not None:
             raise Stop(f"--option ids {same} and {option_id} are equal compared without case: the operator replies "
                        "with an id in any case")
+        seen[option_id.casefold()] = option_id
         options.append({"id": option_id, "label": label})
     if options and not 2 <= len(options) <= 6:
         raise Stop(f"a question offers 2 to 6 options, not {len(options)}")
     return options
 
 
+def _private_questions(c, doc) -> bool:
+    tool = _validator(c.release)
+    if tool.private_recovery_pending(c.state, doc["state"]):
+        raise Stop("Wait for the lead to restore the private questions before continuing.")
+    return tool.private_questions(doc["journal"])
+
+
 def lead_ask(args) -> None:
     """Record the lead's question to the operator as question.asked, with its recommendation and reason, before the
     lead waits on it. Refused, with nothing journalled, for empty words, an unknown reason and options out of form."""
     c = cfg()
-    text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
-    reasons = question_types(c)["questionReason"]["enum"]
-    if args.reason not in reasons:
-        raise Stop(f"--reason {args.reason!r} is not a reason the operator is asked for: one of {', '.join(reasons)}")
-    options = question_options(c, args.option or [])
+    private = getattr(args, "private", False)
+    if _private_questions(c, load_state()) and not private:
+        raise Stop("This delivery uses private questions. Ask with --private in the originating lead checkout.")
+    try:
+        text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
+        reasons = question_types(c)["questionReason"]["enum"]
+        if args.reason not in reasons:
+            raise Stop(f"--reason {args.reason!r} is not a reason the operator is asked for: one of {', '.join(reasons)}")
+        options = question_options(c, args.option or [])
+    except Stop:
+        if private:
+            raise Stop("Check the private question, recommendation and reason. Give two to six options as "
+                       "ID=LABEL with distinct IDs.") from None
+        raise
     data = {"text": text, "recommendation": recommendation, "reason": args.reason,
             **({"options": options} if options else {}), "holding": not args.not_holding}
+    if private:
+        import decisions
+        return decisions.command(c, args, Stop, details=data)
     done = state_tool("journal", "--kind", "question.asked", "--data", json.dumps(data),
                       *(["--subject", args.subject] if args.subject else []))
     number = journal_id(done)
@@ -22769,6 +22806,15 @@ def lead_answer(args) -> None:
     question, a question already answered, a choice it didn't offer, a message that replies to another question or to
     none, and a message answering a question whose reason the configuration's messaging.sessionOnly lists."""
     doc = load_state()
+    if _private_questions(cfg(), doc) or getattr(args, "show", False):
+        try:
+            question = journal_entry(doc, getattr(args, "id", None), "lead-answer")
+        except Stop:
+            raise Stop("Choose a private question number from the original lead checkout.") from None
+        if question["kind"] != QUESTION_KIND or not question["data"].get("private"):
+            raise Stop("Use the current private question in the original lead checkout.")
+        import decisions
+        return decisions.command(cfg(), args, Stop, question=question)
     question = journal_entry(doc, args.id, "lead-answer")
     if question["kind"] != QUESTION_KIND:
         raise Stop(f"journal entry {question['id']} isn't a {QUESTION_KIND} ({question['kind']})")
@@ -26009,17 +26055,19 @@ def main(argv: list[str] | None = None) -> None:
                    "irreversible-action, access-grant, no-lane-can-start or ambiguous-intent")
     p.add_argument("--option", action="append", metavar="ID=LABEL", help="an answer the question offers; 2 to 6 of them")
     p.add_argument("--not-holding", action="store_true", help="the question doesn't hold the delivery's close")
+    p.add_argument("--private", action="store_true", help="use private questions for this delivery from now on")
     p.add_argument("--subject", help="the story it is about")
     p.set_defaults(fn=lead_ask)
     p = command(sub, "lead-answer", help="record the operator's answer to a question")
     p.add_argument("id", help="the question's journal id")
-    p.add_argument("--text", help="the answer, in the operator's words; required with --session, and by default a "
+    p.add_argument("--text", help="public questions only. The answer in the operator's words, required with --session, and by default a "
                    "message's own text with --message")
-    p.add_argument("--choice", help="the option the operator chose, by its id; by default a message's own choice")
-    p.add_argument("--by", help="who answered, by a label; required with --session, and by default a message's sender")
+    p.add_argument("--choice", help="public questions only. The option id, by default a message's own choice")
+    p.add_argument("--by", help="public questions only. The respondent, required with --session, by default a message's sender")
     given = p.add_mutually_exclusive_group(required=True)
-    given.add_argument("--session", action="store_true", help="the answer was given in the lead's session")
+    given.add_argument("--session", action="store_true", help="answer a private question in the original terminal or record a public session answer")
     given.add_argument("--message", type=int, help="the answer was the roster message.received with this journal id")
+    given.add_argument("--show", action="store_true", help="inspect this private question and any accepted answer")
     p.set_defaults(fn=lead_answer)
     p = command(sub, "lead-reply", help="record a reply to a recorded message or question")
     p.add_argument("--to", required=True, help="the message.received or question.asked it replies to, by journal id")
@@ -26203,10 +26251,20 @@ def main(argv: list[str] | None = None) -> None:
         args = parser.parse_args([*argv[:first + 1], *own, *(["--help"] if {"-h", "--help"} & set(rest) else [])])
         # --follow is lead-wait's own, as --delivery is: the wait never sees it.
         args.wait_args, args.follow = [word for word in rest if word != "--follow"], "--follow" in rest
+    elif argv[first:first + 1] in (["lead-ask"], ["lead-answer"]):
+        # Both argparse levels normally echo malformed values. Parsing happens before we can tell if the
+        # question is private. Keep the handler's safe, actionable refusals after parsing.
+        def invalid_question(_message):
+            parser.exit(2, f"Check the question arguments with {argv[first]} --help.\n")
+        parser.error = sub.choices[argv[first]].error = invalid_question
+        args = parser.parse_args(argv)
+        del parser.error
     else:
         args = parser.parse_args(argv)
     later = getattr(args, "delivery_after", None)
     if later and args.delivery and later != args.delivery:
+        if args.command in ("lead-ask", "lead-answer"):
+            parser.error("Name only one delivery for the question.")
         parser.error(f"--delivery {args.delivery} and --delivery {later} name two deliveries; name one")
     DELIVERY_ARG = args.delivery or later
     # Before anything starts: a Node below the minimum first on PATH, with an nvm Node that meets it, is put right here,
