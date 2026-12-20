@@ -20,11 +20,11 @@
           }
         ],
         "approved": {
-          "at": "2026-12-17T03:39:14Z",
+          "at": "2026-12-20T00:14:51Z",
           "snapshot": {
             "finish": [
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -34,7 +34,7 @@
                 "text": "A lane's earlier story lands with a change inside the lane's claim, and the landing carries that claim to the merge commit; the lane's in-flight story, forked and reviewed before the landing, reduces that aligned round, runs `base-merge`, and hands off with the review carried. That row fails at `aa879842`. The same with the lead regranting the lane's claim at the base head after a base change outside it. A claim regranted ahead of the fork whose own lines changed since is refused at reduce with today's regrant words, and a carry whose claimed lines the merge changed is still refused, naming t…"
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -44,7 +44,7 @@
                 "text": "A story whose lane merged an authorized base commit without fetching past it reduces with no grant for files only the merge brought; a resolution hunk in a file the lane doesn't own is refused, naming the file and the merge."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -54,7 +54,7 @@
                 "text": "A lane that edits skill file A and its lock entry, merges a base that changed other lines of file A, and regenerates the lock, hands off with its review carried; that row is refused at `aa879842`. A story whose lock change adds or removes an output is refused, and so is a 64-hex value changed in a file that is not a listing. The carry fixture accepts with `trailer.separators` set to `=` in the lead checkout and asserts both heads in `handoff.checked`; a claim anchored off the delivery base is refused in `granted_lines`."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -64,7 +64,7 @@
                 "text": "`handoff --checks` naming a check with no record is refused, naming it."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -74,7 +74,7 @@
                 "text": "A story assigned `--after` a queued blocker is assigned by the supervisor on the blocker's merge, once, with the merge commit as `base`; the lead's wait wakes on it with the message file. The views show the pending assignment as waiting on the blocker. Another story's merge and a stopped and re-queued blocker leave it pending; a blocker removed from the plan, or canceled in the tracker with no merged row, gives one Needs you item. An unassigned story whose blockers all merged, on an idle lane, gives one `readyToStart` item, which clears on assignment; one whose blocker has not merged gives no…"
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -84,7 +84,7 @@
                 "text": "`lead-plan change --kind changed --subjects KEY --after` records the before and after, and the record and live view show the new dependencies; `claims-check --wait` returns 0 once the lead's grant covers the last request, and 1 with the remaining requests when the time runs out."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -94,7 +94,7 @@
                 "text": "Seat 2 captures a review; seat 1, after fetch and ingest, holds the artifact byte for byte and journals `base.merge.authorized` for that story. A `review.recorded` whose artifact never arrived is refused naming its seat and digest; a tampered one is refused as damaged. The two-machine delivery test's records hold each other's artifacts once converged."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -104,7 +104,7 @@
                 "text": "A second `review.lens.returned` for one subject, round and lens after the latest start is refused and journals nothing; `review-reduce` after the supervisor journaled the return succeeds. The runner is refused all three lane review kinds. `review-prepare` writes no meta when its `review.started` journal is refused for another reason."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -114,7 +114,7 @@
                 "text": "A recorded signal is honoured in the between-pass wait."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -124,7 +124,7 @@
                 "text": "`round_detail` counts a closure repeated by the same lens once, in both projections."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -134,7 +134,7 @@
                 "text": "Every new kind, field, code and wait cause is in the registry, the schemas, the guide and the words tables, and every journal-kinds and Needs you pin passes."
               },
               {
-                "at": "2026-12-17T03:39:14Z",
+                "at": "2026-12-20T00:14:51Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -252,7 +252,7 @@
         "evidence": {},
         "finish": [
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -262,7 +262,7 @@
             "text": "A lane's earlier story lands with a change inside the lane's claim, and the landing carries that claim to the merge commit; the lane's in-flight story, forked and reviewed before the landing, reduces that aligned round, runs `base-merge`, and hands off with the review carried. That row fails at `aa879842`. The same with the lead regranting the lane's claim at the base head after a base change outside it. A claim regranted ahead of the fork whose own lines changed since is refused at reduce with today's regrant words, and a carry whose claimed lines the merge changed is still refused, naming t…"
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -272,7 +272,7 @@
             "text": "A story whose lane merged an authorized base commit without fetching past it reduces with no grant for files only the merge brought; a resolution hunk in a file the lane doesn't own is refused, naming the file and the merge."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -282,7 +282,7 @@
             "text": "A lane that edits skill file A and its lock entry, merges a base that changed other lines of file A, and regenerates the lock, hands off with its review carried; that row is refused at `aa879842`. A story whose lock change adds or removes an output is refused, and so is a 64-hex value changed in a file that is not a listing. The carry fixture accepts with `trailer.separators` set to `=` in the lead checkout and asserts both heads in `handoff.checked`; a claim anchored off the delivery base is refused in `granted_lines`."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -292,7 +292,7 @@
             "text": "`handoff --checks` naming a check with no record is refused, naming it."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -302,7 +302,7 @@
             "text": "A story assigned `--after` a queued blocker is assigned by the supervisor on the blocker's merge, once, with the merge commit as `base`; the lead's wait wakes on it with the message file. The views show the pending assignment as waiting on the blocker. Another story's merge and a stopped and re-queued blocker leave it pending; a blocker removed from the plan, or canceled in the tracker with no merged row, gives one Needs you item. An unassigned story whose blockers all merged, on an idle lane, gives one `readyToStart` item, which clears on assignment; one whose blocker has not merged gives no…"
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -312,7 +312,7 @@
             "text": "`lead-plan change --kind changed --subjects KEY --after` records the before and after, and the record and live view show the new dependencies; `claims-check --wait` returns 0 once the lead's grant covers the last request, and 1 with the remaining requests when the time runs out."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -322,7 +322,7 @@
             "text": "Seat 2 captures a review; seat 1, after fetch and ingest, holds the artifact byte for byte and journals `base.merge.authorized` for that story. A `review.recorded` whose artifact never arrived is refused naming its seat and digest; a tampered one is refused as damaged. The two-machine delivery test's records hold each other's artifacts once converged."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -332,7 +332,7 @@
             "text": "A second `review.lens.returned` for one subject, round and lens after the latest start is refused and journals nothing; `review-reduce` after the supervisor journaled the return succeeds. The runner is refused all three lane review kinds. `review-prepare` writes no meta when its `review.started` journal is refused for another reason."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -342,7 +342,7 @@
             "text": "A recorded signal is honoured in the between-pass wait."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -352,7 +352,7 @@
             "text": "`round_detail` counts a closure repeated by the same lens once, in both projections."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -362,7 +362,7 @@
             "text": "Every new kind, field, code and wait cause is in the registry, the schemas, the guide and the words tables, and every journal-kinds and Needs you pin passes."
           },
           {
-            "at": "2026-12-17T03:39:14Z",
+            "at": "2026-12-20T00:14:51Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -588,13 +588,99 @@
                 "lens.adversarial-testing": "approve",
                 "lens.outcome-correctness": "approve"
               }
+            },
+            {
+              "at": "2026-12-20T00:12:29.130244Z",
+              "candidateRef": "9c2b0ca630de541b12c6597079e775c096f46e4e",
+              "findings": {
+                "P0": 0,
+                "P1": 1,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r4-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 10's `assignments` step finds the blocker's landed commit with `merge_commit`, and waits while that returns None. The base this plan now sits on lets the queue land a merge beside a commit from outside the queue (`landed_beside`, journaled as `candidate.merged` `data.be…"
+                }
+              ],
+              "round": 4,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-20T00:14:49.955590Z",
+              "candidateRef": "2c300d89bb96f0bbecc77d234be0d470d2777a19",
+              "findings": {
+                "P0": 0,
+                "P1": 1,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "adversarial-testing-r5-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The new `onto` lookup is specified as `beside[-1]`, and `landed_beside` returns every outside commit between the old base head and the landing's first parent (skills/orchestrate-work/scripts/merge_queue.py:2689). Both new rows land beside \"a base commit\", one commit only, so `be…"
+                }
+              ],
+              "round": 5,
+              "settled": [
+                {
+                  "fixCommit": "2c300d89bb96f0bbecc77d234be0d470d2777a19",
+                  "id": "outcome-correctness-r4-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 10 now resolves a beside landing (docs/plans/workflow-hardening/reviewed-work.md:252-257). The landed commit is the first-parent commit on `c.base_ref` whose first parent is `beside[-1]` and whose tree equals `git merge-tree --write-tree beside[-1] head`. That is the test `landed_beside` uses to accept it (skills/orchestrate-work/scripts/merge_queue.py:2682-2695). The plan makes the change once, in `merge_commit`, through an optional `onto` argument, and both `settle_landings` and the `assignments` step pass `entry[\"data\"].get(\"beside\", [None])[-1]`. V26-4227 adds…",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "approve"
+              }
+            },
+            {
+              "at": "2026-12-20T00:17:42.224184Z",
+              "candidateRef": "675cf449784ad8b91db3ac16b0d00f31c38f02ee",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 6,
+              "settled": [
+                {
+                  "fixCommit": "675cf449784ad8b91db3ac16b0d00f31c38f02ee",
+                  "id": "adversarial-testing-r5-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: the supervisor beside row and the `LandingTests` beside row each land beside two outside commits, so `beside[0]` and `beside[-1]` differ, and keep their landed-commit assertions (docs/plans/workflow-hardening/reviewed-work.md:535-541).",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
             }
           ],
           "state": "aligned"
         },
         "preview": {
           "approval": "endorsed",
-          "commit": "12a782dffa95a63866a99020511ec817a959f648",
+          "commit": "675cf449784ad8b91db3ac16b0d00f31c38f02ee",
           "decisions": [
             {
               "body": [
@@ -656,7 +742,7 @@
                   "items": [
                     "`lead-assign KEYS --lane LANE --title T --after BLOCKER [--note N] [--grant PATH ...] [--force]` queues the assignment when BLOCKER is a story of the delivery with no merged queue row; it journals one `assignment.queued` per key (`{lane, title, after, note?, grants?}`) and assigns nothing. When BLOCKER has merged, it assigns at once, as today, and says so. `--after` with `--own-co-changed` is refused: that option commits the delivery file, which the supervisor never does. `--force` is read at queueing; readiness is not checked again when it fires.",
                     "`lead-assign KEY --withdraw` journals `assignment.withdrawn` for a pending one. A plain `lead-assign KEY` while one is pending assigns now, and its `lane.assigned` answers the queued entry, which ends it.",
-                    "A new supervisor step, `assignments`, after `reconcile`, delivery-scoped in `SHARED_STEPS`, fires each pending assignment whose blocker has a `candidate.merged` entry. It resolves the blocker's merge commit with `merge_commit(c.root, c.base_ref, head)` from that entry's `head`, as `settle_landings` does, and while that returns None it waits and fires nothing. Otherwise it runs the assignment through the same function `lead_assign` now calls, `assign_stories`, and journals `lane.assigned` answering the `assignment.queued`, with `data.base`, the merge commit. It writes the assignment message to…",
+                    "A new supervisor step, `assignments`, after `reconcile`, delivery-scoped in `SHARED_STEPS`, fires each pending assignment whose blocker has a `candidate.merged` entry. It resolves the blocker's merge commit with `merge_commit(c.root, c.base_ref, head)` from that entry's `head`, as `settle_landings` does, and while that returns None it waits and fires nothing. A merge the queue landed beside a commit from outside it carries `data.beside` on its `candidate.merged`; its landed commit is the first-parent commit on `c.base_ref` whose first parent is `beside[-1]` and whose tree equals `git merge-tr…",
                     "`lane.assigned` answering an `assignment.queued` is a wake kind for the lead: its words name the story, the lane, the blocker's merge commit and the message file to send. Lane sessions are not started (out of scope).",
                     "A stopped or re-queued blocker leaves the assignment pending. A blocker closed unmerged is one that leaves the delivery's stories, or whose tracker item the snapshot reads closed (a completed or canceled state type) while no merged queue row names it. Then Needs you lists one item, kind `assignmentStranded`, \"KEY was to start on LANE when BLOCKER merged, and BLOCKER closed without merging\", cleared by `lead-assign KEY` or `--withdraw`."
                   ]
@@ -728,7 +814,7 @@
           ],
           "endorsements": [
             {
-              "commit": "12a782dffa95a63866a99020511ec817a959f648",
+              "commit": "675cf449784ad8b91db3ac16b0d00f31c38f02ee",
               "label": "Kwamina",
               "seat": "s-60313bdcf9cd"
             }
@@ -857,7 +943,7 @@
             "title": "Count a closure once when the same lens closes a finding again"
           }
         ],
-        "updated": "2026-12-20T00:08:15.038785Z"
+        "updated": "2026-12-20T00:19:24.041438Z"
       }
     }
   },
@@ -887,6 +973,330 @@
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-1]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-1]/text",
+      "value": "A lane's earlier story lands with a change inside the lane's claim, and the landing carries that claim to the merge commit; the lane's in-flight story, forked and reviewed before the landing, reduces that aligned round, runs `base-merge`, and hands off with the review carried. That row fails at `aa879842`. The same with the lead regranting the lane's claim at the base head after a base change outside it. A claim regranted ahead of the fork whose own lines changed since is refused at reduce with today's regrant words, and a carry whose claimed lines the merge changed is still refused, naming t…"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-2]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-2]/text",
+      "value": "A story whose lane merged an authorized base commit without fetching past it reduces with no grant for files only the merge brought; a resolution hunk in a file the lane doesn't own is refused, naming the file and the merge."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-3]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-3]/text",
+      "value": "A lane that edits skill file A and its lock entry, merges a base that changed other lines of file A, and regenerates the lock, hands off with its review carried; that row is refused at `aa879842`. A story whose lock change adds or removes an output is refused, and so is a 64-hex value changed in a file that is not a listing. The carry fixture accepts with `trailer.separators` set to `=` in the lead checkout and asserts both heads in `handoff.checked`; a claim anchored off the delivery base is refused in `granted_lines`."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-4]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-4]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-4]/text",
+      "value": "`handoff --checks` naming a check with no record is refused, naming it."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-5]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-5]/text",
+      "value": "A story assigned `--after` a queued blocker is assigned by the supervisor on the blocker's merge, once, with the merge commit as `base`; the lead's wait wakes on it with the message file. The views show the pending assignment as waiting on the blocker. Another story's merge and a stopped and re-queued blocker leave it pending; a blocker removed from the plan, or canceled in the tracker with no merged row, gives one Needs you item. An unassigned story whose blockers all merged, on an idle lane, gives one `readyToStart` item, which clears on assignment; one whose blocker has not merged gives no…"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-6]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-6]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-6]/text",
+      "value": "`lead-plan change --kind changed --subjects KEY --after` records the before and after, and the record and live view show the new dependencies; `claims-check --wait` returns 0 once the lead's grant covers the last request, and 1 with the remaining requests when the time runs out."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-7]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-7]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-7]/text",
+      "value": "Seat 2 captures a review; seat 1, after fetch and ingest, holds the artifact byte for byte and journals `base.merge.authorized` for that story. A `review.recorded` whose artifact never arrived is refused naming its seat and digest; a tampered one is refused as damaged. The two-machine delivery test's records hold each other's artifacts once converged."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-8]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-8]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-8]/text",
+      "value": "A second `review.lens.returned` for one subject, round and lens after the latest start is refused and journals nothing; `review-reduce` after the supervisor journaled the return succeeds. The runner is refused all three lane review kinds. `review-prepare` writes no meta when its `review.started` journal is refused for another reason."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-9]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-9]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-9]/text",
+      "value": "A recorded signal is honoured in the between-pass wait."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-10]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-10]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-10]/text",
+      "value": "`round_detail` counts a closure repeated by the same lens once, in both projections."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-11]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-11]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-11]/text",
+      "value": "Every new kind, field, code and wait cause is in the registry, the schemas, the guide and the words tables, and every journal-kinds and Needs you pin passes."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-12]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-12]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "finish[id=finish-12]/text",
+      "value": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
         "seq": 1
       },
       "path": "followups[]",
@@ -895,10 +1305,236 @@
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "laneOwnership",
+      "value": {
+        "lane-1": [
+          "skills/orchestrate-work/scripts/region_ownership.py",
+          "tests/test_lead_assign_owns.py"
+        ],
+        "lane-2": [
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/orchestrate-work/references/schemas.json",
+          "skills/run-delivery/references/config.md",
+          "skills/delivery-views/assets/line-map.js",
+          "tests/test_run_delivery_supervisor.py",
+          "tests/test_waits.py",
+          "tests/test_lead_wait.py",
+          "tests/test_lead_plan_changes.py",
+          "tests/test_journal_kinds.py",
+          "tests/test_journal_shape.py",
+          "tests/fixtures/journal-kinds/vectors.json",
+          "tests/delivery_views_page/*"
+        ],
+        "lane-3": [
+          "skills/orchestrate-work/scripts/collab.py",
+          "skills/delivery-views/scripts/review_projection.py",
+          "tests/test_collab_partitions.py",
+          "tests/test_collab_two_machines.py",
+          "tests/test_orchestration_state.py",
+          "tests/test_run_delivery_peers.py",
+          "tests/test_delivery_views_review_projection.py"
+        ]
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
         "seq": 1
       },
       "path": "lanes[]",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-1]/focus",
+      "value": "assigned V26-4192"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-1]/focusAt",
+      "value": "2026-12-20T00:19:32.495298Z"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-1]/since",
+      "value": "2026-12-20T00:19:29.008510Z"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-1]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-1]/title",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-1]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-2]/focus",
+      "value": "assigned V26-4227"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-2]/focusAt",
+      "value": "2026-12-20T00:19:32.495584Z"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-2]/since",
+      "value": "2026-12-20T00:19:29.008510Z"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-2]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-2]/title",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-2]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-3]/focus",
+      "value": "assigned V26-4194"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-3]/focusAt",
+      "value": "2026-12-20T00:19:32.495591Z"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-3]/since",
+      "value": "2026-12-20T00:19:29.008510Z"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-3]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-3]/title",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "lanes[id=lane-3]/waitingOn",
+      "value": null
     },
     {
       "origin": {
@@ -930,6 +1566,15 @@
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "meta/handoffsNeedAcceptance",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
         "seq": 1
       },
       "path": "meta/headline",
@@ -938,10 +1583,24 @@
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
-        "seq": 1
+        "seen": {},
+        "seq": 9
+      },
+      "path": "meta/integration",
+      "value": {
+        "base": "integrate/reviewed-work",
+        "remote": "origin",
+        "target": "main"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
       },
       "path": "meta/phase",
-      "value": "planning"
+      "value": "delivery"
     },
     {
       "origin": {
@@ -964,6 +1623,15 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 9
+      },
+      "path": "meta/trackerParent",
+      "value": "V26-4250"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 6
       },
       "path": "planned[]",
@@ -972,10 +1640,642 @@
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4192]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4192]/files",
+      "value": [
+        "skills/orchestrate-work/scripts/region_ownership.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_region_claims.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4192]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4192]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4192]/title",
+      "value": "Reduce and carry a lane's review when a landing or a regrant moves its claims to a newer base"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4241]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4241]/after",
+      "value": [
+        "V26-4192"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4241]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4241]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4241]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4241]/title",
+      "value": "Count only a story's own changes and its resolutions after an authorized base merge"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4185]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4185]/after",
+      "value": [
+        "V26-4241"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4185]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4185]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4185]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4185]/title",
+      "value": "Carry a reviewed story across a base merge when its lock differs only in recomputed digests"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3928]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3928]/after",
+      "value": [
+        "V26-4185"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3928]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3928]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3928]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3928]/title",
+      "value": "Refuse a hand-off that names a check it never ran"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4227]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4227]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/delivery-views/assets/line-map.js",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_waits.py",
+        "tests/test_lead_wait.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/delivery_views_page/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json",
+        "merge_commit",
+        "skills/orchestrate-work/scripts/region_ownership.py",
+        "LandingTests",
+        "tests/test_region_claims.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4227]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4227]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4227]/title",
+      "value": "Queue a story's assignment to start when its blocker merges"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4193]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4193]/after",
+      "value": [
+        "V26-4227",
+        "V26-4241"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4193]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_lead_plan_changes.py",
+        "tests/test_region_claims.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4193]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4193]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4193]/title",
+      "value": "Let the lead change a running story's dependencies, and let a lane wait for its region grants"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4194]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4194]/files",
+      "value": [
+        "skills/orchestrate-work/scripts/collab.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "tests/test_collab_partitions.py",
+        "tests/test_collab_two_machines.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4194]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4194]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4194]/title",
+      "value": "Carry a peer seat's review artifacts with its partition, so any seat can authorize its base merge"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3596]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3596]/after",
+      "value": [
+        "V26-4194"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3596]/files",
+      "value": [
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_orchestration_state.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3596]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3596]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3596]/title",
+      "value": "Refuse a second return of the same lens for one round"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3599]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3599]/after",
+      "value": [
+        "V26-3596"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3599]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_run_delivery_peers.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3599]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3599]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-3599]/title",
+      "value": "Honour a recorded signal in the supervisor's wait between passes"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4157]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4157]/after",
+      "value": [
+        "V26-3599"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4157]/files",
+      "value": [
+        "skills/delivery-views/scripts/review_projection.py",
+        "tests/test_delivery_views_review_projection.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4157]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4157]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[subject=V26-4157]/title",
+      "value": "Count a closure once when the same lens closes a finding again"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
         "seq": 1
       },
       "path": "queue[]",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "regionsSettled",
+      "value": 0
     }
   ],
   "through": 9
