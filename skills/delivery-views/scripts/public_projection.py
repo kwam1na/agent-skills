@@ -412,8 +412,11 @@ _TEMP_OUTPUT = re.compile(
     rf'''(?:(["'])--output={_WAIT_EXAMPLE}\1|--output(?:=|[ \t]+)(["']?){_WAIT_EXAMPLE}\2)'''
     r'(?=[.,;:!?)\]}\x60]*(?:\s|\Z))')
 # A slash after a colon starts a path. Two after a colon introduce a URL.
+# After a command flag, a single leading slash is enough. A file can be
+# directly under the root, or the first directory can contain spaces.
 _LOCAL_DETAIL = re.compile(
     r'(?:^|[\s(\[{\x60\'"=])/{1,2}[^/\s]+/|[:=][\'"]?/[^/\s]|'
+    r'(?<![\w./\\-])--?[\w-]+[\'"]?(?:=|\s+)[\'"]?/|'
     r'(?<![\w./\\-])(?:[a-z]:[\\/]|\\\\|~/|file:/|/(?:Users|home|root|private|Volumes)/)|'
     r'(?:^|[\s\\/])\.orchestration[\\/]|(?:^|\W)pid[\s:=#]+\d+', re.IGNORECASE)
 
