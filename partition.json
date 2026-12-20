@@ -2576,12 +2576,22 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 196
+        "seq": 200
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-20T06:45:12.982344Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4194",
+          "title": "Carry a peer seat's review artifacts with its partition, so any seat can authorize its base merge"
+        }
       }
     },
     {
