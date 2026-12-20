@@ -2770,13 +2770,14 @@ class DeliveryRehearsalTests(unittest.TestCase):
                 check_refusal({"inApp": required}, {"inApp": required, "pinned": [pin]})
             check_refusal({"inApp": [dict(mode="loaded", pattern=pin)], "pinned": [pin]},
                           {"inApp": [dict(mode="loaded")], "pinned": [pin]})
+            arguments = [("--private-token", "--private-choice"), ("private-\0", "private-target")]
             for flag in reader.flow.SPEC_FLAGS:
-                for args in ([flag, "private-target"], ["--choice", flag + "=private-target"]):
-                    check_refusal({"inApp": [dict(mode="loaded", args=args)]},
-                                  {"inApp": [dict(mode="loaded", args=["--choice", "private-target"])]})
-            for arg in ("--private-token", "private-\0"):
-                check_refusal({"inApp": [dict(mode="loaded", args=["--choice", arg])]},
-                              {"inApp": [dict(mode="loaded", args=["--choice", "private-target"])]})
+                arguments.extend(((flag, "--choice"), (flag + "=private-target", "private-target")))
+            for rejected, permitted in arguments:
+                for before in ([], ["--choice"]):
+                    for after in ([], ["private-target"]):
+                        check_refusal({"inApp": [dict(mode="loaded", args=[*before, rejected, *after])]},
+                                      {"inApp": [dict(mode="loaded", args=[*before, permitted, *after])]})
             for story in ({"inApp": "loaded"}, {"inApp": "none", "evidence": "video"}):
                 runner = rehearsal_adapter()
                 complete = describe(story, runner)
