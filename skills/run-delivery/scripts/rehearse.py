@@ -19,6 +19,14 @@ import run_delivery as flow  # noqa: E402
 model, strategy = rehearsal.model, rehearsal.strategy
 
 
+class Descriptions(SimpleNamespace):
+    """Only descriptive workflow methods. Constructing Config could refresh a remote or run a harness."""
+    lane_of = flow.Config.lane_of
+    requirements = flow.Config.requirements
+    record_apart = flow.Config.record_apart
+    state_of = flow.Config.state_of
+
+
 def committed(head, path):
     """Read a literal regular file at the fixed commit, ignoring edits, symlinks and replace refs."""
     model.require(not path.is_absolute() and ".." not in path.parts and path.suffix == ".md",
@@ -39,7 +47,37 @@ def finish_summary(line):
     return dict(text=text, label=label)
 
 
-def read_project(head, path, delivery):
+def fixed_requirements(rows, stories, own):
+    """Read supporting declarations without loading a harness or running an in-app check."""
+    review = own.get("review", {})
+    available = list(flow.MANDATED_LENSES)
+    requested_only = set()
+    for name, spec in review.get("lenses", {}).items():
+        use = review.get("use", {}).get(name, spec.get("use", ["story", "plan"]))
+        if "story" in use and name not in available:
+            available.append(name)
+            if review.get("default", {}).get(name, spec.get("default")) is False:
+                requested_only.add(name)
+    config = Descriptions(stories=stories, story_lenses=available, on_request=requested_only, in_app=own.get("inApp"))
+    for subject, row in rows.items():
+        story = stories[subject]
+        row["requestedLenses"] = story.get("lenses", [])
+        try:
+            row["lenses"] = flow.default_lenses(config, subject)[0]
+        except flow.Stop:
+            row["lenses"] = list(flow.MANDATED_LENSES)
+            row["reviewProblem"] = "Ask the lead to verify the requested story reviews."
+        try:
+            row["proofs"] = flow.plan_proofs(config, subject)
+            row["inApp"] = [{k: v for k, v in req.items() if k in ("mode", "pattern")}
+                            for req in config.requirements(subject)]
+            if not config.in_app and (story.get("pinned") or story.get("inApp", "none") != "none"):
+                row["reviewProblem"] = "Verify the in-app checks with the lead."
+        except flow.Stop:
+            row["reviewProblem"] = "Verify the in-app checks with the lead."
+
+
+def read_project(head, path, delivery, own=None):
     if delivery:
         model.token(delivery, "delivery")
         setup = model.registered_document(head, f".agents/deliveries/{delivery}.json", "setup", {})
@@ -56,22 +94,36 @@ def read_project(head, path, delivery):
     config = SimpleNamespace(release=flow.GENERATION)
     # The existing reader constructs both halves in memory. Calling plan-view would publish them.
     built, seed = flow.build_preview(config, plan, text, head, "", Path(".orchestration/plan-review") / slug, None)
-    title = setup.get("headline") or (flow.setup_headline(SimpleNamespace(key=delivery, headline=None, plan=plan), text)
-                                      if flow.plan_title(text) else plan.stem)
+    problems = []
+    try:
+        title = flow.setup_headline(SimpleNamespace(key=delivery, headline=setup.get("headline"), plan=plan), text)
+    except flow.Stop:
+        title = "Outcome unconfirmed"
+        problems.append("Add a plan title or provide the delivery headline to the lead.")
+    # The public reader caps its output and appends the exact omissions to its outcome.
+    _, capped, omissions = built["outcome"]["text"].rpartition(" This preview leaves out what is over the plan's caps: ")
+    if not setup and capped:
+        problems.append("Incomplete comparison. The plan preview omits " + omissions + " Check the full plan with the lead.")
     outcome = setup.get("outcome") or flow.setup_outcome(title, None, text) or dict(summary=title)
     rows = {item["subject"]: item for item in seed["planned"]}
     criteria = {item["subject"]: item["criteria"] for item in built["units"]}
     sections = flow.plan_sections(text)
     for subject, row in rows.items():
         row.update(criteria=criteria[subject], after=row.get("after", []))
+        section = flow.story_section(sections, subject) or ""
+        asked = flow.plan_sentence(flow.section_body(section), "Lenses:") or ""
+        row["lenses"] = re.findall(r"`([^`\n]+)`", asked)
         # The public plan preview can infer a lane from its table. Setup still needs the story's opening sentence.
-        if not flow.story_plan(flow.story_section(sections, subject) or ""):
+        if not flow.story_plan(section):
             row["lane"] = None
     if setup:
         rows = {key: dict(subject=key, title=value["title"], lane=value.get("lane"), stage="unknown",
                           after=value.get("after", []), criteria=value.get("criteria", []))
                 for key, value in setup["stories"].items()}
-    return dict(plan=plan.as_posix(), delivery=slug, outcome=outcome, rows=rows, setup=setup, target=head,
+    stories = setup["stories"] if setup else {subject: row.copy() for subject, row in rows.items()}
+    fixed_requirements(rows, stories, own or {})
+    return dict(plan=plan.as_posix(), text=text, delivery=slug, outcome=outcome, rows=rows, setup=setup, target=head,
+                problems=problems,
                 approvals=setup.get("approvals", built.get("approvals", [])),
                 finish=[finish_summary(line) for line in setup.get("finish", built["finish"])])
 
@@ -93,8 +145,7 @@ def record_directory(setup, own, binding):
                       and not work.is_absolute(), "record", "verify these checkout settings")
         lead = main / flow.expand(pattern, key=key)
         model.require(Path.cwd() in (main, lead), "record", "use the originating checkout")
-        paths = SimpleNamespace(main=main, state_rel=relative, work=work, lane_checkout=lambda _: lead)
-        paths.record_apart = lambda subject: flow.Config.record_apart(paths, subject)
+        paths = Descriptions(main=main, state_rel=relative, work=work, lane_checkout=lambda _: lead)
         locations = [lead / relative, paths.record_apart(key)]
         model.require(all(path.is_relative_to(main) for path in locations), "record", "verify this location")
     for directory in locations:
@@ -102,7 +153,7 @@ def record_directory(setup, own, binding):
             path = directory / name
             model.require(not {"..", ".git"}.intersection(path.parts) and path.resolve() == path and
                           (not path.exists() or path.is_file()), "record", "verify this record with the lead")
-    return flow.Config.state_of(paths, key, setup) if setup else locations[0]
+    return paths.state_of(key, setup) if setup else locations[0]
 
 
 def live_order(project, own, binding, warnings):
@@ -131,6 +182,11 @@ def live_order(project, own, binding, warnings):
         model.require(parent == setup.get("delivery") and parent, "record", "confirm the matching delivery")
         journal = reader.read_journal(directory)
         model.require(state == reader.read_state(directory), "record", "retry after this update")
+        config = Descriptions(stories=setup["stories"], plan=project["plan"],
+                              shelf=SimpleNamespace(text=lambda _: project["text"]))
+        filled = flow.with_plan_members(config, state.get("planned", []))
+        if filled is not None:
+            state = dict(state, planned=filled)
         waits = reader.waits({"state": state, "journal": journal})
     except (reader.StateError, OSError, ValueError, KeyError, TypeError):
         warnings.append("Unverified live order. Ask the lead to refresh the matching delivery record.")
@@ -142,8 +198,12 @@ def live_order(project, own, binding, warnings):
     for entry in [*state.get("planned", []), *state["queue"]]:
         key = entry["subject"]
         row = rows.get(key, dict(subject=key, title=entry.get("title", key), criteria=[]))
-        row.update(stage=entry["stage"], lane=entry.get("lane"), after=entry.get("after", []),
+        lane = entry.get("assignedLane", entry["lane"]) if entry["stage"] == "stopped" else entry["lane"]
+        row.update(stage=entry["stage"], lane=lane, after=entry.get("after", []), files=entry.get("files", []),
                    waits=[item["words"] for item in waits if item["subject"] == key])
+        if entry["stage"] == "planned":
+            if key not in config.stories or flow.assignment_problem(config, key, state):
+                row["assignmentProblem"] = "Ask the lead to confirm the story and its lane assignment."
         if state["meta"].get("hold") and entry["stage"] == "planned":
             row["waits"].insert(0, "The lead has put this delivery on hold.")
         ordered[key] = row
@@ -210,10 +270,10 @@ def read_context(plan, host, *, delivery=None, risks=()):
     rules = model.registered_document(commit, ".agents/delivery-strategy.json", "strategy", {"version": 1})
     model.validate(policy)
     strategy.settings({}, {}, policy, rules)
-    project = read_project(head, plan, delivery)
     own, binding, gates = settings(head)
+    project = read_project(head, plan, delivery, own)
     route = notification_route(own, commit)
-    warnings = []
+    warnings = list(project["problems"])
     version = live_order(project, own, binding, warnings)
     rows = list(project["rows"].values())
     previous = {}
@@ -262,6 +322,7 @@ def read_context(plan, host, *, delivery=None, risks=()):
     guards = flow.guard_ids(binding) + [row["id"] for row in binding.get("alwaysRun", [])]
     return dict(source=source, sourceRevision=revision, inputs=inputs, stories=rows, policy=policy, strategy=rules,
                 observed=observed, unknown=unknown, warnings=warnings, installation=installation,
+                setupProblem=next(iter(project["problems"]), None),
                 signIn=sign_in, notifications=notices, gates=gates, lenses=list(flow.MANDATED_LENSES),
                 guards=list(dict.fromkeys(guards)),
                 outcome=project["outcome"], approvals=project["approvals"], finish=project["finish"])

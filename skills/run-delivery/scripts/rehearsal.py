@@ -110,6 +110,14 @@ def obligations(result):
     return {key: item["approvals"] for key, item in decisions.items()}
 
 
+def pending_approvals(result):
+    required = obligations(result)
+    if "scope" not in result:
+        return required
+    return {action: [key for key in keys if key in result["decisions"][action]["missing"]]
+            for action, keys in required.items()}
+
+
 def coverage(result, facts):
     checks = []
     for item in result["checks"]:
@@ -137,8 +145,14 @@ def readiness(context, story, result, facts, unavailable):
         return answer("draft", "Clarify the intended work with the lead.")
     if "choices" not in result:
         return answer("blocked", result["issues"][0])
+    if context.get("setupProblem"):
+        return answer("blocked", context["setupProblem"])
+    if story.get("reviewProblem"):
+        return answer("unknown", story["reviewProblem"])
     if story["stage"] == "unknown":
         return answer("unknown", "The lead needs the current assignment record.")
+    if story.get("assignmentProblem"):
+        return answer("unknown", story["assignmentProblem"])
     if story["waits"]:
         return answer("waiting", story["waits"][0])
     for approval in context["approvals"]:
@@ -205,6 +219,9 @@ def changes(before, after):
     for action in strategy.ACTIONS:
         if old[action] != new[action]:
             changed.append(dict(kind=action, before=old[action], after=new[action]))
+    old_pending, new_pending = pending_approvals(before), pending_approvals(after)
+    if old_pending != new_pending:
+        changed.append(dict(kind="pendingApprovals", before=old_pending, after=new_pending))
     return changed
 
 
@@ -223,8 +240,11 @@ def minimums(context, result, floor):
 def describe_story(context, story, edit):
     if story["stage"] not in ("planned", "unknown"):
         status = "done" if story["stage"] in ("settled", "merged") else "active"
-        return dict(story, changes=[], before=None, proposal=None, asks={},
-                    readiness=dict(status=status, reason="Unchanged. Existing work keeps its original assignment."))
+        reason = "Unchanged. Existing work keeps its original assignment."
+        if story["stage"] == "stopped":
+            status, reason = "blocked", "Work stopped. Ask the lead to confirm the repair on this lane."
+        return dict(story, changes=[], before=None, proposal=None, asks={}, pending={},
+                    readiness=dict(status=status, reason=reason))
     facts, missing = subject_facts(context, story)
     request = dict(version=1, delivery=context["source"]["delivery"], outcome=story["title"])
 
@@ -236,12 +256,14 @@ def describe_story(context, story, edit):
     result = resolve(edit) if edit else before
     task = facts["task"] if facts else dict(risks=story["addedRisks"], required=[])
     floor = model.requirement(task, {})["floor"] if facts or task["risks"] else None
+    risk = model.requirement(dict(risks=task["risks"], required=[]), {})["floor"] if floor else None
     live = (facts or {}).get("live", [])
     capabilities = [{k: item[k] for k in ("role", "host", "surface", "capabilities", "modelControl", "effortControl")}
                     for item in live]
     return dict(story, before=before, proposal=result, changes=changes(before, result), asks=obligations(result),
+                pending=pending_approvals(result), raiseTo=task.get("raiseTo"), raiseReason=task.get("reason"),
                 coverage=coverage(result, facts), readiness=readiness(context, story, result, facts, missing),
-                riskFloor=floor, risks=task["risks"] if floor else None, observations=missing,
+                riskFloor=risk, risks=task["risks"] if floor else None, observations=missing,
                 minimums=minimums(context, result, floor), riskVerified=facts is not None,
                 capabilities=capabilities, capacity=(facts or {}).get("capacity"),
                 unverifiedRoles=sorted({"executor", "reviewer", "adversarial"} - {r["role"] for r in result["roles"]}))
@@ -277,6 +299,8 @@ def compare(context, edit=None, *, expected=None):
         for row in stories:
             if row["readiness"]["status"] == "eligible":
                 row["readiness"] = dict(status="stale", reason=decision)
+    elif context.get("setupProblem"):
+        status, decision, ready = "blocked", context["setupProblem"], []
     elif not stories:
         status, decision = "unknown", "Ask the lead to confirm the stories and their order."
     elif edit.get("ambiguous"):
@@ -307,21 +331,30 @@ def choice_text(row):
 
 def requirements(row):
     old, new = obligations(row["before"]), row["asks"]
-    lines = ["Approve the strategy first." if "strategy" in new["acceptance"]
+    prior, pending = pending_approvals(row["before"]), row["pending"]
+
+    def approval(action, key, prompt):
+        if key not in pending[action]:
+            return approval_name(key).removeprefix("the ").capitalize() + " approved."
+        if key in old[action] and key not in prior[action]:
+            return "Approve " + approval_name(key) + " again."
+        return prompt
+
+    lines = [approval("acceptance", "strategy", "Approve the strategy first.") if "strategy" in new["acceptance"]
              else "Autonomous work needs explicit delegation."]
-    lines.extend("Checkpoint — " + approval_name(key) + "." for key in new["acceptance"]
-                 if key.startswith("checkpoint:"))
+    lines.extend(approval("acceptance", key, "Checkpoint — " + approval_name(key) + ".")
+                 for key in new["acceptance"] if key.startswith("checkpoint:"))
     for action in ("assignment", "integration"):
         previous, required = (action in asks[action] for asks in (old, new))
         label = "Each assignment" if action == "assignment" else "Integration"
         if required:
-            lines.append(label + (" needs approval." if previous else " now needs approval."))
+            lines.append(approval(action, action, label + (" needs approval." if previous else " now needs approval.")))
         elif previous:
             lines.append(label + " no longer needs separate approval.")
         else:
             lines.append("No extra " + action + " approval.")
     if "human" in new["integration"]:
-        lines.append("A person must review the evidence before integration.")
+        lines.append(approval("integration", "human", "A person must review the evidence before integration."))
     return " ".join(lines)
 
 
@@ -364,7 +397,17 @@ def describe(view):
         state = row["readiness"]
         lane = row["lane"].replace("lane-", "Lane ") if row.get("lane") else "Lane unknown"
         label = labels.get(state["status"], state["status"].capitalize())
-        lines.append(lane + " · " + row["title"] + " · " + label + " — " + state["reason"])
+        reason = "" if state["reason"] == view["firstDecision"] else " — " + state["reason"]
+        lines.append(lane + " · " + row["title"] + " · " + label + reason)
+        extras = [name.removeprefix("lens.") for name in row.get("lenses", []) if name not in view["lenses"]]
+        proofs = [item["mode"] + (" " + item["pattern"] if item.get("pattern") else "")
+                  for item in row.get("inApp", [])]
+        if "clip" in row.get("proofs", []):
+            proofs.append("before/after clip")
+        if extras:
+            lines.append("  Additional reviews — " + ", ".join(extras) + ".")
+        if proofs:
+            lines.append("  Fixed in-app evidence — " + ", ".join(proofs) + ".")
         detail = []
         if result and "choices" in result:
             for summary in (choice_text, requirements):
@@ -384,6 +427,10 @@ def describe(view):
             if row["riskFloor"] and row["risks"]:
                 detail.append(", ".join(row["risks"]).capitalize() + " risk requires at least " +
                               row["riskFloor"].capitalize())
+            if row["raiseTo"]:
+                raised = model.CLASSES.index(row["raiseTo"]) > model.CLASSES.index(row["riskFloor"])
+                wording = "Raised to " if raised else "Requested minimum "
+                detail.append(wording + row["raiseTo"].capitalize() + " — " + row["raiseReason"])
             if "executor" in row["unverifiedRoles"]:
                 detail.append("Executor minimum " + row["minimums"]["executor"].capitalize() +
                               (". Other risks unverified" if not row["riskVerified"] else ""))
@@ -416,6 +463,6 @@ def describe(view):
         lines.append("Meter " + meter["status"] + ".")
     notices = view["notifications"]
     lines.append("Notifications " + notices["status"] + ". " + notices["guidance"])
-    lines.extend(view["warnings"])
+    lines.extend(warning for warning in view["warnings"] if warning != view["firstDecision"])
     lines.append(view["next"])
     return "\n".join("".join(c if c.isprintable() or c == "\n" else " " for c in line) for line in lines)

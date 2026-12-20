@@ -1860,7 +1860,7 @@ class RehearsalCheckout:
         for subject, name in (("SHOP-11", "filter"), ("SHOP-12", "credit")):
             item = json.loads(json.dumps(self.examples[name]["facts"]))
             item["scope"] = dict(delivery="customer-credit", subject=subject, candidate=source["head"],
-                                 target=source["head"], revision=source["version"])
+                                 target=source["target"], revision=source["version"])
             item["grant"]["scope"] = item["scope"].copy()
             item["live"][0]["host"] = host
             facts[subject] = item
@@ -1932,7 +1932,17 @@ class DeliveryRehearsalTests(unittest.TestCase):
 
     def test_registration_is_independent_of_candidate_files_and_drafts_disappear(self):
         head = self.shop.register()
+        (self.shop.config / "model-policy.json").write_text(json.dumps(dict(version=1, mode="off")))
+        (self.shop.config / "delivery-strategy.json").write_text(json.dumps(dict(version=1, defaults={"assurance": "critical"})))
+        self.shop.plan.write_text(REHEARSAL_PLAN.replace("Sell on credit", "Reconcile credit"))
+        commit(self.shop.root, "A new plan and candidate settings")
         before = self.shop.read()
+        self.assertNotEqual(before["source"]["head"], head)
+        self.assertEqual(before["source"]["policyCommit"], head)
+        self.assertEqual(before["outcome"]["summary"], "Reconcile credit")
+        result = before["stories"][0]["proposal"]
+        self.assertEqual(result["mode"], "select")
+        self.assertEqual(result["choices"]["assurance"], dict(value="standard", source="repository", preset="routine"))
         self.shop.observe(before["source"])
         original = self.shop.read()
         (self.shop.config / "delivery-strategy.json").write_text('{"version":0}')
@@ -1974,8 +1984,140 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.shop.observe(basis)
         self.assertEqual(self.shop.read("--risk", "SHOP-12=financial")["stories"][1]["riskFloor"], "advanced")
         self.assertEqual(self.shop.read()["stories"][1]["riskFloor"], "advanced")
-        self.shop.private.chmod(0o644)
-        self.assertFalse(self.shop.read()["ready"])
+
+    def test_program_project_and_named_preset_on_the_installed_command(self):
+        shop = self.shop
+        shop.register()
+        snapshot = shop.observe(shop.read()["source"])
+        snapshot["subjects"]["SHOP-11"]["program"] = dict(defaults={"autonomy": "autonomous"}, limits={"concurrency": 2})
+        shop.save(snapshot)
+        inherited = shop.read()
+        self.assertEqual(inherited["ready"], ["SHOP-11"])
+        self.assertEqual(inherited["stories"][0]["proposal"]["choices"]["autonomy"],
+                         dict(value="autonomous", source="program"))
+        project = shop.read("--project")["stories"][0]
+        self.assertEqual(project["readiness"]["status"], "asks")
+        self.assertEqual(project["proposal"]["choices"]["autonomy"], dict(value="guided", source="repository", preset="routine"))
+        self.assertEqual(project["proposal"]["concurrency"]["value"], 2)
+        careful = shop.read("--preset", "careful")["stories"][0]
+        self.assertEqual(careful["proposal"]["choices"], {
+            name: dict(value=value, source="delivery", preset="careful")
+            for name, value in shop.examples["strategy"]["presets"]["careful"].items()})
+        self.assertEqual([item["name"] for item in careful["proposal"]["checks"]],
+                         ["tests", "smoke", "independent", "adversarial"])
+        self.assertIn("human", careful["asks"]["integration"])
+        chat = shop.read("--preset", "careful", plain=True)
+        self.assertIn("Standard → Frontier", chat)
+        self.assertIn("person must review the evidence", chat)
+
+    def test_verified_host_access_and_owner_only_files_are_required_for_readiness(self):
+        shop = self.shop
+        shop.register()
+        snapshot = shop.observe(shop.read()["source"])
+        args = ("--autonomy", "autonomous")
+        allowed = shop.read(*args)
+        self.assertEqual(allowed["ready"], ["SHOP-11", "SHOP-12"])
+        self.assertTrue(all("assign" in row["proposal"]["permissions"] for row in allowed["stories"][:2]))
+        shop.private.chmod(0o644)
+        denied = shop.read(*args)
+        self.assertFalse(denied["ready"])
+        self.assertTrue(all(not row["proposal"]["permissions"] for row in denied["stories"]))
+        shop.private.chmod(0o600)
+        self.assertEqual(shop.read(*args), allowed)
+        for key, value, why in (("signIn", "required", "Sign in"), ("installation", "missing", "Install")):
+            shop.save(snapshot | {key: value})
+            result = shop.read(*args)
+            self.assertEqual(result[key], value)
+            self.assertIn(why, result["firstDecision"])
+            self.assertFalse(result["ready"])
+            shop.save(snapshot)
+            self.assertEqual(shop.read(*args), allowed)
+
+    def test_satisfied_approvals_and_a_renewed_request_follow_the_resolver(self):
+        shop = self.shop
+        shop.register()
+        reader = shop.reader()
+        with contextlib.chdir(shop.root):
+            shop.observe(reader.read_context(shop.plan_path, "codex")["source"])
+            context = reader.read_context(shop.plan_path, "codex")
+        compare, describe = reader.rehearsal.compare, reader.rehearsal.describe
+        context["stories"] = context["stories"][:1]
+        facts = context["observed"]["subjects"]["SHOP-11"]
+        first = compare(context)["stories"][0]["proposal"]
+        facts["decisions"] = {key: dict(scope=facts["scope"], actor="maintainer", fresh=True, result="approved",
+                                       revision=first["revision"]) for key in ("strategy", "integration")}
+        current = compare(context)
+        self.assertEqual(current["ready"], ["SHOP-11"])
+        self.assertIn("Strategy approved", describe(current))
+        self.assertIn("Integration approved", describe(current))
+        self.assertNotIn("Approve the strategy", describe(current))
+        edited = compare(context, {"preferences": {"intelligence": "quality"}})
+        one = edited["stories"][0]
+        self.assertFalse(edited["ready"])
+        self.assertEqual(one["readiness"]["status"], "asks")
+        self.assertEqual(one["pending"]["integration"], ["strategy", "integration"])
+        self.assertIn("pendingApprovals", [change["kind"] for change in one["changes"]])
+        self.assertIn("strategy again", describe(edited))
+        self.assertIn("integration again", describe(edited))
+        self.assertEqual(compare(context), current)
+
+    def test_an_explicit_raise_keeps_its_reason_separate_from_the_financial_floor(self):
+        shop = self.shop
+        shop.register()
+        reader = shop.reader()
+        with contextlib.chdir(shop.root):
+            shop.observe(reader.read_context(shop.plan_path, "codex")["source"])
+            context = reader.read_context(shop.plan_path, "codex")
+        compare = reader.rehearsal.compare
+        edit = {"preferences": {"intelligence": "economy"}}
+        base = compare(context, edit)["stories"][1]
+        self.assertEqual(base["riskFloor"], "advanced")
+        self.assertEqual(base["minimums"]["executor"], "advanced")
+        context["observed"]["subjects"]["SHOP-12"]["task"].update(raiseTo="frontier", reason="Independent audit")
+        view = compare(context, edit)
+        row = view["stories"][1]
+        self.assertEqual(row["riskFloor"], "advanced")
+        self.assertEqual(row["minimums"]["executor"], "frontier")
+        self.assertEqual(row["raiseReason"], "Independent audit")
+        chat = reader.rehearsal.describe(view)
+        self.assertIn("Financial risk requires at least Advanced", chat)
+        self.assertIn("Raised to Frontier", chat)
+        self.assertIn("Independent audit", chat)
+        context["observed"]["subjects"]["SHOP-12"]["task"]["raiseTo"] = "fast"
+        lower = compare(context, edit)
+        self.assertEqual(lower["stories"][1]["minimums"]["executor"], "advanced")
+        self.assertNotIn("Raised to Fast", reader.rehearsal.describe(lower))
+
+    def test_missing_title_and_omitted_rows_hold_the_whole_preview(self):
+        shop = self.shop
+        shop.plan.write_text(REHEARSAL_PLAN.replace("title: Sell on credit\n", ""))
+        shop.register()
+        shop.observe(shop.read()["source"])
+        no_heading = shop.read("--autonomy", "autonomous")
+        self.assertEqual(no_heading["status"], "blocked")
+        self.assertIn("headline", no_heading["firstDecision"])
+        self.assertFalse(no_heading["ready"])
+        for extra in (0, 1):
+            headings = "".join(f"\n### SHOP-{n + 20}. Delivery {n}\n\nLane 4, tier 1, not blocked.\n"
+                               for n in range(197 + extra))
+            approvals = "".join(f"{n+2}. Confirm handoff {n}.\n" for n in range(99 + extra))
+            finish = "".join(f"{n+2}. Confirm delivery {n}.\n" for n in range(29 + extra))
+            shop.plan.write_text(REHEARSAL_PLAN.replace("## Approval handoffs", headings + "\n## Approval handoffs")
+                                 .replace("## Finish line", approvals + "\n## Finish line") + finish)
+            commit(shop.root, "Compare plan boundaries")
+            shop.observe(shop.read()["source"])
+            view = shop.read("--autonomy", "autonomous")
+            if not extra:
+                self.assertFalse(view["warnings"])
+                self.assertIn("SHOP-11", view["ready"])
+            else:
+                self.assertFalse(view["ready"])
+                self.assertEqual(view["status"], "blocked")
+                chat = shop.read("--autonomy", "autonomous", plain=True)
+                self.assertEqual(chat.count("Incomplete comparison"), 1)
+                for notice in ("1 story", "1 finish line", "1 approval"):
+                    self.assertIn(notice, " ".join(view["warnings"]))
+                    self.assertIn(notice, chat)
 
     def test_finish_names_come_from_the_preview_not_the_text_only_state_seed(self):
         shop = self.shop
@@ -2016,11 +2158,18 @@ class DeliveryRehearsalTests(unittest.TestCase):
                    for key, value in stories.items()]
         # The recorded reassignment supersedes setup.
         planned[1]["lane"] = "lane-3"
-        seed = dict(meta={"trackerParent": "SHOP-10"}, planned=planned)
+        lanes = [dict(id="lane-" + str(n), title="Work", focus="", state="assigned", waitingOn=None,
+                      since="2026-10-21T09:00:00Z") for n in (1, 2, 3)]
+        seed = dict(meta={"trackerParent": "SHOP-10"}, planned=planned, lanes=lanes,
+                    laneOwnership={"lane-1": ["filter", "receipt"], "lane-2": [], "lane-3": ["credit"]})
         sh(sys.executable, "-B", shop.release.generation / "skills/orchestrate-work/scripts/delivery_state.py",
            "--dir", ".orchestration/lanes/SHOP-10/.orchestration/state", "init", "--headline", "Live credit",
            "--seed", json.dumps(seed),
            cwd=shop.root)
+        state = shop.root / ".orchestration/lanes/SHOP-10/.orchestration/state/state.json"
+        record = json.loads(state.read_bytes())
+        record["meta"]["baseHead"] = "a" * 40
+        state.write_text(json.dumps(record))
         target = ("--delivery", "SHOP-10")
         baseline = shop.read(plan=target)
         self.assertEqual(baseline["outcome"]["summary"], "Live credit")
@@ -2039,12 +2188,129 @@ class DeliveryRehearsalTests(unittest.TestCase):
         self.assertIn("Confirm the limit.", edited["stories"][1]["readiness"]["reason"])
         self.assertEqual(edited["stories"][2]["readiness"]["status"], "waiting")
         self.assertEqual(shop.read(plan=target), initial)
-        state = shop.root / ".orchestration/lanes/SHOP-10/.orchestration/state/state.json"
+        self.assertEqual(initial["source"]["target"], "a" * 40)
+        setup["approvals"][0]["state"] = "done"
+        (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
+        commit(shop.root, "Confirm the limit")
+        shop.observe(shop.read(plan=target)["source"])
+
+        def available(slots=2):
+            return shop.read("--autonomy", "autonomous", "--concurrency", str(slots), plan=target)
+
+        ready = available()
+        self.assertEqual(ready["ready"], ["SHOP-12"])
+        self.assertEqual(available(1)["stories"][1]["readiness"]["status"], "waiting")
+        raw = json.loads(state.read_bytes())
+        for change, status in (({"hold": dict(reason="Paused", since="2026-10-21T09:00:00Z")}, "waiting"),
+                               ({"baseHead": "b" * 40}, "unknown")):
+            state.write_text(json.dumps(raw | {"meta": raw["meta"] | change}))
+            held = available()
+            self.assertFalse(held["ready"])
+            self.assertEqual(held["stories"][1]["readiness"]["status"], status)
+            self.assertEqual(held["stories"][0], ready["stories"][0])
+            if "baseHead" in change:
+                self.assertFalse(held["stories"][1]["proposal"]["permissions"])
+        state.write_text(json.dumps(raw))
+        self.assertEqual(available(), ready)
         state.unlink()
         missing = shop.read(plan=target)
-        self.assertNotEqual(initial["source"]["identity"], missing["source"]["identity"])
+        self.assertNotEqual(ready["source"]["identity"], missing["source"]["identity"])
         self.assertFalse(missing["ready"])
         self.assertFalse(missing["stories"][1]["proposal"]["permissions"])
+
+    def test_legacy_assignment_rows_and_stopped_reassignments_follow_the_lead(self):
+        shop = self.shop
+        shop.plan.write_text(REHEARSAL_PLAN.replace("title: Sell on credit\n", "")
+                             .replace("Lane 1, tier 1, not blocked.", "Lane 1, tier 1, not blocked. Files: `filter`."))
+        (shop.config / "deliveries").mkdir()
+        stories = {"SHOP-11": dict(title="Add a category filter", lane="lane-1", after=["SHOP-12"]),
+                   "SHOP-12": dict(title="Record credit on a balance", lane="lane-3")}
+        setup = dict(schemaVersion="delivery-flow-delivery/1", plan=shop.plan_path, delivery="SHOP-10",
+                     headline="Credit", stories=stories)
+        (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
+        head = shop.register()
+        reader = shop.reader()
+        lane = lambda n: dict(id=f"lane-{n}", title="Work", focus="", state="assigned", waitingOn=None,
+                              since="2026-10-21T09:00:00Z")
+        planned = [dict(subject=k, title=s["title"], lane=s["lane"], stage="planned") for k, s in stories.items()]
+        folder = shop.root / ".orchestration/lanes/SHOP-10/.orchestration/state"
+        state = reader.flow.state_reader(reader.flow.GENERATION / reader.flow.STATE_TOOL)
+        record = state.initial_state("Credit")
+        record.update(lanes=[lane(1), lane(2), lane(3)], planned=planned)
+        record["meta"]["trackerParent"] = "SHOP-10"
+        folder.mkdir(parents=True)
+        path = folder / "state.json"
+        path.write_text(json.dumps(record))
+
+        def read():
+            path.write_text(json.dumps(record))
+            return shop.read("--autonomy", "autonomous", "--concurrency", "1", plan=("--delivery", "SHOP-10"))
+
+        shop.observe(read()["source"])
+        held = read()
+        self.assertEqual(held["ready"], ["SHOP-12"])
+        self.assertEqual(held["stories"][0]["after"], ["SHOP-12"])
+        self.assertIn("filter", held["stories"][0]["files"])
+        self.assertEqual(held["stories"][0]["readiness"]["status"], "waiting")
+        planned[0].update(after=[], files=[])
+        now = read()
+        self.assertEqual(now["stories"][0]["files"], [])
+        self.assertEqual(now["ready"], ["SHOP-11"])
+        record["lanes"].pop(0)
+        unassigned = read()
+        self.assertEqual(unassigned["ready"], ["SHOP-12"])
+        self.assertIn("assign", unassigned["stories"][0]["readiness"]["reason"])
+        record["lanes"].insert(0, lane(1))
+        self.assertEqual(read(), now)
+        stopped = planned.pop(0)
+        stopped.update(stage="stopped", assignedLane="lane-2", head=head, syncedHead=None, order=0, checks=[],
+                       leadInputs=[], reportedRounds=0, runId=None)
+        record.update(queue=[stopped], laneOwnership={"lane-1": [], "lane-2": ["filter"], "lane-3": ["credit"]})
+        changed = read()
+        self.assertEqual(changed["ready"], ["SHOP-12"])
+        work = changed["stories"][1]
+        self.assertEqual((work["lane"], work["stage"]), ("lane-2", "stopped"))
+        self.assertEqual(work["readiness"]["status"], "blocked")
+        self.assertIn("stopped", work["readiness"]["reason"].lower())
+        self.assertIsNone(work["proposal"])
+
+    def test_declared_review_and_in_app_proofs_are_fixed_separately_from_strategy(self):
+        shop = self.shop
+        shop.plan.write_text(REHEARSAL_PLAN.replace("Lane 1, tier 1, not blocked.",
+                             "Lane 1, tier 1, not blocked. Lenses: `lens.data`."))
+        shop.flow.update(inApp={"build": {"argv": ["unsafe"]}},
+                         review={"lenses": {"lens.data": {"short": "data", "charter": "data.md", "default": False},
+                                            "lens.design": {"short": "design", "charter": "design.md", "use": ["plan"]}}})
+        (shop.config / "run-delivery.json").write_text(json.dumps(shop.flow))
+        (shop.config / "deliveries").mkdir()
+        story = dict(title="Add a category filter", lane="lane-1", lenses=["lens.data"],
+                     pinned=["/api/item$"], evidence="video")
+        setup = dict(schemaVersion="delivery-flow-delivery/1", delivery="SHOP-10", plan=shop.plan_path,
+                     headline="Delivery", stories={"SHOP-11": story})
+        (shop.config / "deliveries/SHOP-10.json").write_text(json.dumps(setup))
+        shop.register()
+        first, other, _ = shop.read()["stories"]
+        self.assertIn("lens.data", first["lenses"])
+        self.assertNotIn("lens.data", other["lenses"])
+        self.assertNotIn("lens.design", other["lenses"])
+        target = ("--delivery", "SHOP-10")
+        row = shop.read(plan=target)["stories"][0]
+        flow = shop.reader().flow
+        conf = types.SimpleNamespace(stories=setup["stories"], story_lenses=[*flow.MANDATED_LENSES, "lens.data"],
+                                     on_request={"lens.data"}, in_app=True)
+        conf.requirements = lambda key: flow.Config.requirements(conf, key)
+        self.assertEqual(row["lenses"], flow.default_lenses(conf, "SHOP-11")[0])
+        self.assertEqual(row["proofs"], flow.plan_proofs(conf, "SHOP-11"))
+        self.assertEqual(row["inApp"], conf.requirements("SHOP-11"))
+        chat = shop.read(plan=target, plain=True).lower()
+        for word in ("data", "hold", "fail", "/api/item$", "clip"):
+            self.assertIn(word, chat)
+        shop.plan.write_text(shop.plan.read_text().replace("lens.data", "lens.unknown"))
+        commit(shop.root, "Unknown requested review")
+        shop.observe(shop.read()["source"])
+        unresolved = shop.read("--autonomy", "autonomous")
+        self.assertNotIn("SHOP-11", unresolved["ready"])
+        self.assertIn("review", unresolved["stories"][0]["readiness"]["reason"].lower())
 
     def test_the_installed_setup_finds_its_record_and_refuses_ambiguity_and_redirects(self):
         release = self.shop.release
@@ -2106,21 +2372,32 @@ class DeliveryRehearsalTests(unittest.TestCase):
         proof = dict(recipient="maintainer", route=source["route"], record="receipt", independent=True,
                      observedAt=int(time.time()), result="reached", exitCode=0)
         for delta in ({"recipient": "other"}, {"recipient": None}, {"route": "other"},
-                      {"observedAt": 1}, {"independent": False}, {"record": ""}, {"result": "sent"}):
+                      {"observedAt": 1}, {"independent": False}, {"record": ""}, {"result": "sent"},
+                      {"observedAt": int(time.time()) + 300},
+                      {"observedAt": int(time.time()) - 60, "expiresAt": int(time.time()) - 1}):
             with self.subTest(delta=delta):
                 shop.save(snapshot | {"notification": proof | delta})
                 notice = shop.read()["notifications"]
                 self.assertFalse(notice["verified"])
                 self.assertEqual(notice["status"], "unverified")
                 self.assertIn("monitor", notice["guidance"])
+        shop.save(snapshot | {"actor": "outside", "notification": proof | {"recipient": "outside"}})
+        outsider = shop.read()["notifications"]
+        self.assertEqual(outsider["status"], "unverified")
+        self.assertIn("monitor", outsider["guidance"])
         for state in ("failed", "no-listener", "reached"):
             shop.save(snapshot | {"notification": proof | {"result": state}})
             notice = shop.read()["notifications"]
             self.assertEqual(notice["verified"], state == "reached")
             self.assertEqual(notice["status"], "verified" if state == "reached" else state)
-        view = shop.reader().rehearsal
-        self.assertEqual(view.notification({"status": "absent"}, {}, 1)["status"], "absent")
-        self.assertEqual(view.notification({"status": "absent"}, {"leadWake": True}, 1)["status"], "lead-only")
+        del shop.flow["messaging"]
+        (shop.config / "run-delivery.json").write_text(json.dumps(shop.flow))
+        commit(shop.root, "No messaging adapter")
+        disconnected = shop.read()
+        self.assertEqual(disconnected["notifications"]["status"], "absent")
+        snapshot = shop.observe(disconnected["source"])
+        shop.save(snapshot | {"leadWake": True})
+        self.assertEqual(shop.read()["notifications"]["status"], "lead-only")
 
     def test_zero_measurement_is_distinct_from_unavailable_and_an_incomplete_estimate(self):
         shop = self.shop
@@ -2135,6 +2412,11 @@ class DeliveryRehearsalTests(unittest.TestCase):
         shop.save(snapshot)
         self.assertEqual(shop.read()["cost"]["estimate"], estimate)
         self.assertIsNone(shop.read("--intelligence", "quality")["cost"]["estimate"])
+        for bounds in ([2, 1], [-1, 2]):
+            shop.save(snapshot | {"estimate": snapshot["estimate"] | {"range": bounds}})
+            result = shop.read()["cost"]
+            self.assertIsNone(result["estimate"])
+            self.assertEqual(result["missing"], ["range"])
         for key in ("source", "range", "coverage"):
             shop.save(snapshot | {"estimate": {k: v for k, v in snapshot["estimate"].items() if k != key}})
             result = shop.read()["cost"]
@@ -2168,8 +2450,50 @@ class DeliveryRehearsalTests(unittest.TestCase):
                                                      {"value": choice, "source": "delivery"})
                                     self.assertEqual(story["proposal"]["scope"], story["before"]["scope"])
                                     self.assertIn(axis, [change["kind"] for change in story["changes"]])
+                                    facts = source["observed"]["subjects"][story["subject"]]
+                                    self.assertEqual(story["capacity"], facts["capacity"])
+                                    self.assertEqual(story["capabilities"][0]["capabilities"], ["read", "tools", "write"])
+                                    changes = {item["kind"]: (item["before"], item["after"]) for item in story["changes"]}
+                                    old, new = story["before"], story["proposal"]
+                                    for kind in ("roles", "checks"):
+                                        if old[kind] != new[kind]:
+                                            self.assertEqual(changes[kind], (old[kind], new[kind]))
+                                    for key, prior in old["decisions"].items():
+                                        wanted = new["decisions"][key]["approvals"]
+                                        if prior["approvals"] != wanted:
+                                            self.assertEqual(changes[key], (prior["approvals"], wanted))
+                                if choice == "quality":
+                                    first = view["stories"][0]
+                                    self.assertEqual(view["firstDecision"], first["title"] + " — Approve the strategy.")
+                                    self.assertEqual([first[k]["roles"][0]["class"] for k in ("before", "proposal")],
+                                                     ["standard", "frontier"])
+                                elif choice == "critical":
+                                    first = view["stories"][0]
+                                    self.assertEqual(first["asks"]["integration"], ["strategy", "integration", "human"])
+                                    self.assertEqual([c["name"] for c in first["proposal"]["checks"]],
+                                                     ["tests", "smoke", "independent", "adversarial"])
                                 stale = reader.rehearsal.compare(source, edit, expected="older")
                                 self.assertEqual((stale["status"], stale["ready"]), ("stale", []))
+                    auto = {"preferences": {"autonomy": "autonomous"}}
+                    active = reader.rehearsal.compare(source, auto, expected=source["sourceRevision"])
+                    self.assertEqual(active["ready"], ["SHOP-11", "SHOP-12"])
+                    self.assertFalse(active["stale"])
+                    expired = reader.rehearsal.compare(source, auto, expected="older")
+                    self.assertFalse(expired["ready"])
+                    for row in active["stories"][:2]:
+                        self.assertEqual(row["readiness"]["status"], "eligible")
+                    for row in expired["stories"][:2]:
+                        self.assertEqual(row["readiness"]["status"], "stale")
+                    for change, status in (({"available": []}, "unavailable"), ({"capabilities": []}, "blocked")):
+                        denied = json.loads(initial)
+                        for facts in denied["observed"]["subjects"].values():
+                            facts["live"][0].update(change)
+                        prior = reader.rehearsal.compare(denied, auto)
+                        self.assertEqual(prior["stories"][0]["readiness"]["status"], status)
+                        self.assertFalse(prior["ready"])
+                        self.assertFalse(reader.rehearsal.compare(denied, auto, expected="older")["ready"])
+                        self.assertFalse(reader.rehearsal.compare(denied, {"preferences": {"intelligence": "quality"}})["ready"])
+                        self.assertEqual(reader.rehearsal.compare(denied, auto), prior)
                     for injected in ("policy", "grant", "actor", "observed", "delivery", "facts", "decisions"):
                         with self.assertRaises(ValueError):
                             reader.rehearsal.compare(source, {injected: "data"})
@@ -2229,6 +2553,16 @@ class DeliveryRehearsalTests(unittest.TestCase):
             self.assertEqual(record["coverage"]["checks"][0]["status"], result)
             self.assertEqual(record["coverage"]["status"], "incomplete")  # smoke is missing
             self.assertIn("smoke", record["proposal"]["decisions"]["integration"]["missing"])
+        facts["evidence"]["smoke"] = facts["evidence"]["tests"] | {"check": "smoke", "record": "smoke-run"}
+        self.assertEqual(row(source)["coverage"]["status"], "complete")
+        facts["evidence"]["smoke"]["result"] = "partial"
+        self.assertEqual(row(source)["coverage"]["status"], "incomplete")
+        facts["evidence"]["smoke"]["result"] = "passed"
+        self.assertEqual(row(source)["coverage"]["status"], "complete")
+        source["stories"][0]["addedRisks"] = ["financial"]
+        fresh = row(source)["coverage"]
+        self.assertEqual(fresh["status"], "incomplete")
+        self.assertEqual([c["status"] for c in fresh["checks"]], ["missing", "missing"])
 
     def test_a_table_only_lane_does_not_qualify_an_assignment_and_no_installation_is_distinct(self):
         shop = self.shop
