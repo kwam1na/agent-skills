@@ -19477,10 +19477,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 475
+        "seq": 496
       },
       "path": "queue[subject=V26-4157]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
