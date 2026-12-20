@@ -1819,31 +1819,18 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 357
+        "seq": 400
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "1b6137c590b36f66f36d7075c5c49f0faff62644",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-60313bdcf9cd",
-            "seq": 326
-          },
-          "reason": "Exit 3 (wait expired) under load 30-60, as declared for V26-4227 in decision 256; V26-4241 changes the base-merge authorization, not lead-wait. Decision 192.",
-          "repair": "V26-4264",
-          "tests": [
-            ".*EventTests\\.test_each_event_ends_a_running_wait_and_is_named.*"
-          ]
-        },
-        {
-          "baseHead": "1b6137c590b36f66f36d7075c5c49f0faff62644",
+          "baseHead": "b8cff1d684880563d616d65ea2921c54226ccd65",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-60313bdcf9cd",
-            "seq": 327
+            "seq": 400
           },
-          "reason": "lead-wait woke on load pressure (woke: pressure) instead of the settle event; V26-4241 does not touch lead-wait. Decision 192.",
+          "reason": "lead-wait wakes on load pressure (load5 22-58 against 20); redeclared at the moved base. Decision 192.",
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
@@ -14992,5 +14979,5 @@
       "removed": true
     }
   ],
-  "through": 399
+  "through": 400
 }
