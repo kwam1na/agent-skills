@@ -2730,7 +2730,8 @@
             {
               "expectedSeconds": 0,
               "label": "tests.test_needs_kinds_docs",
-              "state": "pending"
+              "startedAt": "2026-12-20T07:46:42.972240Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 95,
@@ -7173,7 +7174,7 @@
         },
         {
           "id": "tests.test_needs_kinds_docs",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -9484,7 +9485,7 @@
         },
         {
           "id": "tests.test_needs_kinds_docs",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
