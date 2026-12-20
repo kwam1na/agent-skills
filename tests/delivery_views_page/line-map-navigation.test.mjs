@@ -75,7 +75,7 @@ function recorder(window) {
 function measured(seen, label, act, wait = 30) {
   let moves = null;
   return [
-    { run(window) { moves = window.__moves ??= recorder(window); moves.length = 0; window.__length = window.history.length; act(window); }, wait },
+    { run(window) { moves = window.__moves ??= recorder(window); moves.length = 0; window.__length = window.history.length; return act(window); }, wait },
     { run(window) {
       seen[label] = { moves: [...moves], grew: window.history.length - window.__length, hash: window.location.hash, y: window.scrollY,
         shown: window.document.querySelector(".chapter:not([hidden])")?.id, focused: window.document.activeElement };
@@ -83,6 +83,15 @@ function measured(seen, label, act, wait = 30) {
   ];
 }
 const click = (selector) => (window) => window.document.querySelector(selector).click();
+/** Back or Forward, done once the page has heard of the move: the address's hashchange, bounded, follows its popstate. */
+const traverse = (how) => (window) => {
+  const turned = new Promise((resolve, reject) => {
+    const late = setTimeout(() => reject(new Error(`no hashchange for history.${how}()`)), 10000);
+    window.addEventListener("hashchange", () => { clearTimeout(late); resolve(); }, { once: true });
+  });
+  window.history[how]();
+  return turned;
+};
 const press = (key) => (window) => window.document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 const outside = (hash) => (window) => { window.location.hash = hash; };
 const touchBack = (window) => {
@@ -130,7 +139,7 @@ test("a tick, a push, an item link within the chapter shown and a link within re
     { tick: true }, { push: corpus() },
     ...measured(seen, "after tick and push", () => {}),
     ...measured(seen, "row", click("#left .left-title")),
-    ...measured(seen, "back", (window) => window.history.back(), 60),
+    ...measured(seen, "back", traverse("back")),
   ]);
   expect(seen["after tick and push"].grew).toBe(0);
   expect([seen.row.grew, seen.row.shown, seen.row.hash]).toEqual([1, "line", "#line"]);
@@ -160,9 +169,9 @@ test("Back twice and Forward once step through the chapters in order, each at it
     ...measured(seen, "line", click('.rail a[href="#line"]')),
     ...measured(seen, "left", click('.chapter-tab-list a[href="#left"]')),
     { run(window) { window.scrollTo({ top: 200, behavior: "instant" }); window.__length = window.history.length; } },
-    ...measured(seen, "back", (window) => window.history.back(), 60),
-    ...measured(seen, "back again", (window) => window.history.back(), 60),
-    ...measured(seen, "forward", (window) => window.history.forward(), 60),
+    ...measured(seen, "back", traverse("back")),
+    ...measured(seen, "back again", traverse("back")),
+    ...measured(seen, "forward", traverse("forward")),
   ]);
   expect(["back", "back again", "forward"].map((label) => [seen[label].shown, seen[label].y, seen[label].grew]))
     .toEqual([["line", 0, 0], ["now", 0, 0], ["line", 0, 0]]);
@@ -210,7 +219,7 @@ test("every navigation makes exactly one move, and a link that takes focus takes
   await open(MAIN, [
     ...measured(seen, "turn", click('.rail a[href="#line"]')),
     ...measured(seen, "row", (window) => { click('.rail a[href="#left"]')(window); window.__moves.length = 0; click("#left .left-title")(window); }),
-    ...measured(seen, "back", (window) => window.history.back(), 60),
+    ...measured(seen, "back", traverse("back")),
     ...measured(seen, "outside", outside("#who")),
   ]);
   for (const label of ["turn", "row", "back", "outside"]) expect([label, seen[label].moves]).toEqual([label, ["scrollTo"]]);

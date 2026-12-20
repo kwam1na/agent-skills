@@ -27,6 +27,7 @@ from unittest import mock
 
 import agent_skills
 from tests.delivery_views_fixtures import config
+from tests.quiet_git import quieten
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -995,6 +996,7 @@ class SeatStampTests(unittest.TestCase):
         git = lambda *argv: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *argv], cwd=self.root,
                                            check=True, capture_output=True, text=True).stdout.strip()
         git("init", "-q")
+        quieten(self.root)
         made = []
         for n in range(4):
             git("commit", "-q", "--allow-empty", "-m", f"plan {n}")

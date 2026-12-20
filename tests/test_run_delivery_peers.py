@@ -38,6 +38,7 @@ sys.modules.update(KEPT)
 import delivery_state  # noqa: E402
 import run_delivery as flow  # noqa: E402
 import tracker_publisher  # noqa: E402
+from tests.quiet_git import quieten
 
 # The fixture plan, with each story naming the file its lane changes.
 NAMED = {"### S1 (FX-2). Thing one (AC1). Regex `/api/one$`\n": "\nIt changes `src/one.txt`.\n",
@@ -469,6 +470,7 @@ class PeerDeliveryTests(unittest.TestCase):
         # holds the read there; once it is pushed, a later pass fetches it and journals it once.
         clone = fx.tmp / "clone"
         sh("git", "clone", "-q", "-b", "feature/FX-1", fx.origin, clone)
+        quieten(clone)
         sh("git", "config", "user.email", "fx@example.test", cwd=clone)
         sh("git", "config", "user.name", "fx", cwd=clone)
         (clone / "src/one.txt").write_text("one, from a clone\n")

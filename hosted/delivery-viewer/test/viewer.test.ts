@@ -874,13 +874,17 @@ describe("the hosted page draws what the local page draws", () => {
       hosted.window.close();
     }
   });
-  it("draws a planning cut the publisher builds, its Seats, Feedback and plan as the local page does", () => {
-    // The cut hosted.collect would publish for the corpus's planning record, built by this commit's publisher.
-    const built = execFileSync("python3", ["-B", fileURLToPath(new URL("./node/planning_cut.py", import.meta.url))], {
+  /** The cut hosted.collect would publish for the corpus's shared record `name`, built by this commit's publisher. */
+  function sharedCut(name: "plan-shared" | "colead"): PublicProjection {
+    const built = execFileSync("python3", ["-B", fileURLToPath(new URL("./node/planning_cut.py", import.meta.url)), name], {
       encoding: "utf8",
     });
     const body = JSON.parse(built) as PublicProjection;
     projection(body);
+    return body;
+  }
+  it("draws a planning cut the publisher builds, its Seats, Feedback and plan as the local page does", () => {
+    const body = sharedCut("plan-shared");
     const local = drawn(body, false);
     const hosted = drawn(body, true);
     try {
@@ -893,6 +897,21 @@ describe("the hosted page draws what the local page draws", () => {
       );
       // The record's markup is text on the hosted page too.
       expect(page.querySelectorAll("#feedback script, #feedback img, #seats b").length).toBe(0);
+    } finally {
+      local.window.close();
+      hosted.window.close();
+    }
+  });
+  it("draws a co-lead cut the publisher builds, its Seats title and scope rows as the local page pins them", () => {
+    const body = sharedCut("colead");
+    const local = drawn(body, false);
+    const hosted = drawn(body, true);
+    try {
+      expect(chapters(hosted)).toBe(chapters(local));
+      const seats = hosted.window.document.querySelector("#seats")!;
+      expect(seats.querySelector(".title")!.textContent).toBe("3 seats write this delivery, and its queue is moving to Ben.");
+      expect([...seats.querySelectorAll(".scope-row")].map((row) => row.textContent)).toEqual(
+        ["deliveryAma", "queueBenqueue moving to Ben", "lane:lane-1Ama", "lane:lane-2Ben"]);
     } finally {
       local.window.close();
       hosted.window.close();

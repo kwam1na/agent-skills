@@ -22,6 +22,7 @@ from pathlib import Path
 import agent_skills
 from agent_skills.receipt import validate_receipt
 from agent_skills.release import ReleaseError, build_release, verify_release
+from tests.quiet_git import quieten
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +96,7 @@ RESOLVED_REPORT = {
 
 def _git_repository(directory: Path) -> Path:
     subprocess.run(["git", "init", "-q", str(directory)], check=True)
+    quieten(directory)
     return directory.resolve()
 
 

@@ -1000,7 +1000,7 @@
         "repair": "https://github.com/example/app/issues/9",
         "onBase": false
       },
-      "head": "unit failed only where the main line is known to fail",
+      "head": "unit failed only where it is known to fail",
       "line": "Known on the main line: tests.test_guide.test_names_shipped_files; tracked at https://github.com/example/app/issues/9"
     },
     {
@@ -1020,6 +1020,41 @@
       "line": "Known on the main line: tests.test_guide.test_names_shipped_files and tests.test_guide.test_lists; tracked at FIX-9"
     },
     {
+      "kind": "check.excused",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "tests": [
+          "tests.test_flaky.Case.test_a"
+        ],
+        "flake": [
+          "FLAKE-4",
+          "https://github.com/example/app/issues/12"
+        ],
+        "onBase": false
+      },
+      "head": "unit failed only where it is known to fail",
+      "line": "Known flakes: tests.test_flaky.Case.test_a; tracked at FLAKE-4 and https://github.com/example/app/issues/12"
+    },
+    {
+      "kind": "check.excused",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "check": "unit",
+        "tests": [
+          "tests.test_flaky.Case.test_a"
+        ],
+        "flake": [
+          "FLAKE-4"
+        ],
+        "onBase": true
+      },
+      "head": "unit fails on the main line as it is known to",
+      "line": "Known flakes: tests.test_flaky.Case.test_a; tracked at FLAKE-4"
+    },
+    {
       "kind": "check.reused",
       "lane": "lane-1",
       "subject": "APP-12",
@@ -1092,6 +1127,21 @@
       },
       "head": "Checks carried to the new main line",
       "line": "unit and lint carried, unit and lint ran again, across 2 commits"
+    },
+    {
+      "kind": "review.gate.carried",
+      "lane": null,
+      "subject": "APP-12",
+      "data": {
+        "from": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "to": "0123456789abcdef0123456789abcdef01234567",
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        }
+      },
+      "head": "The review of APP-12 carried across a clean sync",
+      "line": "From 4e66a05 to 0123456, synced with integrate/delivery-story at 9f3c2b1 with no conflict"
     },
     {
       "kind": "candidate.merged",
@@ -1152,6 +1202,19 @@
       },
       "head": "APP-12 landed",
       "line": "At 4e66a05"
+    },
+    {
+      "kind": "candidate.merged",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "beside": [
+          "0123456789abcdef0123456789abcdef01234567"
+        ]
+      },
+      "head": "APP-12 landed",
+      "line": "At 4e66a05, beside 1 commit that landed outside the queue"
     },
     {
       "kind": "candidate.stopped",
@@ -1368,6 +1431,52 @@
       "line": "After 0s"
     },
     {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 95,
+        "verdict": "pre_existing",
+        "results": [
+          {
+            "check": "lint-changed",
+            "result": "pre_existing",
+            "new": 0,
+            "preExisting": 62,
+            "log": "logs/20261116T102000Z-004-b2c3d4e5-lint-changed.base-rerun.log"
+          }
+        ]
+      },
+      "head": "The main line already fails it",
+      "line": "After 1m 35s"
+    },
+    {
+      "kind": "base.rerun.finished",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "base": {
+          "ref": "integrate/delivery-story",
+          "head": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+        },
+        "seconds": 240,
+        "verdict": "candidate_failed",
+        "results": [
+          {
+            "check": "unit",
+            "result": "unrelated",
+            "log": "logs/20261116T102000Z-004-b2c3d4e5-unit.base-rerun.log"
+          }
+        ]
+      },
+      "head": "The main line passed it",
+      "line": "After 4m"
+    },
+    {
       "kind": "base.rerun.stopped",
       "lane": "lane-1",
       "subject": "APP-12",
@@ -1543,7 +1652,7 @@
         ]
       },
       "head": "The main line's full run was flaky",
-      "line": "tests.test_guide.test_names_shipped_files failed and then passed, after APP-23 landed"
+      "line": "tests.test_guide.test_names_shipped_files failed, after APP-23 landed"
     },
     {
       "kind": "base.flaky",
@@ -1557,7 +1666,50 @@
         ]
       },
       "head": "The main line's full run was flaky",
-      "line": "tests.test_guide.test_names_shipped_files failed and then passed"
+      "line": "tests.test_guide.test_names_shipped_files failed"
+    },
+    {
+      "kind": "base.flaky",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "source": "fullHealth",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "after": "APP-23",
+        "failing": [
+          "tests.test_flaky.Case.test_a"
+        ],
+        "flakes": [
+          "FLAKE-4"
+        ]
+      },
+      "head": "The main line's full run was flaky",
+      "line": "tests.test_flaky.Case.test_a failed only as known flakes, tracked at FLAKE-4, after APP-23 landed"
+    },
+    {
+      "kind": "base.unverified",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "source": "fullHealth",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "after": "APP-23",
+        "detail": "machine: claim waited 3600s behind V26-9 (lane-2 suite); deferred"
+      },
+      "head": "The main line's full run was deferred",
+      "line": "Not yet verified at 4e66a05, after APP-23 landed: machine: claim waited 3600s behind V26-9 (lane-2 suite); deferred"
+    },
+    {
+      "kind": "base.unverified",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "source": "fullHealth",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "detail": "no output"
+      },
+      "head": "The main line's full run was deferred",
+      "line": "Not yet verified at 4e66a05: no output"
     },
     {
       "kind": "base.moved",
@@ -1678,6 +1830,28 @@
       },
       "head": "The integration suite failed",
       "line": "At aaaaaaa, in 30m; web and api failed"
+    },
+    {
+      "kind": "integration.suite",
+      "lane": "lead",
+      "subject": "APP-10",
+      "data": {
+        "head": "7a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d",
+        "result": "flaky",
+        "seconds": 1250,
+        "flakes": [
+          {
+            "id": "tests.test_flaky.Case.test_a",
+            "ref": "FLAKE-4"
+          },
+          {
+            "id": "tests.test_flaky.Case.test_b",
+            "ref": "FLAKE-5"
+          }
+        ]
+      },
+      "head": "The integration suite failed only on known flakes",
+      "line": "At 7a1b2c3, in 20m; only 2 known flakes failed, which need no rerun"
     },
     {
       "kind": "integration.suite.started",
@@ -2289,6 +2463,40 @@
       },
       "head": "The queue was held",
       "line": "The guide named a file the skill does not ship."
+    },
+    {
+      "kind": "turn.joined",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "joined": [
+          "APP-13"
+        ],
+        "members": [
+          "APP-12",
+          "APP-13"
+        ]
+      },
+      "head": "A waiting queue turn took in APP-13",
+      "line": "It now takes APP-12 and APP-13, as one batch"
+    },
+    {
+      "kind": "turn.joined",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "joined": [
+          "APP-13",
+          "APP-14"
+        ],
+        "members": [
+          "APP-12",
+          "APP-13",
+          "APP-14"
+        ]
+      },
+      "head": "A waiting queue turn took in APP-13 and APP-14",
+      "line": "It now takes APP-12, APP-13 and APP-14, as one batch"
     },
     {
       "kind": "deferral.breached",

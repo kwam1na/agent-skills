@@ -199,12 +199,14 @@ describe("fixed content-addressed asset routes", () => {
         asset.encoding === "base64"
           ? Uint8Array.from(atob(asset.body), (c) => c.charCodeAt(0))
           : new TextEncoder().encode(asset.body);
-      expect(path).toContain(await digest(bytes));
+      const sum = await digest(bytes);
+      expect(path).toContain(sum);
       expect(path).toMatch(/^\/assets\/[a-f0-9]{64}\.(js|css|woff2|txt|json)$/);
       const response = await request(path, {}, null);
       expect(response.status).toBe(200);
       const served = new Uint8Array(await response.arrayBuffer());
-      expect(served).toEqual(bytes);
+      // The same bytes, compared by their sha256: matching them element by element took 20s and more on a loaded runner.
+      expect(await digest(served)).toBe(sum);
       if (asset.type === "font/woff2")
         expect(new TextDecoder().decode(served.slice(0, 4))).toBe("wOF2");
       expect(response.headers.get("Content-Type")).toBe(asset.type);

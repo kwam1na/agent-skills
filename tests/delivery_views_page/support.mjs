@@ -434,7 +434,8 @@ export async function openPage(page, scenario = {}) {
       frames = [];
       waiting.forEach((callback) => callback(clock));
     }
-    if ("run" in step) step.run(dom.window);
+    // A step whose run returns a promise is waited for: a history move is heard of on a task after the call returns.
+    if ("run" in step) await step.run(dom.window);
     if ("asked" in step) {
       const deadline = Date.now() + 20000;
       while (fetched.length < step.asked) {

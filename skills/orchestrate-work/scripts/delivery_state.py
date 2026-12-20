@@ -3004,7 +3004,8 @@ BASE_RERUNS_KEPT = 100
 
 
 def check_definition(check: dict, binding: dict) -> str:
-    """How a check runs, as one digest: its argv, cwd, prerequisites, timeout and environment.
+    """How a check runs, as one digest: its argv, cwd, prerequisites, timeout and environment, and, when it declares
+    them, its scope and pre-existing policy.
 
     The argv is digested before its placeholders are filled in, so the same
     definition digests alike on every tree; a reusable check may use only
@@ -3027,6 +3028,9 @@ def check_definition(check: dict, binding: dict) -> str:
         "prepare": binding["prepare"],
         "hooks": binding["hooks"],
     }
+    # Its scope changes what it runs over, and its pre-existing policy how its failures are judged. A check that
+    # declares neither digests as it did before either existed.
+    described.update({key: check[key] for key in ("scope", "preExisting") if key in check})
     text = json.dumps(described, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()
 
@@ -7127,6 +7131,10 @@ def _own_claim_waits(ledger: dict, names: set[str], repository: str | None, limi
         long[claim["id"]] = {"id": claim["id"], "label": claim.get("label"), "delivery": claim.get("delivery"),
                              "kind": claim.get("kind"), "slots": claim.get("slots"), "enqueuedAt": claim.get("enqueuedAt"),
                              "waitedSeconds": round(at - enqueued, 3)}
+        blocked = claim.get("blockedBy")
+        blocked = blocked.get("words") if isinstance(blocked, dict) else None
+        if isinstance(blocked, str):
+            long[claim["id"]]["blockedBy"] = blocked
     return long
 
 

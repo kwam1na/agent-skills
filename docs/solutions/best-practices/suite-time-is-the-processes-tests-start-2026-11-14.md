@@ -1,7 +1,7 @@
 ---
 title: "A suite's time is the processes its tests start, and where they are made to wait"
 date: 2026-11-14
-last_updated: 2026-11-17
+last_updated: 2026-12-19
 category: best-practices
 module: test-suite
 problem_type: best_practice
@@ -73,6 +73,18 @@ A class that shares a fixture proves the sharing changed nothing: the same test 
 and count, no assertion line changed, the class passing reversed and shuffled, and its
 longest cases passing alone. An assertion inside the shared build now runs once per
 build, not once per case, so say so in the change.
+
+A delivery whose outcome is the suite's whole-run time measures that total only at its
+integration. Each story there proved its own module's change: a class split, a fixture
+shared, a module's unit-seconds down. Meanwhile other stories added the cases their own
+fixes needed, so the total kept moving. The suite-budget delivery merged all fifteen of
+its stories, and its first full run at integration summed 17,523 unit-seconds against
+15,997 when it was planned, with about 6,600 needed. The run took 4,442 seconds of a
+1,740-second budget. Only the two per-unit lines it had measured story by story were
+inside. When a delivery's finish line is a total, take a `--timings` run of the whole
+suite at its base after each batch of merges, and compare the sum of unit-seconds with
+the plan's target. The first story whose merge moves it the wrong way is the one to
+look at, while its lane still holds it.
 
 ## Examples
 

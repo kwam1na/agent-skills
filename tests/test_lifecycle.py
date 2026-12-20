@@ -27,6 +27,7 @@ from lifecycle_support import (
     run_git,
     unrelated_digest,
 )
+from tests.quiet_git import quieten
 
 
 class LifecycleTests(LifecycleFixture, unittest.TestCase):
@@ -417,6 +418,7 @@ class LifecycleTests(LifecycleFixture, unittest.TestCase):
             ],
             check=True,
         )
+        quieten(clone)
         cloned_status = Lifecycle(clone).status().as_dict()
         self.assertEqual(cloned_status["lifecycle"], "current")
         self.assertEqual(cloned_status["active"]["releaseId"], "core-v1")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import atexit
 import importlib
+import json
 import os
 import shutil
 import sys
@@ -18,9 +19,29 @@ os.environ.setdefault("GIT_TEMPLATE_DIR", "")
 # machine directory and a fixture's queue or command, which inherits this, uses the test's ledger too.
 MACHINE_DIRECTORY = os.environ["AGENT_SKILLS_MACHINE_DIR"] = tempfile.mkdtemp(prefix="agent-skills-machine-")
 atexit.register(shutil.rmtree, MACHINE_DIRECTORY, True)
+# The code `tests/cached_main.py` compiles once and keeps for every fixture start in this test process, never under the
+# checkout or a generation. Overwritten like the ledger, so a test process never removes a folder it inherited.
+CODE_CACHE = os.environ["AGENT_SKILLS_CODE_CACHE"] = tempfile.mkdtemp(prefix="agent-skills-code-")
+atexit.register(shutil.rmtree, CODE_CACHE, True)
 
 
 TESTS = Path(__file__).resolve().parent
+
+
+def credential_variables() -> list[str]:
+    """The provider tokens this repository's delivery views list: no test reaches the live tracker, forge or host with
+    them, and a test that needs one sets a fixture value."""
+    try:
+        views = json.loads((TESTS.parent / ".agents/delivery-views.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    hosted = views.get("hosted") if isinstance(views.get("hosted"), dict) else {}
+    names = [*views.get("scrubEnv", []), hosted.get("tokenEnv")]
+    return sorted({name for name in names if isinstance(name, str) and name})
+
+
+for _name in credential_variables():
+    os.environ.pop(_name, None)
 
 try:
     importlib.import_module("jsonschema")

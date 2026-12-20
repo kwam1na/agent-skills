@@ -208,9 +208,12 @@ The publish command reads no CI result and runs no suite. A release rests on who
 before tagging, they run the full suite locally on macOS with Python 3.11, as
 [`AGENTS.md`](../AGENTS.md) describes, and it must pass. The publish command cannot
 verify it. A run that passes every test and goes over the suite's time budget does not hold
-the release; the tag's annotation says it went over. A flaky test does not hold a release
-either: a failure in a test the release doesn't change, which passes when rerun on its own at
-the tagged commit, is named in the annotation with its passing rerun.
+the release; the tag's annotation says it went over. A known flake does not hold a release
+either, and needs no rerun: a named test an open flake ticket names, in a test module the
+release doesn't change since the previous version tag and reading no path it changes, is named
+in the annotation with its ticket. A whole check or module named flaky excuses nothing, no
+delivery's flake declaration applies at a tag, and any other failure holds the tag until it is
+diagnosed. Whoever tags checks that each ticket is open; no tool reads the tracker for it.
 
 CI on `main` informs. It does not block a merge, because `main` is unprotected, and it
 does not block a release, because the publish command does not read it. A merge can

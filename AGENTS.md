@@ -61,9 +61,12 @@ That run is checked against the suite's time budget, described below, and exits 
 when every test passed and it went over. A run over its budget does not hold the
 release: the tag's annotation says the run went over, and by how much. Any other exit
 but 0 means the suite did not pass, and nothing is tagged, unless every failure is a
-flaky test. A flaky test does not hold a release: it is one the release doesn't change,
-and it passes when rerun on its own at the tagged commit. The tag's annotation names each
-such failure and its passing rerun, and a ticket is filed to make the test steady.
+known flake: a named test that an open flake ticket names, in a test module the release
+doesn't change since the previous version tag, reading no path the release changes. A
+whole check or module named flaky excuses nothing. A known flake does not hold a release,
+and no rerun is needed: the tag's annotation names each such failure and its ticket. Any
+other failure holds the tag until it is diagnosed. No delivery's flake declaration applies
+at a tag, and no tool reads the tracker for it: whoever tags checks that each ticket is open.
 
 Windows is not validated. Its code fixes and guards stay, unproven, and CI does not
 run it.

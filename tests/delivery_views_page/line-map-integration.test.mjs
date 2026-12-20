@@ -573,3 +573,19 @@ test("an open page takes each new progress record from the refresh that follows 
   expect(opened.app.querySelector("#now .now-progress-counts").textContent).toBe("2 of 3 units · 41 tests passed · 1 failed");
   expect([...opened.app.querySelectorAll("#now .now-failures .now-failure-id")].map((node) => node.textContent)).toEqual(["tests.test_web.Sum.test_negative"]);
 });
+
+test("a suite whose only failures were known flakes reads as passed, holds no rejoin, and its time is the usual one next", async () => {
+  const flakes = [{ id: "tests.test_flaky.Case.test_a", ref: "FLAKE-1" }];
+  const flaky = await shown(delivery([merged(30, M), suite(31, M, "flaky", { flakes }), round(32, M, approvedBy())]));
+  expect(states(flaky)).toEqual(["filled", "filled", "filled", "next"]);
+  expect(said(flaky, "suite")).toBe(`failed only on known flakes in 20 minutes at ${short(M)}`);
+  expect(said(flaky, "rejoin")).toBe("Ready. A change request into main can open. The merge is the operator's.");
+  expect(nowMarks(flaky).slice(0, 2)).toEqual([["Suite", "done"], ["Review", "done"]]);
+  // Before the review, Now says the suite went on past its known flakes, never that it failed.
+  const next = await shown(delivery([merged(30, M), suite(31, M, "flaky", { flakes })]));
+  expect(count(next)).toBe("The full suite failed only on known flakes, which need no rerun. The integration review runs next.");
+  expect(states(next)).toEqual(["filled", "filled", "next", "hollow"]);
+  // The next run's start carries the flaky run's time as its usual one, which its clock is drawn against.
+  const running = await shown(delivery([merged(30, M), suite(31, M, "flaky", { flakes }), started(326, M, { expectedSeconds: 1200 })]));
+  expect(running.querySelector("#line .mg-suite-usual")).not.toBe(null);
+});

@@ -408,8 +408,13 @@ class CrossReaderVectorTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        from tests.test_run_delivery import posture_vector_repo
+        from tests.test_run_delivery import posture_skeleton, posture_vector_repo
         cls.posture_vector_repo = staticmethod(posture_vector_repo)
+        # The repositories every vector starts from, built once and copied for each.
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.skeleton = Path(folder.name)
+        posture_skeleton(cls.skeleton)
         spec = importlib.util.spec_from_file_location("run_delivery_posture_reader", ROOT / "skills/run-delivery/scripts/run_delivery.py")
         assert spec is not None and spec.loader is not None
         cls.tool = importlib.util.module_from_spec(spec)
@@ -422,9 +427,11 @@ class CrossReaderVectorTests(unittest.TestCase):
         self.assertGreater(len(self.file["vectors"]), 0)
         for vector in self.file["vectors"]:
             with self.subTest(vector=vector["id"]), tempfile.TemporaryDirectory() as folder:
-                clone, env = self.posture_vector_repo(vector, Path(folder))
+                clone, env = self.posture_vector_repo(vector, Path(folder), self.skeleton)
+                # The bound DeliveryPostureReaderTests reads with: what is compared is the posture, its code and
+                # source, which a hanging git gives alike at any bound; the 15-second default is pinned there.
                 with mock.patch.dict(os.environ, env, clear=True):
-                    python = self.tool.resolve_delivery_posture(clone, "origin", "main", seconds=15)
+                    python = self.tool.resolve_delivery_posture(clone, "origin", "main", seconds=1)
                 node_env = dict(env)
                 runtime = resolved_by_runtime(clone, node_env)
                 pick = lambda result: {key: result[key] for key in ("posture", "code", "source")}

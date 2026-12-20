@@ -231,7 +231,12 @@ class CommandLineTests(QuestionRecord):
                                                            "adopt_node", "supervisor_line", "hosted_line")}
         handlers = {name: (lambda args, name=name: reached.append((name, vars(args))))
                     for name in ("lead_ask", "lead_answer", "lead_reply")}
-        with mock.patch.multiple(run_delivery, hubs_registered=lambda: False, **quiet, **handlers), \
+        # A configuration of the case's own, none: main() never resolves this repository's deliveries, nor asks each
+        # one's tracker.
+        def no_configuration(*args, **kwargs):
+            raise run_delivery.Stop("this case has no configuration")
+        with mock.patch.multiple(run_delivery, hubs_registered=lambda: False, Config=no_configuration, **quiet,
+                                 **handlers), \
                 mock.patch.object(run_delivery.signal, "signal", lambda *a: None):
             run_delivery.main(["lead-ask", "--text", "Ship?", "--recommend", "Ship.", "--reason", "release-approval",
                                "--option", "ship=Ship it", "--option", "hold=Hold it", "--not-holding", "--subject", "APP-1"])

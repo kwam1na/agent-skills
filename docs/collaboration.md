@@ -145,9 +145,11 @@ record's first seat holds every scope until its holder passes one on.
   refused with `scope.handover_busy` while that lane still has a checkout on the
   outgoing machine.
 - **The queue.** Only the `queue` holder's supervisor runs the merge queue and full
-  health. `collab give --scope queue --to SEAT` waits for the queue to be idle, no
-  check running and no merge in progress, stops this machine's queue, then passes
-  it on. The new holder's supervisor starts its queue on the pass that ingests the
+  health. `collab give --scope queue --to SEAT` waits for this machine's full
+  health run, if one is in flight, to record its result, and for the queue to be
+  idle, no check running and no merge in progress. It stops this machine's queue,
+  then passes it on, with the run's result in this seat's partition, so the new
+  holder never runs full health again at that head. The new holder's supervisor starts its queue on the pass that ingests the
   handover. In between, no machine serves the queue, and the line map says
   "queue moving to <label>".
 - **`delivery`.** The `delivery` holder's supervisor reconciles the record, runs

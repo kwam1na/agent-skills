@@ -96,6 +96,40 @@ class Tally:
         count["foldersCreated"] += created
 
 
+class Settle:
+    """Waits until the events so far have arrived: one of its own fresh markers seen means all before it arrived.
+
+    Each write makes a new file, so a late event from an earlier marker can't stand in for this one, and a write
+    is never one the system may report as no change at all.
+    """
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.written = 0
+        self.waiting: set[bytes] = set()
+        self.seen = threading.Event()
+        self.lock = threading.Lock()
+
+    def saw(self, path: bytes) -> None:
+        with self.lock:
+            if path in self.waiting:
+                self.seen.set()
+
+    def __call__(self) -> bool:
+        with self.lock:
+            self.waiting.clear()
+            self.seen.clear()
+        for _ in range(SETTLE_ATTEMPTS):
+            marker = self.folder / f"marker-{self.written}"
+            self.written += 1
+            with self.lock:
+                self.waiting.add(os.fsencode(marker))
+            marker.write_text("", encoding="utf-8")
+            if self.seen.wait(SETTLE_SECONDS):
+                return True
+        return False
+
+
 class Watch:
     """A running FSEvents stream over ``root``, feeding ``add(path, flags)`` from its own thread."""
 
@@ -213,6 +247,9 @@ def caveats(summary: dict) -> list[str]:
         found.append(f"{summary['droppedBatches']} event batches were dropped, so the counts are low")
     if not summary.get("settled", True):
         found.append("the last events never arrived, so the counts are low")
+    # A busy system can lose a whole suite's events and still deliver the markers around them.
+    if summary.get("testsRun") and not summary.get("total", {}).get("events", 1):
+        found.append("no unit's file events arrived: no unit wrote a file, or the system lost them")
     return found
 
 
@@ -269,23 +306,13 @@ def measure(args: argparse.Namespace) -> int:
         tally = Tally(base / "units")
         lock = threading.Lock()
 
-        # The system delivers events late, and may start a stream late: a marker seen means all before it arrived.
-        marker = base / "runner" / "marker"
-        seen = threading.Event()
+        # The system delivers events late, and may start a stream late.
+        settle = Settle(base / "runner")
 
         def add(path: bytes, flags: int) -> None:
             with lock:
                 tally.add(path, flags)
-            if path == os.fsencode(marker):
-                seen.set()
-
-        def settle() -> bool:
-            seen.clear()
-            for _ in range(SETTLE_ATTEMPTS):
-                marker.write_text("", encoding="utf-8")
-                if seen.wait(SETTLE_SECONDS):
-                    return True
-            return False
+            settle.saw(path)
 
         watch = Watch(base, add)
         try:
