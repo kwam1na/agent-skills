@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import unittest
 from pathlib import Path
 
@@ -262,6 +263,67 @@ class LensOnRequestTests(unittest.TestCase):
         code, out = fx.flow("lead-accept", "FX-3", cwd=fx.main)
         self.assertIn(f"review lenses: {said}", out)
         self.assertEqual(code, 0, out)
+
+    def test_lead_accept_reads_a_brief_lens_origin_from_round_1_after_the_lens_is_withdrawn(self) -> None:
+        fx, wt, node = self.fixture(brief=True)
+        m = fx.main
+        code, out = fx.flow("review-prepare", "FX-3", "--round", 1, cwd=wt)
+        self.assertEqual(code, 0, out)
+        self.results(fx, wt, 1, [OC, AT, "lens.standards", "lens.data"])
+        code, out = fx.flow("review-reduce", "FX-3", "--round", 1, cwd=wt)
+        self.assertEqual(code, 0, out)
+        code, out = self.hand_off(fx, wt, first=True)
+        self.assertEqual(code, 0, out)
+        # lens.data is withdrawn after the hand-off, and the brief no longer names it; acceptance reads where it came
+        # from in round 1's meta, as handed.
+        conf_path = m / ".agents/run-delivery.json"
+        conf = json.loads(conf_path.read_text())
+        del conf["review"]["lenses"]["lens.data"]
+        conf_path.write_text(json.dumps(conf, indent=2))
+        delivery = m / ".agents/deliveries/FX-1.json"
+        d = json.loads(delivery.read_text())
+        del d["stories"]["FX-3"]["lenses"]
+        delivery.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: lens.data withdrawn")
+        self.publish(fx)
+        code, out = fx.flow("lead-accept", "FX-3", cwd=m)
+        self.assertIn("; on request: lens.data (asked for by the brief)", out)
+        self.assertNotIn("no longer declares", out)
+        self.assertEqual(code, 0, out)
+
+    def test_lead_accept_refuses_a_queue_row_with_no_hand_off_whose_evidence_is_at_another_head(self) -> None:
+        fx, wt, node = self.fixture()
+        record = fx.tmp / "record"
+        tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        code, out = fx.flow("review-prepare", "FX-3", "--round", 1, cwd=wt)
+        self.assertEqual(code, 0, out)
+        self.results(fx, wt, 1, self.meta(wt, 1)["lenses"])
+        code, out = fx.flow("review-reduce", "FX-3", "--round", 1, cwd=wt)
+        self.assertEqual(code, 0, out)
+        reviewed = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        sh(sys.executable, "-B", tool, "--dir", record, "capture-review", "--subject", "FX-3", "--candidate", reviewed,
+           "--outcome", wt / ".orchestration/review/FX-3/round-1.json")
+        # The branch moves on past the reviewed head, and its PR is opened there.
+        (wt / "src/two.txt").write_text("two, later\n")
+        commit(wt, "FX-3: later")
+        later = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        sh("git", "push", "-q", "-u", "origin", "HEAD:feature/FX-3", cwd=wt)
+        body = fx.tmp / "body.md"
+        body.write_text("x\n")
+        code, out = fx.flow("open-pr", "FX-3", "--title", "FX-3: two", "--body-file", body, cwd=wt)
+        self.assertEqual(code, 0, out)
+        # The lead patches a row in at another head, with no hand-off journaled for it.
+        doc = json.loads(sh(sys.executable, "-B", tool, "--dir", record, "show", cwd=fx.main).stdout)
+        row = {"order": 1, "subject": "FX-3", "title": "Lane 2", "lane": "lane-2", "stage": "queued", "head": later,
+               "syncedHead": None, "leadInputs": [], "reportedRounds": 1, "runId": None, "checks": [], "pending": True,
+               "changeRequest": "https://forge.test/pr/1"}
+        sh(sys.executable, "-B", tool, "--dir", record, "patch", "--writer", "lead", "--version", doc["state"]["version"],
+           "--patch", json.dumps({"queue": [row], "planned": [e for e in doc["state"]["planned"] if e["subject"] != "FX-3"]}))
+        self.assertFalse(self.journal(fx, "candidate.handed"))
+        code, out = fx.flow("lead-accept", "FX-3", cwd=fx.main)
+        self.assertEqual(code, 1, out)
+        self.assertIn("NOT accepted: FX-3\n  - the latest captured review evidence is not for the handed head\n", out)
+        self.assertNotIn("Traceback", out)
 
     def test_lenses_on_request_are_listed_and_misdeclared_ones_are_conflicts(self) -> None:
         fx, wt, node = self.fixture()
