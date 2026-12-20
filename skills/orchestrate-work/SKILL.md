@@ -865,7 +865,9 @@ python3 -B scripts/delivery_state.py --dir <state directory> capture-review \
 The lead reads it when checking a hand-off.
 
 The command stores original outcome bytes in a digest-addressed
-`review-artifacts/` file and appends a `review.recorded` entry. Repeating
+`review-artifacts/` file and appends a `review.recorded` entry. On a shared
+record a peer seat's artifact arrives with its partition, before its entry; one
+that hasn't is named by its digest and the seat that recorded it. Repeating
 the same capture or an older exact prefix does not append another event or
 replace newer history. An extension must retain every prior source byte;
 rewritten prior rounds are refused. It never creates a run,
@@ -967,7 +969,8 @@ nothing below applies to it, and an existing record never becomes shared.
 - **Partitions.** `scripts/collab.py` keeps each seat's partition as a commit
   chain at `refs/agent-skills/<key>/<seat>` on the base remote, holding its
   `delivery-partition/1` document and the seat's own entries, their links by
-  origin. It is
+  origin, and a `review-artifacts/` tree of the artifacts its own
+  `review.recorded` entries name (`CARRIED_FILES`). It is
   pushed fast-forward only. Peers' chains are fetched by explicit refspec into
   `refs/agent-skills-peers/<key>/<seat>`, so no branch, tag or configured
   refspec changes. Each value's origin is kept beside the record, on this
