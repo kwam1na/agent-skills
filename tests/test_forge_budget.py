@@ -325,6 +325,85 @@ class UnwritableTests(BudgetCase):
         self.assertIn("the call goes ahead without it", said)
 
 
+class CacheTests(BudgetCase):
+    ADDRESS = "https://api.github.com/repos/o/r/pulls?state=all&per_page=100"
+
+    def cache(self, seconds: float = 60, credential: str = TOKEN, host: str = "github.com"):
+        return forge_budget.Cache(host, credential, seconds, directory=self.machine, clock=self.clock)
+
+    def test_an_answer_is_served_within_its_age_and_called_again_after(self) -> None:
+        cache = self.cache()
+        self.assertIsNone(cache.read(self.ADDRESS))
+        cache.write(self.ADDRESS, b'[{"number": 1}]', {"link": '<x>; rel="next"', "x-ratelimit-remaining": "9"})
+        self.clock.now += 60
+        self.assertEqual(cache.read(self.ADDRESS), (b'[{"number": 1}]', '<x>; rel="next"'))
+        self.assertIsNone(cache.read(self.ADDRESS + "&page=2"), "another address was served this one's answer")
+        self.clock.now += 1
+        self.assertIsNone(cache.read(self.ADDRESS), "an answer older than its age was served")
+        cache.write(self.ADDRESS, b"[]", {})
+        self.assertEqual(cache.read(self.ADDRESS), (b"[]", None))
+
+    def test_a_file_more_than_ten_times_its_age_is_removed_by_a_reader(self) -> None:
+        cache = self.cache()
+        cache.write(self.ADDRESS, b"[]", {})
+        folder = self.machine / "forge" / "cache"
+        self.clock.now += 600
+        self.assertIsNone(cache.read(self.ADDRESS + "&page=2"))
+        self.assertEqual(len(list(folder.glob("*.json"))), 1, "a file at ten times its age was removed")
+        self.clock.now += 1
+        self.assertIsNone(cache.read(self.ADDRESS + "&page=2"))
+        self.assertEqual(list(folder.glob("*.json")), [], "a reader left a file more than ten times its age")
+
+    def test_two_credentials_keep_two_caches_and_no_token_is_written(self) -> None:
+        one, two = self.cache(credential=TOKEN), self.cache(credential=OTHER)
+        one.write(self.ADDRESS, b"[1]", {})
+        self.assertIsNone(two.read(self.ADDRESS), "one account was served another's answer")
+        self.assertIsNone(self.cache(host="git.example.com").read(self.ADDRESS))
+        two.write(self.ADDRESS, b"[2]", {})
+        self.assertEqual((one.read(self.ADDRESS), two.read(self.ADDRESS)), ((b"[1]", None), (b"[2]", None)))
+        folder = self.machine / "forge" / "cache"
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(folder.parent.stat().st_mode), 0o700)
+        for path in folder.iterdir():
+            text = path.read_text(encoding="utf-8")
+            for token in (TOKEN, OTHER):
+                self.assertNotIn(token, text)
+                self.assertNotIn(hashlib.sha256(token.encode()).hexdigest()[:24], text)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path.name)
+
+    def test_an_age_of_0_reads_nothing_and_still_keeps_the_answer(self) -> None:
+        self.cache().write(self.ADDRESS, b"[1]", {})
+        fresh = self.cache(0)
+        self.assertIsNone(fresh.read(self.ADDRESS))
+        fresh.write(self.ADDRESS, b"[2]", {})
+        self.assertEqual(self.cache().read(self.ADDRESS), (b"[2]", None))
+
+    def test_a_torn_or_foreign_file_is_a_miss(self) -> None:
+        cache = self.cache()
+        cache.write(self.ADDRESS, b"[]", {})
+        (path,) = (self.machine / "forge" / "cache").glob("*.json")
+        for text in ("{", '{"schemaVersion": "other/1"}', "[]"):
+            with self.subTest(text=text):
+                path.write_text(text, encoding="utf-8")
+                self.assertIsNone(cache.read(self.ADDRESS))
+
+
+@unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), "needs a folder it can't write")
+class UnwritableCacheTests(BudgetCase):
+    def test_an_unwritable_folder_reads_the_forge_and_says_so_once(self) -> None:
+        self.machine.mkdir()
+        self.machine.chmod(0o500)
+        self.addCleanup(self.machine.chmod, 0o700)
+        cache = forge_budget.Cache("github.com", TOKEN, 60, directory=self.machine, clock=self.clock)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            cache.write(CacheTests.ADDRESS, b"[]", {})
+            self.assertIsNone(cache.read(CacheTests.ADDRESS))
+            cache.write(CacheTests.ADDRESS, b"[]", {})
+        said = err.getvalue()
+        self.assertEqual(said.count("\n"), 1, said)
+        self.assertIn("forge cache: can't use", said)
+
+
 class CommandTests(BudgetCase):
     def command(self, *argv: str, environ: dict | None = None) -> tuple[int, str, str]:
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
