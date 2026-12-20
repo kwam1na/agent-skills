@@ -3842,6 +3842,48 @@ def _read_review_file(path: Path, limit: int, budget: list[int] | None = None) -
     return data
 
 
+def _read_captured(directory: Path, capture: dict, budget: list[int] | None = None) -> bytes:
+    """The bytes of the artifact a ``review.recorded`` entry names. One a peer seat captured that hasn't reached this
+    record is named by its digest and that seat, from the entry's origin; this seat's own, which no partition brings
+    back, is named as missing."""
+    digest = capture["data"]["digest"]
+    path = _review_artifact_path(directory, digest)
+    if not path.exists() and not path.is_symlink():
+        seat = (capture.get("origin") or {}).get("seat")
+        collab = collab_of(read_state(directory)) if seat is not None else None
+        if seat is not None and seat != (local_seat(directory, collab["key"]) if collab else None):
+            raise StateError("review_artifact_invalid", f"review artifact {digest}, recorded by seat {seat}, hasn't reached "
+                             "this record; it arrives with that seat's next partition push")
+        raise StateError("review_artifact_invalid", f"review artifact {digest} is missing from this record")
+    return _read_review_file(path, REVIEW_ARTIFACT_LIMIT, budget)
+
+
+def store_carried_review_artifact(directory: Path, digest: str, raw: bytes) -> bool:
+    """Keep the artifact a peer's partition carries for its ``review.recorded`` entry, when this record has no file of
+    that name: whether it was written. Its bytes aren't checked against the digest here: every reader checks them, so a
+    damaged one is refused there as a local one is. A symlink is refused, and an existing file is never overwritten."""
+    path = _review_artifact_path(directory, digest)
+    if path.exists() or path.is_symlink():
+        return False
+    if len(raw) > REVIEW_ARTIFACT_LIMIT:
+        raise StateError("review_artifact_invalid", "review artifact exceeds its byte limit")
+    path.parent.mkdir(exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # A link never replaces a file another writer put there first.
+        os.link(temporary, path)
+    except FileExistsError:
+        return False
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+    return True
+
+
 @writer_operation
 def capture_review(directory: Path, *, subject: str, candidate: str, outcomes: list[Path]) -> dict:
     """Keep exact native outcome bytes and append their observational reference once."""
@@ -3866,7 +3908,7 @@ def capture_review(directory: Path, *, subject: str, candidate: str, outcomes: l
                              if entry["subject"] == subject and entry["kind"] == CAPTURE_KIND), None)
             if previous is not None:
                 old_ref = previous["data"]
-                old_raw = _read_review_file(_review_artifact_path(directory, old_ref["digest"]), REVIEW_ARTIFACT_LIMIT)
+                old_raw = _read_captured(directory, previous)
                 if hashlib.sha256(old_raw).hexdigest() != old_ref["digest"]:
                     raise StateError("review_artifact_invalid", "retained review history is damaged")
                 old = _review_json(old_raw)
@@ -3895,7 +3937,7 @@ def aligned_capture(directory: Path, journal: list[dict], subject: str, lane: st
             or latest["id"] >= capture["id"] or capture["data"]["candidateRef"] != reviewed):
         raise StateError("carry_invalid", "the handing lane needs its latest captured review at the exact reviewed head")
     reference = capture["data"]
-    data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT)
+    data = _read_captured(directory, capture)
     if hashlib.sha256(data).hexdigest() != reference["digest"]:
         raise StateError("carry_invalid", "the captured review artifact is damaged")
     outcomes = _review_outcomes(_review_json(data), subject, reviewed)
@@ -3993,7 +4035,7 @@ def carry_review(directory: Path, *, subject: str, from_head: str, to_head: str,
         queued_at = handed_item(state, journal, subject)["head"]  # type: ignore[index]
         if queued_at != to_head:
             raise StateError("carry_invalid", f"{subject} is queued at {queued_at}, not {to_head}")
-        data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT)
+        data = _read_captured(directory, capture)
         if hashlib.sha256(data).hexdigest() != reference["digest"]:
             raise StateError("carry_invalid", "the captured review artifact is damaged")
         outcomes = _review_outcomes(_review_json(data), subject, reference["candidateRef"])
@@ -4037,7 +4079,7 @@ def review_observations(directory: Path, state: dict, journal: list[dict]) -> di
                 raise StateError("review_artifact_invalid", "no review round is journaled for this capture")
             if latest is not None and latest["id"] > event["id"]:
                 raise StateError("review_artifact_invalid", "a later review has not been captured")
-            data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT, budget)
+            data = _read_captured(directory, event, budget)
             if hashlib.sha256(data).hexdigest() != reference["digest"]:
                 raise StateError("review_artifact_invalid", "review artifact digest mismatch")
             outcomes = _review_outcomes(_review_json(data), subject, candidate)

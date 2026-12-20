@@ -550,7 +550,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "970e48729dd98d44ac3d9835e78ba1412fc2d24de9cd7fc3716923a6dfa173d6"
+          "sha256": "c6de1698fa58f68b7d2c0b61909d68ae61b413416ceaebe6194609f01171419f"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -558,7 +558,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "5c77a3ac76bbde865d89d7f84acfb69a9fce8ce657a354378d142cda645d3b03"
+          "sha256": "6dc29570ef6bfa0ddab78838c16eca5c2a6406753787351a5e19b9752cad28c3"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -578,11 +578,11 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
-          "sha256": "ff28ddb72ed79b1841a0d1a2651f35c16ff8a67a7788c8a97c6594872e214dff"
+          "sha256": "acd54079807fccb0da1f5ee970413a2496147ec62da00ee39478019f10f930a9"
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "a43c612d5ba52f262a062dd02e325b40e1364c40fc150ecd834283d7f607d4da"
+          "sha256": "753a364522681059bfac79580bb77efe96fa04326f1b27125a46b0b2266d0b5b"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
