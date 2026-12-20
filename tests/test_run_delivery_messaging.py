@@ -1009,6 +1009,16 @@ class PrivateRosterAnswers(Channel):
         notice = next(l for l in lines if l.get("journal") == receipt["entry"] and l["action"] == "post")
         self.assertEqual(notice["replyTo"], root)
         self.assertEqual(self.channel.message(notice["messageRef"])["parent"], root)
+        # The answered private question cannot serve as a public root under a different roster.
+        changed = self.loop(roster=[*self.conf()["roster"], {"sender": "other", "label": "Other"}])
+        before = self.posts(), self.amends(), state_tool.read_journal(self.state)
+        prior = len(self.channel.calls("markers"))
+        with mock.patch.dict(self.authority, route=changed.conf):
+            self.assertIn("stopped", changed.pass_once())
+        self.assertFalse(any(c["options"].get("reply-to") == root for c in self.channel.calls("markers")[prior:]))
+        self.assertEqual(self.channel.calls("fetch"), [])
+        self.assertEqual((self.posts(), self.amends(), state_tool.read_journal(self.state)), before)
+        self.assertEqual(self.ledger(), lines)
         for target, change in ((home, dict(outcome="skip")), (home, dict(messageRef=root)),
                                (notice, dict(replyTo="unrelated")), (notice, dict(replyTo=sibling)),
                                (notice, dict(marker=home["marker"])), (notice, dict(messageRef="unrelated"))):
