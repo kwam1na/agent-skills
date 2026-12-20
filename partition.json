@@ -1882,7 +1882,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 368
+        "seq": 380
       },
       "path": "laneRegions",
       "value": [
@@ -1953,6 +1953,22 @@
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
           "start": 996,
           "story": "V26-4185"
+        },
+        {
+          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
+          "end": 1155,
+          "lane": "lane-1",
+          "path": ".agents/orchestration.json",
+          "start": 1153,
+          "story": "V26-4326"
+        },
+        {
+          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
+          "end": 52,
+          "lane": "lane-1",
+          "path": "tests/test_own_deliveries.py",
+          "start": 21,
+          "story": "V26-4326"
         },
         {
           "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
@@ -2060,18 +2076,10 @@
         },
         {
           "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 1155,
+          "end": 6976,
           "lane": "lane-1",
-          "path": ".agents/orchestration.json",
-          "start": 1153,
-          "story": "V26-4326"
-        },
-        {
-          "baseHead": "e3fd0f715abb17a65804ff8c6ab3b92b0b5ac10e",
-          "end": 52,
-          "lane": "lane-1",
-          "path": "tests/test_own_deliveries.py",
-          "start": 21,
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 6966,
           "story": "V26-4326"
         }
       ]
@@ -14277,5 +14285,5 @@
       "removed": true
     }
   ],
-  "through": 380
+  "through": 381
 }
