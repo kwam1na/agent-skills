@@ -9,9 +9,10 @@ description: Run the mechanical steps of an agent-skills (orchestrate-work) deli
 
 For “Show me what would run if we used the project settings,” use the
 [private rehearsal](references/rehearsal.md) from the trusted project root.
-In Codex run the following command. Use `--host claude-code` in Claude Code.
+Pass the host for the current session.
 
-```sh
+```sh example
+# This example uses Codex. For Claude Code, replace --host codex with --host claude-code.
 python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --plan docs/plans/customer-credit.md --host codex --project
 ```
 

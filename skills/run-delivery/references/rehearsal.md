@@ -4,10 +4,10 @@ Ask the lead “What would run with project settings, and what changes if I ask 
 The lead can answer without a new delivery, a grant, a model call or a message to another service.
 Everything here is private and advisory. Closing the comparison discards the draft.
 
-Use the same installed command in Codex and Claude Code. From the originating trusted project root,
-choose the committed plan and pass the host as `codex` or `claude-code`.
+From the trusted project root, choose the committed plan and pass the host for the current session.
 
-```sh
+```sh example
+# This example uses Codex. For Claude Code, replace --host codex with --host claude-code.
 python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --plan docs/plans/customer-credit.md --host codex --project
 ```
 
@@ -46,12 +46,13 @@ Ask “Open a private comparison for this plan.” The lead identifies the commi
 Use the original trusted project terminal on the operator’s machine. The interactive command
 keeps the comparison separate from the line map, hosted progress and model inspection.
 
-```sh
+```sh example
+# Use the same host you chose for the comparison.
 python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --plan docs/plans/customer-credit.md --host codex --dashboard
 ```
 
-For Claude Code use `--host claude-code`. For work in progress use `--delivery KEY` in place of
-`--plan PATH`. Use the main checkout for a plan. For a running delivery you can also use its
+For work in progress use `--delivery KEY` in place of `--plan PATH`.
+Use the main checkout for a plan. For a running delivery you can also use its
 registered lead checkout on the recorded branch, with the same verified installation as the
 main checkout. Keep the terminal open and check the local account, repository, scope,
 host, revision and address. The comparison trusts the local account and foreground terminal.

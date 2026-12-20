@@ -805,7 +805,7 @@
         "Unavailable, stale or exhausted read-only consultation routes to the lead with the owner still in control.",
         "Closed consultations retain the original outcome code without advice or host responses.",
         "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it.",
-        "Private plan rehearsal is advisory. Missing authority, measurements or reachability stay explicit and no work starts.",
+        "Rehearse a plan in the current host without starting work. The preview names any missing permissions, measurements or notification routes.",
         "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails."
       ],
       "dependencies": [
