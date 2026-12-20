@@ -380,12 +380,17 @@
     known: "failed only where the main line is known to fail" });
   var DONE = table({ passed: true, failed: true, skipped: true, timed_out: true, reused: true, known: true });
   /**
-   * A check that failed only on tests the lead declared the main line known to fail: still failed on the record, with the
-   * repair in known, it is drawn and worded as a known failure on the main line, never as a plain failure or a flake. The
-   * checking panel reads every step through this, so nothing counts it as a failure that holds the piece.
+   * A check that failed only on tests the lead declared the main line known to fail, or only on known flakes: still
+   * failed on the record, with the repair in known or the flakes' references in flake, it is drawn as an excused check
+   * and worded as which it is, never as a plain failure. The checking panel reads every step through this, so nothing
+   * counts it as a failure that holds the piece.
    */
-  function shownStep(step) { return isObject(step) && step.state === "failed" && text(step.known) ? Object.assign({}, step, { state: "known" }) : step; }
-  function knownWords(check) { return STEP_WORDS.known + ", tracked at " + text(check.known); }
+  function flakeRefs(step) { return isObject(step) && Array.isArray(step.flake) ? step.flake.map(text).filter(Boolean) : []; }
+  function shownStep(step) {
+    return isObject(step) && step.state === "failed" && (text(step.known) || flakeRefs(step).length) ? Object.assign({}, step, { state: "known" }) : step;
+  }
+  function knownHead(check) { return text(check.known) ? STEP_WORDS.known : "failed only on known flakes"; }
+  function knownWords(check) { return knownHead(check) + ", tracked at " + (text(check.known) || flakeRefs(check).join(", ")); }
   // One drawn set, each mark centred in the same box, so none depends on how a font sizes a symbol.
   var MARKS = table({
     merge: '<circle cx="7" cy="7" r="4.5" fill="currentColor"/>',
@@ -982,6 +987,7 @@
   // A stopped piece's failed checks, each on its line. A check whose declared report was read says its totals there and
   // lists the report's failures below it as rows; one without a report reads as it always has: its failing ids.
   // An excused check, failed only where the main line is known to fail, says so with its repair, never as a failure.
+  // A diff-scoped check whose base re-run failed some of the same tests says how many are new and how many were not.
   function failures(item) {
     return list(item.checks).filter(function (check) { return isObject(check) && (check.state === "failed" || check.state === "timed_out"); })
       .map(function (check) {
@@ -992,6 +998,7 @@
         var known = shownStep(check).state === "known";
         var line = el("div", known ? "d3 d-known" : "d3", (checkTitle(check.title) || text(check.id)) + " "
           + (known ? knownWords(check) : check.state === "timed_out" ? "timed out" : "failed")
+          + preExistingWords(check, read ? list(found.failures).length + whole(found.more) : tests.length)
           + (tests.length ? ": " + tests.join(", ") : counted ? ": " + counted : ""));
         return found ? add(el("div", "d-found"), line, failureRows(found, text(check.id))) : line;
       });
@@ -1000,6 +1007,11 @@
    * What a failed check's report found, as the record holds it: fields only, never worded from an id. The reader made
    * every title once; a failure without one is shown by its id, verbatim.
    */
+  function whole(value) { return typeof value === "number" && value >= 0 && Math.floor(value) === value ? value : 0; }
+  function preExistingWords(check, failed) {
+    var already = isObject(check.preExisting) ? whole(check.preExisting.count) : 0;
+    return already ? " (" + Math.max(failed - already, 0) + " new, " + already + " already failing on the main line)" : "";
+  }
   function foundOf(check) { return isObject(check) && isObject(check.found) && Array.isArray(check.found.failures) ? check.found : null; }
   function foundTotals(found) {
     var totals = isObject(found.totals) ? found.totals : {};
@@ -1217,9 +1229,10 @@
     var usual = Math.round(clock.usual / 60), over = clock.spent > clock.usual ? spent - usual : 0;
     return spent + " min, about " + usual + " usual" + (over >= 1 ? ", so " + over + " over" : "");
   }
-  function suitePasses(entry) { return Boolean(entry) && (entry.data.result === "passed" || entry.data.result === "over-budget"); }
+  // A run whose only failures were known flakes passes for the next step, as one over its budget does.
+  function suitePasses(entry) { return Boolean(entry) && ["passed", "over-budget", "flaky"].indexOf(entry.data.result) >= 0; }
   // The last finished suite when it didn't pass and nothing runs at the current head: it holds the rejoin, whatever head
-  // it ran at, until a later run at the integration's head passes or goes over budget.
+  // it ran at, until a later run at the integration's head passes, goes over budget or fails only on known flakes.
   function suiteStopped(step) { return !suiteRunning(step) && step.latest.suite && !suitePasses(step.latest.suite) ? step.latest.suite : null; }
   function roundApproves(entry) {
     var verdicts = entry && isObject(entry.data.verdicts) ? entry.data.verdicts : {};
@@ -1503,7 +1516,8 @@
           fact: spent !== null && budget !== null ? { text: Math.round(spent / 60) + " min against a budget of " + Math.round(budget / 60) + " min." } : null,
           suite: { running: null, last: last } };
       }
-      return { sentence: ["The full suite passed. The integration review runs next."], marks: rejoinMarks(1, "live", "lead") };
+      return { sentence: [suite.result === "flaky" ? "The full suite failed only on known flakes, which need no rerun. The integration review runs next."
+        : "The full suite passed. The integration review runs next."], marks: rejoinMarks(1, "live", "lead") };
     }
     return { sentence: [allInNow + "The full suite runs next."], marks: rejoinMarks(0, "live", "lead") };
   }
@@ -1995,7 +2009,7 @@
   /** The last finished run: its result, the tests it failed of those it ran, how long it took, any overrun and its log. */
   function suiteLastRun(entry) {
     var data = entry.data;
-    var result = data.stopped === true ? "stopped" : { passed: "passed", "over-budget": "passed over budget", failed: "failed", unreadable: "unreadable" }[data.result] || "failed";
+    var result = data.stopped === true ? "stopped" : { passed: "passed", "over-budget": "passed over budget", flaky: "failed only on known flakes", failed: "failed", unreadable: "unreadable" }[data.result] || "failed";
     var parts = [result];
     var totals = isObject(data.totals) ? data.totals : null;
     if (totals && typeof totals.ran === "number" && typeof totals.failed === "number") { parts.push(totals.failed + " of " + totals.ran + " tests failed"); }
@@ -2269,7 +2283,7 @@
         // The mark draws the state and the order groups it, so no row repeats it in words; a screen reader hears it
         // before the name. Only a reused result says so after its name: its tick alone would read as a fresh pass.
         var state = STEP_WORDS[step.state] ? step.state : "pending";
-        var row = add(el("li", "ck-step " + state), el("span", "sr", STEP_WORDS[state] + ": "), stepName(step),
+        var row = add(el("li", "ck-step " + state), el("span", "sr", (state === "known" ? knownHead(step) : STEP_WORDS[state]) + ": "), stepName(step),
           state === "reused" ? el("span", "ck-item-note", " · reused") : null,
           state === "known" ? el("span", "ck-item-note", " · " + knownWords(step)) : null);
         // The note repeats what a screen reader already heard before the name.
@@ -2325,8 +2339,12 @@
         head.querySelector(".ck-dot").className = "ck-dot is-done";
         // One piece keeps its ticket beside the words; a batch names how many.
         var said = head.querySelector(".ck-h-words");
-        // A check excused as a known failure on the main line didn't pass, and the header doesn't say it did.
-        var passedWords = steps.some(function (step) { return step.state === "known"; }) ? "Passed, apart from failures known on the main line" : "All checks passed";
+        // A check excused as a known failure on the main line, or on known flakes, didn't pass, and the header doesn't
+        // say it did.
+        var excused = steps.filter(function (step) { return step.state === "known"; });
+        var flakes = excused.filter(function (step) { return !text(step.known); }).length;
+        var passedWords = !excused.length ? "All checks passed" : !flakes ? "Passed, apart from failures known on the main line"
+          : flakes === excused.length ? "Passed, apart from known flakes" : "Passed, apart from known failures and known flakes";
         if (batch || !said.firstChild || said.firstChild.nodeType !== 3) { said.textContent = batch ? passedWords + " · " + batch.length + " pieces" : passedWords; }
         else { said.firstChild.data = passedWords; }
       }
@@ -2505,7 +2523,7 @@
       seg.addEventListener("mouseenter", function () {
         card.replaceChildren(el("b", null, stepName(span.step)),
           el("div", "ic-s", clockTime(span.kind === "running" ? Date.now() / 1000 - span.from : took) + (span.kind === "running" ? " so far · running" :
-            " · " + (STEP_WORDS[span.step.state] || "finished"))));
+            " · " + (span.step.state === "known" ? knownHead(span.step) : STEP_WORDS[span.step.state] || "finished"))));
         if (beside) { card.appendChild(el("div", "ic-s", "Ran alongside " + stepName(beside.step))); }
         placeCard(seg);
       });
@@ -3252,7 +3270,7 @@
     var data = entry.data;
     var took = typeof data.seconds === "number" ? spokenDuration(data.seconds) : "";
     var against = typeof data.budgetSeconds === "number" ? " against a budget of " + spokenDuration(data.budgetSeconds) : "";
-    var words = { passed: "passed", "over-budget": "over-budget", failed: "failed", unreadable: "unreadable" }[data.result] || "failed";
+    var words = { passed: "passed", "over-budget": "over-budget", flaky: "failed only on known flakes", failed: "failed", unreadable: "unreadable" }[data.result] || "failed";
     return words + (took ? " in " + took : "") + against;
   }
   function rejoinLedger(doc) {

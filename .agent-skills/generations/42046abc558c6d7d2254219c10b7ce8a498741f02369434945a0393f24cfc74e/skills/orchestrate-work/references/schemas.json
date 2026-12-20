@@ -131,6 +131,13 @@
                               "description": "For a check that failed only on tests the base is known to fail, declared at the base head: the reference tracking the repair. The check's state stays failed.",
                               "$ref": "#/$defs/name"
                             },
+                            "flake": {
+                              "description": "For a check that failed only on known flakes, named tests a flake declaration names that the candidate doesn't touch: the references of those declarations. The check's state stays failed.",
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/$defs/name"
+                              }
+                            },
                             "title": {
                               "description": "The check's readable name, copied by the runner from the provider's or the binding's check and cut to 200 characters. Absent when the check has none; a view then names the check by its id.",
                               "type": "string",
@@ -1030,6 +1037,13 @@
                     "description": "For a check that failed only on tests the base is known to fail, declared at the base head: the reference tracking the repair. The check's state stays failed.",
                     "$ref": "#/$defs/name"
                   },
+                  "flake": {
+                    "description": "For a check that failed only on known flakes, named tests a flake declaration names that the candidate doesn't touch: the references of those declarations. The check's state stays failed.",
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/name"
+                    }
+                  },
                   "title": {
                     "description": "The check's readable name, copied by the runner from the provider's or the binding's check and cut to 200 characters. Absent when the check has none; a view then names the check by its id.",
                     "type": "string",
@@ -1053,6 +1067,27 @@
                       "log": {
                         "type": "string",
                         "minLength": 1
+                      }
+                    }
+                  },
+                  "preExisting": {
+                    "description": "For a diff-scoped check whose base re-run, over the candidate's paths, failed some of the tests it failed: how many of its failures the main line fails too, and the first ten of them. The rest of its failures are new.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "count",
+                      "ids"
+                    ],
+                    "properties": {
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/name"
+                        }
                       }
                     }
                   },
@@ -1271,7 +1306,7 @@
               "$ref": "#/$defs/commit"
             },
             "stoppedRun": {
-              "description": "Written by the runner when a failed check stops a lone candidate: the checks that run passed, each with its definition and the facts its run had, so a re-queue at the same handed head, on the same base head and at the same synced tree reuses each one applies says still stands. A check the stopped run itself reused from an earlier stopped run keeps that run's row. Any other stop writes none, the next run of the candidate drops it, and so does a hand-off.",
+              "description": "Written by the runner when a failed check stops a run: the checks that run passed, each with its definition and the facts its run had, so a re-queue at the same handed head, on the same base head and at the same synced tree reuses each one applies says still stands. A lone candidate's is its own run's. In a batch, the culprit's is its failing prefix run's, at that prefix's tree, and each member put back holds the whole batch run's, at the whole batch's tree; a later batch reads every member's against the tree it checks. A check the stopped run itself reused from an earlier stopped run keeps that run's row. Any other stop writes none, the next run of the candidate drops it, and so does a hand-off.",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -1850,6 +1885,20 @@
             "description": "A readable name for a person, such as \"Webapp e2e (Playwright)\", shown in place of the id where the check is reported. Optional; the id stays the check's name everywhere else. The runner copies it into the delivery record, cut to 200 characters.",
             "type": "string",
             "minLength": 1
+          },
+          "scope": {
+            "description": "How the check's scope is set. fixed (the default): it runs over what its argv names, the same on every tree. diff: it runs over what a diff against the base selects, so its base re-run runs over the candidate's paths, given through a whole {scopeFile} element that names a file outside the checkout listing them, sorted and each ended by NUL. A diff check without {scopeFile} can't take a scope: it runs and is re-run as a fixed one, and doctor names it. A diff check never breaks the base, and its run is never reused or carried. Part of the check's definition.",
+            "enum": [
+              "fixed",
+              "diff"
+            ]
+          },
+          "preExisting": {
+            "description": "For a diff-scoped check: what a failure its base re-run finds on the main line too, over the same paths, does. proceed (the default): when every failure of the check is one, the candidate isn't stopped, and the verdict is pre_existing. strict: it stops the candidate as a new failure does. Part of the check's definition.",
+            "enum": [
+              "proceed",
+              "strict"
+            ]
           },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
@@ -2572,6 +2621,20 @@
             "type": "string",
             "minLength": 1
           },
+          "scope": {
+            "description": "How the check's scope is set. fixed (the default): it runs over what its argv names, the same on every tree. diff: it runs over what a diff against the base selects, so its base re-run runs over the candidate's paths, given through a whole {scopeFile} element that names a file outside the checkout listing them, sorted and each ended by NUL. A diff check without {scopeFile} can't take a scope: it runs and is re-run as a fixed one, and doctor names it. A diff check never breaks the base, and its run is never reused or carried. Part of the check's definition.",
+            "enum": [
+              "fixed",
+              "diff"
+            ]
+          },
+          "preExisting": {
+            "description": "For a diff-scoped check: what a failure its base re-run finds on the main line too, over the same paths, does. proceed (the default): when every failure of the check is one, the candidate isn't stopped, and the verdict is pre_existing. strict: it stops the candidate as a new failure does. Part of the check's definition.",
+            "enum": [
+              "proceed",
+              "strict"
+            ]
+          },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
             "type": "object",
@@ -3065,6 +3128,13 @@
               "description": "For a check that failed only on tests the base is known to fail, declared at the base head: the reference tracking the repair. The check's state stays failed.",
               "$ref": "#/$defs/name"
             },
+            "flake": {
+              "description": "For a check that failed only on known flakes, named tests a flake declaration names that the candidate doesn't touch: the references of those declarations. The check's state stays failed.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              }
+            },
             "node": {
               "description": "The version of the first node on the PATH the check ran with, after the binding's and its profile's environment, as node --version prints it less its v; null when that PATH held no node. Absent on a check that didn't run, and on a record written before the runner recorded it.",
               "anyOf": [
@@ -3233,6 +3303,7 @@
           "ready_refused",
           "review_not_current",
           "merge_refused",
+          "forge_unavailable",
           "merged_unverified",
           "batch_tree_mismatch",
           "binding_invalid",
@@ -3412,7 +3483,7 @@
   "orchestration-binding/1": {
     "$id": "urn:agent-skills:orchestrate-work:orchestration-binding:1",
     "title": "orchestration-binding/1",
-    "description": "How the merge-queue runner works in one repository, read from .agents/orchestration.json in the base checkout. Every command is an argv list run without a shell. A placeholder ({candidate}, {branch}, {head}, {expectedHead}, {base}, {baseHead}, {treeSha}, {ref}, {workRoot}, {checkMode}) replaces a whole argv element or a whole environment value, never part of a longer string. Paths and patterns are relative to the checkout root; in a pattern, * matches within one path segment and ** matches any number of segments. Beyond this shape, the runner refuses a binding whose merge argv lacks a whole {expectedHead} element, or whose checks name an unknown environment profile or exceed checkTimeoutCeiling. The checkMode placeholder is available only in the ready and merge hook context: exactly single for a merge without a batch-synced head, otherwise batch. It is runner-derived context, not admission evidence.",
+    "description": "How the merge-queue runner works in one repository, read from .agents/orchestration.json in the base checkout. Every command is an argv list run without a shell. A placeholder ({candidate}, {branch}, {head}, {expectedHead}, {base}, {baseHead}, {treeSha}, {ref}, {workRoot}, {checkMode}, {scopeFile}) replaces a whole argv element or a whole environment value, never part of a longer string. Paths and patterns are relative to the checkout root; in a pattern, * matches within one path segment and ** matches any number of segments. Beyond this shape, the runner refuses a binding whose merge argv lacks a whole {expectedHead} element, or whose checks name an unknown environment profile or exceed checkTimeoutCeiling. The checkMode placeholder is available only in the ready and merge hook context: exactly single for a merge without a batch-synced head, otherwise batch. It is runner-derived context, not admission evidence. The scopeFile placeholder is available only in a diff-scoped check's argv.",
     "type": "object",
     "additionalProperties": false,
     "required": [
@@ -3719,6 +3790,11 @@
         "type": "integer",
         "minimum": 1
       },
+      "forgeRetrySeconds": {
+        "description": "Optional. How long, in seconds, the queue tries a forge step again while it exits 75 (EX_TEMPFAIL, no verdict for a transient reason): the candidate step, ready, reviewGate and merge, each after a wait of 5 seconds doubling to at most 60. Still 75 after it, the candidate goes back to the queue as forge_unavailable and the base is untouched. 300 when absent, and at most 3600.",
+        "type": "integer",
+        "minimum": 1
+      },
       "environment": {
         "$ref": "#/$defs/environment"
       },
@@ -3737,7 +3813,7 @@
         "$ref": "#/$defs/argv"
       },
       "reviewGate": {
-        "description": "Optional. A command the runner runs after ready and before merge, at the synced head, at a single merge and at each batch landing. Exit 0 says the candidate's change-request review is current at that head; any other exit, or running past timeoutSeconds, stops the candidate with review_not_current and nothing merges. The command may wait for the forge's pipeline itself, within its timeout. Its argv must name the head as a whole element, {expectedHead} or {head}. Its output is kept under the state directory, as a failed check's is, and only that log's path reaches the record. Absent, merging is unchanged.",
+        "description": "Optional. A command the runner runs after ready and before merge, at the synced head (or before the branch moves, at the handed head, when carry applies), at a single merge and at each batch landing. Exit 0 says the candidate's change-request review is current at that head; any other exit, or running past timeoutSeconds, stops the candidate with review_not_current and nothing merges. The command may wait for the forge's pipeline itself, within its timeout; exit 4 says its wait ended before the review arrived, and 75 that the forge failed transiently, which is tried again within forgeRetrySeconds. Its argv must name the head as a whole element, {expectedHead} or {head}. Its output is kept under the state directory, as a failed check's is, and only that log's path reaches the record. Absent, merging is unchanged.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -3751,6 +3827,12 @@
             "description": "Seconds the gate may run; checkTimeoutSeconds when absent, and never above checkTimeoutCeiling.",
             "type": "integer",
             "minimum": 1
+          },
+          "carry": {
+            "description": "Optional. \"clean-sync\": when the handed head merges with the base it lands on conflicting nowhere, regenerable paths included, the gate runs once at the handed head before the branch moves, and a review.gate.carried entry records the carry to the synced head. A sync with any conflicted path runs the gate at the synced head. Absent, the gate always runs at the synced head.",
+            "enum": [
+              "clean-sync"
+            ]
           }
         }
       },
@@ -3786,6 +3868,7 @@
         }
       },
       "fullHealth": {
+        "description": "The post-merge tier's argv, run at each base head the delivery's merges reach. Exit 0 passes and exit 75 (EX_TEMPFAIL) is a deferral, no verdict, journaled as base.unverified and run again at the same head on the next pass; any other exit is a failure.",
         "$ref": "#/$defs/argv"
       },
       "fullHealthTimeoutSeconds": {
@@ -4317,6 +4400,20 @@
             "description": "A readable name for a person, such as \"Webapp e2e (Playwright)\", shown in place of the id where the check is reported. Optional; the id stays the check's name everywhere else. The runner copies it into the delivery record, cut to 200 characters.",
             "type": "string",
             "minLength": 1
+          },
+          "scope": {
+            "description": "How the check's scope is set. fixed (the default): it runs over what its argv names, the same on every tree. diff: it runs over what a diff against the base selects, so its base re-run runs over the candidate's paths, given through a whole {scopeFile} element that names a file outside the checkout listing them, sorted and each ended by NUL. A diff check without {scopeFile} can't take a scope: it runs and is re-run as a fixed one, and doctor names it. A diff check never breaks the base, and its run is never reused or carried. Part of the check's definition.",
+            "enum": [
+              "fixed",
+              "diff"
+            ]
+          },
+          "preExisting": {
+            "description": "For a diff-scoped check: what a failure its base re-run finds on the main line too, over the same paths, does. proceed (the default): when every failure of the check is one, the candidate isn't stopped, and the verdict is pre_existing. strict: it stops the candidate as a new failure does. Part of the check's definition.",
+            "enum": [
+              "proceed",
+              "strict"
+            ]
           },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
@@ -4987,6 +5084,10 @@
               "measured",
               "none"
             ]
+          },
+          "slowest": {
+            "type": "number",
+            "minimum": 0
           }
         }
       },
@@ -5034,7 +5135,8 @@
           "alone",
           "slot",
           "now",
-          "admit"
+          "admit",
+          "backfill"
         ]
       },
       "slots": {
@@ -5324,7 +5426,8 @@
           "alone",
           "slot",
           "now",
-          "admit"
+          "admit",
+          "backfill"
         ]
       },
       "slots": {
