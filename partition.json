@@ -1957,7 +1957,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 512
+        "seq": 513
       },
       "path": "laneRegions",
       "value": [
@@ -2131,6 +2131,14 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 4409,
+          "story": "V26-3928"
+        },
+        {
+          "baseHead": "e0dc9edc5422b47ba35cc5cf65d7f9cdd0aea281",
+          "end": 4419,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 4418,
           "story": "V26-3928"
         }
       ]
@@ -21620,5 +21628,5 @@
       "removed": true
     }
   ],
-  "through": 513
+  "through": 514
 }
