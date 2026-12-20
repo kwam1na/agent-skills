@@ -93,6 +93,10 @@
         {
           "id": "v26-4355-1",
           "text": "Use the configured delivery forge to exchange a request, acknowledgement, conflict and landing across two machines. Keep the existing repository thread, prior writer grants and pending receipts usable. Adopters can select their own trusted adapter without installing a GitHub client."
+        },
+        {
+          "id": "v26-4355-2",
+          "text": "Keep routing, actor verification, full history, read-only inspection, exact receipts and recovery independent of provider conventions. Unsupported, conflicting or untrusted settings explain what is missing and trigger no fallback, disclosure or duplicate write."
         }
       ],
       "after": [
