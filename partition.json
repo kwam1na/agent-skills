@@ -2727,18 +2727,6 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 609
-      },
-      "path": "meta/hold",
-      "value": {
-        "reason": "serve cannot use its setup: RuntimeError: git fetch --no-tags --quiet --refmap= origin +refs/heads/integrate/forge-tracker:refs/merge-queue/base failed: ssh: connect to host github.com port 22: Undefined error: 0",
-        "since": "2026-12-20T16:05:46.031780Z"
-      }
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
         "seq": 10
       },
       "path": "meta/integration",
@@ -19760,6 +19748,15 @@
         "seq": 212
       },
       "path": "lanes[id=lane-3]/waitingBy",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 612
+      },
+      "path": "meta/hold",
       "removed": true
     },
     {
