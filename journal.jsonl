@@ -549,3 +549,5 @@
 {"at":"2026-12-20T17:08:43.606264Z","because":[{"seat":"s-60313bdcf9cd","seq":548}],"data":{"settled":false},"kind":"handoff.accepted","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":549},"subject":"V26-4326"}
 {"at":"2026-12-20T17:29:06.936744Z","data":{"cause":"exited","exitCode":1,"source":"tracker"},"kind":"snapshot.stale","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":550},"subject":null}
 {"at":"2026-12-20T17:29:07.616553Z","data":{"cause":"exited","exitCode":1,"source":"forge"},"kind":"snapshot.stale","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":551},"subject":null}
+{"answers":[{"seat":"s-60313bdcf9cd","seq":550}],"at":"2026-12-20T17:50:15.041837Z","data":{"source":"tracker"},"kind":"snapshot.retaken","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":552},"subject":null}
+{"answers":[{"seat":"s-60313bdcf9cd","seq":551}],"at":"2026-12-20T17:50:17.393399Z","data":{"source":"forge"},"kind":"snapshot.retaken","lane":null,"origin":{"seat":"s-60313bdcf9cd","seen":{},"seq":553},"subject":null}
