@@ -2702,7 +2702,8 @@
             },
             {
               "label": "tests.test_run_delivery_peers",
-              "state": "pending"
+              "startedAt": "2026-12-20T09:52:45.522458Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_supervisor",
@@ -11442,7 +11443,7 @@
         },
         {
           "id": "tests.test_run_delivery_peers",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_supervisor",
