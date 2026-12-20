@@ -2814,7 +2814,8 @@
             {
               "expectedSeconds": 82,
               "label": "tests.test_orchestration_state",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:33:34.794215Z",
+              "state": "running"
             },
             {
               "label": "tests.test_lead_assign_owns",
@@ -18029,7 +18030,7 @@
         },
         {
           "id": "tests.test_orchestration_state",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lead_assign_owns",
