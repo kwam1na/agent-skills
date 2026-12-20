@@ -2414,114 +2414,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 329
+        "seq": 330
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "550cdc078059b7a9e66f091ad3a30d185a634254",
-            "ref": "integrate/forge-tracker"
-          },
-          "startedAt": "2026-12-20T08:07:21.203803Z",
-          "steps": [
-            {
-              "label": "tests.test_forge_budget",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_delivery_views_snapshots",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_delivery_views_adopter",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_declared_mechanics_corpus",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_needs_kinds_docs",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_lane_ruling_corpus",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_live_address_corpus",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_review_bound_corpus",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_round_brief_template_corpus",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_event_emission_corpus",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "0dcd0a3ac4e357fc6f2b0049ca08512df57e3b8b",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 391,
-              "finishedAt": "2026-12-20T08:13:35.796012Z",
-              "label": "tests.test_run_delivery_tracker",
-              "startedAt": "2026-12-20T08:08:16.050703Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:16:09.083364Z",
-              "label": "tests.test_forge_adapters",
-              "startedAt": "2026-12-20T08:16:01.010370Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T08:15:23.504201Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T08:15:18.054289Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 17,
-              "finishedAt": "2026-12-20T08:14:07.324288Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T08:13:50.282624Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4259",
-          "title": "Share one forge listing between the deliveries on a repository"
-        }
+        "now": null
       }
     },
     {
@@ -11946,5 +11844,5 @@
       "removed": true
     }
   ],
-  "through": 329
+  "through": 330
 }
