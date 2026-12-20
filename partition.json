@@ -2906,7 +2906,8 @@
             {
               "expectedSeconds": 6,
               "label": "tests.test_run_event_emission_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-20T13:06:46.013011Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -17156,7 +17157,7 @@
         },
         {
           "id": "tests.test_run_event_emission_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
