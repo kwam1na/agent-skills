@@ -1881,12 +1881,23 @@
     {
       "origin": {
         "seat": "s-b99736ab18b3",
-        "seq": 1
+        "seen": {},
+        "seq": 26
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-20T00:37:57.311631Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3702",
+          "title": "Read a duplicate Linear child as canceled, so setup goes on"
+        }
       }
     },
     {
