@@ -216,8 +216,11 @@ def inherited_assignment(live, result, issues):
         available = [pair for pair in available if pair == live["inherited"]]
     if not available:
         rejected.append("unavailable-or-refused")
-    if "pin" in live and not any(row["model"] == live["pin"] for row in available):
-        rejected.append("operator-pin")
+    if "pin" in live:
+        if (not live["modelControl"] or "resume" in live) and "inherited" not in live:
+            rejected.append("unconfirmed-inheritance")
+        elif not any(row["model"] == live["pin"] for row in available):
+            rejected.append("operator-pin")
     if not set(result["required"]).issubset(live["capabilities"]):
         rejected.append("capabilities")
     if model.CLASSES.index(result["floor"]) > model.CLASSES.index(live.get("ceiling", "frontier")):

@@ -258,6 +258,7 @@ class StrategyDecisionTests(unittest.TestCase):
         for name in ("independent", "adversarial"):
             proof = self.trial.facts["evidence"][name]
             for change in (dict(independent=False), dict(actor="implementer"), dict(actor="implementer "),
+                           dict(actor=" implementer"),
                            dict(actor="implementer\t"), dict(actor="implementer\u00a0"), dict(actor="reviewer\u200b"),
                            dict(actor=""), dict(attestation=""), dict(role="command")):
                 with patch.dict(proof, change):
@@ -302,7 +303,8 @@ class StrategyDecisionTests(unittest.TestCase):
         independent = self.trial.facts["evidence"]["independent"]
         adversarial = self.trial.facts["evidence"]["adversarial"]
         for key in ("actor", "attestation", "record"):
-            for duplicate in (independent[key], independent[key] + " ", "\t" + independent[key], independent[key] + "\u00a0"):
+            for duplicate in (independent[key], " " + independent[key], independent[key] + " ",
+                              "\t" + independent[key], independent[key] + "\u00a0"):
                 with self.subTest(key=key, duplicate=duplicate), patch.dict(adversarial, {key: duplicate}):
                     trial = self.proposal(assurance="critical", autonomy="autonomous")
                     self.approve(trial, "human")

@@ -853,6 +853,8 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
         self.assertEqual(self.proposal()["status"], "held")
 
     def test_inherited_execution_still_blocks_impossible_assignments(self):
+        from itertools import product
+
         case = self.example["credit"]
         request = case["request"] | {"preferences": {"autonomy": "autonomous"}}
         for commit, policy in ((None, self.strategy.model.OFF), ("a" * 40, {"version": 1, "mode": "off"})):
@@ -861,32 +863,59 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
                 facts = case["facts"] | {"live": [live]}
                 return self.strategy.resolve(request, facts, policy, {"version": 1}, commit)
 
-            ready = trial()
-            self.assertTrue(ready["decisions"]["assignment"]["eligible"])
-            self.assertEqual(ready["roles"][0]["status"], "inherited")
-            self.assertNotIn("model", ready["roles"][0])
-            pairs = case["facts"]["live"][0]["available"]
-            fixed = {"modelControl": False, "effortControl": False}
-            self.assertTrue(trial(**fixed)["decisions"]["assignment"]["eligible"])
-            fixed["inherited"] = pairs[1]
-            self.assertTrue(trial(**fixed, pin=pairs[1]["model"])["decisions"]["assignment"]["eligible"])
-            for conflict, reason in (({"fresh": False}, "surface-or-isolation"), ({"available": []}, "unavailable-or-refused"),
-                                     ({"ceiling": "standard"}, "class-limit"), ({"capabilities": ["read"]}, "capabilities"),
-                                     (fixed | {"pin": pairs[2]["model"]}, "operator-pin"),
-                                     (fixed | {"available": [pairs[2]]}, "unavailable-or-refused"),
-                                     (fixed | {"available": [pairs[1] | {"effort": "other"}]}, "unavailable-or-refused"),
-                                     ({"pin": "other"}, "operator-pin")):
+            def allowed(**overrides):
+                ready = trial(**overrides)
+                self.assertEqual(ready["status"], "eligible")
+                self.assertEqual(ready["execution"], "inherited")
+                self.assertTrue(ready["decisions"]["assignment"]["eligible"])
+                self.assertEqual(ready["roles"][0]["status"], "inherited")
+                self.assertNotIn("model", ready["roles"][0])
+                self.assertNotIn("arguments", ready["roles"][0])
+
+            def denied(reason, **conflict):
                 with self.subTest(commit=commit, conflict=conflict):
                     held = trial(**conflict)
                     self.assertEqual(held["status"], "held")
                     self.assertEqual(held["execution"], "inherited")
+                    self.assertEqual(held["roles"][0]["status"], "handoff")
                     self.assertIn(reason, held["roles"][0]["rejected"])
                     self.assertIn(reason, str(held["issues"]))
                     self.assertNotIn("model", held["roles"][0])
                     self.assertFalse(held["decisions"]["assignment"]["eligible"])
+
+            allowed()
+            denied("surface-or-isolation", fresh=False)
+            denied("unavailable-or-refused", available=[])
+            denied("class-limit", ceiling="standard")
+            allowed(floor="advanced", ceiling="advanced")
+            denied("class-limit", floor="frontier", ceiling="advanced")
+            denied("capabilities", capabilities=["read"])
+            denied("capabilities", required=["vision"], capabilities=["read", "write"])
+            allowed(required=["vision"], capabilities=["read", "write", "vision"])
+            denied("operator-pin", pin="other")
+
+            pairs = case["facts"]["live"][0]["available"]
+            for model_control, effort_control, resumed in product((False, True), repeat=3):
+                controls = {"modelControl": model_control, "effortControl": effort_control}
+                if resumed:
+                    controls["resume"] = "b" * 64
+                allowed(**controls)
+                if model_control and not resumed:
+                    allowed(**controls, pin=pairs[1]["model"])
+                else:
+                    denied("unconfirmed-inheritance", **controls, pin=pairs[1]["model"])
+                confirmed = controls | {"inherited": pairs[1]}
+                allowed(**confirmed, pin=pairs[1]["model"])
+                denied("operator-pin", **confirmed, pin=pairs[2]["model"])
+                for conflict in (pairs[2], pairs[1] | {"model": "other"}, pairs[1] | {"effort": "other"}):
+                    denied("unavailable-or-refused", **confirmed, available=[conflict])
+
             optional = trial(role="explorer", available=[], optional=True)
             self.assertEqual(optional["roles"][0]["status"], "skip")
             self.assertEqual(optional["status"], "eligible")
+            self.assertTrue(optional["decisions"]["assignment"]["eligible"])
+            denied("unavailable-or-refused", role="explorer", available=[], optional=False)
+            denied("unavailable-or-refused", role="executor", available=[], optional=True)
 
     def test_a_lead_raise_is_separate_from_the_risk_floor_and_the_intelligence_reason(self):
         for name, risk in (("filter", "fast"), ("credit", "advanced")):
@@ -900,7 +929,24 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
             self.assertEqual(role["raiseReason"], "Shared behavior changed")
             self.assertEqual((role["floor"], role["class"], role["model"]), ("frontier", "frontier", "sample-strong"))
             self.assertEqual(role["reason"], "required-minimum")
-        for reason in ("", "line one\nline two", "x" * 241):
+        explanation = "Lead judgement. " * 15
+        self.assertEqual(len(explanation), 240)
+        self.config["limits"]["floor"] = "frontier"
+        self.facts["task"].update(raiseTo="advanced", reason=explanation)
+        chosen = self.proposal(intelligence="economy")
+        self.assertEqual(chosen["status"], "eligible")
+        role = chosen["roles"][0]
+        self.assertEqual(role["raiseReason"], explanation)
+        self.assertEqual(role["floors"]["raise"], "advanced")
+        self.assertEqual(role["floors"]["repository-limit"], "frontier")
+        self.assertEqual((role["floor"], role["class"], role["model"]), ("frontier", "frontier", "sample-strong"))
+        self.assertEqual(role["required"], ["read", "write"])
+        with patch.dict(self.facts["live"][0], capabilities=["read"]):
+            held = self.proposal(intelligence="economy")
+            self.assertEqual(held["status"], "held")
+            self.assertIn("capabilities", held["roles"][0]["rejected"])
+            self.assertFalse(held["decisions"]["assignment"]["eligible"])
+        for reason in ("", "line one\nline two", "first\rsecond", "x" * 241):
             self.facts["task"]["reason"] = reason
             self.assertEqual(self.proposal()["status"], "held")
 

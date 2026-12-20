@@ -45,11 +45,11 @@
         },
         {
           "path": "skills/compound-delivery-kernel/references/model-policy.md",
-          "sha256": "59455760e8d3fa8607aebf6d51ea2c5a1f9c954f65cd04d9e2644471efee8dfe"
+          "sha256": "844181ba67237707e7d8e87dda33248d0ead7dcc7aceda0d5a966283cf943621"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/delivery_strategy.py",
-          "sha256": "6d96ae2d72367700ad585e454684fb19c424ed3ee07cc7d8accb3429fbd1bbf1"
+          "sha256": "3bedcaed0e62d191dbfceb33cfcc3b87987bb4dc97366d9703a188f44546ee7b"
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_comparison.py",

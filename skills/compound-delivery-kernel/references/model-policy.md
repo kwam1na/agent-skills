@@ -116,7 +116,8 @@ from 1 to 1024. Repository and program defaults can also name a preset. Delivery
 
 - Intelligence uses the role targets below. With selection off the work stays inherited. The proposal
   still flags missing isolation, unavailable pairs, missing capabilities and conflicting ceilings. A confirmed
-  inherited pair must be available and match any operator pin. Observation gives a recommendation only.
+  inherited pair must be available and match any operator pin. On resume or when the host cannot select
+  a model, a pin requires confirmation of the inherited pair. Observation gives a recommendation only.
   The rehearsal never supplies launch arguments.
 - Supervised requires acceptance, an approval per assignment and integration approval. Guided asks for
   acceptance, exceptions and integration. Autonomous requires explicit delegation. Every mode retains
