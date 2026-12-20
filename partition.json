@@ -1767,24 +1767,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 190
+        "seq": 229
       },
       "path": "knownFailures",
-      "value": [
-        {
-          "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "check": "tests.test_run_delivery",
-          "decision": {
-            "seat": "s-60313bdcf9cd",
-            "seq": 190
-          },
-          "reason": "The upgrade-writer wait row misses its window on a loaded machine (V26-4280); V26-4194 changes delivery_state's review-artifact readers and doesn't reach lead-upgrade-writer or the merge slot.",
-          "repair": "V26-4280",
-          "tests": [
-            ".*RunDeliveryLeadWorktreeTests\\.test_lead_upgrade_writer_takes_the_merge_slot_and_refuses_naming_its_holder_past_its_wait"
-          ]
-        }
-      ]
+      "value": []
     },
     {
       "origin": {
@@ -2445,10 +2431,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 135
+        "seq": 229
       },
       "path": "meta/baseHead",
-      "value": "4932cfd46cf3dca74f4fead258cfbd17a48762da"
+      "value": "e23836613eb04d3aeddf9fcbaf0ca8e8b997aaa2"
     },
     {
       "origin": {
@@ -6322,6 +6308,15 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 229
+      },
+      "path": "queue[subject=V26-4194]/landedSha",
+      "value": "e23836613eb04d3aeddf9fcbaf0ca8e8b997aaa2"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 164
       },
       "path": "queue[subject=V26-4194]/lane",
@@ -6623,7 +6618,7 @@
         "seq": 229
       },
       "path": "queue[subject=V26-4194]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
