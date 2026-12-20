@@ -173,6 +173,41 @@ class MergeCheckTests(unittest.TestCase):
         self.assertIn("no merge is in progress here", out)
 
 
+class MergeCheckPartsTests(unittest.TestCase):
+    """The check's parts in this process: test names defined twice at the module's top level, and the integration
+    brief's list of hand-resolved merges, which leaves out a merge behind the round's start."""
+
+    def setUp(self) -> None:
+        from tests.test_run_delivery_supervisor import loaded_run_delivery
+        self.tool = loaded_run_delivery(self, "merge_check_parts")
+
+    def test_a_module_level_test_defined_twice_is_named(self) -> None:
+        twice = "def test_x():\n    pass\n\n\ndef test_x():\n    pass\n"
+        self.assertEqual(self.tool.defined_twice("m.py", twice, [None, "def test_x():\n    pass\n"]),
+                         ["m.py: test_x is defined 2 times, in the module (line 1), the module (line 5)"])
+        self.assertEqual(self.tool.defined_twice("m.py", twice, [twice, None]), [])
+
+    def test_the_brief_lists_hand_resolved_merges_after_the_round_s_start_with_their_named_hunks(self) -> None:
+        from unittest import mock
+        history = ["start", "early", "late", "candidate"]
+        merged = lambda n, head, conflicts: {"id": n, "kind": "integration.merged",
+                                             "data": {"head": head, "target": "main", "conflicts": conflicts}}
+        journal = [merged(1, "early", ["a.py"]), merged(2, "late", ["b.py"]), merged(3, "late", []),
+                   {"id": 4, "kind": "decision.recorded", "because": [2], "data": {"text": "the merge late leaves out b.py:3", "why": "kept on purpose"}},
+                   {"id": 5, "kind": "decision.recorded", "because": [1], "data": {"text": "unrelated", "why": "other"}}]
+        with mock.patch.object(self.tool, "load_state", return_value={"journal": journal}), \
+                mock.patch.object(self.tool, "is_ancestor", side_effect=lambda a, b: history.index(a) <= history.index(b)):
+            first = self.tool.resolved_conflicts("candidate", None)
+            later = self.tool.resolved_conflicts("candidate", "early")
+            none = self.tool.resolved_conflicts("candidate", "candidate")
+        self.assertIn("- `early` merged main, resolving a.py by hand", first)
+        self.assertIn("- `late` merged main, resolving b.py by hand\n  - named as left out: the merge late leaves out b.py:3, "
+                      "because kept on purpose", first)
+        self.assertNotIn("early", later)
+        self.assertIn("b.py", later)
+        self.assertEqual(none, "")
+
+
 class MergeCheckCommandTests(rd.CharacterizationCase):
     """The check where a merge is recorded: the lead's `lead-integrate merged --conflict`, which records a hunk named
     with `--keep` for the integration review to read first, and the lane's `base-merge --finish`."""
@@ -213,10 +248,16 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         self.assertIn(f"the merge {merge[:10]}: the merge doesn't keep both sides", out)
         self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
         self.assertEqual(len(self.shown(fx)["journal"]), before)
-        code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", path, "--keep", f"{path}:10",
-                            cwd=m)
-        self.assertEqual(code, 2, out)
-        self.assertIn("--keep needs --why", out)
+        for argv, said in ((["--keep", f"{path}:10"], "--keep needs --why"),
+                           (["--why", "x"], "--why goes with --keep"),
+                           (["--keep", "nonsense", "--why", "x"], "--keep nonsense names no hunk"),
+                           (["--keep", f"{path}:10", "--keep", f"{path}:99", "--why", "x"],
+                            f"--keep {path}:99 names no missing hunk")):
+            with self.subTest(refused=said):
+                code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", path, *argv, cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertEqual(len(self.shown(fx)["journal"]), before)
         why = "the target's assertion is covered by test_one"
         code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", path, "--keep", f"{path}:10",
                             "--why", why, cwd=m)
@@ -254,6 +295,7 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         wt = fx.lane("FX-2")
         (wt / path).write_text(MOVED)
         commit(wt, "FX-2: move test_two")
+        reviewed = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
         review = wt / ".orchestration/review/FX-2"
         review.mkdir(parents=True)
         (review / "context.md").write_text("- fixture evidence\n")
@@ -263,6 +305,15 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         (m / path).write_text(ADDED)
         commit(m, "Add a line inside test_two")
         flow("lead-push")
+        self.assertIn("--keep and --why go with --finish", flow("base-merge", "FX-2", "--keep", f"{path}:10", cwd=wt, code=2))
+        # A merge of a commit no authorization names: the same change, on a commit beside the base's.
+        moved = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        beside = sh("git", "commit-tree", f"{moved}^{{tree}}", "-p", f"{moved}~1", "-m", "Beside the base", cwd=m).stdout.strip()
+        sh("git", "merge", "-q", "--no-commit", beside, cwd=wt, check=False)
+        sh("git", "checkout", "-q", "--theirs", path, cwd=wt)
+        sh("git", "add", path, cwd=wt)
+        self.assertIn(f"no base merge authorized for FX-2 names {beside[:10]}", flow("base-merge", "FX-2", "--finish", cwd=wt, code=2))
+        sh("git", "merge", "--abort", cwd=wt)
         out = flow("base-merge", "FX-2", cwd=wt).splitlines()
         self.assertIn("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:", out)
         finish = out[out.index("If a merge stops on a conflict, resolve it, `git add` the files, then finish it with:") + 1]
@@ -283,6 +334,18 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         self.assertEqual(len(parents), 2)
         self.assertIn("Delivery-Base-Merge", sh("git", "log", "-1", "--format=%B", cwd=wt).stdout)
         self.assertEqual((wt / path).read_text(), BOTH)
+        # Again from the reviewed head, leaving the base's line out on purpose: named, it is committed and journalled.
+        sh("git", "reset", "-q", "--hard", reviewed, cwd=wt)
+        out = flow("base-merge", "FX-2", cwd=wt).splitlines()
+        sh(*shlex.split(next(line for line in out if line.startswith("git merge "))), cwd=wt, check=False)
+        (wt / path).write_text(MOVED)
+        sh("git", "add", path, cwd=wt)
+        why = "the base's assertion is covered elsewhere"
+        out = flow("base-merge", "FX-2", "--finish", "--keep", f"{path}:10", "--why", why, cwd=wt)
+        self.assertIn(f"except {path}:10, as named", out)
+        said = sh("git", "log", "-1", "--format=%B", cwd=wt).stdout
+        self.assertIn(f"Leaves out {path}:10, which the merge check names: {why}", said)
+        self.assertTrue(said.strip().splitlines()[-1].startswith("Delivery-Base-Merge: "), said)
 
 
 if __name__ == "__main__":

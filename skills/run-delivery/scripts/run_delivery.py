@@ -6966,7 +6966,7 @@ def made_base_merge(c, key: str, lane: str, reviewed: str, base: str, ref: str) 
 
 def finish_base_merge(c, key: str, lane: str, keeps: list[str], why: str | None) -> None:
     """Commit the authorized base merge in progress once every conflict is staged and the resolution keeps both sides,
-    or each hunk it leaves out is named; the named hunks are journalled with the merge."""
+    or each hunk it leaves out is named; the named hunks and why are written in the merge's message."""
     ours, theirs = merging()
     if git("diff", "--name-only", "--diff-filter=U"):
         raise Stop("conflicts remain unresolved: resolve them and `git add` the files, then finish again")
@@ -6978,12 +6978,13 @@ def finish_base_merge(c, key: str, lane: str, keeps: list[str], why: str | None)
     # The staged text, which the commit records, rather than the working tree's.
     missing, problems = merge_check(both_changed(ours, theirs), ours, theirs, lambda path: side_text("", path))
     merge_check_refusal(missing, problems, keeps, f"{key}'s base merge of {theirs[:10]}")
-    run(["git", "commit", "-q", *base_merge_message(key, grants[-1]["data"]["token"])])
-    merge = git("rev-parse", "HEAD")
+    message = base_merge_message(key, grants[-1]["data"]["token"])
     if keeps:
-        state_tool("journal", "--writer", "lane", "--kind", "decision.recorded", "--subject", key, "--lane", lane,
-                   "--data", json.dumps({"text": f"{key}'s base merge {merge} leaves out {', '.join(keeps)}",
-                                         "why": why.strip()}))
+        # A lane journals no decision: the named hunks and why go in the merge's own message, before its trailer,
+        # where the hand-off's reviewer reads them with the merge.
+        message[2:2] = ["-m", f"Leaves out {', '.join(keeps)}, which the merge check names: {why.strip()}"]
+    run(["git", "commit", "-q", *message])
+    merge = git("rev-parse", "HEAD")
     print(f"{key}: committed the base merge {merge} of {theirs[:10]}; both sides kept"
           + (f", except {', '.join(keeps)}, as named" if keeps else ""))
 
