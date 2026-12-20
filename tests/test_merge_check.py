@@ -16,7 +16,8 @@ import unittest
 from pathlib import Path
 
 from tests.quiet_git import quieten
-from tests.test_run_delivery import CharacterizationCase, IntegrationStepTests, commit, sh, write_results
+from tests import test_run_delivery as rd  # its classes, by attribute, so none is collected here again
+from tests.test_run_delivery import commit, sh, write_results
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "skills/run-delivery/scripts/run_delivery.py"
@@ -59,6 +60,21 @@ def line_of(text: str, line: str, after: int = 0) -> int:
     return text.splitlines().index(line, after) + 1
 
 
+# Two classes that already share a test name, as some modules here do.
+SHARED = """import unittest
+
+
+class A(unittest.TestCase):
+    def test_x(self):
+        pass
+
+
+class B(unittest.TestCase):
+    def test_x(self):
+        pass
+"""
+
+
 class MergeCheckTests(unittest.TestCase):
     """`merge-check` during a conflicted merge, on a repository of its own: no record, nothing written."""
 
@@ -68,13 +84,16 @@ class MergeCheckTests(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         quieten(self.root)
         self.write(BASE)
+        (self.root / "shared.py").write_text(SHARED)
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "base")
         self.git("checkout", "-q", "-b", "added")
         self.write(ADDED)
+        (self.root / "shared.py").write_text(SHARED.replace("    def test_x(self):\n        pass\n\n\n", "    def test_x(self):\n        pass  # theirs\n\n\n", 1))
         self.git("commit", "-q", "-am", "add a line inside test_two")
         self.git("checkout", "-q", "main")
         self.write(MOVED)
+        (self.root / "shared.py").write_text(SHARED.replace("        pass\n", "        pass  # ours\n").replace("pass  # ours\n\n\nclass", "pass\n\n\nclass", 1))
         self.git("commit", "-q", "-am", "move test_two into Fast")
         merged = subprocess.run(["git", "merge", "-q", "added"], cwd=self.root, capture_output=True, text=True)
         self.assertNotEqual(merged.returncode, 0, "the fixture's merge should conflict")
@@ -118,8 +137,21 @@ class MergeCheckTests(unittest.TestCase):
                     self.git("add", "tests_mod.py")
                 code, out = self.check()
                 self.assertEqual(code, 0, out)
-                self.assertIn("both sides survive in tests_mod.py", out)
-        self.assertEqual(self.git("status", "--porcelain"), "M  tests_mod.py\n")  # the check wrote nothing
+                self.assertIn("both sides survive in shared.py, tests_mod.py", out)
+        self.assertEqual(self.git("status", "--porcelain"), "M  shared.py\nM  tests_mod.py\n")  # the check wrote nothing
+
+    def test_test_names_two_classes_already_share_are_no_test_defined_twice(self) -> None:
+        # Both sides changed shared.py, where A and B each define test_x; git merged it, and so does the check.
+        self.write(BOTH)
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("both sides survive in shared.py, tests_mod.py", out)
+        self.assertEqual((self.root / "shared.py").read_text().count("def test_x"), 2)
+
+    def test_a_resolution_that_deletes_the_file_loses_both_sides(self) -> None:
+        self.git("rm", "-q", "-f", "tests_mod.py")
+        self.refused("(theirs's hunk, 1 lines) is not in the result, which the merge deletes",
+                     "(ours's hunk, 6 lines) is not in the result, which the merge deletes")
 
     def test_keeping_both_sides_of_a_moved_test_names_each_test_defined_twice_or_the_parse_error(self) -> None:
         self.write(TWICE)
@@ -141,15 +173,15 @@ class MergeCheckTests(unittest.TestCase):
         self.assertIn("no merge is in progress here", out)
 
 
-class MergeCheckCommandTests(CharacterizationCase):
+class MergeCheckCommandTests(rd.CharacterizationCase):
     """The check where a merge is recorded: the lead's `lead-integrate merged --conflict`, which records a hunk named
     with `--keep` for the integration review to read first, and the lane's `base-merge --finish`."""
 
     run_quietly = True
-    BUDGET = IntegrationStepTests.BUDGET
-    build_fixture = IntegrationStepTests.build_fixture
-    landed = IntegrationStepTests.landed
-    move_target = IntegrationStepTests.move_target
+    BUDGET = rd.IntegrationStepTests.BUDGET
+    build_fixture = rd.IntegrationStepTests.build_fixture
+    landed = rd.IntegrationStepTests.landed
+    move_target = rd.IntegrationStepTests.move_target
 
     def integration_fixture(self):
         from tests.test_run_delivery import kept_fixture
@@ -241,7 +273,9 @@ class MergeCheckCommandTests(CharacterizationCase):
         out = flow("base-merge", "FX-2", "--finish", cwd=wt, code=2)
         self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
         self.assertEqual(sh("git", "rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=wt, check=False).returncode, 0)
-        (wt / path).write_text(BOTH)
+        (wt / path).write_text(BOTH)  # fixed in the working tree, not yet staged: the commit would record the index
+        out = flow("base-merge", "FX-2", "--finish", cwd=wt, code=2)
+        self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
         sh("git", "add", path, cwd=wt)
         out = flow("base-merge", "FX-2", "--finish", cwd=wt)
         self.assertIn("both sides kept", out)

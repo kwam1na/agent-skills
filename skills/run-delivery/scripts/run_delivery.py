@@ -6975,7 +6975,8 @@ def finish_base_merge(c, key: str, lane: str, keeps: list[str], why: str | None)
     if not grants:
         raise Stop(f"no base merge authorized for {key} names {theirs[:10]}, the commit being merged: run base-merge "
                    f"{key}, or ask the lead to authorize it")
-    missing, problems = merge_check(both_changed(ours, theirs), ours, theirs, worktree_text)
+    # The staged text, which the commit records, rather than the working tree's.
+    missing, problems = merge_check(both_changed(ours, theirs), ours, theirs, lambda path: side_text("", path))
     merge_check_refusal(missing, problems, keeps, f"{key}'s base merge of {theirs[:10]}")
     run(["git", "commit", "-q", *base_merge_message(key, grants[-1]["data"]["token"])])
     merge = git("rev-parse", "HEAD")
@@ -7013,21 +7014,32 @@ def added_hunks(base: str | None, side: str | None) -> list[tuple[int, list[str]
             if op in ("insert", "replace") and any(line.strip() for line in after[start:end])]
 
 
-def defined_twice(path: str, text: str) -> list[str]:
-    """For a Python file: why it doesn't parse, or each test name defined more than once, with where."""
+def test_owners(path: str, text: str | None) -> dict[str, list[str]] | str:
+    """For a Python file: each test name with where it is defined, in a top-level class or the module, or why the
+    file doesn't parse."""
     import ast
     try:
-        tree = ast.parse(text, filename=path)
+        tree = ast.parse(text or "", filename=path)
     except SyntaxError as error:
-        return [f"{path} doesn't parse: {error.msg} at line {error.lineno}"]
+        return f"{path} doesn't parse: {error.msg} at line {error.lineno}"
     owners: dict[str, list[str]] = {}
     for node in tree.body:
         scope = [(node.name, item) for item in node.body] if isinstance(node, ast.ClassDef) else [("the module", node)]
         for owner, item in scope:
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test"):
                 owners.setdefault(item.name, []).append(f"{owner} (line {item.lineno})")
+    return owners
+
+
+def defined_twice(path: str, text: str, sides: list[str | None]) -> list[str]:
+    """For a Python result: why it doesn't parse, or each test name it defines more times than either side does, so
+    a moved test brought back is named and names two classes already share are not."""
+    owners = test_owners(path, text)
+    if isinstance(owners, str):
+        return [owners]
+    counts = [found if isinstance(found := test_owners(path, side), dict) else {} for side in sides]
     return [f"{path}: {name} is defined {len(where)} times, in {', '.join(where)}"
-            for name, where in owners.items() if len(where) > 1]
+            for name, where in owners.items() if len(where) > max(len(side.get(name, [])) for side in counts)]
 
 
 def merge_check(paths: list[str], ours: str, theirs: str, result) -> tuple[dict[str, str], list[str]]:
@@ -7041,22 +7053,25 @@ def merge_check(paths: list[str], ours: str, theirs: str, result) -> tuple[dict[
     problems: list[str] = []
     for path in paths:
         original, resolved = side_text(base, path), result(path)
-        sides = {name: added_hunks(original, side_text(commit, path)) for name, commit in (("ours", ours), ("theirs", theirs))}
+        texts = {name: side_text(commit, path) for name, commit in (("ours", ours), ("theirs", theirs))}
+        sides = {name: added_hunks(original, text) for name, text in texts.items()}
         for name, hunks in sides.items():
             other = sides["theirs" if name == "ours" else "ours"]
             for line, hunk in hunks:
                 block = "\n".join(hunk)
-                if resolved is None or block in resolved:
+                if resolved is not None and block in resolved:
                     continue
-                apart = resolved
+                apart = resolved or ""
                 for _, theirs_hunk in other:
                     apart = apart.replace("\n".join(theirs_hunk) + "\n", "", 1)
                 if block in apart:
                     continue
                 first = "\n".join(f"    {text}" for text in hunk[:3]) + (f"\n    ... {len(hunk) - 3} more" if len(hunk) > 3 else "")
-                missing[f"{path}:{line}"] = f"{path}:{line} ({name}'s hunk, {len(hunk)} lines) is not in the result:\n{first}"
+                gone = ", which the merge deletes" if resolved is None else ""
+                missing[f"{path}:{line}"] = (f"{path}:{line} ({name}'s hunk, {len(hunk)} lines) is not in the "
+                                             f"result{gone}:\n{first}")
         if resolved is not None and path.endswith(".py"):
-            problems += defined_twice(path, resolved)
+            problems += defined_twice(path, resolved, list(texts.values()))
     return missing, problems
 
 
