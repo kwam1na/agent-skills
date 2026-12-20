@@ -285,9 +285,12 @@ def delivery_publishes(c,folder=None):
     this seat holds delivery and has taken what the seat that passed it here carried."""
     state=getattr(c,'state',None)
     if folder is None and state is None:return True
-    if not (json_object(Path(folder or state)/'state.json').get('meta') or {}).get('collab'):return True
+    directory=Path(folder or state)
+    record=json_object(directory/'state.json')
+    if record and not (record.get('meta') or {}).get('collab'):return True
     tool=_validator(c.release)
-    try:return tool._collab().delivery_taken(Path(folder or state)) is not False
+    if not record:return not tool.private_recovery_pending(directory)
+    try:return tool._collab().delivery_taken(directory) is not False
     except (OSError,ValueError,tool.StateError):return True
 
 

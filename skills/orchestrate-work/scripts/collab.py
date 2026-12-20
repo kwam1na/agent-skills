@@ -320,7 +320,12 @@ def delivery_taken(directory: Path, journal: list[dict] | None = None) -> bool |
     """On a shared record: whether this seat holds delivery and has taken what the seat that passed it here carried,
     so its publishers may run; None on an unshared record."""
     tool = _state_tool()
-    current = tool.read_state(directory)
+    try:
+        current = tool.read_state(directory)
+    except tool.StateError as error:
+        if error.code == "state_missing" and tool.private_recovery_pending(directory):
+            return False
+        raise
     collab = tool.collab_of(current)
     if collab is None:
         return None

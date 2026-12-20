@@ -47,17 +47,17 @@ class ScopeFixture(partitions.SharedFixture):
 
 
 class PrivateAnswerScopeTests(ScopeFixture):
-    def assert_publishers(self, directory, ready):
+    def assert_publishers(self, directory, ready, *, cached=None):
         from tests import test_run_delivery_messaging as receiver
         messaging = receiver.messaging
         config = SimpleNamespace(state=directory, release=partitions.PRODUCT_ROOT)
-        doc = {"state": state_tool.read_state(directory), "journal": state_tool.read_journal(directory)}
+        doc = cached or {"state": state_tool.read_state(directory), "journal": state_tool.read_journal(directory)}
         self.assertIs(messaging.runs_here(directory), ready)
         self.assertIs(messaging.tracker_publisher.ready_to_publish(directory), ready)
         self.assertIs(messaging.tracker_publisher.posts_here(doc, directory), ready)
         self.assertIs(receiver.run_delivery.delivery_publishes(config), ready)
 
-    def paused_channel(self):
+    def paused_channel(self, *, cached=None):
         from tests import test_run_delivery_messaging as receiver
         import decisions
         messaging = receiver.messaging
@@ -74,9 +74,9 @@ class PrivateAnswerScopeTests(ScopeFixture):
             with self.subTest(service=loop is service):
                 result = loop.pass_once()
                 self.assertEqual(channel.calls("post"), [])
-                self.assertEqual(result, messaging.NOT_HERE)
+                self.assertEqual(result, "nothing journalled yet" if cached else messaging.NOT_HERE)
         self.assertIs(collab.delivery_taken(directory), False)
-        self.assert_publishers(directory, False)
+        self.assert_publishers(directory, False, cached=cached)
 
         def resumed():
             self.assertIs(collab.delivery_taken(directory), True)
@@ -88,6 +88,69 @@ class PrivateAnswerScopeTests(ScopeFixture):
             self.assertNotEqual(direct.pass_once(), messaging.NOT_HERE)
             self.assertEqual(channel.calls("post"), posts)
         return resumed
+
+    def test_only_the_original_sync_can_resume_a_marker_without_state(self):
+        from tests import test_run_delivery_questions as questions
+        directory = self.a.directory
+        owner = questions.private_lead(self, directory, delivery=KEY)
+        number = owner.ask(questions.private_question())
+        receipt = owner.answer(number, owner.read(number)["revision"], "session", "wait")
+        self.a.push()
+        expected = self.a.journal()
+        shutil.rmtree(directory)
+        marker = state_tool._restore_file(directory, KEY)
+        write = state_tool._write_atomically
+
+        def interrupted(path, text):
+            write(path, text)
+            if path == marker:
+                raise OSError("only the marker")
+
+        with mock.patch.object(state_tool, "_write_atomically", side_effect=interrupted), \
+                self.assertRaisesRegex(OSError, "only the marker"):
+            self.a.take()
+        self.assertFalse((directory / state_tool.STATE_FILE).exists())
+        original = marker.read_bytes()
+        other = "OTHER-2"
+        cached = {"state": state_tool.initial_state("Previous record"), "journal": []}
+        flow = questions.run_delivery
+        here = SimpleNamespace(state=directory, release=partitions.PRODUCT_ROOT, delivery=KEY)
+        tracker = flow.tracker_publisher
+        with mock.patch.object(flow, "hosted_call") as hosted, mock.patch.object(tracker, "Adapter") as adapter:
+            self.assertEqual(flow.start_hosted(here), {"state": "held_elsewhere"})
+            self.assertEqual(tracker.retry(cached, directory, self.root, KEY, {}, self.root)[0], 0)
+            hosted.assert_not_called()
+            adapter.assert_not_called()
+        for key in (KEY, other, None):
+            seed = {"meta": {"trackerParent": key}} if key else None
+            with self.subTest(seed=key):
+                self.refused("writer_not_owned", lambda: state_tool.init(directory, "Replace", seed=seed), self.a)
+        self.assertFalse((directory / state_tool.STATE_FILE).exists())
+        self.refused("state_missing", lambda: state_tool.append_journal(
+            directory, kind="question.asked", data=questions.private_question()), self.a)
+        # A different fetched key or a missing or changed local seat cannot adopt the directory.
+        partitions.git(self.a.repo, "update-ref", collab.peer_ref(other, self.first), collab.partition_ref(KEY, self.first))
+        self.refused("writer_not_owned", lambda: collab.ingest(directory, key=other), self.a)
+        for seat in (None, self.second):
+            with self.subTest(seat=seat), mock.patch.object(state_tool, "local_seat", return_value=seat):
+                self.refused("writer_not_owned", lambda: collab.ingest(directory, key=KEY), self.a)
+        replacement = {"releaseId": "test-new", "archiveSha256": "d" * 64}
+        with mock.patch.object(state_tool, "writer_generation", return_value=replacement):
+            self.refused("writer_generation_unpinned", lambda: collab.ingest(directory, key=KEY), self.a)
+        self.assertEqual(marker.read_bytes(), original)
+        self.assertFalse((directory / state_tool.STATE_FILE).exists())
+        sibling = directory.with_name("state.other")
+        state_tool.init(sibling, "Independent", seed={"meta": {"trackerParent": KEY}})
+        self.assert_publishers(sibling, True)
+        with mock.patch.object(flow, "_validator", side_effect=AssertionError("unshared fast path")):
+            self.assertTrue(flow.delivery_publishes(here, sibling))
+        resume = self.paused_channel(cached=cached)
+        self.assertEqual(self.a.take()["held"], {})
+        self.assertFalse(marker.exists())
+        self.assertEqual(collab.sync_once(directory, remote=partitions.REMOTE)["held"], {})
+        self.assertEqual(self.a.journal(), expected)
+        self.assertEqual(owner.read(number)["receipt"], receipt)
+        resume()
 
     def test_first_write_is_shared_and_can_resume_before_the_journal_exists(self):
         from tests import test_run_delivery_questions as questions

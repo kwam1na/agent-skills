@@ -981,10 +981,10 @@ def ready_to_publish(state_dir: Path) -> bool:
 def posts_here(doc: dict, state_dir: Path) -> bool:
     """Whether this machine's publisher posts the record ``doc`` holds: always on an unshared record, and on a shared
     one only where ``ready_to_publish`` holds, judged from ``doc``'s own journal."""
-    if not (doc["state"].get("meta") or {}).get("collab"):
-        return True
     import delivery_state  # beside journal_words
 
+    if not (doc["state"].get("meta") or {}).get("collab"):
+        return not delivery_state.private_recovery_pending(state_dir)
     return delivery_state._collab().delivery_taken(state_dir, doc["journal"]) is not False
 
 

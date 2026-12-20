@@ -622,11 +622,11 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
-          "sha256": "8ba1a1ba3a3b0aa119fbd560ef73f15602b70c3db6459de5d17453d2319f2fa7"
+          "sha256": "f60f619f8bd4caa4cfcc872027e6cbf23e31e9f0f018cb565a3c107b1b110e66"
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "add268cbf801793a57a3bb06e16ac5a49bf61718833be352aed227659ec77dd2"
+          "sha256": "968369ddaf911ff6f48b6a864dd1312fe460637e6f41043efd6fefa7714da716"
         },
         {
           "path": "skills/orchestrate-work/scripts/journal_words.py",
@@ -1267,11 +1267,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "de5edc5a11c87d22c298cd506305064145cc80ee6466af7b98431dddc9b2d457"
+          "sha256": "b851b15445ddd105bef0ddc7231beb12de75e1a8ec39bc50efda35517b5e6726"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
-          "sha256": "62e96faad65951e77a85c428254126c9d9982a1aa9bb3209a94ab74c6e05aa93"
+          "sha256": "f3f8410c5f455bcef3caa3aaf4c0c9265b31148bc4a8054539f3d788c3cfffe7"
         },
         {
           "path": "skills/run-delivery/templates/evidence.html",

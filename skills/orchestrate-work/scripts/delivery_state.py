@@ -875,7 +875,26 @@ def _restore_file(directory: Path, key: str) -> Path:
     return record.with_name(f".{record.name}.{key}.restoring")
 
 
-def private_recovery_pending(directory: Path, current: dict) -> bool:
+def _restore_keys(directory: Path) -> set[str]:
+    """Before state exists only the directory identifies the recovery, never an incoming seed or key."""
+    record = directory.resolve()
+    keys = set()
+    # Keys contain no dots. Check each candidate at this exact sibling path, even on case-insensitive volumes.
+    try:
+        names = os.listdir(record.parent)
+    except FileNotFoundError:
+        return keys
+    for name in names:
+        if name.endswith(".restoring") and name.count(".") >= 3:
+            key = name.rsplit(".", 2)[1]
+            if key and _restore_file(record, key).exists():
+                keys.add(key)
+    return keys
+
+
+def private_recovery_pending(directory: Path, current: dict | None = None) -> bool:
+    if current is None:
+        return bool(_restore_keys(directory))
     shared = collab_of(current)
     return bool(shared and _restore_file(directory, shared["key"]).exists())
 
@@ -889,6 +908,8 @@ def _private_recovery(directory: Path, key: str, seat: str | None, journal: list
                       begin: bool = False) -> list[dict]:
     """An exact missing tail of the seat's own published history. A surviving tip file proves nothing."""
     if seat is None:
+        if _restore_file(directory, key).exists():
+            raise StateError("writer_not_owned", "resume the private recovery from its original seat")
         return []
     transport = _collab()
     local, fetched = transport.partition_ref(key, seat), transport.peer_ref(key, seat)
@@ -901,6 +922,8 @@ def _private_recovery(directory: Path, key: str, seat: str | None, journal: list
             raise ValueError()
         histories = {tip: _private_history(directory, seat, tip) for tip in set(tips.values())}
         if not any(histories.values()):
+            if marker.exists():
+                raise ValueError()
             return []
         own = [item for item in journal if item["origin"]["seat"] == seat]
         ids = {(origin["seat"], origin["seq"]): number for number, origin in journal_origins(journal).items()}
@@ -1798,6 +1821,9 @@ def _init(directory: Path, headline: str, seed: dict | None = None, *, shared_ke
     with file_lock(directory / STATE_LOCK):
         if (directory / STATE_FILE).exists():
             raise StateError("state_exists", f"state already exists at {directory / STATE_FILE}")
+        pending = _restore_keys(directory)
+        if pending and pending != {shared_key}:
+            raise StateError("writer_not_owned", "finish recovering the original shared record before initializing")
         state = initial_state(headline)
         generation = writer_generation()
         if generation is not None:
@@ -1823,8 +1849,11 @@ def _init(directory: Path, headline: str, seed: dict | None = None, *, shared_ke
                 raise StateError("state_invalid", "; ".join(errors))
         _require_unicode(state, "state_invalid")
         if shared_key is not None:
-            # Hold the published private chain before even the first state becomes visible.
-            _private_recovery(directory, shared_key, local_seat(directory, shared_key), [], begin=True)
+            # The first state must not pin a different writer and strand the original recovery.
+            if _private_recovery(directory, shared_key, local_seat(directory, shared_key), [], begin=True):
+                commit = _restore_file(directory, shared_key).read_text().strip()
+                partition, _ = _collab().read_partition(directory, commit)
+                require_writer({"meta": {"writerGeneration": partition["generation"]}})
         _write_atomically(directory / STATE_FILE, dumps(state))
         (directory / JOURNAL_FILE).touch()
         _note_change(directory, "init", version=state["version"], journal=0)
