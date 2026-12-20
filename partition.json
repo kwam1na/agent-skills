@@ -1388,6 +1388,195 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-4183]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-4183]/reference",
+      "value": "V26-4183"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-4183]/title",
+      "value": "Pin lead-authorize-base-merge --merge's one --base refusal and granted_lines' refusal of a claim anchored off the delivery base."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3658]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3658]/reference",
+      "value": "V26-3658"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3658]/title",
+      "value": "Pin that lead-accept reads a lens's origin (`requested`) from the handed round 1 meta, so that a lens withdrawn from the config after round 1 can't stop it through latest_lenses. The test must fail if"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3598]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3598]/reference",
+      "value": "V26-3598"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3598]/title",
+      "value": "test_run_delivery: review-prepare stops, writing no meta, when journalling review.started fails for a reason other than writer_generation_mismatch."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3597]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3597]/reference",
+      "value": "V26-3597"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3597]/title",
+      "value": "Extend the runner-refusal test to the two new review kinds."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3560]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3560]/reference",
+      "value": "V26-3560"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3560]/title",
+      "value": "Pin accept_story's missing-hand-off guard with a row that has no candidate.handed entry, so removing the guard fails the suite."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3468]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3468]/reference",
+      "value": "V26-3468"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3468]/title",
+      "value": "Make authorization trailer parsing independent of Git trailer.separators and prove an authorized carry through hand-off and acceptance with that option configured to accept only equals signs."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3467]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3467]/reference",
+      "value": "V26-3467"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "followups[id=V26-3467]/title",
+      "value": "Correct the lead acceptance journal for carried reviews to state the original reviewed head and the handed head. Assert both in the carry fixture."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 156
       },
       "path": "laneOwnership",
@@ -6714,6 +6903,56 @@
       "value": {
         "seat": "s-60313bdcf9cd",
         "seq": 136
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 188
+      },
+      "path": "tickets",
+      "value": {
+        "V26-3596": {
+          "summary": "Refuse a second return of the same lens for one round.",
+          "title": "Make journaling review.lens.returned atomic: append_journal, under its state lock, must refuse a second review.lens.returned for the same subject, round and lens after the subject's latest review.star"
+        },
+        "V26-3599": {
+          "summary": "Honour a recorded signal in the supervisor's wait between passes.",
+          "title": "Pin that the supervisor's between-pass wait loop honours a recorded signal whose raise was lost (Supervisor.honour_signal in the wait loop)."
+        },
+        "V26-3928": {
+          "summary": "A hand-off refuses --checks naming a check the lane never recorded.",
+          "title": "A hand-off can name a check it never ran (shown as 'named only'), and lead-accept selects it without a record; V26-3741 named tests.test_run_delivery and its adoption-guide example-marker failure surfaced only in the queue"
+        },
+        "V26-4157": {
+          "summary": "Count a closure once when the same lens closes a finding again.",
+          "title": "The plan-review projection (`review_projection.round_detail`) should not add a settled note, or count a closure, for a closing `resolvedFindings` entry whose finding the same lens already closed in an"
+        },
+        "V26-4185": {
+          "summary": "A lane's aligned review should carry across an authorized base merge when the story's own change reads the same after the merge. When the story's change includes provenance.lock.json, the carry is refused anyway. Each lock output is one file with its own sha256 line. The carry is refused when the base changes, on other lines, an output file the story also changed, so that output's digest line differs in value; a base that changes only other output files carries today. The lane then reviews again for a change it didn't make.",
+          "title": "Carry a reviewed story across an authorized base merge when its only extra hunks are the provenance lock's recomputed digests"
+        },
+        "V26-4192": {
+          "summary": "A lane's claims can move to a base commit its reviewed head doesn't hold, in two ways: another story's landing carries them to its merge commit, or the lead regrants them at the base head to carve another lane's spans. In both cases the lane's aligned review is lost: review-reduce refuses writer_not_owned against the round's merge base; base-merge refuses for want of an aligned round to carry; After a base merge, the hand-off can't carry the review, because the claim's base is outside the reviewed head's history.",
+          "title": "Keep a lane's review carry and reduce working when the lead regrants or a landing carries its claims to a newer base"
+        },
+        "V26-4193": {
+          "summary": "Two coordination steps have no command: A story's after lives in the delivery file, and lead-plan change sets --after only for a story being added. When the lead splits stories onto a new lane, the stale dependency stays in the record, and lane-start ignores it; A lane waiting on the lead's region grants has no way to wait for them. claims-check answers once, so the lane loops it by hand until nothing needs a claim.",
+          "title": "Let the lead change a running story's dependencies, and let a lane wait for its region grants"
+        },
+        "V26-4194": {
+          "summary": "Carry a peer seat's review artifacts with its partition, so any seat can authorize its base merge and the seat holding the lane can accept the story with no file copied by hand.",
+          "title": "Let the lead authorize a base merge and accept a story reviewed on a peer seat"
+        },
+        "V26-4227": {
+          "summary": "A story whose plan blocker is still in the merge queue can't be assigned so that it starts when the blocker lands. The lead has to catch the blocker's candidate.merged wake and then run lead-assign by hand. In one delivery, V26-4005 depended on V26-3952 and waited about 40 minutes: V26-3952 merged at 12:34 UTC, and the lead assigned V26-4005 at 13:13. The wake was there all along, but nothing tied it to the waiting story, and Needs you didn't list it.",
+          "title": "Let the lead queue a story's assignment to start when its blocker merges"
+        },
+        "V26-4241": {
+          "summary": "After a lead-authorized base merge, review-reduce counts the files the merge brought in as the story's own changes and refuses writer_not_owned on them. It should judge only the story's own changes and its merge resolutions, reading the base from the record's authorization and the head's history.",
+          "title": "review-reduce: don't count files that arrived through a lead-authorized base merge as the story's own changes"
+        }
       }
     },
     {
