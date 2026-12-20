@@ -1628,10 +1628,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 11
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T00:17:23.572036Z"
+      "value": "2026-12-20T00:22:22.021134Z"
     },
     {
       "origin": {
@@ -1646,10 +1646,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 11
       },
       "path": "lanes[id=lane-1]/title",
-      "value": "lane-1"
+      "value": "Share one forge rate budget per account across every delivery on a machine"
     },
     {
       "origin": {
