@@ -426,8 +426,9 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
                                               // `## Finish line`. Start each item with a distinct outcome, e.g.
                                               // "- Refunds appear on statements. Check a partial refund too."
                                               // plan-view and lead-setup use "Refunds appear on statements" as the
-                                              // label and keep the full text. Long labels keep both ends. An
-                                              // explicit label wins. Use the stable id for lead-plan and lead-finish.
+                                              // label and keep the full text. Long outcomes use a short opening
+                                              // clause if possible. Similar names can include the ending too.
+                                              // An explicit label wins. Use the id for lead-plan and lead-finish.
                                               // Each draft uses `finish-N` with `covers: {criteria: [],
                                               // proofs: []}`: the lead's to mark (lead-finish) until it narrows
                                               // covers to what the record proves. A line with no `covers` covers

@@ -7244,10 +7244,20 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         prepared = tool.plan_finish(argparse.Namespace(finish=lines), "2026-11-03T12:00:00Z")
         labels = [line["label"] for line in prepared]
         self.assertEqual(len(set(labels)), 4)
+        self.assertIn("charges", labels[0])
         self.assertIn("deposits", labels[1])
         self.assertIn("refunds", labels[2])
         self.assertEqual(labels[3], "Credits by month")
         self.assertTrue(all(len(label) <= 80 for label in labels))
+
+    def test_a_long_outcome_ends_at_a_clause_or_word_boundary_and_keeps_all_the_evidence(self) -> None:
+        tool = load_tool("run_delivery_for_receipt_names")
+        wording = ["The receipt shows the amount still owed, even when a returning customer opens the receipt from a phone.",
+                   "The customer can download an itemized list of refunds from every statement during the previous month."]
+        lines = tool.drafted_finish(wording)
+        self.assertEqual([line["text"] for line in lines], wording)
+        self.assertEqual(lines[0]["label"], "The receipt shows the amount still owed")
+        self.assertEqual(lines[1]["label"], "The customer can download an itemized list of refunds from every statement…")
 
     def test_the_supervisor_never_marks_a_drafted_finish_line_met_once_every_proof_lands(self) -> None:
         fx = self.fixture()
