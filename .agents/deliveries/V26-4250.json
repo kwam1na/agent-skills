@@ -20,60 +20,34 @@
     "lane-1": {
       "owns": [
         "skills/orchestrate-work/scripts/region_ownership.py",
-        "skills/run-delivery/scripts/run_delivery.py",
-        "skills/orchestrate-work/references/orchestration-guide.md",
-        "skills/run-delivery/SKILL.md",
-        "tests/test_region_claims.py",
-        "tests/test_run_delivery.py",
-        "tests/test_lead_assign_owns.py",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        "tests/test_lead_assign_owns.py"
       ]
     },
     "lane-2": {
       "owns": [
-        "skills/run-delivery/scripts/run_delivery.py",
-        "skills/orchestrate-work/scripts/delivery_state.py",
         "skills/orchestrate-work/references/journal-kinds.json",
         "skills/orchestrate-work/references/schemas.json",
-        "skills/orchestrate-work/references/orchestration-guide.md",
-        "skills/orchestrate-work/SKILL.md",
-        "skills/run-delivery/SKILL.md",
         "skills/run-delivery/references/config.md",
         "skills/delivery-views/assets/line-map.js",
-        "tests/test_run_delivery.py",
         "tests/test_run_delivery_supervisor.py",
         "tests/test_waits.py",
         "tests/test_lead_wait.py",
         "tests/test_lead_plan_changes.py",
-        "tests/test_region_claims.py",
         "tests/test_journal_kinds.py",
         "tests/test_journal_shape.py",
         "tests/fixtures/journal-kinds/vectors.json",
-        "tests/delivery_views_page/*",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        "tests/delivery_views_page/*"
       ]
     },
     "lane-3": {
       "owns": [
         "skills/orchestrate-work/scripts/collab.py",
-        "skills/orchestrate-work/scripts/delivery_state.py",
-        "skills/run-delivery/scripts/run_delivery.py",
         "skills/delivery-views/scripts/review_projection.py",
-        "skills/orchestrate-work/references/orchestration-guide.md",
-        "skills/orchestrate-work/SKILL.md",
         "tests/test_collab_partitions.py",
         "tests/test_collab_two_machines.py",
         "tests/test_orchestration_state.py",
-        "tests/test_run_delivery.py",
         "tests/test_run_delivery_peers.py",
-        "tests/test_delivery_views_review_projection.py",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        "tests/test_delivery_views_review_projection.py"
       ]
     }
   },
@@ -144,7 +118,7 @@
   "finish": [
     {
       "id": "finish-1",
-      "text": "A lane's earlier story lands with a change inside the lane's claim, and the landing carries that claim to the merge commit; the lane's in-flight story, forked and reviewed before the landing, reduces that aligned round, runs `base-merge`, and hands off with the review carried. That row fails at `aa879842`. The same with the lead regranting the lane's claim at the base head after a base change outside it. A claim regranted ahead of the fork whose own lines changed since is refused at reduce with today's regrant words, and a carry whose claimed lines the merge changed is still refused, naming t\u2026",
+      "text": "A lane's earlier story lands with a change inside the lane's claim, and the landing carries that claim to the merge commit; the lane's in-flight story, forked and reviewed before the landing, reduces that aligned round, runs `base-merge`, and hands off with the review carried. That row fails at `aa879842`. The same with the lead regranting the lane's claim at the base head after a base change outside it. A claim regranted ahead of the fork whose own lines changed since is refused at reduce with today's regrant words, and a carry whose claimed lines the merge changed is still refused, naming t…",
       "covers": {
         "criteria": [],
         "proofs": []
@@ -176,7 +150,7 @@
     },
     {
       "id": "finish-5",
-      "text": "A story assigned `--after` a queued blocker is assigned by the supervisor on the blocker's merge, once, with the merge commit as `base`; the lead's wait wakes on it with the message file. The views show the pending assignment as waiting on the blocker. Another story's merge and a stopped and re-queued blocker leave it pending; a blocker removed from the plan, or canceled in the tracker with no merged row, gives one Needs you item. An unassigned story whose blockers all merged, on an idle lane, gives one `readyToStart` item, which clears on assignment; one whose blocker has not merged gives no\u2026",
+      "text": "A story assigned `--after` a queued blocker is assigned by the supervisor on the blocker's merge, once, with the merge commit as `base`; the lead's wait wakes on it with the message file. The views show the pending assignment as waiting on the blocker. Another story's merge and a stopped and re-queued blocker leave it pending; a blocker removed from the plan, or canceled in the tracker with no merged row, gives one Needs you item. An unassigned story whose blockers all merged, on an idle lane, gives one `readyToStart` item, which clears on assignment; one whose blocker has not merged gives no…",
       "covers": {
         "criteria": [],
         "proofs": []
