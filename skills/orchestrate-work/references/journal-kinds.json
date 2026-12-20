@@ -978,6 +978,10 @@
         "note": {
           "type": "prose",
           "optional": true
+        },
+        "backfilled": {
+          "type": "flag",
+          "optional": true
         }
       },
       "because": {
@@ -986,7 +990,13 @@
       "answers": [],
       "opensThread": false,
       "words": {
-        "head": "{lane:lane} picked up {subject}",
+        "head": {
+          "by": "backfilled",
+          "cases": {
+            "true": "{lane:lane} picked up {subject}, recorded late"
+          },
+          "otherwise": "{lane:lane} picked up {subject}"
+        },
         "line": "{title}[. {note}]"
       },
       "explain": "The lead gave a piece to a lane, which starts work on it.",
@@ -994,7 +1004,7 @@
         "posts": "ticket",
         "heading": "Started"
       },
-      "instruction": "On the ticket: it moves to started, naming the lane and what it delivers.",
+      "instruction": "On the ticket: it moves to started, naming the lane and what it delivers, and saying when it was recorded late, for a story already running.",
       "messaging": null
     },
     "review.round": {

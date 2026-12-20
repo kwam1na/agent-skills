@@ -4904,6 +4904,21 @@ def tracked(fx: Fixture, backend_class, updates: str | None = None):
     return backend
 
 
+def before_assignments_at_init(fx: Fixture) -> None:
+    """The record as lead-init left it before it journaled an assignment for each story it seeds on a lane: those
+    entries taken out, and the ones after them numbered on, as the journal numbers its entries."""
+    path = fx.tmp / "record/journal.jsonl"
+    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    kept = [entry for entry in entries if entry["kind"] != "lane.assigned"]
+    renumbered = {entry["id"]: number for number, entry in enumerate(kept, 1)}
+    for entry in kept:
+        entry["id"] = renumbered[entry["id"]]
+        for name in ("because", "answers"):
+            if name in entry:
+                entry[name] = [renumbered[ref] for ref in entry[name]]
+    path.write_text("".join(json.dumps(entry) + "\n" for entry in kept))
+
+
 def epic_comments(backend) -> list[str]:
     return [comment["text"] for comment in backend.read()["issues"]["FX-1"]["comments"]]
 
@@ -5262,14 +5277,21 @@ class SupervisorTrackerTests(unittest.TestCase):
         for name, value in vars(installed_release()).items():
             setattr(cls, name, value)
 
-    def fixture(self, backend_class=FileBackend, updates: str | None = None, **declared) -> tuple[Fixture, object]:
-        """The tracked delivery with no finish lines; `declared` adds keys to its delivery file, as noDeferrals."""
+    def fixture(self, backend_class=FileBackend, updates: str | None = None, transitions: dict | None = None,
+                **declared) -> tuple[Fixture, object]:
+        """The tracked delivery with no finish lines; `declared` adds keys to its delivery file, as noDeferrals, and
+        `transitions` sets the tracker's moves."""
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         self.addCleanup(stop_supervisors, fx.tmp)
         supervised(fx)
         backend = tracked(fx, backend_class, updates)
         self.addCleanup(backend.close)
+        if transitions is not None:
+            conf_path = fx.main / ".agents/run-delivery.json"
+            conf = json.loads(conf_path.read_text())
+            conf["tracker"]["transitions"] = transitions
+            conf_path.write_text(json.dumps(conf, indent=2))
         path = fx.main / ".agents/deliveries/FX-1.json"
         d = json.loads(path.read_text())
         d["finish"] = []
@@ -5319,6 +5341,35 @@ class SupervisorTrackerTests(unittest.TestCase):
 
     def retried(self, fx: Fixture, archive: Path) -> tuple[int, str]:
         return fx.flow("tracker-retry", "--archive", str(archive), cwd=fx.main)
+
+    def test_a_running_story_lead_init_never_assigned_gets_one_assignment_recorded_late_and_one_start_move(self) -> None:
+        fx, backend = self.fixture(transitions={"start": ["Start work"], "review": ["Submit for review"],
+                                                "reviewWhen": "pr-open"})
+        before_assignments_at_init(fx)
+        # FX-2 started by its lane; FX-3 handed off, its review move made at its PR's opening, with no start recorded.
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        hand_off(fx, "FX-3", "lane-2", assign=False)
+        reviewed = [call for call in backend.read()["calls"] if call[:2] == ["transition", "FX-3"]]
+        self.assertTrue(self.once(fx)["starts"], passes(fx)[-1])
+        assigned = kinds(fx, "lane.assigned")
+        self.assertEqual([(e["subject"], e["lane"], e["data"]) for e in assigned],
+                         [("FX-2", "lane-1", {"title": "Thing one", "backfilled": True}),
+                          ("FX-3", "lane-2", {"title": "Thing two", "backfilled": True})])
+        for _ in range(3):
+            self.assertEqual(self.once(fx)["starts"], [])
+        self.assertEqual(len(kinds(fx, "lane.assigned")), 2)
+        calls = backend.read()["calls"]
+        self.assertEqual([call for call in calls if call[:2] == ["transition", "FX-2"]],
+                         [["transition", "FX-2", "Start work"]])
+        self.assertEqual([call for call in calls if call[:2] == ["transition", "FX-3"]], reviewed, "never moved back")
+        issues = backend.read()["issues"]
+        self.assertEqual(issues["FX-2"]["status"], "In Progress")
+        self.assertEqual(len([c for c in issues["FX-2"]["comments"] if c["text"].startswith("Started")]), 1)
+        self.assertFalse([c for c in issues["FX-3"]["comments"] if c["text"].startswith("Started")])
+        ledger = [json.loads(line) for line in (fx.tmp / "record/tracker-published.jsonl").read_text().splitlines()]
+        self.assertIn("the story is already in review",
+                      [line.get("reason") for line in ledger if line["journal"] == assigned[1]["id"]])
 
     def test_a_failing_publisher_never_holds_the_close_and_tracker_retry_posts_what_it_lacked_once(self) -> None:
         fx, backend = self.fixture(JiraBackend)
@@ -7860,6 +7911,7 @@ flow.cleanup_merged = step("cleanup", [])
 flow.post_merge_step = step("fullHealth", "skipped")
 flow.journal_finish_met = step("finish", [])
 flow.write_lane_changes = step("laneChanges", "written")
+flow.backfill_assignments = step("starts", [])
 flow.needs_you = step("needs", [])
 flow.write_needs = lambda *args, **kwargs: None
 flow.copy_latest = step("latest", "latest")
@@ -8171,8 +8223,8 @@ class NoSupervisorOutlivesItsCaseTests(unittest.TestCase):
 
     def test_a_pass_with_its_record_kept_runs_every_step_and_is_logged(self) -> None:
         result = self.one_pass("none")
-        self.assertEqual(result["ran"], ["reconcile", "cleanup", "fullHealth", "finish", "laneChanges", "publish", "needs", "render",
-                                         "latest"], result)
+        self.assertEqual(result["ran"], ["reconcile", "cleanup", "fullHealth", "finish", "laneChanges", "starts", "publish", "needs",
+                                         "render", "latest"], result)
         self.assertEqual((result["returned"], result["logged"], result["lost"]), (False, 1, None), result)
 
     def test_a_supervisor_with_its_record_and_install_keeps_running(self) -> None:

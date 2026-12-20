@@ -93,6 +93,28 @@
       "line": "Keep facts in the journal"
     },
     {
+      "kind": "lane.assigned",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "title": "Keep facts in the journal",
+        "backfilled": true
+      },
+      "head": "Lane 1 picked up APP-12, recorded late",
+      "line": "Keep facts in the journal"
+    },
+    {
+      "kind": "lane.assigned",
+      "lane": "lane-1",
+      "subject": "APP-12",
+      "data": {
+        "title": "Keep facts in the journal",
+        "backfilled": false
+      },
+      "head": "Lane 1 picked up APP-12",
+      "line": "Keep facts in the journal"
+    },
+    {
       "kind": "review.started",
       "lane": "lane-1",
       "subject": "APP-12",
