@@ -13231,6 +13231,9 @@ def switch_base(c, args) -> None:
                     git("branch", "--no-track", branch, start)
                 elif made != start:
                     raise Stop(f"{branch} is at {made}, not the move's start {start}; inspect it before resuming")
+                # The ledger lists the branch the move made, once, so lead-retire removes it after the close.
+                if not listed_resource(c.main, c.delivery, "branch", branch):
+                    made_here(c, "branch", branch, "lead-sync", role="integration")
                 intent["phase"] = "committing"
                 save_base_move(path, intent)
             if intent["phase"] == "committing":
@@ -13264,6 +13267,8 @@ def switch_base(c, args) -> None:
                         raise Stop(f"publishing {branch} did not finish: {pushed.stderr or pushed.stdout}; retry with "
                                    f"{switch_command(branch)}")
                 git("branch", "-q", f"--set-upstream-to={c.remote}/{branch}", branch, check=False)
+                if not listed_resource(c.main, c.delivery, "remote-branch", branch):
+                    made_here(c, "remote-branch", branch, "lead-sync", role="integration")
                 intent["phase"] = "reconciling"
                 save_base_move(path, intent)
             if intent["phase"] == "reconciling":
@@ -13339,6 +13344,9 @@ def abandon_base_switch(c, args, intent: dict) -> None:
                 raise Stop(f"{left} moved off the switch's start {intent['start']}; inspect it before removing the "
                            f"pending switch at {path}")
             git("branch", "-q", "-D", branch, check=False)
+            # The move recorded the branch it made: its removal is recorded too, so the ledger lists nothing gone.
+            if listed_resource(c.main, c.delivery, "branch", branch):
+                resource_removed(c.main, c.delivery, "branch", branch, "lead-sync")
             path.unlink()
     except delivery_state.StateError as error:
         raise Stop(f"{error.code}: {error}") from None

@@ -11915,6 +11915,67 @@ tool.main(sys.argv[3:])
         self.assertEqual(code, 2, again)
         self.assertIn(f"already lands on its integration base {self.BRANCH}", again)
 
+    def made(self, fx) -> list[tuple[str, str, str]]:
+        """The integration branch's lines in the delivery's resource ledger: (resource, madeBy, role), as written."""
+        lines = fx.call("read_resources", fx.main, "FX-1", cwd=fx.main) or []
+        return [(line["resource"], line["madeBy"], line.get("role")) for line in lines
+                if line.get("name") == self.BRANCH and "madeBy" in line]
+
+    def stopped_after_recording(self, fx, resource: str) -> None:
+        """The move stopped just after it recorded `resource` and before it saved its next phase, as a crash there
+        would stop it: the ledger lists the branch while the pending move still reads the step that made it."""
+        probe = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("switch_probe", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+real = tool.made_here
+def stop_after(c, resource, *args, **kwargs):
+    real(c, resource, *args, **kwargs)
+    if resource == sys.argv[2]:
+        raise tool.Stop("fixture interruption after recording " + sys.argv[2])
+tool.made_here = stop_after
+tool.main(sys.argv[3:])
+"""
+        done = sh(sys.executable, "-B", "-c", probe, fx.tool, resource, "lead-sync", "--to-integration", self.BRANCH,
+                  "--reason", self.REASON, "--no-supervisor", cwd=fx.main, env=fx.env, check=False)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn(f"fixture interruption after recording {resource}", done.stderr)
+
+    def test_a_move_resumed_after_recording_a_branch_records_it_once(self) -> None:
+        for resource in ("branch", "remote-branch"):
+            with self.subTest(stopped_after=resource):
+                fx = self.fixture()
+                self.stopped_after_recording(fx, resource)
+                code, out = self.switch(fx, "--resume", reason=None)
+                self.assertEqual(code, 0, out)
+                self.assert_moved(fx, out)
+                self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                                 ("remote-branch", "lead-sync", "integration")])
+
+    def test_the_move_records_its_branches_and_lead_retire_removes_them_once_landed(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        skill = " ".join((ROOT / "skills/run-delivery/SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("`lead-setup --integration` the lead's checkout and the integration branch, `lead-sync "
+                      "--to-integration` the integration branch it makes, local and remote,", skill)
+        code, out = self.switch(fx)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                         ("remote-branch", "lead-sync", "integration")])
+        # The integration lands on its target, and the lead's checkout leaves it, as the close leaves it.
+        sh("git", "push", "-q", "origin", f"{self.BRANCH}:feature/FX-1", cwd=m)
+        sh("git", "switch", "-q", "--detach", cwd=m)
+        done, left = fx.call("retire_resources", m, "FX-1", delete_remote=False, cwd=m)
+        self.assertTrue(any(f"deleted the local branch {self.BRANCH}" in line for line in done), done)
+        [kept] = [line for line in left if self.BRANCH in line]
+        self.assertIn("cleanup.deleteRemoteBranches is not true", kept)
+        self.assertTrue(sh("git", "ls-remote", "origin", f"refs/heads/{self.BRANCH}", cwd=m).stdout.strip())
+        done, left = fx.call("retire_resources", m, "FX-1", delete_remote=True, cwd=m)
+        self.assertTrue(any(self.BRANCH in line for line in done), done)
+        self.assertFalse([line for line in left if self.BRANCH in line], left)
+        self.assertEqual(sh("git", "branch", "--list", self.BRANCH, cwd=m).stdout.strip(), "")
+        self.assertEqual(sh("git", "ls-remote", "origin", f"refs/heads/{self.BRANCH}", cwd=m).stdout.strip(), "")
+
     def test_each_refusal_names_what_blocks_the_move_and_writes_nothing(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -12018,6 +12079,9 @@ tool.main(sys.argv[3:])
                 self.assertEqual(code, 2, out)
                 self.assertIn("no interrupted base switch exists", out)
                 self.assertEqual(len(self.journal(fx, "base.switched")), 1)
+                # The resumed move lists each branch it made once, whichever step it stopped after.
+                self.assertEqual(self.made(fx), [("branch", "lead-sync", "integration"),
+                                                 ("remote-branch", "lead-sync", "integration")])
 
     def test_a_move_that_published_nothing_is_abandoned_and_the_delivery_runs_on_as_before(self) -> None:
         for phase in ("creating", "committing", "publishing"):
@@ -12025,12 +12089,18 @@ tool.main(sys.argv[3:])
                 fx = self.fixture()
                 before = self.unmoved(fx)
                 self.interrupted(fx, phase)
+                ledger = fx.call("read_resources", fx.main, "FX-1", cwd=fx.main)
                 code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
                 self.assertEqual(code, 0, out)
                 self.assertIn(f"abandoned the pending switch of FX-1 onto {self.BRANCH}", out)
                 self.assertIn("supervisor: parked; resume with", out)
                 self.assertFalse(self.pending(fx).exists())
                 self.assertEqual(self.unmoved(fx), before)
+                # The branch the move made and deleted is no longer listed standing; a move stopped before it made
+                # one leaves the ledger as it was, with no removal of a branch it never listed.
+                self.assertFalse(fx.call("listed_resource", fx.main, "FX-1", "branch", self.BRANCH, cwd=fx.main))
+                if phase == "creating":
+                    self.assertEqual(fx.call("read_resources", fx.main, "FX-1", cwd=fx.main), ledger)
                 code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
                 self.assertEqual(code, 2, out)
                 self.assertIn("no base move is pending", out)
@@ -12038,6 +12108,7 @@ tool.main(sys.argv[3:])
                 code, out = self.switch(fx)
                 self.assertEqual(code, 0, out)
                 self.assert_moved(fx, out)
+                self.assertTrue(fx.call("listed_resource", fx.main, "FX-1", "branch", self.BRANCH, cwd=fx.main))
         for left in ("lead/FX-1",):
             with self.subTest(started_on=left):
                 fx = self.fixture()
@@ -12294,8 +12365,25 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertIn("feature/FX-2 kept: no command of this delivery recorded making it", out)
         self.assertIn("git branch -D feature/FX-2", out)
         self.assertIn("feature/FX-2", sh("git", "branch", "--list", "feature/FX-2", cwd=m).stdout)
+        # Another story's line, written after FX-3's assignment as a push's is, isn't FX-3's own: its patterns still decide.
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        with (ledger / "FX-1.jsonl").open("a") as own:
+            own.write(json.dumps({"resource": "branch", "name": "wip/FX-2", "madeBy": "push", "story": "FX-2",
+                                  "at": now}) + "\n")
         code, out = fx.flow("lead-cleanup", "FX-3", cwd=m)
         self.assertIn("deleted the local branch feature/FX-3", out)
+        # Once FX-3 has a ledger line of its own, the ledger judges it, though its lane was assigned before the first
+        # line: its pattern branch, unlisted, is kept and named.
+        sh("git", "branch", "feature/FX-3", "origin/feature/FX-1", cwd=m)
+        with (ledger / "FX-1.jsonl").open("a") as own:
+            own.write(json.dumps({"resource": "branch", "name": "wip/FX-3", "madeBy": "push", "story": "FX-3",
+                                  "at": now}) + "\n")
+        code, out = fx.flow("lead-cleanup", "FX-3", cwd=m)
+        self.assertIn("feature/FX-3 kept: no command of this delivery recorded making it", out)
+        self.assertIn("feature/FX-3", sh("git", "branch", "--list", "feature/FX-3", cwd=m).stdout)
+        with (ledger / "FX-1.jsonl").open("a") as own:
+            for story in ("FX-2", "FX-3"):
+                own.write(json.dumps({"resource": "branch", "name": f"wip/{story}", "removed": "lead-cleanup", "at": now}) + "\n")
         # Before the close has archived the record, nothing goes: a lane or a lens may still work from it.
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 1, out)
