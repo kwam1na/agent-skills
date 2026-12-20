@@ -14,6 +14,16 @@
               "ready": true,
               "tenure": null
             }
+          ],
+          "V26-4194": [
+            {
+              "at": "2026-12-20T05:21:50.618115Z",
+              "blocked": {},
+              "by": "s-60313bdcf9cd",
+              "head": "4de56ae27d6d22593cdfd7d1321ac9d959804f04",
+              "ready": true,
+              "tenure": null
+            }
           ]
         },
         "lane-starts": {
@@ -1937,52 +1947,52 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 133
+        "seq": 168
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4194 review round 2"
+      "value": "assigned V26-3596"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 133
+        "seq": 168
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T04:08:16.833720Z"
+      "value": "2026-12-20T05:21:58.109113Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 164
+        "seq": 168
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T05:21:02.897715Z"
+      "value": "2026-12-20T05:21:54.405718Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 164
+        "seq": 168
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 14
+        "seq": 168
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "Carry a peer seat's review artifacts with its partition, so any seat can authorize its base merge"
+      "value": "Refuse a second return of the same lens for one round"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 9
+        "seq": 168
       },
       "path": "lanes[id=lane-3]/waitingOn",
       "value": null
@@ -4626,6 +4636,20 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 168
+      },
+      "path": "queue[subject=V26-4194]/acceptedRegionPaths",
+      "value": [
+        "skills/orchestrate-work/SKILL.md",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "tests/test_run_delivery_lens_request.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 164
       },
       "path": "queue[subject=V26-4194]/changeRequest",
@@ -5798,15 +5822,6 @@
         "seen": {},
         "seq": 164
       },
-      "path": "queue[subject=V26-4194]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-60313bdcf9cd",
-        "seen": {},
-        "seq": 164
-      },
       "path": "queue[subject=V26-4194]/reportedRounds",
       "value": 2
     },
@@ -5884,7 +5899,16 @@
       },
       "path": "queue[subject=V26-4192]/pending",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 168
+      },
+      "path": "queue[subject=V26-4194]/pending",
+      "removed": true
     }
   ],
-  "through": 166
+  "through": 168
 }
