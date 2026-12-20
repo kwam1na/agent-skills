@@ -2410,7 +2410,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 569
+        "seq": 576
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2418,10 +2418,10 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              17,
               18,
               11,
               13,
+              10,
               10
             ]
           },
@@ -2474,11 +2474,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              78,
               93,
               77,
               108,
-              61
+              61,
+              91
             ]
           },
           "tests.test_live_address_corpus": {
@@ -2514,21 +2514,21 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              96,
               69,
               45,
               80,
-              59
+              59,
+              47
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              75,
               59,
               43,
               61,
-              41
+              41,
+              62
             ]
           },
           "tests.test_release_integration": {
@@ -2582,7 +2582,8 @@
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1337
+              1337,
+              1061
             ]
           },
           "tests.test_run_delivery_tracker": {
@@ -2612,19 +2613,19 @@
             "flakes": 0,
             "seconds": [
               1,
-              1,
               0,
               1,
-              0
+              0,
+              1
             ]
           }
         },
         "runs": [
-          3123,
           1190,
           3784,
           1736,
-          1166
+          1166,
+          1331
         ]
       }
     },
@@ -17582,10 +17583,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 575
+        "seq": 576
       },
       "path": "queue[subject=V26-4135]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
