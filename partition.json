@@ -2306,10 +2306,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 144
+        "seq": 182
       },
       "path": "meta/baseHead",
-      "value": "ded0dcbe83748f223f9d899c358c9de35ecf0fca"
+      "value": "23eddffccf35f657aa253ed7c47c11690308acfd"
     },
     {
       "origin": {
@@ -7413,5 +7413,5 @@
       "removed": true
     }
   ],
-  "through": 182
+  "through": 183
 }
