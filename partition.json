@@ -2330,7 +2330,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "ded0dcbe83748f223f9d899c358c9de35ecf0fca",
+            "ref": "integrate/forge-tracker"
+          },
+          "startedAt": "2026-12-20T04:55:02.988602Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4242",
+          "title": "Hold a follow-up the tracker refuses to create, name the field it asked for, and check for it at setup"
+        }
       }
     },
     {
@@ -6665,5 +6679,5 @@
       "removed": true
     }
   ],
-  "through": 160
+  "through": 161
 }
