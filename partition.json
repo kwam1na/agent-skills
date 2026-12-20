@@ -1861,23 +1861,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 498
+        "seq": 507
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "059ee64582770c28e34b9443eb33c6f79b727d9d",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-60313bdcf9cd",
-            "seq": 400
-          },
-          "reason": "lead-wait wakes on load pressure (load5 22-58 against 20); redeclared at the moved base. Decision 192.",
-          "repair": "V26-4264",
-          "tests": [
-            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
-          ]
-        },
         {
           "baseHead": "059ee64582770c28e34b9443eb33c6f79b727d9d",
           "check": "tests.test_lead_wait",
@@ -1889,6 +1876,15 @@
           "repair": "V26-4264",
           "tests": [
             ".*EventTests\\.test_each_event_ends_a_running_wait_and_is_named.*"
+          ]
+        },
+        {
+          "baseHead": "059ee64582770c28e34b9443eb33c6f79b727d9d",
+          "check": "tests.test_run_delivery_peers",
+          "reason": "Redeclared at the moved base (decision 400).",
+          "repair": "V26-4264",
+          "tests": [
+            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
           ]
         }
       ]
@@ -21309,5 +21305,5 @@
       "removed": true
     }
   ],
-  "through": 507
+  "through": 508
 }
