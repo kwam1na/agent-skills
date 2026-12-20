@@ -2184,10 +2184,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 344
+        "seq": 346
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T10:08:10.162000Z"
+      "value": "2026-12-20T10:09:32.121079Z"
     },
     {
       "origin": {
