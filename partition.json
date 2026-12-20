@@ -2900,7 +2900,8 @@
             },
             {
               "label": "tests.test_collab_two_machines",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:45:50.551683Z",
+              "state": "running"
             },
             {
               "label": "tests.test_collab_join",
@@ -18821,7 +18822,7 @@
         },
         {
           "id": "tests.test_collab_two_machines",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_collab_join",
