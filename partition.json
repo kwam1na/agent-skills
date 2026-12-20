@@ -2967,7 +2967,8 @@
             },
             {
               "label": "tests.test_siblings",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:52:04.642946Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1,
@@ -19237,7 +19238,7 @@
         },
         {
           "id": "tests.test_siblings",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
