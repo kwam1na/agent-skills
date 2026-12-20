@@ -2633,138 +2633,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 368
+        "seq": 370
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "af48df7a4a99d5ef0cf8474232cc2d19d57778fa",
-            "ref": "integrate/forge-tracker"
-          },
-          "startedAt": "2026-12-20T08:23:02.991300Z",
-          "steps": [
-            {
-              "expectedSeconds": 1604,
-              "finishedAt": "2026-12-20T08:46:26.667890Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-20T08:26:24.896711Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 6,
-              "finishedAt": "2026-12-20T08:50:01.749986Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-20T08:49:49.479459Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T08:50:43.295193Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-20T08:50:33.138777Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T08:51:01.191668Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-20T08:50:51.932151Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T08:51:35.220835Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-20T08:51:26.377966Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 4,
-              "finishedAt": "2026-12-20T08:50:24.665729Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-20T08:50:11.214959Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 12,
-              "finishedAt": "2026-12-20T08:49:42.163728Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-20T08:49:24.474485Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 18,
-              "finishedAt": "2026-12-20T08:48:46.249340Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-20T08:48:26.303608Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-20T08:51:50.480374Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-20T08:51:42.833557Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 119,
-              "finishedAt": "2026-12-20T08:48:18.358872Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-20T08:46:34.283304Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:53:27.012711Z",
-              "label": "tests.test_orchestration_state",
-              "startedAt": "2026-12-20T08:51:57.394198Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-20T08:56:06.668359Z",
-              "label": "tests.test_run_delivery_peers",
-              "startedAt": "2026-12-20T08:53:33.756096Z",
-              "state": "failed"
-            },
-            {
-              "finishedAt": "2026-12-20T09:15:27.830815Z",
-              "label": "tests.test_run_delivery_supervisor",
-              "startedAt": "2026-12-20T08:56:14.520832Z",
-              "state": "failed"
-            },
-            {
-              "expectedSeconds": 90,
-              "finishedAt": "2026-12-20T08:24:52.949868Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-20T08:23:33.569524Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 146,
-              "finishedAt": "2026-12-20T08:26:21.655634Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-20T08:24:58.080405Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-20T08:51:17.779697Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-20T08:51:08.845272Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 13,
-              "finishedAt": "2026-12-20T08:49:17.572685Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-20T08:48:53.701896Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4190",
-          "title": "Record the integration branch lead-sync --to-integration makes in the delivery's resource ledger"
-        }
+        "now": null
       }
     },
     {
@@ -13469,5 +13343,5 @@
       "removed": true
     }
   ],
-  "through": 368
+  "through": 370
 }
