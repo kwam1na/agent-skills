@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import shlex
 import shutil
 import subprocess
 import sys
@@ -582,6 +581,7 @@ class LandingTests(CommandCase):
         self.assertFalse(any("regrant" in claim for claim in self.claims("lib/a.txt")))
 
     def test_a_round_taken_before_a_landing_carried_its_claim_reduces_and_carries_across_the_base_merge(self) -> None:
+        import shlex
         from tests.test_run_delivery import commit, sh, write_results
         lines = numbered(30, "r")
         base = self.push_base({"lib/r.txt": lines})
