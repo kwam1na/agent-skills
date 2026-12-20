@@ -15113,10 +15113,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 477
+        "seq": 478
       },
       "path": "queue[subject=V26-4261]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
