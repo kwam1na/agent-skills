@@ -3718,12 +3718,14 @@ class StartOwedTests(unittest.TestCase):
 
     setUpClass = classmethod(UnstartedAssignmentTests.setUpClass.__func__)  # run_delivery.py, loaded the same way
 
-    def owed(self, backfilled: bool, started: bool) -> bool:
+    def owed(self, backfilled: bool, started: bool, other: bool = False) -> bool:
         tmp = Path(tempfile.mkdtemp(prefix="tracker-owed-"))
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "record").mkdir()
         if started:
             tp.record_lane_start(tmp / "flow-log", "EP-1", "EP-2", "lane-1")
+        if other:
+            tp.record_lane_start(tmp / "flow-log", "EP-1", "EP-3", "lane-2")
         journal = [{"id": 1, "kind": "record.started", "at": "2026-01-01T00:00:00Z", "data": {}},
                    {"id": 2, "kind": "lane.assigned", "lane": "lane-1", "subject": "EP-2", "at": "2026-01-01T00:00:01Z",
                     "data": {"title": "EP-2", **({"backfilled": True} if backfilled else {})}}]
@@ -3735,6 +3737,8 @@ class StartOwedTests(unittest.TestCase):
                                             (True, False, False)):
             with self.subTest(backfilled=backfilled, started=started):
                 self.assertEqual(self.owed(backfilled, started), wanted)
+        # Another story's start isn't this one's.
+        self.assertFalse(self.owed(True, False, other=True))
 
 
 class BackfilledStartTests(unittest.TestCase):
