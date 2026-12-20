@@ -1916,7 +1916,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 482
+        "seq": 517
       },
       "path": "laneRegions",
       "value": [
@@ -2041,36 +2041,32 @@
           "story": "V26-4235"
         },
         {
-          "baseHead": "550cdc078059b7a9e66f091ad3a30d185a634254",
+          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
           "end": 62,
           "lane": "lane-2",
           "path": "tests/test_run_delivery_supervisor.py",
           "start": 1
         },
         {
-          "baseHead": "550cdc078059b7a9e66f091ad3a30d185a634254",
-          "end": 3860,
+          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
+          "end": 3869,
           "lane": "lane-2",
           "path": "tests/test_run_delivery_supervisor.py",
-          "regrant": {
-            "merge": "142865580767ae8da5e5552390f03137161233d6",
-            "reason": "tests/test_run_delivery_supervisor.py [93, 3860) at 550cdc078059: repeated lines make the span's mapping ambiguous. Regrant it against the current base"
-          },
-          "start": 93
+          "start": 102
         },
         {
-          "baseHead": "6155e4018a2b2611e0d238d03a1455f104b01b8e",
-          "end": 5658,
+          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
+          "end": 5686,
           "lane": "lane-2",
           "path": "tests/test_run_delivery_supervisor.py",
-          "start": 3879
+          "start": 3907
         },
         {
-          "baseHead": "6155e4018a2b2611e0d238d03a1455f104b01b8e",
-          "end": 8810,
+          "baseHead": "142865580767ae8da5e5552390f03137161233d6",
+          "end": 8838,
           "lane": "lane-2",
           "path": "tests/test_run_delivery_supervisor.py",
-          "start": 5659
+          "start": 5687
         },
         {
           "baseHead": "6155e4018a2b2611e0d238d03a1455f104b01b8e",
@@ -16056,5 +16052,5 @@
       "removed": true
     }
   ],
-  "through": 517
+  "through": 521
 }
