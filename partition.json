@@ -1812,7 +1812,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 249
+        "seq": 250
       },
       "path": "laneRegions",
       "value": [
@@ -2254,7 +2254,7 @@
         },
         {
           "baseHead": "4932cfd46cf3dca74f4fead258cfbd17a48762da",
-          "end": 1111,
+          "end": 1112,
           "lane": "lane-2",
           "path": "tests/test_region_claims.py",
           "start": 999,
@@ -10158,5 +10158,5 @@
       "removed": true
     }
   ],
-  "through": 250
+  "through": 251
 }
