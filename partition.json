@@ -3015,7 +3015,8 @@
             {
               "expectedSeconds": 52,
               "label": "tests.test_handoff_listing",
-              "state": "pending"
+              "startedAt": "2026-12-20T18:50:06.904753Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 95,
@@ -20677,7 +20678,7 @@
         },
         {
           "id": "tests.test_handoff_listing",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -22781,7 +22782,7 @@
         },
         {
           "id": "tests.test_handoff_listing",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
