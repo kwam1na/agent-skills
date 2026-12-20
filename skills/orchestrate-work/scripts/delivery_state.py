@@ -3520,6 +3520,16 @@ def append_journal(
             if lane is None or owner != lane:
                 raise StateError("writer_not_owned", f"{subject} is not {lane}'s work")
         entries = read_journal(directory)
+        if kind == "review.lens.returned":
+            # A lens returns once to each start of a round: a second return, journaled by another reader that saw the
+            # same result, writes nothing.
+            start = next((entry["id"] for entry in reversed(entries)
+                          if entry["subject"] == subject and entry["kind"] == "review.started"), 0)
+            if any(entry["id"] > start and entry["subject"] == subject and entry["kind"] == kind
+                   and entry["data"].get("round") == data.get("round") and entry["data"].get("lens") == data.get("lens")
+                   for entry in entries):
+                raise StateError("lens_return_duplicate", f"{data.get('lens')} has already returned to round "
+                                 f"{data.get('round')} of {subject} since its latest review.started")
         if kind == AUTHORIZATION_KIND:
             if writer == "lane" and data.get("by") != "lane":
                 raise StateError("writer_not_owned", "a lane authorizes only its own base merge, with by: lane; "

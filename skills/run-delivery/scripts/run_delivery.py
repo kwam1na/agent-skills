@@ -2981,8 +2981,13 @@ def journal_returns(key: str, folder: Path, doc: dict) -> list[str]:
         findings = {p: sum(1 for f in result["findings"] if f.get("severity") == p) for p in SEVERITIES}
         facts = {"round": n, "lens": lens, "verdict": "approve" if result["outcome"] == "aligned" else "changes",
                  "findings": findings}
-        state_tool("journal", "--writer", "lane", "--kind", "review.lens.returned", "--subject", key,
-                   "--lane", start["lane"], "--data", json.dumps(facts))
+        done = state_tool("journal", "--writer", "lane", "--kind", "review.lens.returned", "--subject", key,
+                          "--lane", start["lane"], "--data", json.dumps(facts), check=False)
+        if done.returncode != 0:
+            # The other reader, the supervisor's pass or review-reduce, journaled it first.
+            if '"lens_return_duplicate"' in done.stdout:
+                continue
+            raise Stop(f"journal review.lens.returned failed: {(done.stderr or done.stdout).strip()[-600:]}")
         journaled.append(f"{key} {lens}")
     return journaled
 
