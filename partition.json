@@ -1853,12 +1853,12 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 557
+        "seq": 570
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "bac9e26092c5876e28b123108f102ad6be41ee35",
+          "baseHead": "cc31d92f16b0490ffcf5efabfb8b8c490f2402a1",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-b99736ab18b3",
@@ -1871,7 +1871,7 @@
           ]
         },
         {
-          "baseHead": "bac9e26092c5876e28b123108f102ad6be41ee35",
+          "baseHead": "cc31d92f16b0490ffcf5efabfb8b8c490f2402a1",
           "check": "tests.test_run_delivery_supervisor",
           "decision": {
             "seat": "s-b99736ab18b3",
@@ -2385,10 +2385,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 555
+        "seq": 570
       },
       "path": "meta/baseHead",
-      "value": "bac9e26092c5876e28b123108f102ad6be41ee35"
+      "value": "cc31d92f16b0490ffcf5efabfb8b8c490f2402a1"
     },
     {
       "origin": {
@@ -17671,5 +17671,5 @@
       "removed": true
     }
   ],
-  "through": 570
+  "through": 571
 }
