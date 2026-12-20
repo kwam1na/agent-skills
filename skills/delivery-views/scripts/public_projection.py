@@ -269,34 +269,54 @@ def _without_capabilities(value: dict) -> None:
     def replace_prefix(match):
         return sibling([name for link, name in names.items() if link.startswith(match[0])], match[0])
 
-    # The old writer spliced the last 31 characters after an ellipsis, sometimes from an already
-    # clipped line. A confirmation can still quote that excerpt after the plan is gone.
-    excerpt = re.compile(r'(?<=… )([a-z0-9+.:/-]{0,31}/d/|d/|/)([a-f0-9]{1,64})')
-    bare = re.compile(r'(?<=… )[a-f0-9]{8,64}')
+    # The old writer kept the last 31 characters, dropping the first word if the cut contained a
+    # space. A private fragment at the start therefore occupies a single 31-character token.
+    # Adding an ordinal could trim up to five more characters from the end of the title.
+    excerpt = re.compile(r'(?<=… )(?:\S{31}(?!\w)|\S{26,30}(?= \(\d+\)))')
+    value['plan'] = copy.deepcopy(value.get('plan'))
+    plan = (value['plan'] or {}).get('plan') or {}
+    versions = (plan, plan.get('approved', {}).get('snapshot', {}))
+    # Prefer the actual boundary in the original words. The next word may start with the same
+    # character the identifier ends in, and the plan may no longer have the record's wording.
+    original = {}
+    for source in (state, *versions):
+        for line in source.get('finish') or []:
+            text = str(line.get('text') or '').rstrip().removesuffix('.')
+            for link, name in names.items():
+                _, found, after = text.rpartition(link)
+                if found and len(after) < 31:
+                    original.setdefault(text[-31:], set()).add(name + after)
 
     def replace_excerpt(match):
-        path, digits = match.groups()
-        matches = [name for address, key, name in addresses if address.endswith(path) and key.startswith(digits)]
-        return sibling(matches, match[0])
-
-    def replace_bare(match):
-        digits = match[0]
-        matches = [name for _, key, name in addresses if digits in key]
-        if matches:
-            return sibling(matches, digits)
-        # A word after the link can start with hex letters. Keep everything after the identifier.
-        for end in range(len(digits) - 1, 7, -1):
-            matches = [name for _, key, name in addresses if key.endswith(digits[:end])]
+        tail = match[0]
+        recorded = original.get(tail, ())
+        if len(recorded) == 1:
+            return next(iter(recorded))
+        if tail.endswith('…') or len(tail) < 31:
+            # A path can reach the excerpt only if the reader already clipped the 64-character id.
+            part = tail.removesuffix('…')
+            path, slash, digits = part.rpartition('/')
+            if slash:
+                matches = [name for address, key, name in addresses
+                           if digits and address.endswith(path + slash) and key.startswith(digits)]
+            else:
+                matches = [name for _, key, name in addresses if digits in key]
             if matches:
-                return sibling(matches, digits) + digits[end:]
-        return digits
+                return sibling(matches, part) + tail[len(part):]
+        # A query, fragment or further path can leave just one character of the known ending.
+        # Without a URL delimiter require at least the seven digits that could become a forge link.
+        for end in range(len(tail), 0, -1):
+            if end < 7 and not tail[end:].startswith(('?', '#', '/')):
+                continue
+            matches = [name for _, key, name in addresses if key.endswith(tail[:end])]
+            if matches:
+                return sibling(matches, tail) + tail[end:]
+        return tail
 
     def without_excerpts(text):
         if '…' not in text or not addresses:
             return text
-        text = clipped.sub(replace_prefix, text)
-        text = excerpt.sub(replace_excerpt, text)
-        return bare.sub(replace_bare, text)
+        return excerpt.sub(replace_excerpt, clipped.sub(replace_prefix, text))
 
     def replace_known(text, mapping):
         for original, name in mapping.items():
@@ -313,14 +333,13 @@ def _without_capabilities(value: dict) -> None:
                     if key != 'link' or id(node) not in omit_links}
         return node
 
-    value['plan'] = copy.deepcopy(value.get('plan'))
-    plan = (value['plan'] or {}).get('plan') or {}
-    for source in (plan, plan.get('approved', {}).get('snapshot', {})):
+    for source in versions:
         for line in source.get('finish', []):
             # An authored title can include a complete link. Keep the words on either side of it.
             label = replace_known(line.get('label', ''), names)
-            if without_excerpts(label) != label:
-                words = scrub(line.get('text', '') or label).strip()
+            safe = without_excerpts(label)
+            if safe != label:
+                words = scrub((line.get('text') or '').strip()) or safe
                 line['label'] = words if len(words) <= 80 else (words[:80].rpartition(' ')[0] or words[:79]) + '…'
                 # The narrator and a lead's confirmation can both quote the original title.
                 replacements.setdefault(label, line['label'])

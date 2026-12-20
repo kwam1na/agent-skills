@@ -265,7 +265,11 @@ class ProjectionTests(unittest.TestCase):
         doc['state']['siblings'][0]['link'] = link
         lines, quotes = [], []
         # The old writer dropped one final period and spliced the last 31 characters into repeated titles.
-        endings = ('...', ':', '', ').', '…', '/help', '/d/abc', '#details', '?query', 'added', '[next]', '-next')
+        endings = ['...', ':', '', ').', '…', '/help', '/d/abc', '#details', '?query', 'added', '[next]', '-next',
+                   '#confirmation-and-review', '?view=warehouse-payments', '?view=merchant-payments',
+                   'added-to-the-main-ledger']
+        # The continuation can leave a single identifier character. Seven can already look like a commit.
+        endings.extend('/?#'[size % 3] + 'x' * (30 - size) for size in range(1, 31))
         for index, ending in enumerate(endings, 1):
             start = f'Check reports. Confirm invoice {index} on '
             text = start + link + ending
@@ -280,7 +284,12 @@ class ProjectionTests(unittest.TestCase):
         doc['journal'][-1]['data']['evidence'] += ' See commit 1a2b3c4d.'
         for block in (plan, None, {'absent': 'docs/plan.md'}, {'unreadable': 'plan.json at finish'}):
             with self.subTest(plan=next(iter(block or {}), None)):
-                cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                record = copy.deepcopy(doc)
+                if block is None:
+                    # The confirmation can outlive the original wording too.
+                    for line in record['state']['finish']:
+                        line['text'] = 'The current wording.'
+                cut = public.project(record, runs, FORGE, source_fingerprint='1' * 64, plan=block)
                 if block is plan:
                     shared = cut['plan']['plan']
                     labels = [line['text'].replace(link, 'web') for line in lines]
@@ -296,8 +305,68 @@ class ProjectionTests(unittest.TestCase):
                 expected[-1] += ' See commit 1a2b3c4d.'
                 self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]], expected)
                 self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
+                self.assertNotIn(identifier[-7:], cut['links']['commits'])
+                self.assertNotIn(identifier[-8:], cut['links']['commits'])
                 encoded = public.encode(cut)
+                self.assertNotIn(identifier[-7:].encode(), encoded)
                 self.assertFalse(any(identifier[i:i + 8].encode() in encoded for i in range(len(identifier) - 7)))
+
+    def test_short_public_routes_and_real_revisions_survive_a_similar_sibling_identifier(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+        from tests.test_run_delivery import load_tool
+
+        tool = load_tool('delivery_for_public_routes')
+        doc, runs, plan, _, _ = full_record()
+        common = 'A cashier can confirm the order and keep the receipt available after payment under branch code ' + 'B' * 34
+        titles = ['Pay … /checkout', 'Leave … /exit', 'Start … /e4start', 'Check … d/exit', 'Read revision … 1a2b3c4d']
+        wording = [common + ' /checkout', common + ' /cancel'] + ['Check the order.'] * len(titles)
+        lines = [dict(line, at=plan['plan']['updated']) for line in tool.drafted_finish(wording)]
+        for line, title in zip(lines[2:], titles, strict=True):
+            line['label'] = title
+        expected = [line['label'] for line in lines]
+        self.assertTrue(expected[0].endswith(' … /checkout'))
+        self.assertTrue(expected[1].endswith(' … /cancel'))
+        plan['plan']['finish'] = lines
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines)
+        mark_outcomes(doc, lines)
+        for first in ('c4', 'e4', '94'):
+            doc['state']['siblings'][0]['link'] = SIBLING[:-64] + first + '0' * 62
+            for block in (plan, None):
+                with self.subTest(first=first, plan=bool(block)):
+                    cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                    if block:
+                        shared = cut['plan']['plan']
+                        for source in (shared, shared['approved']['snapshot']):
+                            self.assertEqual([line['label'] for line in source['finish']], expected)
+                    self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]],
+                                     [f'Passed “{title}” on a phone.' for title in expected])
+                    self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
+
+    def test_a_private_legacy_title_remains_readable_when_the_plan_omits_its_wording(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+
+        doc, runs, plan, _, _ = full_record()
+        lines, expected = [], []
+        # A repeated final digit can also begin a word immediately after the link.
+        for index, suffix in enumerate(('execute', 'after-payment-added-succeeded', '', '')):
+            start = f'Check reports. Confirm order {index} on '
+            text = start + SIBLING + suffix
+            lines.append(dict(id=f'finish-{index}', text=text, label=start + '… ' + text[-31:],
+                              at=plan['plan']['updated'], covers=dict(criteria=[], proofs=[])))
+            expected.append(start + ('… web' if index < 3 else 'web') + suffix)
+        mark_outcomes(doc, lines)
+        del lines[0]['text']
+        lines[1]['text'] = ''
+        lines[2]['text'] = '    '
+        plan['plan']['finish'] = lines
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines)
+        cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan)
+        shared = cut['plan']['plan']
+        for source in (shared, shared['approved']['snapshot']):
+            self.assertEqual([line['label'] for line in source['finish']], expected)
+        self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]],
+                         [f'Passed “{title}” on a phone.' for title in expected])
+        self.assertNotIn(SIBLING[-7:].encode(), public.encode(cut))
 
     def test_local_attempts_and_consultations_do_not_travel_with_a_named_run(self):
         doc, runs = source()
