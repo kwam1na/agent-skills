@@ -2278,19 +2278,19 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 176
+        "seq": 222
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4227 review round 4"
+      "value": "assigned V26-4193"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 176
+        "seq": 222
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-20T05:29:03.132582Z"
+      "value": "2026-12-20T07:05:40.497664Z"
     },
     {
       "origin": {
@@ -2299,7 +2299,7 @@
         "seq": 222
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T07:05:28.919065Z"
+      "value": "2026-12-20T07:05:36.113901Z"
     },
     {
       "origin": {
@@ -2308,16 +2308,16 @@
         "seq": 222
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 13
+        "seq": 222
       },
       "path": "lanes[id=lane-2]/title",
-      "value": "Queue a story's assignment to start when its blocker merges"
+      "value": "Let the lead change a running story's dependencies, and let a lane wait for its region grants"
     },
     {
       "origin": {
@@ -2326,7 +2326,7 @@
         "seq": 222
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "V26-4227"
+      "value": null
     },
     {
       "origin": {
