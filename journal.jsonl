@@ -586,3 +586,4 @@
 {"at":"2026-12-20T15:22:01.626113Z","data":{"movedFrom":"lane-2","path":"skills/orchestrate-work/scripts/merge_queue.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":586},"subject":null}
 {"at":"2026-12-20T15:22:05.698867Z","data":{"movedFrom":"lane-2","path":"tests/test_merge_queue.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":587},"subject":null}
 {"at":"2026-12-20T15:22:10.468406Z","data":{"movedFrom":"lane-2","path":"tests/test_orchestration_state.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":588},"subject":null}
+{"at":"2026-12-20T15:22:13.675242Z","data":{"movedFrom":"lane-2","path":"tests/test_waits.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":589},"subject":null}
