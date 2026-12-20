@@ -115,8 +115,9 @@ from 1 to 1024. Repository and program defaults can also name a preset. Delivery
 `assurance`, and lists of mandatory `checks` and `checkpoints`. All mandatory restrictions apply together.
 
 - Intelligence uses the role targets below. With selection off the work stays inherited. The proposal
-  still flags missing isolation, unavailable pairs, missing capabilities and conflicting ceilings. Observation gives
-  a recommendation only. The rehearsal never supplies launch arguments.
+  still flags missing isolation, unavailable pairs, missing capabilities and conflicting ceilings. A confirmed
+  inherited pair must be available and match any operator pin. Observation gives a recommendation only.
+  The rehearsal never supplies launch arguments.
 - Supervised requires acceptance, an approval per assignment and integration approval. Guided asks for
   acceptance, exceptions and integration. Autonomous requires explicit delegation. Every mode retains
   mandatory checkpoints. A retry requires an accepted assignment, a temporary failure, no previous retry and

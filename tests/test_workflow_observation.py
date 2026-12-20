@@ -865,8 +865,16 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
             self.assertTrue(ready["decisions"]["assignment"]["eligible"])
             self.assertEqual(ready["roles"][0]["status"], "inherited")
             self.assertNotIn("model", ready["roles"][0])
+            pairs = case["facts"]["live"][0]["available"]
+            fixed = {"modelControl": False, "effortControl": False}
+            self.assertTrue(trial(**fixed)["decisions"]["assignment"]["eligible"])
+            fixed["inherited"] = pairs[1]
+            self.assertTrue(trial(**fixed, pin=pairs[1]["model"])["decisions"]["assignment"]["eligible"])
             for conflict, reason in (({"fresh": False}, "surface-or-isolation"), ({"available": []}, "unavailable-or-refused"),
                                      ({"ceiling": "standard"}, "class-limit"), ({"capabilities": ["read"]}, "capabilities"),
+                                     (fixed | {"pin": pairs[2]["model"]}, "operator-pin"),
+                                     (fixed | {"available": [pairs[2]]}, "unavailable-or-refused"),
+                                     (fixed | {"available": [pairs[1] | {"effort": "other"}]}, "unavailable-or-refused"),
                                      ({"pin": "other"}, "operator-pin")):
                 with self.subTest(commit=commit, conflict=conflict):
                     held = trial(**conflict)

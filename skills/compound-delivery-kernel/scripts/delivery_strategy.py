@@ -211,9 +211,12 @@ def inherited_assignment(live, result, issues):
     rejected = []
     if not live["fresh"]:
         rejected.append("surface-or-isolation")
-    if not live["available"]:
+    available = live["available"]
+    if "inherited" in live:
+        available = [pair for pair in available if pair == live["inherited"]]
+    if not available:
         rejected.append("unavailable-or-refused")
-    if "pin" in live and not any(row["model"] == live["pin"] for row in live["available"]):
+    if "pin" in live and not any(row["model"] == live["pin"] for row in available):
         rejected.append("operator-pin")
     if not set(result["required"]).issubset(live["capabilities"]):
         rejected.append("capabilities")
