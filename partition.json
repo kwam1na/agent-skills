@@ -2698,17 +2698,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-20T12:12:18.505235Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4193",
-          "title": "Let the lead change a running story's dependencies, and let a lane wait for its region grants"
-        }
+        "now": null
       }
     },
     {
