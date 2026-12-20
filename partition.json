@@ -2338,7 +2338,8 @@
             },
             {
               "label": "tests.test_linear_qualification",
-              "state": "pending"
+              "startedAt": "2026-12-20T03:49:17.570867Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1,
@@ -4116,7 +4117,7 @@
         },
         {
           "id": "tests.test_linear_qualification",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
