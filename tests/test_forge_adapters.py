@@ -189,7 +189,9 @@ class GitHubMergeConfirmTests(GitHubMergeCase):
         self.assertEqual(done.returncode, 75, done.stderr)
         self.assertEqual(done.stdout, "")
         self.assertIn(f"github: the forge accepted the merge of {self.URL} and hasn't finished it within 0.5s", done.stderr)
-        self.assertGreaterEqual(self.views(), 3)
+        # Read before the merge, after it, and once more after one wait of the 0.5s left: the reads wait 5 seconds
+        # apart, never less than what is left.
+        self.assertEqual(self.views(), 3)
 
     def test_a_merge_that_reads_closed_exits_1(self) -> None:
         views = json.dumps([{"state": "OPEN", "headRefOid": "abc"}, {"state": "CLOSED", "headRefOid": "abc"}])
@@ -224,10 +226,17 @@ class GitHubMergeConfirmTests(GitHubMergeCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), {"url": self.URL, "state": "merged"})
         self.assertEqual(self.merges(), [])
+        # Without --destination, one merged at the head is enough, whatever its base.
+        done = self.merge("--source", "feature/X-1", "--head", "abc", "--strategy", "merge", FAKE_GH_PRS="0",
+                          FAKE_GH_MERGED=json.dumps([{**merged[0], "baseRefName": "release-2"}]))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), {"url": self.URL, "state": "merged"})
+        self.assertEqual(self.merges(), [])
         for label, head, entries in (
             ("another head", "def", merged),
             ("another base", "abc", [{**merged[0], "baseRefName": "release-2"}]),
             ("none merged", "abc", []),
+            ("two merged", "abc", [*merged, {**merged[0], "url": "https://github.com/o/n/pull/4"}]),
         ):
             with self.subTest(label):
                 done = self.merge("--source", "feature/X-1", "--head", head, "--strategy", "merge", "--destination",
@@ -435,6 +444,27 @@ class BitbucketMergeConfirmTests(unittest.TestCase):
         self.assertEqual((code, out), (1, ""), err)
         self.assertIn(f"bitbucket: the merge of {self.URL} failed: merge conflict; not merged", err)
 
+    def test_a_task_with_no_status_exits_1(self) -> None:
+        self.tasks = [{}]
+        code, out, err = self.run_merge("--url", self.URL, "--head", "abc123def456", "--strategy", "merge")
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertIn(f"bitbucket: the merge of {self.URL} failed: no task status; not merged", err)
+        self.assertEqual(self.clock, 0.0)
+
+    def test_a_task_off_the_api_is_refused_and_never_read(self) -> None:
+        self.tasks = [{"task_status": "SUCCESS"}]
+        self.TASK = "https://elsewhere.example/2.0/task-status/t-1"
+        code, out, err = self.run_merge("--url", self.URL, "--head", "abc123def456", "--strategy", "merge")
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertIn(f"bitbucket: the merge of {self.URL} names a task off", err)
+        self.assertNotIn(("GET", self.TASK), self.calls)
+
+    def test_a_full_head_merges_the_pull_request_the_forge_reports_by_12_characters(self) -> None:
+        code, out, err = self.run_merge("--url", self.URL, "--head", "abc123def456" + "0" * 28, "--strategy", "merge")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), {"url": self.URL, "state": "merged"})
+        self.assertEqual(self.posts(), [self.API + "/merge"])
+
     def test_a_pull_request_still_open_after_the_merge_answer_exits_75_and_declined_exits_1(self) -> None:
         self.states = ["OPEN"]
         code, _, err = self.run_merge("--url", self.URL, "--head", "abc123def456", "--strategy", "merge", wait="7")
@@ -447,7 +477,8 @@ class BitbucketMergeConfirmTests(unittest.TestCase):
 
     def test_a_pull_request_already_merged_at_the_head_is_merged_without_merging_again(self) -> None:
         self.states = ["MERGED"]
-        for argv in (["--head", "abc123def456"], ["--head", "abc123"], []):
+        # The forge reports 12 characters of the head; a binding passes all 40.
+        for argv in (["--head", "abc123def456"], ["--head", "abc123def456" + "0" * 28], ["--head", "abc123"], []):
             with self.subTest(argv=argv):
                 code, out, err = self.run_merge("--url", self.URL, "--strategy", "merge", *argv)
                 self.assertEqual(code, 0, err)
@@ -467,10 +498,19 @@ class BitbucketMergeConfirmTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out), {"url": self.URL, "state": "merged"})
         self.assertEqual(self.posts(), [])
+        # Without --destination, one merged at the head is enough, whatever its base.
+        self.merged = [{**merged, "destination": {"branch": {"name": "release-2"}}}]
+        code, out, err = self.run_merge("--source", "feature/X-1", "--head", "abc123def456" + "0" * 28,
+                                        "--strategy", "merge")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), {"url": self.URL, "state": "merged"})
+        self.assertEqual(self.posts(), [])
         for label, head, entries in (("another head", "fff000", [merged]),
                                      ("another base", "abc123def456",
                                       [{**merged, "destination": {"branch": {"name": "release-2"}}}]),
-                                     ("none merged", "abc123def456", [])):
+                                     ("none merged", "abc123def456", []),
+                                     ("two merged", "abc123def456",
+                                      [merged, {**merged, "links": {"html": {"href": self.URL[:-1] + "8"}}}])):
             with self.subTest(label):
                 self.merged = entries
                 code, _, err = self.run_merge("--source", "feature/X-1", "--head", head, "--strategy", "merge",
