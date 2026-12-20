@@ -7161,7 +7161,7 @@ def finish_base_merge(c, key: str, lane: str, keeps: list[str], why: str | None)
         # A lane journals no decision: the named hunks and why go in the merge's own message, before its trailer,
         # where the hand-off's reviewer reads them with the merge.
         message[2:2] = ["-m", f"Leaves out {', '.join(keeps)}, which the merge check names: {why.strip()}"]
-    run(["git", "commit", "-q", *message])
+    tool_commit("commit", "-q", *message)
     merge = git("rev-parse", "HEAD")
     print(f"{key}: committed the base merge {merge} of {theirs[:10]}; both sides kept"
           + (f", except {', '.join(keeps)}, as named" if keeps else ""))
