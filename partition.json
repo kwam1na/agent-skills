@@ -2769,6 +2769,19 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 117
+      },
+      "path": "queue[subject=V26-4192]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "7f1274094cfebc35a3ecc3eda954c8b68456d4a6",
+        "reason": "Review carry across a landing or regrant. The lane's sixteen checks cover the region modules, run_delivery's accept and hand-off, the merge queue and the guide's corpus pins."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 111
       },
       "path": "queue[subject=V26-4192]/checks",
