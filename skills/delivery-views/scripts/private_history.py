@@ -39,15 +39,18 @@ def primary(attempt, role):
     return role == "implementation-review" and attempt["stage"] in ("review", "story-review", "integration-review")
 
 
-def confirmation(attempt, row, choice, as_of, related):
+def attributable(attempt, row, choice, as_of, related):
+    """Can this completed attempt and its cost be assigned to this particular outcome?"""
     selected = attempt["selected"]
     end = attempt["receipt"] or {}
-    observed = end.get("observed") or {}
     requested = attempt.get("requested") or {}
-    # A linked consultation can have a different role. Its owner must be part of this same outcome.
-    owner = next((r for r in related if r["assignmentId"] == attempt.get("parent") and not r.get("parent")
-                  and r.get("story") == attempt.get("story") and primary(r, row["role"])), None)
-    if not primary(attempt, row["role"]) and owner is None:
+    # A consultation needs its own owner, even when the consultant also works as a reviewer.
+    if attempt.get("parent"):
+        if not protocol.known(attempt.get("story")) or not any(
+                r["assignmentId"] == attempt["parent"] and not r.get("parent")
+                and r.get("story") == attempt["story"] and primary(r, row["role"]) for r in related):
+            return False
+    elif not primary(attempt, row["role"]):
         return False
     if attempt.get("previous") and not any(
             r is not attempt and r["attemptId"] == attempt["previous"] and r["assignmentId"] == attempt["assignmentId"]
@@ -55,15 +58,23 @@ def confirmation(attempt, row, choice, as_of, related):
         return False
     if (selected["host"] != row["host"] or end.get("status") != "completed"
             or not row["startedAt"] <= attempt["startedAt"] <= end["endedAt"] <= row.get("endedAt", as_of)
-            or any(f["at"] > as_of for f in attempt.get("supplements", {}).values())
-            or not all(protocol.known(observed.get(field)) and selected.get(field) in (None, observed[field])
-                       for field in ("model", "effort"))):
+            or any(f["at"] > as_of for f in attempt.get("supplements", {}).values())):
         return False
     if row["arm"] == "inherited":
         return selected["disposition"] == "inherited"
-    return (selected["disposition"] == "explicit" and selected["model"] and selected["effort"]
+    return (selected["disposition"] == "explicit"
             and requested.get("policyDigest") == row["policy"]
             and (not choice or requested.get("posture") == choice))
+
+
+def confirmation(attempt):
+    """A full cost can be known even when the host left model or effort unconfirmed."""
+    selected = attempt["selected"]
+    observed = attempt["receipt"].get("observed") or {}
+    return all(protocol.known(observed.get(field)) and
+               (selected.get(field) == observed[field] or
+                (selected["disposition"] == "inherited" and selected.get(field) is None))
+               for field in ("model", "effort"))
 
 
 def comparison(cases, study, rows, delivery, now, audited):
@@ -86,10 +97,6 @@ def comparison(cases, study, rows, delivery, now, audited):
     if study["asOf"] > now:
         reasons.add("future-evidence")
     declared = {key for row in study["outcomes"] for key in row.get("attempts") or []}
-    included = {a["assignmentId"] for a in roster if a["attemptId"] in declared}
-    if any(a["attemptId"] not in declared and (
-            a["assignmentId"] in included or a.get("parent") in included) for a in roster):
-        reasons.add("attempt-gap")
     outcomes = []
     for row in study["outcomes"]:
         protocol.require("receipts" not in row)
@@ -100,23 +107,27 @@ def comparison(cases, study, rows, delivery, now, audited):
             if key in disputed:
                 reasons.add("conflict")
             attempt = attempts.get(key)
-            if not attempt:
+            if not attempt or not attributable(attempt, row, audited, study["asOf"], related):
                 confirmed = False
                 continue
-            if not confirmation(attempt, row, audited, study["asOf"], related):
-                confirmed = False
-                continue
-            if attempt.get("receipt"):
-                receipts.append(dict(attemptId=key, cost=attempt["receipt"].get("cost")))
+            confirmed = confirmed and confirmation(attempt)
+            receipts.append(dict(attemptId=key, cost=attempt["receipt"].get("cost")))
         outcomes.append(dict(row, receipts=receipts, confirmed=confirmed))
     report = protocol.compare(cases, dict(study, outcomes=outcomes))
-    if reasons:
-        report.update(reasons=sorted(set(report["reasons"]) | reasons), savings=None, verdict="inconclusive")
     for arm in protocol.ARMS:
         selected = [row for row in outcomes if row["arm"] == arm]
         ids = [key for row in selected for key in row.get("attempts") or []]
+        arm_ids = set(ids)
+        included = {a["assignmentId"] for a in roster if a["attemptId"] in arm_ids}
+        excluded = {a["attemptId"] for a in roster if a["attemptId"] not in declared and
+                    (a["assignmentId"] in included or a.get("parent") in included)}
+        if excluded:
+            reasons.add("attempt-gap")
+            report[arm]["perAccepted"] = None
         report[arm].update(declared=len(ids), confirmed=sum(row["confirmed"] for row in selected),
-                           disputed=len(set(ids) & disputed))
+                           disputed=len(arm_ids & disputed), excluded=len(excluded))
+    if reasons:
+        report.update(reasons=sorted(set(report["reasons"]) | reasons), savings=None, verdict="inconclusive")
     return dict(report, cohort=study["cohort"], expectedPairs=len(study["expected"]),
                 minimumPairs=study["minimumPairs"], asOf=study["asOf"],
                 recommendation=audited if report["verdict"] == "recommend" else None)
@@ -165,66 +176,108 @@ def waits(entries):
     # A hand-off starts a queue wait. A superseding hand-off or missing end leaves an unknown interval.
     pending = {}
     found = []
-    ends = {"check.started": "candidate.handed", "story.unheld": "story.held"}
+    ends = {"check.started": "candidate.handed", "story.unheld": "story.held", "lane.assigned": "story.held"}
     labels = {"candidate.handed": "Waiting for checks", "story.held": "On hold"}
     for event in entries:
         kind = event["kind"]
         if kind in labels and not event["data"].get("noChange"):
             if kind in pending:
-                found.append((labels[kind], None, None))
+                found.append((pending[kind], labels[kind], None))
             pending[kind] = event
         elif kind in ends and ends[kind] in pending:
             first = pending.pop(ends[kind])
-            found.append((first["data"].get("text") or labels[first["kind"]], interval(first, event), seat(first)))
+            found.append((first, first["data"].get("text") or labels[first["kind"]], interval(first, event)))
     for kind, first in pending.items():
-        found.append((first["data"].get("text") or labels[kind], None, seat(first)))
+        found.append((first, first["data"].get("text") or labels[kind], None))
     return found
 
 
 def checks(state, entries):
+    """Coverage belongs to a specific handoff. Keep earlier results visible without carrying their authority."""
     seen = set()
     results = []
-    selected = {}
+    heads = {task["subject"]: task.get("head") for task in state["queue"]}
+    heads.update((event["subject"], event["data"]["head"]) for event in entries if event["kind"] == "candidate.handed")
+    active, selected, lead = {}, {}, {}
 
-    def add(subject, check, outcome, waived=False, base=False):
-        key = (subject, check, outcome, waived, base)
+    def add(subject, check, outcome, waived=False, base=False, *, candidate=None, **facts):
+        previous = candidate if candidate and candidate != heads.get(subject) else None
+        key = (subject, check, outcome, waived, base, previous, facts.get("entry"))
         if key not in seen:
             seen.add(key)
-            results.append(dict(task=subject, name=check, result=outcome, waived=waived, onBase=base))
+            if previous:
+                facts["earlierHead"] = previous
+            results.append(dict(task=subject, name=check, result=outcome, waived=waived, onBase=base, **facts))
 
     for event in entries:
-        kind, data = event["kind"], event["data"]
+        kind, data, subject = event["kind"], event["data"], event["subject"]
         if kind == "candidate.handed":
-            selected[event["subject"]] = data.get("checks") or []
+            active[subject] = data["head"]
+            selected[subject] = data.get("checks") or []
+            lead.pop(subject, None)
             for item in data.get("evidence", []):
                 if item.get("head") == data.get("head") and item.get("check"):
-                    add(event["subject"], item["check"], "lane evidence · " + item.get("result", "unverified"))
+                    add(subject, item["check"], "lane evidence · " + item.get("result", "unverified"),
+                        candidate=data["head"])
+        elif kind == "check.selected" and data["head"] == heads.get(subject):
+            lead[subject] = data["checks"]
+        elif kind == "check.selection.cleared":
+            lead.pop(subject, None)
         elif kind in ("check.failed", "check.excused"):
-            add(event["subject"], data["check"], "timed out" if data.get("timedOut") else "failed",
-                kind == "check.excused", data.get("onBase", False))
-        elif kind in ("base.unverified", "base.broken", "base.verified"):
-            add(event["subject"], "Base checks", {"base.unverified": "unverified", "base.broken": "failed",
-                                                   "base.verified": "passed"}[kind], base=True)
+            add(subject, data["check"], "timed out" if data.get("timedOut") else "failed",
+                kind == "check.excused", data.get("onBase", False), candidate=active.get(subject))
+        elif kind == "integration.suite":
+            facts = dict(entry=event["id"], head=data["head"], affected=data.get("checks", []))
+            waived = data["result"] == "flaky" and bool(data.get("flakes"))
+            add(subject, "Integration suite", "failed" if waived else data["result"], waived, **facts)
+            for flake in data.get("flakes", []):
+                add(subject, flake["id"], "failed", True, entry=event["id"], waiver=flake["ref"])
+        elif kind == "base.flaky":
+            waived = bool(data.get("flakes"))
+            for test in data["failing"]:
+                add(subject, test, "failed" if waived else "failed · passed on retry", waived, True,
+                    entry=event["id"], waiver=", ".join(data.get("flakes", [])))
+        elif kind in ("base.unverified", "base.broken", "base.verified", "base.repaired"):
+            outcome = {"base.unverified": "unverified", "base.broken": "failed",
+                       "base.verified": "passed", "base.repaired": "repaired"}[kind]
+            add(subject, "Base checks", outcome, base=True, entry=event["id"])
         elif kind == "base.rerun.finished":
             verdict = {"base_broken": "failed", "candidate_failed": "candidate failed",
                        "not_on_base": "unavailable on base", "pre_existing": "pre-existing failure"}
-            add(event["subject"], "Base rerun", verdict.get(data.get("verdict"), "unverified"), base=True)
+            add(subject, "Base rerun", verdict.get(data.get("verdict"), "unverified"), base=True)
             for item in data.get("results", []):
                 known = item["result"] == "known"
-                add(event["subject"], item["check"], "failed" if known else item["result"].replace("_", " "),
+                add(subject, item["check"], "failed" if known else item["result"].replace("_", " "),
                     waived=known, base=True)
     for task in state["queue"]:
         for check in task.get("checks", []):
             label = check.get("id") or check.get("check")
             if label:
                 add(task["subject"], label, check.get("state", "unverified").replace("_", " "),
-                    bool(check.get("known") or check.get("flake")))
-    reported = {(row["task"], row["name"]) for row in results if not row["onBase"]}
-    for subject, names in selected.items():
+                    bool(check.get("known") or check.get("flake")), candidate=task.get("head"))
+    reported = {(row["task"], row["name"]) for row in results
+                if not row["onBase"] and "earlierHead" not in row and "entry" not in row}
+    for subject, names in (selected | lead).items():
         for name in names:
             if isinstance(name, str) and (subject, name) not in reported:
                 add(subject, name, "selected · execution unverified")
     return results
+
+
+def check_line(check):
+    parts = [check["task"] or "Delivery", check["name"] + (" on base" if check["onBase"] else "")]
+    if check.get("earlierHead"):
+        parts.append("earlier " + check["earlierHead"][:10])
+    if check.get("head"):
+        parts.append(check["head"][:10])
+    if check.get("entry"):
+        parts.append("journal #" + str(check["entry"]))
+    if check.get("affected"):
+        parts.append(", ".join(check["affected"]))
+    parts.append(check["result"])
+    if check["waived"]:
+        parts.append(("waived " + check.get("waiver", "")).strip())
+    return " · ".join(parts)
 
 
 def timeline(document, published=None, external=None):
@@ -255,8 +308,14 @@ def timeline(document, published=None, external=None):
             task_clocks.add(seat(first))
         work.append(timing)
         pauses = []
-        for reason, wait, clock in waits(own):
-            if wait and timing and clock == seat(first) and not timing[0] <= wait[0] <= wait[1] <= timing[1]:
+        for opening, reason, wait in waits(own):
+            clock = seat(opening)
+            if wait and opening["kind"] == "story.held":
+                # A hold can start before assignment. Its clock belongs to the delivery.
+                if start and clock == seat(start) and occurred(start) is not None:
+                    if wait[0] < occurred(start) or (elapsed is not None and wait[1] > occurred(start) + elapsed):
+                        wait = None
+            elif wait and timing and clock == seat(first) and not timing[0] <= wait[0] <= wait[1] <= timing[1]:
                 wait = None
             waiting.append(wait)
             wait_clocks.add(clock)
@@ -266,12 +325,23 @@ def timeline(document, published=None, external=None):
 
     rounds = {(e["subject"], e["data"]["round"]): e for e in journal["review.round"]}
     review = [interval(dict(at=e["data"]["startedAt"]), dict(at=e["data"]["finishedAt"])) for e in rounds.values()]
+    reviewed = {subject for subject, _ in rounds}
+    reported = [t.get("reportedRounds") for t in [*state.get("planned", []), *state["queue"]]
+                if t["subject"] not in reviewed]
+    missing = reported.count(None)
+    fallback = sum(n for n in reported if n is not None)
+    counted = len(rounds) + fallback if rounds or len(reported) > missing else None
+    timed = not missing and not fallback and len({seat(e) for e in rounds.values()}) == 1
     repairs = {(e["subject"], e["data"].get("head") or e["id"]) for e in journal["base.repaired"]}
-    release = journal["release.finished"]
     target = state["meta"].get("integration", {}).get("target")
-    merged = any(e["data"].get("target") == target and e["data"].get("head") for e in journal["integration.landed"])
+    landed = next((e["data"]["head"] for e in reversed(journal["integration.landed"])
+                   if e["data"].get("target") == target), None)
+    merged = bool(landed)
     if not target and state["queue"]:
         merged = all(t["stage"] == "merged" for t in state["queue"]) and not state.get("planned")
+    relevant = landed or state["meta"].get("baseHead")
+    released = any(relevant and e["data"].get("head") == relevant and "failedAt" not in e["data"]
+                   for e in journal["release.finished"])
     return dict(startedAt=occurred(start), accepted=[f.get("label") or f["text"] for f in accepted],
                 required=len(state["finish"]), elapsedMs=elapsed, publishedAt=published,
                 tasks=tasks, taskMs=sum(b - a for a, b in work) if work and all(work) else None,
@@ -279,11 +349,12 @@ def timeline(document, published=None, external=None):
                 waitMs=span(waiting) if len(wait_clocks) == 1 else None,
                 overlapWaitMs=span(waiting, 2) if len(wait_clocks) == 1 else None,
                 commonClock=len(task_clocks | wait_clocks | {seat(start)}) == 1,
-                reviews=len(rounds), reviewMs=span(review) if len({seat(e) for e in rounds.values()}) == 1 else None,
+                reviews=counted, reviewMs=span(review) if timed else None,
+                reportedReviews=fallback, missingReviews=missing,
                 repairs=len(repairs), escalations=len({e["id"] for e in journal["question.asked"]}),
+                decisions=[e["id"] for e in journal["decision.recorded"]],
                 checks=checks(state, entries),
-                status=dict(merged=merged, released=bool(release and release[-1]["data"].get("head")
-                                                         and "failedAt" not in release[-1]["data"]),
+                status=dict(merged=merged, released=released,
                             applied=external.get("applied") is True, verified=external.get("verified") is True))
 
 
@@ -314,7 +385,7 @@ def timestamp(ms):
 
 
 REASONS = {
-    "meter-gap": "An attempt lacks a complete cost receipt. Recover the missing meter to compare spend.",
+    "meter-gap": "An attempt has no attributable full cost. Check its assignment and cost receipt.",
     "unaudited": "The operator must verify the roster and scores against the registered policy.",
     "sparse": "More matched pairs are needed before changing strategy.",
     "immature": "Wait for the full 14-day follow-up on accepted work.",
@@ -367,7 +438,7 @@ def presentation(view):
             details.extend(why)
             if differences:
                 reason += " Observed difference only · " + amounts(differences) + " per accepted item."
-        reason += f" Proposed costs recorded for {selected['metered']}/{selected['declared']} attempts."
+        reason += f" Proposed costs recorded for {selected['metered']}/{selected['declared']} declared attempts."
         group = report["cohort"]
         details.append(f"{report['matched']}/{report['expectedPairs']} matched pairs · minimum {report['minimumPairs']} · "
                        f"{report['unmatched']} unmatched.")
@@ -376,8 +447,11 @@ def presentation(view):
         for label, arm in (("Inherited", inherited), ("Proposed", selected)):
             details.append(f"{label} · {arm['accepted']}/{report['expectedPairs']} accepted · "
                            f"{arm['confirmed']}/{report['expectedPairs']} confirmed · "
-                           f"{arm['metered']}/{arm['declared']} cost receipts · {amounts(arm['totals'])} measured · "
+                           f"{arm['metered']}/{arm['declared']} declared costs · {amounts(arm['totals'])} measured · "
                            f"{arm['gaps'].get('conflictingAttempts', 0) + arm['disputed']} conflicting attempts.")
+            if arm["excluded"]:
+                details.append(f"{label} · {count(arm['excluded'], 'additional attempt')} excluded. "
+                               "Add missing retries or consultations to the roster before comparing prices.")
             details.append(f"{label} · median {duration(arm['medianElapsedMs'])} · "
                            f"{arm['medianRounds'] if arm['medianRounds'] is not None else 'unknown'} rounds · "
                            f"{arm['followed'] - arm['immature']}/{arm['accepted']} complete follow-ups · "
@@ -387,7 +461,11 @@ def presentation(view):
     if report:
         for name, item in (report.get("quality") or report.get("roles", {})).items():
             left, right = item["inherited"], item["selected"]
-            details.append(f"{name.capitalize()} · {item['complete']}/{item['expected']} scored pairs · inherited → proposed · " +
+            expected = item["expected"]
+            details.append(f"{name.capitalize()} · {item['complete']}/{expected} scored pairs. "
+                           f"Inherited {left['confirmed']}/{expected} confirmed · {left['timed']}/{expected} timed. "
+                           f"Proposed {right['confirmed']}/{expected} confirmed · {right['timed']}/{expected} timed. "
+                           "Inherited → proposed · " +
                            " · ".join(f"{k} {left[k]} → {right[k]}" if None not in (left[k], right[k]) else f"{k} unknown"
                                       for k in protocol.QUALITY))
     timing = view["timeline"]
@@ -398,8 +476,15 @@ def presentation(view):
              f"Time to acceptance {duration(timing['elapsedMs'])}.")
     if not timing["required"]:
         clock = "No recorded outcomes. Time to acceptance unknown."
-    activity = [f"{count(timing['reviews'], 'review round')} · {duration(timing['reviewMs'])} in review",
+    reviews = "Review count unknown" if timing["reviews"] is None else count(timing["reviews"], "review round")
+    if timing["reportedReviews"] or timing["reviews"] == 0:
+        reviews += f" · {timing['reportedReviews']} reported by lanes"
+    if timing["missingReviews"]:
+        reviews += f" · {count(timing['missingReviews'], 'task')} unknown"
+    activity = [f"{reviews} · {duration(timing['reviewMs'])} in review",
                 f"{count(timing['escalations'], 'question')} for the operator · {count(timing['repairs'], 'base repair')}"]
+    if timing["decisions"]:
+        activity.append("Decisions in the delivery journal · " + ", ".join(f"#{n}" for n in timing["decisions"]))
     advice = view["rework"]
     if advice:
         activity.append(f"{count(advice['repairs'], 'repair attempt')} · {count(len(advice['consultations']), 'consultation')}")
@@ -411,4 +496,5 @@ def presentation(view):
         for unit, item in sorted(use["meters"].items()):
             measured.append(f"{item['total']} {unit} · {item['measured']}/{use['known']} measured · {item['partial']} partial")
     measured.append("Only this clone contributes. Total coverage is unknown.")
-    return dict(title=title, reason=reason, details=details, clock=clock, status=status, activity=activity, measured=measured)
+    return dict(title=title, reason=reason, details=details, clock=clock, status=status, activity=activity,
+                checks=[check_line(row) for row in timing["checks"]], measured=measured)

@@ -136,10 +136,8 @@
     for (const text of words.status) outcomes.append(el("li", text.endsWith("· confirmed") ? "confirmed" : "", text));
     const checks = view.timeline.checks;
     if (!checks.length) state.append(el("p", "note", "No check results recorded."));
-    for (const check of checks) {
-      const item = (check.task || "Delivery") + " · " + check.name + (check.onBase ? " on base" : "") +
-        " · " + check.result + (check.waived ? " · waived" : "");
-      state.append(el("p", check.result === "failed" ? "warning" : "", item));
+    for (const [index, check] of checks.entries()) {
+      state.append(el("p", check.result === "failed" ? "warning" : "", words.checks[index]));
     }
     measured.append(el("h2", "", "Work and measured use"));
     for (const text of [...words.activity, ...words.measured]) measured.append(el("p", "", text));

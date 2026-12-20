@@ -19,7 +19,11 @@ class Local extends ResourceLoader {
 }
 
 function report(revision) {
-  const complete = revision !== "missing";
+  const omitted = revision === "omitted", reconciled = revision === "reconciled";
+  const complete = revision !== "missing" && !omitted;
+  const headline = reconciled ? "USD 2.5 less" : "USD 3 less";
+  const coverage = reconciled ? "4/4" : complete || omitted ? "3/3" : "2/3";
+  const reason = complete ? headline + " per accepted item." : omitted ? "Incomplete roster." : "Missing receipt.";
   const task = {task:"A", title:marker, lane:"lane-1", interval:[0,420000], durationMs:420000,
     waits:[{reason:"Waiting for checks", interval:[180000,300000]}]};
   const draft = revision === "saved" ? {preferences:{intelligence:"economy", autonomy:"guided", assurance:"standard"}} : null;
@@ -28,11 +32,13 @@ function report(revision) {
     timeline:{startedAt:0, elapsedMs:600000, taskMs:840000, waitMs:180000, parallelMs:240000, commonClock:true,
       overlapWaitMs:60000, tasks:[task], publishedAt:null, accepted:["Balance confirmed"], required:1,
       checks:[{task:"A", name:"suite", result:"failed", waived:true}]},
-    comparison:{recommendation:complete ? "economy" : null, reasons:complete ? [] : ["meter-gap"],
-      inherited:{perAccepted:{USD:10}}, selected:{perAccepted:complete ? {USD:7} : null}}},
+    comparison:{recommendation:complete ? "economy" : null, reasons:complete ? [] : [omitted ? "attempt-gap" : "meter-gap"],
+      inherited:{perAccepted:{USD:10}}, selected:{excluded:omitted ? 1 : 0, perAccepted:complete ? {USD:reconciled ? 7.5 : 7} : null}}},
     presentation:{clock:"10 min elapsed", title:complete ? "Consider Economy" : "We can’t tell yet",
-      reason:complete ? "USD 3 less per accepted item." : "Missing receipt. Proposed costs recorded for 2/3 attempts.",
-      details:[complete ? "USD 3 less" : "2/3 cost receipts"], activity:["One review"], measured:["0 tokens"],
+      reason:reason + " Proposed costs recorded for " + coverage + " declared attempts.",
+      details:[coverage + " declared costs", complete ? headline : omitted ? "1 additional attempt excluded" : "Missing cost"],
+      activity:["One review", "Decisions in the delivery journal · #97"], measured:["0 tokens"],
+      checks:["A · suite · journal #96 · failed · waived"],
       status:["Released · unverified"]}};
 }
 
@@ -83,12 +89,33 @@ async function paired(t) {
   return ui;
 }
 
+function measures(d, selector) {
+  return Object.fromEntries([...d.querySelectorAll(selector + " dt")].map(dt => [dt.textContent, dt.nextElementSibling.textContent]));
+}
+
+function assertStudy({d, el}, complete) {
+  const claim = complete ? /USD 3 less/ : /Missing/;
+  const coverage = complete ? /3\/3/ : /2\/3/;
+  assert.equal(d.querySelector(".study h3").textContent, complete ? "Consider Economy" : "We can’t tell yet");
+  assert.ok(d.querySelector("details").open);
+  for (const target of [d.querySelector(".study > .note"), d.querySelector(".study .detail"), el("spoken")]) {
+    assert.match(target.textContent, claim);
+    assert.match(target.textContent, coverage);
+  }
+  assert.deepEqual(measures(d, ".study"), {"Inherited per acceptance":"USD 10",
+    "Proposed per acceptance":complete ? "USD 7" : "Unknown"});
+}
+
 test("refresh retracts a savings claim from details, announcement and chosen draft without losing keyboard focus", async t => {
   const ui = await paired(t);
   const {d, w, el} = ui;
   assert.match(el("spoken").textContent, /USD 3 less/);
   assert.match(el("app").textContent, /failed.*waived/);
+  assert.match(el("app").textContent, /journal #96.*failed/);
+  assert.match(el("app").textContent, /journal · #97/);
   assert.equal(d.querySelectorAll(".trace .pause").length, 1);
+  assert.deepEqual(measures(d, ".together"), {"To acceptance":"10 min", "Summed task time":"14 min",
+    "Parallel work":"4 min", "Time with a wait":"3 min"});
   const before = ui.log.length;
   el("choose").click();
   assert.match(el("app").textContent, /save economy complete/);
@@ -96,22 +123,57 @@ test("refresh retracts a savings claim from details, announcement and chosen dra
   const summary = d.querySelector("summary");
   summary.click();
   summary.focus();
+  assertStudy(ui, true);
   ui.revision = "missing";
   el("refresh").click();
   await tick();
   assert.equal(d.activeElement, d.querySelector("summary"));
-  assert.ok(d.querySelector("details").open);
+  assertStudy(ui, false);
   assert.doesNotMatch(d.body.textContent, /USD 3 less|Consider Economy|save economy/);
   assert.match(el("spoken").textContent, /2\/3/);
   assert.equal(el("choose"), null);
   ui.revision = "restored";
   el("refresh").click();
   await tick();
-  assert.match(el("spoken").textContent, /USD 3 less/);
+  assertStudy(ui, true);
   assert.ok(el("choose"));
   assert.doesNotMatch(d.documentElement.outerHTML, /private-grant|private-proof|one-delivery/);
   assert.equal(w.location.href, base);
   assert.equal(w.localStorage.length + w.sessionStorage.length, 0);
+});
+
+test("a missing retry withholds the affected price until the roster includes it", async t => {
+  const ui = await paired(t);
+  const {d, el} = ui;
+  d.querySelector("summary").click();
+  ui.revision = "omitted";
+  await ui.jobs.get(1500)();
+  assert.equal(measures(d, ".study")["Inherited per acceptance"], "USD 10");
+  assert.equal(measures(d, ".study")["Proposed per acceptance"], "Unknown");
+  assert.match(d.querySelector(".detail").textContent, /1 additional attempt excluded/);
+  assert.match(el("spoken").textContent, /3\/3 declared/);
+  assert.doesNotMatch(d.body.textContent, /USD 3 less|Consider Economy/);
+  ui.revision = "reconciled";
+  await ui.jobs.get(1500)();
+  assert.equal(measures(d, ".study")["Proposed per acceptance"], "USD 7.5");
+  assert.match(el("spoken").textContent, /USD 2.5 less.*4\/4/);
+  assert.doesNotMatch(d.body.textContent, /additional attempt excluded/);
+});
+
+test("hiding a paired page immediately clears its report and speech before revoked access can return", async t => {
+  const ui = await paired(t);
+  const {w, d, el} = ui;
+  assert.match(el("spoken").textContent, /USD 3 less/);
+  assert.ok(el("app").textContent.includes(marker));
+  w.dispatchEvent(new w.Event("pagehide"));
+  assert.equal(el("app").textContent, "");
+  assert.equal(el("spoken").textContent, "");
+  ui.status = 403;
+  w.dispatchEvent(new w.Event("pageshow"));
+  await tick();
+  assert.ok(!d.body.textContent.includes(marker));
+  assert.equal(el("app").textContent, "");
+  assert.match(el("instruction").textContent, /refused|ended/);
 });
 
 test("the next evidence check confirms a terminal save and restores the closest surviving keyboard control", async t => {

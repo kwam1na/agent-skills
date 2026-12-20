@@ -270,7 +270,7 @@
         },
         {
           "path": "skills/delivery-views/assets/retrospective.js",
-          "sha256": "8609aab5315cfa3b20500750b0b687add00f3c3fd00681f5cbb295b0c312ca13"
+          "sha256": "dd6520e123c975c743eb168e741b4d8e6dfc01ec02937af99cd6d85b3df04dc8"
         },
         {
           "path": "skills/delivery-views/assets/run-summary.css",
@@ -314,7 +314,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/private_history.py",
-          "sha256": "15e6b93a310b52383de0971c2109ab82d1a0dc27aeef497771977159aa36a359"
+          "sha256": "9f1f5227de809a88735a79bd17bcffeb94b4df0e1f1db1b28b59a839658fefdb"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -1231,7 +1231,7 @@
         },
         {
           "path": "skills/run-delivery/references/retrospective.md",
-          "sha256": "e23d474723b00d925196afb657414c0d981b3b3e3c22f96185f56c408c366cbb"
+          "sha256": "f62f5ee33aea8faf956246cb3a879535fa957249e39ba1020d4ee16dc47feabc"
         },
         {
           "path": "skills/run-delivery/scripts/gaps.py",
@@ -1271,7 +1271,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/retrospective.py",
-          "sha256": "18b6ebaba5aa80036c89985ae46aee9023c530e9ea76f02af165d7e90fbc0a07"
+          "sha256": "94c0d593afa7ecf98f48b82b0c11cf3a97ea331114022413b88f2ab7d3cf4e7c"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",

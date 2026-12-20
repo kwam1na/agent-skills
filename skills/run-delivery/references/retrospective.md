@@ -21,14 +21,19 @@ the installation, selected record and private storage in the original checkout.
 ## Read the result
 
 Acceptance is the last confirmed finish line. Its clock starts at record creation. The sum of
-assignment-to-merge intervals can exceed elapsed time. Overlapping waits for checks count once.
-Hold reasons and review intervals are separate. A missing endpoint or incompatible clocks can leave
-a duration unknown. A waived failure remains a failure. Delivery closure and a published page
-establish neither a release nor installation nor independent verification. When the producer has no
-confirmation, ask the release owner for the missing evidence.
+assignment-to-merge intervals can exceed elapsed time. Overlapping waits count once. A hold can
+precede assignment. A missing endpoint or incompatible clocks can leave a duration unknown. If
+rounds were only reported by a lane, the count can be known while the duration remains unknown.
+
+Check results belong to the candidate that ran them. A waived failure remains a failure. A later
+decision is listed by journal number so you can look it up without copying its text. Decisions alone
+never establish a waiver. Confirm a release against the relevant landed commit. Delivery closure
+and a published page establish neither a release nor installation nor independent verification.
+When the producer has no confirmation, ask the release owner for the missing evidence.
 
 Only local attempt receipts contribute to measured use. Partial meters, subscriptions, measured zeros
-and missing observations differ. Disputed amounts stay out. The observer expires completed attempts
+and missing observations differ. A closed delivery excludes later attempts and consultations even
+if its name is reused. Disputed amounts stay out. The observer expires completed attempts
 after 30 days on its next write. History also filters expired evidence on read and checks the private
 store again on refresh. Use the kernel's `model_observation.py purge SUBJECT` only to remove that
 subject's private observations deliberately. This includes pending attempts.
@@ -46,6 +51,9 @@ Set the cohort and outcome `policy` fields to the digest of the registered model
 Record delivery and story on the observations. Include each retry via `previous` and each consultation
 via the owner's assignment ID in `parent`. Keep owner and consultant on the same story and outcome.
 Only confirmed execution matching the observed role, host, policy and pairing can support a change.
+An attributable full cost still counts if the model or effort is unconfirmed. This leaves the
+comparison inconclusive. An omitted retry or consultation hides the affected price per acceptance
+until the roster includes it.
 An incomplete or mixed-currency sample cannot establish savings. A fully metered sample below the
 predeclared minimum can show an observed difference only.
 

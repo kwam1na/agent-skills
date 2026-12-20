@@ -57,7 +57,8 @@ def example(now, *, long_title=False):
     for i, title in enumerate(("Balance rules", "Customer view" if not long_title else "Receipt" * 80), 1):
         state["lanes"].append(dict(id=f"lane-{i}", title=title, focus="", state="idle", waitingOn=None, since=at(10)))
         state["queue"].append(dict(order=i, subject=f"SHOP-{i}", lane=f"lane-{i}", title=title, head=head,
-                                   syncedHead=None, stage="merged", checks=[], leadInputs=[], reportedRounds=None, runId=None))
+                                   syncedHead=None, stage="merged", checks=[], leadInputs=[], reportedRounds=0 if i == 2 else None,
+                                   runId=None))
         add(0 if i == 1 else 3, "lane.assigned", i, title=title)
     add(3, "review.round", 1, round=1, startedAt=at(2), finishedAt=at(3),
         verdicts={"lens.correctness": "approve"}, findings=dict(P0=0, P1=0, P2=0, P3=0))

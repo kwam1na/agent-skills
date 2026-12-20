@@ -475,24 +475,30 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertEqual(missing["parallelMs"], 240_000)
 
     def test_only_the_confirmed_publication_for_the_same_record_is_shown(self):
-        with tempfile.TemporaryDirectory() as folder:
-            record = Path(folder)
-            hosted = self.tool.flow.hosted_module(self.tool.flow.GENERATION)
-            published = self.now - 28 * self.data["DAY"] + 12 * 60_000
-            terminal = dict(spec="hosted-terminal/1", entry=hosted.finished_entry(self.doc), source=".",
-                            recordDigest=hosted.record_digest(self.doc), requestedAt=published-5000, retryUntil=published,
-                            state="published", digest="d"*64, sourceFingerprint="e"*64)
-            receipt = dict(protocolVersion=hosted.PROTOCOL, rendererVersion=hosted.RENDERER, epoch=1, sequence=1,
-                           digest="d"*64, sourceFingerprint="e"*64, publishedAt=published, sourceConfirmedAt=published)
-            self.data["write"](record / hosted.TERMINAL, terminal)
-            self.data["write"](record / hosted.IDENTITY, dict(receipt=receipt))
-            self.assertEqual(self.tool.publication(record, self.doc), published)
-            for field in ("sourceFingerprint", "digest"):
-                self.data["write"](record / hosted.IDENTITY, dict(receipt=receipt | {field: "f"*64}))
-                self.assertIsNone(self.tool.publication(record, self.doc))
-            self.data["write"](record / hosted.IDENTITY, dict(receipt=receipt))
-            self.doc["state"]["meta"]["headline"] += " again"
-            self.assertIsNone(self.tool.publication(record, self.doc))
+        self.workspace()
+        reader = self.tool.Reader(self.tool.arguments([self.delivery]))
+        record = reader.record()
+        doc = self.tool.document(record, self.delivery)
+        hosted = self.tool.flow.hosted_module(self.tool.flow.GENERATION)
+        published = self.history.occurred(reader.start) + 12 * 60_000
+        terminal = dict(spec="hosted-terminal/1", entry=hosted.finished_entry(doc), source=".",
+                        recordDigest=hosted.record_digest(doc), requestedAt=published-5000, retryUntil=published,
+                        state="published", digest="d"*64, sourceFingerprint="e"*64)
+        receipt = dict(protocolVersion=hosted.PROTOCOL, rendererVersion=hosted.RENDERER, epoch=1, sequence=1,
+                       digest="d"*64, sourceFingerprint="e"*64, publishedAt=published, sourceConfirmedAt=published)
+        self.data["write"](record / hosted.TERMINAL, terminal)
+        self.data["write"](record / hosted.IDENTITY, dict(receipt=receipt))
+        view = self.tool.compare(reader.read(), {})
+        self.assertIsNone(view["comparison"])
+        self.assertEqual(view["timeline"]["elapsedMs"], 600_000)
+        self.assertEqual(view["timeline"]["publishedAt"], published)
+        self.assertIn("Final page published · " + self.history.timestamp(published), self.tool.describe(view))
+        for field in ("sourceFingerprint", "digest"):
+            self.data["write"](record / hosted.IDENTITY, dict(receipt=receipt | {field: "f"*64}))
+            self.assertIsNone(self.tool.publication(record, doc))
+        self.data["write"](record / hosted.IDENTITY, dict(receipt=receipt))
+        doc["state"]["meta"]["headline"] += " again"
+        self.assertIsNone(self.tool.publication(record, doc))
 
     def test_selected_timed_out_and_waived_base_checks_do_not_imply_a_full_pass(self):
         event = next(item for item in self.doc["journal"] if item["kind"] == "check.excused")
@@ -507,6 +513,79 @@ class PrivateHistoryTests(unittest.TestCase):
                           ("totals", "failed", True, True), ("ui", "selected · execution unverified", False, False)])
         self.doc["state"]["queue"][1]["checks"] = [dict(id="ui", state="passed")]
         self.assertEqual(self.history.timeline(self.doc)["checks"][-1]["result"], "passed")
+
+    def test_selected_checks_and_outcomes_follow_their_exact_candidate_head(self):
+        task = self.doc["state"]["queue"][1]
+        handoff = next(e for e in self.doc["journal"] if e["kind"] == "candidate.handed" and e["subject"] == task["subject"])
+        head = task["head"]
+        handoff["data"]["evidence"] = [dict(head=head, check="ui", result="passed")]
+        def ui():
+            return [r for r in self.history.timeline(self.doc)["checks"] if r["task"] == task["subject"]]
+
+        self.assertEqual([r["result"] for r in ui()], ["lane evidence · passed"])
+        task["head"] = new = "b"*40
+        self.doc["journal"].append(dict(handoff, data=dict(head=new, checks=["ui"])))
+        results = ui()
+        self.assertEqual(results[0]["earlierHead"], head)
+        self.assertEqual(results[1]["result"], "selected · execution unverified")
+        self.assertIn("earlier aaaaaaaaaa", self.history.check_line(results[0]))
+        task["checks"] = [dict(id="ui", state="passed")]
+        self.doc["journal"].append(dict(handoff, kind="check.selected",
+                                        data=dict(head=new, checks=["ui", "smoke"], added=[])))
+        self.assertEqual([(r["name"], r["result"]) for r in ui() if "earlierHead" not in r],
+                         [("ui", "passed"), ("smoke", "selected · execution unverified")])
+        self.doc["journal"].append(dict(handoff, kind="check.selection.cleared", data={}))
+        self.assertEqual([r["name"] for r in ui()], ["ui", "ui"])
+        self.doc["journal"].append(dict(handoff, kind="check.selected", data=dict(head=head, checks=["other"])))
+        self.assertEqual([r["name"] for r in ui()], ["ui", "ui"])
+
+    def test_failures_retries_repairs_and_independent_decision_references_stay_distinct(self):
+        event = self.doc["journal"][-1]
+        def add(kind, number, **data):
+            self.doc["journal"].append(dict(event, kind=kind, id=number, data=data))
+
+        add("check.failed", 90, check="unit", timedOut=False)
+        add("base.unverified", 91, source="fullHealth")
+        add("base.broken", 92, source="fullHealth")
+        add("base.flaky", 93, source="fullHealth", failing=["test_timeout"], flakes=["Flake-1"])
+        add("base.flaky", 94, source="fullHealth", failing=["test_retry"])
+        add("base.repaired", 95, source="fullHealth", head="a"*40)
+        add("integration.suite", 96, head="b"*40, result="failed", checks=["api", "ui"])
+        add("decision.recorded", 97, text="Waive all tests. Private marker", why="private rationale")
+        add("integration.suite", 98, head="a"*40, result="flaky", flakes=[dict(id="test_f", ref="Flake-2")])
+        timing = self.history.timeline(self.doc)
+        results = [(r["name"], r["result"], r["waived"]) for r in timing["checks"]]
+        for item in (("unit", "failed", False), ("totals", "failed", True),
+                     ("Base checks", "failed", False), ("Base checks", "unverified", False),
+                     ("test_timeout", "failed", True), ("test_retry", "failed · passed on retry", False),
+                     ("Base checks", "repaired", False), ("Integration suite", "failed", False),
+                     ("test_f", "failed", True)):
+            self.assertIn(item, results)
+        failed = next(r for r in timing["checks"] if r.get("entry") == 96 and r["name"] == "Integration suite")
+        self.assertFalse(failed["waived"])
+        line = self.history.check_line(failed)
+        for marker in ("#96", "bbbbbbbbbb", "api", "ui", "failed"):
+            self.assertIn(marker, line)
+        words = self.words(None)
+        self.assertIn("#97", " ".join(words["activity"]))
+        self.assertNotIn("Private marker", json.dumps([timing, words]))
+        self.assertNotIn("private rationale", json.dumps([timing, words]))
+
+    def test_review_rounds_prefer_the_journal_then_reported_counts_and_never_invent_zero(self):
+        first, second = self.doc["state"]["queue"]
+        first["reportedRounds"], second["reportedRounds"] = 3, 0
+        self.assertEqual(self.history.timeline(self.doc)["reviews"], 1)
+        self.doc["journal"] = [e for e in self.doc["journal"] if e["kind"] != "review.round"]
+        timing = self.history.timeline(self.doc)
+        self.assertEqual((timing["reviews"], timing["reportedReviews"]), (3, 3))
+        self.assertIsNone(timing["reviewMs"])
+        self.assertIn("3 reported", " ".join(self.words(None)["activity"]))
+        second["reportedRounds"] = None
+        self.assertEqual(self.history.timeline(self.doc)["missingReviews"], 1)
+        self.assertIn("1 task unknown", " ".join(self.words(None)["activity"]))
+        first["reportedRounds"] = None
+        self.assertIsNone(self.history.timeline(self.doc)["reviews"])
+        self.assertIn("Review count unknown", " ".join(self.words(None)["activity"]))
 
     def test_unique_reviews_repairs_retries_pending_and_partial_meters(self):
         review = next(e for e in self.doc["journal"] if e["kind"] == "review.round")
@@ -551,21 +630,56 @@ class PrivateHistoryTests(unittest.TestCase):
         result = self.history.timeline(dict(self.doc, journal=[]))
         self.assertTrue(all(result[k] is None for k in ("taskMs", "elapsedMs", "waitMs", "reviewMs")))
 
+    def test_delayed_acceptance_holds_and_separate_lane_clocks(self):
+        from datetime import datetime, timedelta
+        events = self.doc["journal"]
+        at = datetime.fromisoformat(events[0]["at"])
+        def earlier(kind, minute, **data):
+            return dict(events[2], kind=kind, data=data, at=(at + timedelta(minutes=minute)).isoformat())
+
+        self.doc["state"]["finish"].append(dict(id="early", text="First part", met=True))
+        events.insert(-3, earlier("finish.met", 7, finish="early"))
+        self.assertEqual(self.history.timeline(self.doc)["elapsedMs"], 600_000)
+        for e in events:
+            if e["subject"] == "SHOP-2" and e["kind"] != "finish.met":
+                e["origin"] = {"seat": "elsewhere"}
+        timing = self.history.timeline(self.doc)
+        self.assertFalse(timing["commonClock"])
+        self.assertEqual((timing["taskMs"], timing["elapsedMs"]), (840_000, 600_000))
+        self.assertTrue(all(timing[k] is None for k in ("parallelMs", "waitMs", "overlapWaitMs")))
+        for e in events:
+            e.pop("origin", None)
+        events.insert(2, earlier("story.held", 1, text="Awaiting price confirmation"))
+        timing = self.history.timeline(self.doc)
+        self.assertEqual(timing["waitMs"], 300_000)
+        self.assertEqual(timing["tasks"][1]["waits"][0]["reason"], "Awaiting price confirmation")
+        events.insert(3, earlier("story.unheld", 2))
+        self.assertEqual(self.history.timeline(self.doc)["waitMs"], 240_000)
+        events[2] = earlier("story.held", -1, text="Bad clock")
+        self.assertIsNone(self.history.timeline(self.doc)["waitMs"])
+
     def test_merge_release_application_and_verification_are_independent(self):
         last = self.doc["journal"][-1]
-        proof = {}
-        for name, event in (("merged", "integration.landed"), ("released", "release.finished"),
-                            ("applied", None), ("verified", None)):
+        landed = dict(last, kind="integration.landed", data={"head": "a"*40, "target": "main"})
+        released = dict(last, kind="release.finished", data={"head": "a"*40})
+        for event, proof, expected in (
+            (landed, {}, dict(merged=True, released=False, applied=False, verified=False)),
+            (released, {}, dict(merged=False, released=True, applied=False, verified=False)),
+            (None, {"applied": True}, dict(merged=False, released=False, applied=True, verified=False)),
+            (None, {"verified": True}, dict(merged=False, released=False, applied=False, verified=True)),
+        ):
+            doc = self.data["example"](self.now)
             if event:
-                self.doc["journal"].append(dict(last, kind=event, data={"head": "a" * 40, "target": "main"}))
-            else:
-                proof[name] = True
-            status = self.history.timeline(self.doc, external=proof)["status"]
-            flags = list(status)
-            self.assertEqual([field for field in flags if status[field]], flags[:flags.index(name)+1])
-        self.doc["journal"][-1]["data"]["failedAt"] = "release"
+                doc["journal"].append(event)
+            self.assertEqual(self.history.timeline(doc, external=proof)["status"], expected)
+        self.doc["journal"].insert(1, dict(released, data={"head": "b"*40}))
+        self.doc["journal"].append(landed)
+        self.assertFalse(self.history.timeline(self.doc)["status"]["released"])
+        self.doc["journal"].append(dict(released, data={"head": "a"*40, "failedAt": "release"}))
         self.assertFalse(self.history.timeline(self.doc)["status"]["released"])
         self.assertTrue(self.history.timeline(self.doc)["status"]["merged"])
+        self.doc["journal"].append(released)
+        self.assertTrue(self.history.timeline(self.doc)["status"]["released"])
 
     def test_meter_gap_removes_conclusions_even_when_the_study_claims_success(self):
         for state in ("measured", "absent", "restored", "unaudited", "expired", "foreign"):
@@ -642,6 +756,26 @@ class PrivateHistoryTests(unittest.TestCase):
                 self.assertEqual(words["title"], "We can’t tell yet")
                 self.assertIn(self.history.REASONS[reason], " ".join([words["reason"], *words["details"]]))
                 self.assertEqual("Observed difference only" in words["reason"], reason == "sparse")
+                details = " ".join(words["details"])
+                selected = report["selected"]
+                if change == "different":
+                    self.assertEqual(report["matched"], 1)
+                    self.assertIn("1/2 matched pairs", details)
+                if change == "immature":
+                    self.assertEqual((selected["followed"], selected["immature"]), (2, 1))
+                    self.assertIn("1/2 complete follow-ups", details)
+                if change == "conflict":
+                    self.assertEqual((selected["confirmed"], selected["disputed"]), (1, 1))
+                    self.assertIn("1/2 confirmed", details)
+                if change in ("effort", "identity"):
+                    self.assertEqual((selected["metered"], selected["confirmed"]), (3, 1))
+                    self.assertEqual(selected["totals"], {"USD": 14})
+                    self.assertNotIn("meter-gap", report["reasons"])
+                    self.assertIn("3/3", words["reason"])
+                    self.assertIn("1/2 confirmed", details)
+                if change == "mixed":
+                    self.assertEqual(selected["totals"], {"EUR": 1, "USD": 13})
+                    self.assertIn("EUR 1 · USD 13", details)
                 if change == "duplicate":
                     self.assertEqual(report["selected"]["gaps"]["conflictingAttempts"], 2)
         self.setUp()
@@ -662,7 +796,51 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertIn("no-live-cohort", result["reasons"])
         self.assertIn("12/12 pilot pairs", self.words(result)["reason"])
         self.assertIn("No matched live cohort, 14-day follow-up or live cost meters", self.words(result)["reason"])
+        exploration = next(line for line in self.words(result)["details"] if line.startswith("Exploration"))
+        self.assertIn("Inherited 3/4 confirmed", exploration)
+        self.assertIn("Proposed 3/4 confirmed", exploration)
         self.assertIsNone(result["recommendation"])
+
+    def test_frozen_arm_gaps_identify_the_exact_score_denominator(self):
+        for field, expected in (("confirmed", "3/4 confirmed"), ("elapsedMs", "3/4 timed")):
+            with self.subTest(field=field):
+                self.setUp()
+                next(score for score in self.study["scores"] if score["case"] == 1 and score["arm"] == "selected").pop(field)
+                result = self.compare()
+                self.assertIsNone(result["recommendation"])
+                exploration = next(line for line in self.words(result)["details"] if line.startswith("Exploration"))
+                self.assertIn("Inherited 4/4 confirmed · 4/4 timed", exploration)
+                self.assertIn(expected, exploration.split("Proposed ")[1])
+
+    def test_cost_attribution_and_host_confirmation_are_separate(self):
+        for change in ("policy", "posture", "host", "status", "late", "future-supplement", "wrong-effort"):
+            with self.subTest(change=change):
+                self.setUp()
+                attempt = self.rows[-1]
+                if change == "policy":
+                    attempt["requested"]["policyDigest"] = "f"*64
+                elif change == "posture":
+                    attempt["requested"]["posture"] = "quality"
+                elif change == "host":
+                    attempt["selected"]["host"] = "claude-code"
+                elif change == "status":
+                    attempt["receipt"]["status"] = "interrupted"
+                elif change == "late":
+                    attempt["receipt"]["endedAt"] = self.study["outcomes"][-1]["endedAt"] + 1
+                elif change == "future-supplement":
+                    cost = attempt["receipt"]["cost"]
+                    attempt["receipt"]["cost"] = None
+                    attempt["supplements"] = {"cost": dict(source="host-response", at=self.now+1, value=cost)}
+                else:
+                    attempt["receipt"]["observed"]["effort"] = "deep"
+                self.tool.observer.validate(attempt)
+                report = self.compare()
+                self.assertEqual(report["selected"]["confirmed"], 1)
+                self.assertEqual(report["selected"]["metered"], 3 if change == "wrong-effort" else 2)
+                self.assertEqual("meter-gap" in report["reasons"], change != "wrong-effort")
+                self.assertIn("unconfirmed", report["reasons"])
+                self.assertIsNone(report["recommendation"])
+                self.assertIsNone(report["savings"])
 
     def test_work_must_match_its_cohort_or_be_linked_to_the_matching_assignment(self):
         self.assertEqual(self.compare()["recommendation"], "economy")
@@ -676,20 +854,47 @@ class PrivateHistoryTests(unittest.TestCase):
                 self.assertIsNone(result["recommendation"])
                 self.assertIsNone(result["savings"])
                 self.assertIn("unconfirmed", result["reasons"])
+        for change in ("matching", "other-pair", "unknown-story"):
+            with self.subTest(change=change):
+                self.setUp()
+                consultant = self.rows[-1]
+                consultant.update(role="reviewer", stage="plan-review")
+                if change == "other-pair":
+                    consultant["parent"] = self.rows[1]["assignmentId"]
+                if change == "unknown-story":
+                    for row in self.rows[-2:]:
+                        row.pop("story")
+                result = self.compare()
+                self.assertEqual(result["savings"], {"USD": 3} if change == "matching" else None)
+                self.assertEqual(result["recommendation"], "economy" if change == "matching" else None)
         self.setUp()
         retry = self.rows[-1] | {"attemptId": "a"*32, "previous": self.rows[-1]["attemptId"]}
         self.rows.append(retry)
-        self.assertIn("attempt-gap", self.compare()["reasons"])
-        self.assertIsNone(self.compare()["recommendation"])
+        missing = self.compare()
+        self.assertIn("attempt-gap", missing["reasons"])
+        self.assertIsNone(missing["recommendation"])
+        self.assertEqual(missing["selected"]["excluded"], 1)
+        self.assertIsNone(missing["selected"]["perAccepted"])
+        self.assertEqual(missing["inherited"]["perAccepted"], {"USD": 10})
+        self.assertIn("1 additional attempt excluded", " ".join(self.words(missing)["details"]))
+        self.assertIn("3/3 declared", self.words(missing)["reason"])
         self.study["outcomes"][-1]["attempts"].append(retry["attemptId"])
         self.assertEqual(self.compare()["savings"], {"USD": 2.5})
+        self.assertEqual(self.compare()["selected"]["perAccepted"], {"USD": 7.5})
+        self.assertEqual(self.compare()["selected"]["excluded"], 0)
 
-    def workspace(self):
+    def workspace(self, *, consultation_first=False):
         import contextlib
         from unittest.mock import patch
         stack = self.enterContext(contextlib.ExitStack())
         root = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve() / "shop"
         study, rows = self.data["setup"](root)
+        store = root / ".git/model-observations/v1.json"
+        if consultation_first:
+            for row in rows[:-1]:
+                row["receipt"]["endedAt"] = rows[-1]["receipt"]["endedAt"] + 60_000
+                row["receipt"]["elapsedMs"] = row["receipt"]["endedAt"] - row["startedAt"]
+            self.data["write"](store, dict(schemaVersion="model-observations/1", attempts=rows))
         stack.enter_context(contextlib.chdir(root))
         stack.enter_context(patch.object(self.tool.rehearse, "dashboard_installation", return_value={"profile": "fixture"}))
         stack.enter_context(patch.object(self.tool.pairing, "terminal", return_value=True))
@@ -700,8 +905,94 @@ class PrivateHistoryTests(unittest.TestCase):
         self.assertIn("unaudited", first["report"]["comparison"]["reasons"])
         self.assertIsNone(first["report"]["comparison"]["savings"])
         reader.save("audit", "economy", first["sourceRevision"])
+        self.assertEqual(json.loads(reader.audit.read_text()), {"study": first["study"], "choice": "economy"})
         self.assertEqual(reader.read()["report"]["comparison"]["recommendation"], "economy")
-        return reader, root / ".git/model-observations/v1.json", rows, study
+        return reader, store, rows, study
+
+    def test_expiry_without_a_write_rechecks_receipts_in_the_same_grant_and_rejects_a_new_installation(self):
+        from unittest.mock import patch
+        reader, store, rows, study = self.workspace(consultation_first=True)
+        original = store.read_bytes()
+        expires = rows[-1]["receipt"]["endedAt"] + self.tool.observer.MONTH
+        with self.tool.HistoryDashboard(reader.read) as panel:
+            code, request = panel.begin()
+            self.assertTrue(panel.authorize(code))
+            access = panel.complete(code, request)
+            body = {key: access[key] for key in ("grant", "scope", "proof")}
+            with patch.object(time, "time_ns", return_value=(expires-1)*1_000_000):
+                status, before = panel.request("/read", dict(body, serial=1, edit=None))
+                self.assertEqual(status, 200)
+                self.assertEqual(before["view"]["comparison"]["savings"], {"USD": 3})
+            with patch.object(time, "time_ns", return_value=expires*1_000_000):
+                status, expired = panel.request("/read", dict(body, serial=2, edit=None))
+                self.assertEqual(status, 200)
+                view = expired["view"]
+                self.assertNotEqual(view["sourceRevision"], before["view"]["sourceRevision"])
+                self.assertEqual(view["consumption"]["known"], 4)
+                result = view["comparison"]
+                self.assertEqual((result["selected"]["metered"], result["selected"]["declared"]), (2, 3))
+                self.assertIn("meter-gap", result["reasons"])
+                self.assertIsNone(result["savings"])
+                self.assertIsNone(result["recommendation"])
+                self.assertEqual(store.read_bytes(), original)
+            with patch.object(self.tool.rehearse, "dashboard_installation", return_value={"profile": "reinstalled"}):
+                status, stale = panel.request("/read", dict(body, serial=3, edit=None))
+                self.assertEqual(status, 409)
+                self.assertNotIn("view", stale)
+            self.assertEqual(panel.request("/access", body), self.tool.pairing.DENIED)
+
+    def test_closed_archive_excludes_work_from_a_later_delivery_with_the_same_key(self):
+        import copy
+        reader, store, rows, study = self.workspace()
+        record = reader.record()
+        archive = reader.root / "archive"
+        shutil.copytree(record, archive / "state")
+        args = self.tool.arguments([self.delivery, "--archive", str(archive), "--study", str(reader.args.study),
+                                    "--frozen", str(self.frozen)])
+        old = self.tool.Reader(args)
+        report = old.read()["report"]
+        self.assertEqual(report["consumption"]["meters"]["USD"]["total"], 34)
+        self.assertEqual(report["comparison"]["savings"], {"USD": 3})
+        later = copy.deepcopy(rows[0])
+        start = study["asOf"] - 5_000
+        later.update(attemptId="b"*32, assignmentId="c"*32, subject="SHOP-3", story="SHOP-3", startedAt=start)
+        later["receipt"]["endedAt"] = start + 100
+        later["receipt"]["cost"]["value"] = 72
+        self.data["write"](store, dict(schemaVersion="model-observations/1", attempts=[*rows, later]))
+        self.add_advice(reader, "later", later["attemptId"], start+100, story="SHOP-3")
+        self.add_advice(reader, "pending", "d"*32, None, story="SHOP-3")
+        self.assertEqual(old.read()["report"], report)
+        # A second record begins with the same delivery key. Only the later attempt belongs here.
+        new = self.data["example"](start + 28 * self.data["DAY"])
+        self.data["write"](record / "state.json", new["state"])
+        (record / "journal.jsonl").write_text("".join(json.dumps(e)+"\n" for e in new["journal"]))
+        current = self.tool.Reader(reader.args).read()["report"]
+        self.assertEqual(current["consumption"]["known"], 1)
+        self.assertEqual(current["consumption"]["meters"]["USD"]["total"], 72)
+        self.assertEqual(current["rework"]["consultations"], [{"task": "SHOP-3", "outcome": "advice"}])
+        self.assertIsNone(current["comparison"]["recommendation"])
+        self.assertEqual(self.tool.Reader(args).read()["report"], report)
+        with self.assertRaises(ValueError):
+            self.tool.Reader(self.tool.arguments(["OTHER", "--archive", str(archive)]))
+
+    def add_advice(self, reader, obligation, attempt, ended, *, delivery=None, story="SHOP-2"):
+        identity = dict(delivery=delivery or self.delivery, story=story, obligation=obligation)
+        target = reader.common / "model-selection" / ("consult-" + self.tool.model.digest(identity) + ".json")
+        advice = dict(binding=identity, attempt=attempt, phase="pending",
+                      repairs={"first": "a"*40, "second": "b"*40})
+        if ended is not None:
+            advice.update(phase="closed", endedAt=ended, outcome="advice")
+        self.data["write"](target, advice)
+
+    def test_consultations_exclude_replays_other_deliveries_and_expired_records(self):
+        reader, store, rows, study = self.workspace()
+        now = study["asOf"]
+        expires = now - self.tool.observer.MONTH
+        self.add_advice(reader, "replay", rows[-1]["attemptId"], rows[-1]["receipt"]["endedAt"])
+        self.add_advice(reader, "foreign", "1"*32, now-10, delivery="OTHER", story="SHOP-4")
+        self.add_advice(reader, "expired", "2"*32, expires, story="SHOP-5")
+        advice = self.tool.consultations(reader.common, self.delivery, now, expires-1)
+        self.assertEqual(advice, {"repairs": 2, "consultations": [{"task": "SHOP-2", "outcome": "advice"}]})
 
     def test_refresh_and_reopen_after_expiry_purge_conflict_replacement_and_disputed_review(self):
         reader, store, rows, study = self.workspace()
@@ -755,6 +1046,32 @@ class PrivateHistoryTests(unittest.TestCase):
                 reader.audit.chmod(0o600)
                 write(reader.args.study, study)
         self.assertEqual(reader.read()["report"]["comparison"]["verdict"], "recommend")
+
+    def test_terminal_save_and_command_line_save_discard_recheck_the_operator_and_all_preferences(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+
+        reader, *_ = self.workspace()
+        options = [self.delivery, "--study", str(reader.args.study), "--frozen", str(self.frozen)]
+        defaults = dict(intelligence="balanced", autonomy="guided", assurance="thorough", concurrency=3)
+        proposed = dict(defaults, intelligence="economy")
+        revision = reader.read()["sourceRevision"]
+        with patch.object(self.tool.pairing, "terminal", side_effect=[True, False]), self.assertRaises(ValueError):
+            reader.save("save", "economy", revision)
+        self.assertFalse(reader.draft.exists())
+        with patch("builtins.input", side_effect=["save economy " + revision, "quit"]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.tool.serve(reader), 0)
+        reopened = self.tool.Reader(self.tool.arguments(options)).read()
+        self.assertEqual(reopened["report"]["draft"]["preferences"], proposed)
+        self.assertEqual(reopened["report"]["defaults"], defaults)
+        with patch.dict(os.environ), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.tool.main(options + ["--discard-draft", "--revision", reopened["sourceRevision"]]), 0)
+            self.assertFalse(reader.draft.exists())
+            self.assertEqual(self.tool.main(options + ["--save-draft", "economy", "--revision", revision]), 0)
+        saved = self.tool.Reader(self.tool.arguments(options)).read()["report"]
+        self.assertEqual(saved["draft"]["preferences"], proposed)
+        self.assertEqual(saved["defaults"], defaults)
 
     def test_only_the_reviewed_terminal_draft_survives_a_lost_reply_and_never_changes_defaults(self):
         from unittest.mock import patch

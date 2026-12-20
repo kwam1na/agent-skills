@@ -74,7 +74,18 @@ def consumption(rows):
                 subscriptions=sum("billing" in e for e in ends))
 
 
-def consultations(common, delivery, now, started):
+def lifetime(document, start):
+    """Only a completed close binds the upper limit, independently of page publication."""
+    closing = document["state"]["meta"].get("closing", {})
+    finished = closing.get("finished", {}).get("entry")
+    if finished is None or finished != closing["started"]["entry"]:
+        return history.occurred(start), None
+    event = next((e for e in document["journal"] if e["id"] == finished and e["kind"] == "delivery.closed"), None)
+    # No defensible interval if a confirmed close lacks a comparable clock.
+    return history.interval(start, event) or (None, None)
+
+
+def consultations(common, delivery, now, started, closed=None):
     folder = common / "model-selection"
     seen, repairs, outcomes = set(), set(), []
     for path in folder.glob("consult-*.json"):
@@ -87,8 +98,11 @@ def consultations(common, delivery, now, started):
             continue
         if row["phase"] == "closed":
             ended = observer.integer(row["endedAt"])
-            if ended < started or ended <= now - observer.MONTH or ended > now:
+            if ended < started or ended <= now - observer.MONTH or ended > now or (closed is not None and ended > closed):
                 continue
+        elif closed is not None:
+            # Pending and open obligations have no timestamp tying them to this closed record.
+            continue
         repairs.update((binding["story"], tree) for tree in row["repairs"].values())
         aid = row.get("attempt")
         if not aid or aid in seen or row["phase"] not in ("pending", "closed"):
@@ -184,16 +198,16 @@ class Reader:
         observer.require(source["start"] == self.start)
         scope = model.digest(source)
         notes, result, study_key = [], None, None
+        started, closed = lifetime(doc, self.start)
         try:
-            started = history.occurred(self.start)
             rows = [row for row in observations(self.common, args.delivery, now)
-                    if started is not None and row["startedAt"] >= started]
+                    if started is not None and started <= row["startedAt"] <= (now if closed is None else closed)]
             meters = consumption(rows)
         except UNREADABLE:
             rows, meters = [], None
             notes.append("Private attempt receipts unavailable. Ask the operator to check this clone.")
         try:
-            advice = consultations(self.common, args.delivery, now, history.occurred(self.start))
+            advice = consultations(self.common, args.delivery, now, started, closed)
         except UNREADABLE:
             advice = None
             notes.append("Consultation history unavailable.")
@@ -358,11 +372,7 @@ def describe(view):
     for task in timing["tasks"]:
         lines.append(f"{task['title']} · {history.duration(task['durationMs'])}")
         lines.extend(f"{w['reason']} · {history.duration(history.span([w['interval']]))}" for w in task["waits"])
-    lines.extend([*text["activity"], *text["measured"]])
-    for check in timing["checks"]:
-        lines.append(f"{check['task'] or 'Delivery'} · {check['name']}" + (" on base" if check["onBase"] else "") +
-                     " · " + check["result"] +
-                     (" · waived" if check["waived"] else ""))
+    lines.extend([*text["activity"], *text["measured"], *text["checks"]])
     for label, values in (("Current project settings", view["defaults"]),
                           ("Private draft", (view["draft"] or {}).get("preferences"))):
         if values:
