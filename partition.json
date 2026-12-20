@@ -1818,19 +1818,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 21
+        "seq": 25
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-20T00:34:39.773512Z"
+      "value": "2026-12-20T00:37:24.581513Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 21
+        "seq": 25
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -1845,10 +1845,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 16
+        "seq": 25
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-3702"
     },
     {
       "origin": {
@@ -2758,6 +2758,18 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 25
+      },
+      "path": "queue[subject=V26-3702]/acceptedRegionPaths",
+      "value": [
+        "skills/delivery-views/scripts/snapshot.py",
+        "tests/test_delivery_views_snapshots.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 21
       },
       "path": "queue[subject=V26-3702]/changeRequest",
@@ -3192,15 +3204,6 @@
         "seen": {},
         "seq": 21
       },
-      "path": "queue[subject=V26-3702]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 21
-      },
       "path": "queue[subject=V26-3702]/reportedRounds",
       "value": 1
     },
@@ -3328,7 +3331,16 @@
       },
       "path": "planned[subject=V26-3702]",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "queue[subject=V26-3702]/pending",
+      "removed": true
     }
   ],
-  "through": 23
+  "through": 25
 }
