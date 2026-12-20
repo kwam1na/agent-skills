@@ -7,7 +7,9 @@
   markers     --project TEAM --marker LABEL -> {"items": [{"key"}]}: the team's items carrying that label
   comment     --ticket KEY --marker M --body-file F    -> {}
   transition  --ticket KEY --name STATE --marker M     -> {}
-  create      --project TEAM --title T --body-file F --marker LABEL [--parent KEY] [--type T] -> {"key"}
+  create      --project TEAM --title T --body-file F --marker LABEL [--parent KEY] [--type T] [--fields-file F]
+                                            -> {"key"}
+  fields      --project TEAM --type T       -> {"required": []}: Linear's create requires no field of the caller
 
 The same credential variable as the delivery-views Linear snapshot, sent as it is in `Authorization`, as Linear takes
 a personal key. --site defaults to https://api.linear.app. Linear has no per-issue properties, so a marker is carried
@@ -15,7 +17,8 @@ in the comment body, as a trailing `<!-- run-delivery:<marker> -->`. A status is
 each is listed as a transition named for it, offered only when its workflow type is the current one's or later, and
 none once the ticket is completed or canceled. A move is the state update, then its marker comment, in that order, so a
 failure between them leaves the ticket in its target status with no marker. A created item's marker is a label;
---project is the team key, and --type is accepted and ignored, as Linear has no issue types. Linear reports failures as
+--project is the team key, and --type is accepted and ignored, as Linear has no issue types. A create sets the
+--fields-file object's keys in its IssueCreateInput as given, beside those it sets itself, which the file can't give. Linear reports failures as
 GraphQL `errors`, at HTTP 200 or otherwise; each is mapped to an httpStatus whatever the HTTP status: a rate limit to
 429, an authentication error to 401, a forbidden one to 403, and any other to 400. Prints one JSON object; on a failure
 exits 3 and prints {"error", "httpStatus"}, httpStatus null when Linear wasn't reached. The token is never printed.
@@ -257,7 +260,32 @@ def transition(linear, args):
     return {}
 
 
+# The IssueCreateInput keys a create sets itself: a --fields-file can't give them.
+SETS = ("teamId", "title", "labelIds", "description", "parentId")
+
+
+def given_fields(args):
+    if not args.fields_file:
+        return {}
+    try:
+        with open(args.fields_file, encoding="utf-8") as handle:
+            given = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise Failed(f"--fields-file can't be read as JSON: {error}") from None
+    if not isinstance(given, dict):
+        raise Failed("--fields-file must hold a JSON object of IssueCreateInput keys and values")
+    own = sorted(set(given) & set(SETS))
+    if own:
+        raise Failed(f"--fields-file can't give {', '.join(own)}: the adapter sets it itself")
+    return given
+
+
+def fields(linear, args):
+    return {"required": []}
+
+
 def create(linear, args):
+    given = given_fields(args)
     team = linear.team(args.project)
     labels = (linear.request("Label", LABEL, {"name": args.marker}).get("issueLabels") or {}).get("nodes") or []
     label = next((node["id"] for node in labels if isinstance(node, dict) and node.get("id")
@@ -266,7 +294,7 @@ def create(linear, args):
         made = linear.mutate("IssueLabelCreate", LABEL_CREATE,
                              {"input": {"name": args.marker, "teamId": team["id"]}}, "issueLabelCreate")
         label = (made.get("issueLabel") or {}).get("id")
-    issue = {"teamId": team["id"], "title": args.title[:TITLE_LIMIT], "labelIds": [label],
+    issue = {**given, "teamId": team["id"], "title": args.title[:TITLE_LIMIT], "labelIds": [label],
              "description": cut(read_body(args.body_file), COMMENT_LIMIT)}
     if args.parent:
         issue["parentId"] = args.parent
@@ -295,7 +323,9 @@ def parser():
     k = commands.add_parser("create")
     k.add_argument("--project", required=True); k.add_argument("--title", required=True)
     k.add_argument("--body-file", required=True); k.add_argument("--marker", required=True)
-    k.add_argument("--parent"); k.add_argument("--type", default="Task")
+    k.add_argument("--parent"); k.add_argument("--type", default="Task"); k.add_argument("--fields-file")
+    f = commands.add_parser("fields")
+    f.add_argument("--project", required=True); f.add_argument("--type", default="Task")
     return p
 
 
@@ -306,9 +336,12 @@ def main(argv=None):
             raise Failed(f"{args.command} takes exactly one of --ticket and --project")
         if args.command == "markers" and args.project and not args.marker:
             raise Failed("markers --project takes --marker")
-        linear = Linear(check_site(args.site), credential(args))
-        answer = {"status": status, "markers": markers, "comment": comment, "transition": transition,
-                  "create": create}[args.command](linear, args)
+        if args.command == "fields":
+            answer = fields(None, args)  # Nothing to ask Linear: it requires no field of the caller.
+        else:
+            linear = Linear(check_site(args.site), credential(args))
+            answer = {"status": status, "markers": markers, "comment": comment, "transition": transition,
+                      "create": create}[args.command](linear, args)
     except Failed as failure:
         print(json.dumps({"error": str(failure), "httpStatus": failure.status}))
         return 3

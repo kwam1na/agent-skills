@@ -6258,6 +6258,11 @@ CLEANUP_PASSES = 5
 # How often serve reads the declared sources when the binding does not say; 0 turns it off. At most a day.
 REFRESH_SECONDS = 180
 REFRESH_SECONDS_CEILING = 86400
+# How often serve reads them while the supervisor has parked the delivery, waiting only on the operator; 0 never parks.
+PARKED_REFRESH_SECONDS = 1800
+# What the supervisor writes beside the record while the delivery is parked, and the entries that leave it parked.
+PARKED_FILE = "parked.json"
+SNAPSHOT_NOTES = ("snapshot.stale", "snapshot.retaken")
 SNAPSHOTS_DIRECTORY = "snapshots"
 
 
@@ -6612,12 +6617,44 @@ def tracker_snapshot_config(member: dict) -> dict | None:
 
 
 def refresh_interval(member: dict) -> int:
-    """Seconds between serve's reads of the declared sources; 0 when the binding turns them off."""
-    interval = member.get("refreshSeconds", REFRESH_SECONDS)
+    """Seconds between serve's reads of the declared sources; 0 when the binding turns them off. The parked interval is
+    checked with it, so a binding either can't use is refused wherever this one is."""
+    parked_refresh_seconds(member)
+    return _whole_seconds(member, "refreshSeconds", REFRESH_SECONDS, "turns the refresh off")
+
+
+def parked_refresh_seconds(member: dict) -> int:
+    """Seconds between serve's reads of the sources while the delivery is parked; 0 when the binding never parks it."""
+    return _whole_seconds(member, "parkedRefreshSeconds", PARKED_REFRESH_SECONDS, "never parks the delivery")
+
+
+def _whole_seconds(member: dict, name: str, default: int, zero: str) -> int:
+    interval = member.get(name, default)
     if not isinstance(interval, int) or isinstance(interval, bool) or not 0 <= interval <= REFRESH_SECONDS_CEILING:
-        raise StateError("binding_invalid", "state.refreshSeconds is a whole number of seconds from 0, which turns "
-                                            f"the refresh off, to {REFRESH_SECONDS_CEILING}")
+        raise StateError("binding_invalid", f"state.{name} is a whole number of seconds from 0, which {zero}, to "
+                                            f"{REFRESH_SECONDS_CEILING}")
     return interval
+
+
+def parked_interval(directory: Path, member: dict) -> int | None:
+    """The seconds between reads of the sources while the supervisor has the delivery parked, or None when it isn't:
+    no parked.json beside the record, the binding never parks, or the journal holds an entry after the file's
+    ``through`` other than a snapshot note."""
+    interval = parked_refresh_seconds(member)
+    try:
+        parked = json.loads((Path(directory) / PARKED_FILE).read_text(encoding="utf-8"))
+        through = parked["through"]
+    except (OSError, UnicodeDecodeError, ValueError, TypeError, KeyError):
+        return None
+    if not interval or not isinstance(through, int) or isinstance(through, bool) or last_moved(directory) > through:
+        return None
+    return interval
+
+
+def last_moved(directory: Path) -> int:
+    """The id of the journal's last entry other than a snapshot note, 0 when it has none: what parks and unparks a
+    delivery is measured against it."""
+    return max((entry["id"] for entry in read_journal(directory) if entry["kind"] not in SNAPSHOT_NOTES), default=0)
 
 
 def _run_bounded(argv: list[str], timeout: int, limit: int, cwd: Path | None = None, *,

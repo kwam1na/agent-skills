@@ -1102,7 +1102,7 @@ an unshared record every step runs, as before. run-delivery's
 
 | Step | Runs on |
 | --- | --- |
-| `reconcile`, `assignments`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried` | the machine whose seat holds `delivery` |
+| `reconcile`, `assignments`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `starts`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried` | the machine whose seat holds `delivery` |
 | `fullHealth` | the machine whose seat holds `queue` |
 | `lenses`, `cleanup`, `deferrals` | every machine, for the stories of the lanes its seat holds, whose checkouts and review rounds are there |
 | `blockers` | every machine, journalling only blockers about its own supervisor's children |
@@ -1144,7 +1144,7 @@ replaced, by the journal.
 | --- | --- |
 | `state.json`, `journal.jsonl` | carried: the record itself, by each seat's partition |
 | `state.lock`, `lane-ownership.lock`, `plan.lock`, `queue.lock`, `supervisor.lock` | local |
-| flow logs `supervisor`, `prepares`, `suite`, `ship-gates`; `sessions.json`, `needs-you.json`, `lane-changes.json`, `peer-waits.json`, `live.json` and `supervisor.json` with their writes' temporary `.live.json.{pid}` and `.supervisor.json.{pid}`, `snapshots`; the peer registry and the machine ledger | local |
+| flow logs `supervisor`, `prepares`, `suite`, `ship-gates`; `sessions.json`, `needs-you.json`, `parked.json`, `lane-changes.json`, `peer-waits.json`, `live.json` and `supervisor.json` with their writes' temporary `.live.json.{pid}` and `.supervisor.json.{pid}`, `snapshots`; the peer registry and the machine ledger | local |
 | `flow-log` | local: the folder holding the flow logs, each by its own row here |
 | flow logs `acceptance`, `app-checks`, `lane-starts` | carried by the lane's holder: `acceptance` keyed by subject and head, `lane-starts` by subject and the assignment it follows, `app-checks` keeping every entry. Every seat's entries are read in the order of the lane tenure each was written in, then its writer's own order |
 | flow logs `{name}.peers` | local: each carried log's peers' entries as this machine took them from their partitions, with journal ids translated to its own |

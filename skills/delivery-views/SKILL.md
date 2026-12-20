@@ -950,7 +950,28 @@ for the whole run (25 when absent; set it below the binding's
   is refused. No token, nor its encoded form, is ever printed.
 - Paging runs until done; reaching 500 items fails. HTTP 429 and 5xx are
   retried at most twice, honouring `Retry-After` within the deadline; 401 and
-  403 fail at once.
+  403 fail at once, unless the forge marks the 403 as a rate limit.
+- The forge kinds (`bitbucket`, `github`) take the machine's forge rate budget
+  for the account their token is, shared with run-delivery's forge adapters
+  (orchestrate-work's `forge_budget.py`): each request is a snapshot call,
+  which waits within the deadline while a quarter of the forge's limit is
+  left or a backoff stands, and each answer's `x-ratelimit-*` headers are
+  recorded. A 429 waits for the budget's backoff, which holds every process
+  on the account. A budget still held at the deadline fails the snapshot
+  naming the account and when it opens. The tracker kinds take no budget.
+- The forge kinds keep each successful answer in the machine's forge answer
+  cache, beside the budget under `forge/cache/`, for `--cache-seconds` (60
+  when absent, at most 600): a read within that age is served with no call
+  and no budget, so the deliveries on one repository share each listing
+  page. A GitHub listing's address is the same for every delivery; a
+  Bitbucket listing's query starts at its since time's UTC day, so
+  deliveries begun the same day share it, and each snapshot still holds only
+  its own record's pull requests. `--cache-seconds 0` reads the forge and
+  keeps what it read. The cache is kept per account, so no token's answers
+  serve another's; its files hold pull-request text and are mode 0600 in a
+  folder of mode 0700. A failed answer is never kept, and a reader removes
+  any file more than ten times its age. Every kind accepts the option; the
+  tracker kinds keep nothing.
 - A field the mapping needs that is missing or unrecognised fails the
   snapshot; nothing is defaulted.
 

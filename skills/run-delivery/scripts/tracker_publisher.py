@@ -22,6 +22,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -37,7 +38,7 @@ ERROR_FILE = "tracker-publisher.json"
 # Flow-log files, named with the delivery key as every lead-side log is.
 MARKS = "tracker-marks"
 LANE_STARTS = "lane-starts"
-OUTCOMES = ("comment", "transition", "create", "skip", "handled", "failed")
+OUTCOMES = ("comment", "transition", "create", "skip", "handled", "failed", "held")
 ACTIONS = ("comment", "transition", "create")
 # When the lane's review move is made (C5): once the gates pass at the PR's head, as the PR opens, or once the
 # pipeline's review is current and its checks green. Absent, the lane commands print the move for the lane to make.
@@ -48,6 +49,10 @@ ADAPTER_TIMEOUT_SECONDS = 60
 # Statuses retried by a later run; any other 4xx is permanent. A 403 is transient only when the site refuses it too.
 TRANSIENT = (401, 409, 423, 429)
 LINEAR_TOKEN_ENV = "LINEAR_API_KEY"
+# The fields each shipped adapter sets on a create itself, which `tracker.createFields` can't give.
+ADAPTER_SETS = {"jira": ("project", "summary", "issuetype", "labels", "description", "parent"),
+                "linear": ("teamId", "title", "labelIds", "description", "parentId")}
+TRACKER_NAMES = {"jira": "Jira", "linear": "Linear"}
 # What an earlier generation's `ack` left beside a record whose updates it posted by hand: the last journal entry.
 PUBLISHED = "published.json"
 SEEDED = "published before the tracker publisher"
@@ -107,6 +112,15 @@ class Transient(Exception):
 
 class Permanent(Exception):
     """A failure that won't pass on a retry: written as `failed`, never retried."""
+
+
+class Held(Exception):
+    """A create the tracker refused for good: written as `held`, and its entry waits until what the create sends
+    changes, or `tracker-retry --archive` tries it again. `fields` are the fields the refusal named: [{id, name}]."""
+
+    def __init__(self, message: str, fields: list[dict]):
+        super().__init__(message)
+        self.fields = fields
 
 
 def now() -> str:
@@ -450,6 +464,17 @@ def settings(root: Path, own: dict | None = None, binding: dict | None = None) -
         # A refine move already made must read as made on a tracker that lists only the moves out of a status.
         problems.append(f"tracker.transitions.refine's last move, {refine[-1]!r}, needs a tracker.transitions.targets "
                         "entry naming the status it moves to")
+    create_fields = tracker.get("createFields", {})
+    if not isinstance(create_fields, dict):
+        problems.append("tracker.createFields must map issue types to objects of field ids and values")
+        create_fields = {}
+    sets = ADAPTER_SETS.get((adapter or {}).get("name"), ())
+    for kind, fields in create_fields.items():
+        if not isinstance(fields, dict) or not all(isinstance(key, str) and key for key in fields):
+            problems.append(f"tracker.createFields.{kind} must be an object of field ids and values")
+            continue
+        problems += [f"tracker.createFields.{kind}.{key} can't be given: the adapter sets it itself"
+                     for key in fields if key in sets]
     lead = transitions.get("lead", {})
     if not isinstance(lead, dict) or not all(isinstance(names, list) and all(isinstance(n, str) and n for n in names)
                                              for names in lead.values()):
@@ -458,7 +483,8 @@ def settings(root: Path, own: dict | None = None, binding: dict | None = None) -
         problems.append(f"tracker.transitions.lead names kinds the journal doesn't have: {sorted(set(lead) - set(kind_updates()))}")
     return {"mode": mode, "adapter": adapter, "project": tracker.get("project"), "transitions": transitions,
             "snapshot": bool(snapshot),
-            "followupType": tracker.get("followupType", "Task"), "publisher": publisher, "unrunnable": unrunnable,
+            "followupType": tracker.get("followupType", "Task"), "createFields": create_fields,
+            "publisher": publisher, "unrunnable": unrunnable,
             "problems": problems}
 
 
@@ -547,7 +573,8 @@ class Adapter:
             raise Transient(f"the tracker adapter's {args[0]} printed no JSON object (ran {' '.join(self.prefix)})")
         status = answer.get("httpStatus") if isinstance(answer, dict) else None
         reason = (answer.get("error") if isinstance(answer, dict) else None) or (done.stderr or done.stdout).strip()[-300:]
-        failure = AdapterFailure(f"{args[0]}: {reason or f'exited {done.returncode}'}", status)
+        failure = AdapterFailure(f"{args[0]}: {reason or f'exited {done.returncode}'}", status,
+                                 named_fields(answer.get("fields") if isinstance(answer, dict) else None))
         raise failure
 
     def status(self, ticket: str) -> dict:
@@ -564,9 +591,30 @@ class Adapter:
 
 
 class AdapterFailure(Exception):
-    def __init__(self, message: str, status: int | None):
+    def __init__(self, message: str, status: int | None, fields: list[dict] | None = None):
         super().__init__(message)
-        self.status = status
+        self.status, self.fields = status, fields or []
+
+
+def named_fields(fields) -> list[dict]:
+    """A failed create's `fields`, ids or {id, name} objects, as [{id, name}]: a field the tracker named only by its
+    id is named by it."""
+    named = []
+    for field in fields if isinstance(fields, list) else []:
+        if isinstance(field, str) and field:
+            named.append({"id": field, "name": field})
+        elif isinstance(field, dict) and isinstance(field.get("id"), str) and field["id"]:
+            named.append({"id": field["id"], "name": field.get("name") if isinstance(field.get("name"), str)
+                          and field.get("name") else field["id"]})
+    return named
+
+
+def create_settings(conf: dict, project: str | None, epic: str | None) -> str:
+    """A digest of every setting a follow-up's create sends: the project, the epic it files under, the type and the
+    type's fields. A held create is tried again once it changes."""
+    kind = conf.get("followupType", "Task")
+    given = {"project": project, "epic": epic, "type": kind, "fields": (conf.get("createFields") or {}).get(kind)}
+    return hashlib.sha256(json.dumps(given, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
 def crash_seam(action: str) -> None:
@@ -665,6 +713,9 @@ class Publisher:
         self.held = {item["subject"] for item in [*self.state.get("queue", []), *self.state.get("planned", [])]}
         self.ledger = read_ledger(state_dir)
         self.posted = 0
+        # Whether this is `tracker-retry --archive`'s run, which tries a held create again whatever its settings.
+        self.retrying = False
+        self.settings = create_settings(conf, self.project, self.epic)
 
     # The ledger.
 
@@ -697,6 +748,16 @@ class Publisher:
             if line.get("ticket") == subject and line.get("move") == "start" and line["outcome"] == "transition":
                 return "the story already started"
         later = [e for e in self.journal if e["id"] > entry["id"] and e.get("subject") == subject]
+        if (entry.get("data") or {}).get("backfilled"):
+            # Recorded late, for a story already running: any start recorded for it is its start, at any time, and a
+            # hand-off before the entry came before it was written.
+            if any(e["kind"] == "lane.assigned" for e in later):
+                return "reassigned before it started"
+            if any(s.get("subject") == subject for s in self.starts):
+                return None
+            if any(e["kind"] in PAST_START for e in later):
+                return "start never recorded: the story was handed off or merged first"
+            return "wait" if subject in self.held else "removed before it started"
         if entry.get("origin"):
             # A shared record's start names the assignment it follows, so no clocks from two machines are compared.
             if any(s.get("subject") == subject and s.get("assigned") == entry["id"] for s in self.starts):
@@ -819,21 +880,42 @@ class Publisher:
             return
         if self.project is None:
             raise Permanent("no tracker project to file the follow-up in (set tracker.project)")
-        found = self.adapter.labelled(self.project, label)
+        try:
+            found = self.adapter.labelled(self.project, label)
+        except AdapterFailure as failure:
+            # A search the tracker refuses for good (a project it doesn't know, say) is the create's refusal too.
+            verdict = self.classify(failure, self.project)
+            if isinstance(verdict, Permanent):
+                raise Held(str(failure), failure.fields) from None
+            raise verdict from None
         if found:
             key = found[0]
             self.write(entry, "create", ticket=key, action="create", label=label, found=True)
         else:
+            kind = self.conf.get("followupType", "Task")
+            given = (self.conf.get("createFields") or {}).get(kind)
             with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as body:
                 body.write(f"{wanted['title']}\n\nDeferred in {wanted['story']} (finding {wanted['finding']}), "
                            f"{self.delivery} delivery record, journal entry {entry['id']}.")
+            fields = None
+            if given:
+                with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fields:
+                    json.dump(given, fields)
             try:
                 answer = self.adapter.call("create", "--project", self.project, "--title", wanted["title"],
                                            "--body-file", body.name, "--marker", label,
-                                           *(["--parent", self.epic] if self.epic else []),
-                                           "--type", self.conf.get("followupType", "Task"))
+                                           *(["--parent", self.epic] if self.epic else []), "--type", kind,
+                                           *(["--fields-file", fields.name] if fields else []))
+            except AdapterFailure as failure:
+                verdict = self.classify(failure, self.project)
+                if isinstance(verdict, Permanent):
+                    # The one write whose loss loses work: held, never failed, until what it sends changes.
+                    raise Held(str(failure), failure.fields) from None
+                raise verdict from None
             finally:
                 os.unlink(body.name)
+                if fields:
+                    os.unlink(fields.name)
             crash_seam("create")
             key = answer.get("key")
             self.write(entry, "create", ticket=key, action="create", label=label)
@@ -952,6 +1034,10 @@ class Publisher:
         for entry in self.journal:
             if entry["id"] in done:
                 continue
+            last = next((line for line in reversed(self.ledger)
+                         if line["journal"] == entry["id"] and line.get("init") == self.init), None)
+            if (last and last["outcome"] == "held" and last.get("settings") == self.settings and not self.retrying):
+                continue  # Held, and nothing its create sends has changed: the tracker would refuse it again.
             if entry["id"] <= through:
                 # Posted by hand under an earlier generation, and acknowledged: never posted again.
                 self.write(entry, "skip", final=True, reason=SEEDED, through=through)
@@ -965,6 +1051,11 @@ class Publisher:
                     raise self.classify(failure, ticket or entry.get("subject") or self.epic) from None
             except Transient as failure:
                 return 1, f"journal entry {entry['id']} ({entry['kind']}): {failure}"
+            except Held as failure:
+                wanted = (self.marks.get(entry["id"]) or {}).get("followup") or {}
+                self.write(entry, "held", error=str(failure)[:500], fields=failure.fields, settings=self.settings,
+                           followup=f"{wanted.get('story')}-{wanted.get('finding')}",
+                           type=self.conf.get("followupType", "Task"))
             except (Permanent, Stop) as failure:
                 self.write(entry, "failed", final=True, error=str(failure)[:500])
         return 0, None
@@ -1042,10 +1133,14 @@ def needs_you(doc: dict, state_dir: Path, flow_log: Path, delivery: str, conf: d
                 items.append({"holding": False, "text": f"{entry.get('subject')}: start never recorded "
                               f"(journal entry {entry['id']} waits for its lane-start)"})
         init = init_id(sorted(doc["journal"], key=lambda e: e["id"]))
-        for line in read_ledger(state_dir):
+        ledger = read_ledger(state_dir)
+        last = {line["journal"]: line for line in ledger if line.get("init") == init}
+        for line in ledger:
             if line.get("init") != init:
                 continue
-            if line["outcome"] == "failed" and line.get("move") == "review":
+            if line["outcome"] == "held" and last.get(line["journal"]) is line:
+                items.append({"holding": False, "held": True, "text": held_words(line, conf, closing)})
+            elif line["outcome"] == "failed" and line.get("move") == "review":
                 items.append({"holding": False, "text": f"{line.get('ticket')}: its review move "
                               f"({', '.join(line.get('transitions') or [])}) couldn't be made at hand-off: "
                               f"{line.get('error')}; make it by hand"})
@@ -1056,6 +1151,24 @@ def needs_you(doc: dict, state_dir: Path, flow_log: Path, delivery: str, conf: d
                 items.append({"holding": False, "text": f"{line.get('ticket')}: the move \"{line.get('transition')}\" "
                               f"isn't offered from {line.get('status')}; make it by hand if it still applies"})
     return items
+
+
+def held_words(line: dict, conf: dict, closing: bool) -> str:
+    """What a held create's "Needs you" item says: the field the tracker asked for and the key that gives it, or the
+    tracker's refusal, and what files it."""
+    tracker = TRACKER_NAMES.get((conf.get("adapter") or {}).get("name"), "the tracker")
+    said = f"the follow-up {line.get('followup')} (journal entry {line['journal']}) wasn't filed: "
+    fields = line.get("fields") or []
+    if fields:
+        names = ", ".join(field["name"] for field in fields)
+        keys = ", ".join(f"`tracker.createFields.{line.get('type', 'Task')}.{field['id']}`" for field in fields)
+        said += f"{tracker} requires {names}; set {keys} in `.agents/run-delivery.json`, and the next pass files it"
+    else:
+        said += (f"{tracker} refused it: {line.get('error')}; correct what the tracker refused (a setting in "
+                 "`.agents/run-delivery.json` is retried on the next pass)")
+    if closing:
+        said += "; once the record is closed, run `tracker-retry --archive PATH` with the close's archive to file it"
+    return said
 
 
 def retry(doc: dict, state_dir: Path, flow_log: Path, delivery: str, conf: dict, root: Path,
@@ -1073,6 +1186,7 @@ def retry(doc: dict, state_dir: Path, flow_log: Path, delivery: str, conf: dict,
             return 1, [f"posted nothing: another run holds {state_dir / LOCK}; run it again once that one ends"]
         before = len(read_ledger(state_dir))
         publisher = Publisher(doc, state_dir, conf, Adapter(conf, root, environ), delivery, flow_log)
+        publisher.retrying = True
         code, error = publisher.run()
         write_error(state_dir, error)
     lines = []
@@ -1087,6 +1201,8 @@ def retry(doc: dict, state_dir: Path, flow_log: Path, delivery: str, conf: dict,
                          if line.get("found") else f"posted journal entry {entry}: its {what} on {ticket}")
         elif line["outcome"] == "failed":
             lines.append(f"journal entry {entry} was refused: {line.get('error')}")
+        elif line["outcome"] == "held":
+            lines.append(f"journal entry {entry} was held: {held_words(line, conf, closing=False)}")
     lagging, _ = waiting(doc, state_dir, flow_log, delivery)
     if error:
         lines.append(f"stopped at {error}; run it again once the tracker answers")
