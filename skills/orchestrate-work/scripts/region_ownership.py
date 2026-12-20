@@ -160,7 +160,33 @@ def unchanged_since(repo: Path, target: str, anchor: str, path: str) -> bool:
                             f"merge the base instead")
 
 
-def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
+def by_blobs(repo: Path, anchor: str, base: str, path: str, start: int, end: int) -> tuple[int, int]:
+    """The span [start, end) of ``path`` at ``anchor`` mapped to ``base`` by the diff of their blobs: both diff
+    algorithms agree, the map round-trips, no hunk slides over repeated lines into it, and its lines read the same."""
+    old_mode, old = entry(repo, anchor, path)
+    new_mode, new = entry(repo, base, path)
+    if old_mode != new_mode:
+        raise RegionError("the base changed the file mode")
+    require_text(repo, base, path)
+    if old == new:
+        return start, end
+    before, after = lines(repo, old), lines(repo, new)
+    edits = hunks(repo, old, new)
+    result = remap(start, end, edits)
+    refuse_ambiguous_shifts(before, after, start, end, edits)
+    alternate = remap(start, end, hunks(repo, old, new, "histogram"))
+    if result != alternate or remap(*result, hunks(repo, new, old)) != (start, end):
+        raise RegionError("Git produced different line mappings")
+    first, last = result
+    if after[first - 1:last - 1] != before[start - 1:end - 1]:
+        raise RegionError("the claimed lines differ on the target base")
+    return result
+
+
+def mapped(repo: Path, claim: dict, base: str, *, back: bool = False) -> tuple[int, int]:
+    """The claim's span at ``base``. A claim anchored before ``base`` maps forward. One anchored after it, on a file
+    changed between them, is refused naming the change, unless ``back``: then it maps back by the forward map's own
+    checks, and holds where its lines read the same at ``base``; where any check fails the refusal stands."""
     anchor, path = claim["baseHead"], claim["path"]
     start, end = claim["start"], claim["end"]
     try:
@@ -168,27 +194,18 @@ def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
         if anchor == base:
             return start, end
         if git(repo, "merge-base", "--is-ancestor", anchor, base, check=False).returncode:
-            if not unchanged_since(repo, base, anchor, path):
-                raise RegionError("the claim's base is outside the target base's history")
+            try:
+                if not unchanged_since(repo, base, anchor, path):
+                    raise RegionError("the claim's base is outside the target base's history")
+            except ChangedSinceError as changed:
+                if not back:
+                    raise
+                try:
+                    return by_blobs(repo, anchor, base, path, start, end)
+                except RegionError:
+                    raise changed from None
             return start, end
-        old_mode, old = entry(repo, anchor, path)
-        new_mode, new = entry(repo, base, path)
-        if old_mode != new_mode:
-            raise RegionError("the base changed the file mode")
-        require_text(repo, base, path)
-        if old == new:
-            return start, end
-        before, after = lines(repo, old), lines(repo, new)
-        edits = hunks(repo, old, new)
-        result = remap(start, end, edits)
-        refuse_ambiguous_shifts(before, after, start, end, edits)
-        alternate = remap(start, end, hunks(repo, old, new, "histogram"))
-        if result != alternate or remap(*result, hunks(repo, new, old)) != (start, end):
-            raise RegionError("Git produced different line mappings")
-        first, last = result
-        if after[first - 1:last - 1] != before[start - 1:end - 1]:
-            raise RegionError("the claimed lines differ on the target base")
-        return result
+        return by_blobs(repo, anchor, base, path, start, end)
     except ChangedSinceError as error:
         raise RegionError(f"{path} [{start}, {end}) at {anchor[:12]}: {error}") from error
     except RegionError as error:
@@ -196,11 +213,12 @@ def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
 
 
 def foreign_spans(repo: Path, others: list[dict], base: str) -> list[tuple[dict, tuple[int, int] | None]]:
-    """Each of the other lanes' claims with its span mapped to ``base``, or None when it doesn't map."""
+    """Each of the other lanes' claims with its span mapped to ``base``, back where its lines read the same, or None
+    when it doesn't map."""
     found = []
     for other in others:
         try:
-            found.append((other, mapped(repo, other, base)))
+            found.append((other, mapped(repo, other, base, back=True)))
         except RegionError:
             found.append((other, None))
     return found
@@ -244,7 +262,7 @@ def change_report(repo: Path, path: str, base: str, head: str, claims: list[dict
         raise RegionError("mode changes require whole-file ownership")
     require_text(repo, head, path)
     lines(repo, new)
-    spans = [mapped(repo, claim, base) for claim in claims]
+    spans = [mapped(repo, claim, base, back=True) for claim in claims]
     size = len(lines(repo, old))
     mapped_others: list = []
 
