@@ -1380,7 +1380,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 37
+        "seq": 38
       },
       "path": "laneRegions",
       "value": [
@@ -1502,6 +1502,13 @@
           "lane": "lane-1",
           "path": "skills/orchestrate-work/scripts/region_ownership.py",
           "start": 1
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 816,
+          "lane": "lane-1",
+          "path": "skills/orchestrate-work/scripts/region_ownership.py",
+          "start": 346
         }
       ]
     },
@@ -2524,5 +2531,5 @@
       "removed": true
     }
   ],
-  "through": 38
+  "through": 39
 }
