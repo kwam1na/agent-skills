@@ -7153,7 +7153,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         fx = self.fixture()
         code, out, drafted = self.setup(fx, self.with_finish(plan_format_example()))
         self.assertEqual(code, 0, out)
-        self.assertEqual(drafted["finish"], [{"id": f"finish-{n}", "text": text, "covers": {"criteria": [], "proofs": []}}
+        self.assertEqual(drafted["finish"], [{"id": f"finish-{n}", "label": text.split(". ")[0].removesuffix("."),
+                                              "text": text, "covers": {"criteria": [], "proofs": []}}
                                              for n, text in enumerate(self.FINISH_TEXTS, 1)])
         self.assertIn("drafted 3 finish lines from 'Finish line': each is the lead's to mark until its covers name "
                       "what the record proves; narrow covers on any line the record can prove", out)
@@ -7170,6 +7171,83 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual([(line["id"], line["text"]) for line in drafted["finish"]],
                          [(f"finish-{n}", text) for n, text in enumerate(self.FINISH_TEXTS, 1)])
+
+    def test_installed_outcomes_follow_the_plan_from_preview_through_close_without_a_metadata_edit(self) -> None:
+        from tests.test_run_delivery_plan_preview import HOSTED, UNPUBLISHED, folder
+
+        fx = self.fixture()
+        record = fx.tmp / "record"
+        fx.env["DELIVERY_STATE"] = str(record)
+        # The fixture enables the preview without a publisher. Every delivery and plan file is tool-written.
+        (fx.main / ".agents/delivery-views.json").write_text(json.dumps(HOSTED))
+        wording = ["Visitors see a greeting.", "Guests stay anonymous. Check the shared page.",
+                   "The greeting fits on a phone.", "The lead checks the final copy."]
+        plan = "---\nreviewSlug: greeting\n---\n\n" + self.with_finish(
+            plan_format_example(), "## Finish line\n\n" + "".join(f"- {line}\n" for line in wording) + "\n")
+        path = "docs/format-plan.md"
+        (fx.main / path).write_text(plan)
+        commit(fx.main, "EX-1: the plan")
+
+        def flow(*argv):
+            code, out = fx.flow(*argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            return out
+
+        def lines(where):
+            return [(line["id"], line["label"], line["text"]) for line in json.loads(where.read_text())["finish"]]
+
+        self.assertEqual(flow("plan-view", "--plan", path), UNPUBLISHED + "\n")
+        preview = lines(folder(fx, "greeting") / "plan.json")
+        self.assertEqual(preview, [(f"finish-{n}", line.split(".")[0], line) for n, line in enumerate(wording, 1)])
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": f"EX-{n}", "title": title, "state": "backlog", "criteria": [title]}
+            for n, title in enumerate(wording[:3], 2)]}))
+        flow("lead-setup", "EX-1", "--plan", path, "--base", "feature/FX-1", "--no-authority",
+             "--tracker-snapshot", str(snapshot))
+        delivery = fx.main / ".agents/deliveries/EX-1.json"
+        self.assertEqual(lines(delivery), preview)
+        commit(fx.main, "EX-1: generated delivery")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        lead = ["--delivery", "EX-1"]
+        flow(*lead, "lead-init", "--no-supervisor")
+        current = record / "plan.json"
+        self.assertEqual(lines(current), preview)
+        frozen = json.loads(current.read_text())["approved"]
+        flow(*lead, "lead-plan", "change", "--kind", "finish", "--finish", "finish-2",
+             "--text", "Only returning visitors see their name. Check the shared page.", "--why", "Clarify privacy.")
+        flow(*lead, "lead-reconcile")
+        changed = lines(current)
+        self.assertEqual(changed, lines(delivery))
+        self.assertEqual(changed[1], ("finish-2", "Only returning visitors see their name",
+                                      "Only returning visitors see their name. Check the shared page."))
+        self.assertEqual(changed[:1] + changed[2:], preview[:1] + preview[2:])
+        flow(*lead, "lead-finish", "finish-4", "--evidence", "The lead approved the greeting in docs/copy.md.")
+        state = json.loads((record / "state.json").read_text())
+        self.assertEqual([(line["id"], line["met"]) for line in state["finish"]],
+                         [(f"finish-{n}", n == 4) for n in range(1, 5)])
+        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", record,
+           "journal", "--kind", "delivery.closed", "--data", "{}", cwd=fx.main, env=fx.env)
+        flow(*lead, "lead-close", "--without-compounding", "Early close in the fixture.")
+        [archived] = (fx.tmp / "archive/EX-1").glob("*/record/plan.json")
+        self.assertEqual(lines(archived), changed)
+        self.assertEqual(json.loads(archived.read_text())["approved"], frozen)
+
+    def test_legacy_names_distinguish_similar_sentences_and_keep_an_explicit_title(self) -> None:
+        tool = load_tool("run_delivery_for_legacy_finish")
+        common = "The balance is correct. The customer sees " + "the detailed history of " * 5
+        lines = [{"id": f"finish-{n}", "text": common + item + "."}
+                 for n, item in enumerate(["charges", "deposits", "refunds", "credits"], 1)]
+        lines[1]["label"] = "  "
+        lines[2]["label"] = "Finish 3"
+        lines[3]["label"] = "Credits by month"
+        prepared = tool.plan_finish(argparse.Namespace(finish=lines), "2026-11-03T12:00:00Z")
+        labels = [line["label"] for line in prepared]
+        self.assertEqual(len(set(labels)), 4)
+        self.assertIn("deposits", labels[1])
+        self.assertIn("refunds", labels[2])
+        self.assertEqual(labels[3], "Credits by month")
+        self.assertTrue(all(len(label) <= 80 for label in labels))
 
     def test_the_supervisor_never_marks_a_drafted_finish_line_met_once_every_proof_lands(self) -> None:
         fx = self.fixture()

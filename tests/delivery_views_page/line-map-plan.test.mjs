@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { CORPUS, REPLAYED_RUNS, ROOT, block, embedded, expect, openPage, pageWithRuns, planEnd, readJson, renderPage } from "./support.mjs";
-import { APP_KIND, LENSES, RECORD_KINDS, finishLine, headOf, inAppDelivery, item, journal, minute, planFor, record, recordOnlyDelivery, unit } from "./plan-fixtures.mjs";
+import { APP_KIND, LENSES, RECORD_KINDS, finishLine, fourOutcomes, headOf, inAppDelivery, item, journal, minute, planFor, record, recordOnlyDelivery, unit } from "./plan-fixtures.mjs";
 
 const NOW = "2026-10-30T12:00:00Z";
 const CONFIG = { spec: "delivery-views-config/1", runs: REPLAYED_RUNS,
@@ -29,6 +29,7 @@ const flags = (app) => [...app.querySelectorAll("#plan .plan-needs .a1")].map((n
 const flagWhy = (app) => [...app.querySelectorAll("#plan .plan-needs .a2")].map((node) => node.textContent);
 const title = (app) => app.querySelector("#plan .plan-title").firstChild.textContent;
 const openRows = (app) => [...app.querySelectorAll("#plan .plan-open li")].map((row) => row.textContent);
+const outcomes = (app, part) => [...app.querySelectorAll("#left .plan-meter " + part)].map((node) => node.textContent);
 /**
  * The owed proofs of a unit in the all-units grid, in the order shown, each as its state classes and its words: every
  * open proof is a sentence of its own, first; a waived one keeps its kind's label beside its words; and what is
@@ -105,8 +106,11 @@ test("opens with only what the engineer acts on, and folds the rest behind count
   expect(flags(app)).toEqual(["A finish line no longer covers the plan", "A change touches open work"]);
   expect(openRows(app)).toEqual(["CART-105Cart step 52 proofs left · It still has to merge."]);
   expect(app.querySelector("#plan .plan-meter")).toBeNull();
-  expect([...app.querySelectorAll("#left .plan-meter")].map((meter) => meter.textContent)).toEqual(
-    ["Every cart criterion mergedNot yet13 of 14 criteria · merged", "Checked in the appNot yet27 of 29 criteria · in-app check, 1 more by waiverAdded since approval at 11:00 am."]);
+  expect(outcomes(app, ".pm-label")).toEqual(["Every cart criterion merged", "Checked in the app"]);
+  expect(outcomes(app, ".pm-count:not(.pm-moved)")).toEqual(["13 of 14 criteria proven", "27 of 29 criteria proven, 1 by waiver"]);
+  expect(outcomes(app, ".pm-moved")).toEqual(["Added since approval at 11:00 am."]);
+  expect(outcomes(app, ".pm-next")[0].toLowerCase()).toContain("merge queue");
+  expect(outcomes(app, ".pm-next")[1]).toContain("in-app check");
   // Nothing else shows until a fold opens: six folds, each closed, each with its count.
   const folds = [...inner.querySelectorAll(":scope > .plan-folds > .plan-fold")];
   expect(folds.map((fold) => fold.querySelector("summary").textContent)).toEqual(
@@ -175,7 +179,7 @@ test("each of the eight flags shows on its own, in order when several hold, and 
   // 4. A finish line only the plan has, and one only the record has.
   const lines = proven(["A"]);
   lines.document.state.finish = [{ id: "landed", text: "Landed", met: false }, { id: "extra", text: "Record only", met: false }];
-  cases.push(["finish", lines, ["The plan and the record disagree on finish lines"], ["Only in the plan: all. Only in the record: extra"]]);
+  cases.push(["finish", lines, ["The plan and the record disagree on finish lines"], ["Only in the plan: Line all. Only in the record: Record only"]]);
   // 5. An explicit list that predates a criterion added after its line was written.
   const covers = proven(["A", "B"], { finish: [finishLine("listed", { criteria: ["A.1"], proofs: ["merged"] }, { at: minute(0) })],
     changes: [{ id: "c1", at: minute(30), kind: "added", subjects: ["B"], by: "lead", why: "Asked for." }] });
@@ -262,10 +266,12 @@ test("a finish line's meter shows whether the record met it, and every line only
     { id: "extra", text: "A line the plan lacks", met: false }];
   const app = await first(document, plan);
   expect(title(app)).toBe("Every criterion is proven.");
-  expect([...app.querySelectorAll("#left .plan-meter")].map((meter) => [meter.className, meter.textContent])).toEqual([
-    ["plan-meter met", "Line landedMet2 of 2 units · merged"], ["plan-meter", "Line checkedReady to mark2 of 2 criteria · in-app check"],
-    ["plan-meter", "A line the plan lacksNot yetNot in the plan"]]);
-  expect(app.querySelectorAll("#left .plan-meter")[2].querySelector(".pm-done").style.width).toBe("0%");
+  expect(outcomes(app, ".pm-label")).toEqual(["Line landed", "Line checked", "A line the plan lacks"]);
+  expect(outcomes(app, ".pm-state")).toEqual(["Complete", "Awaiting verification", "Not in the plan"]);
+  expect(outcomes(app, ".pm-count:not(.pm-moved)").slice(0, 2)).toEqual(["2 of 2 units proven", "2 of 2 criteria proven"]);
+  expect(outcomes(app, ".pm-next")[1]).toContain("Supervisor");
+  expect(app.querySelectorAll("#left .plan-meter")[2].querySelector(".pm-bar")).toBeNull();
+  expect(app.querySelectorAll("#left .plan-meter")[1].textContent.includes("2 checks passed")).toBe(false);
 });
 
 test("a change stops touching open work once the unit's review approves after it", async () => {
@@ -557,6 +563,109 @@ function holding(answer, ...holds) {
     release: { run: () => gates.get(waiting.shift()).open() },
   };
 }
+
+test("four unnamed outcomes separate confirmation from unstarted work and criteria from checks", async () => {
+  const { document, plan } = fourOutcomes();
+  const app = await first(document, plan);
+  expect(outcomes(app, ".pm-label")).toEqual(plan.finish.map((line) => line.text));
+  expect(outcomes(app, ".pm-state")).toEqual(["Complete", "Not started", "In progress", "Needs confirmation"]);
+  expect(outcomes(app, ".pm-count").slice(0, 3)).toEqual(["2 of 2 criteria proven", "0 of 2 criteria proven", "2 of 4 criteria proven"]);
+  expect(app.querySelector("#left .pm-total").textContent).toBe("1 of 4 outcomes complete");
+  expect(app.querySelectorAll("#left .pm-bar")).toHaveLength(3);
+  const tracker = { name: "Tracker", issueUrl: "https://tracker.example/issue/{key}", keyPattern: "^SHOP-[0-9]+$" };
+  const linked = pageWithRuns(document, {}, { config: { ...CONFIG, tracker }, plan });
+  const [, opened] = await open(linked, { steps: [{ click: "#left .pm-more" }] });
+  const details = opened.app.querySelector("#left .pm-details");
+  expect(details.textContent).toContain("Private account page");
+  expect(details.textContent).toContain("Signing out hides the balance.");
+  expect(details.querySelector("a.issue-link").getAttribute("href")).toBe("https://tracker.example/issue/SHOP-2");
+  const actions = outcomes(app, ".pm-next");
+  expect(actions[0]).toContain("In-app check");
+  expect(actions[0].includes("2 checks passed")).toBe(false);
+  expect(actions[1]).toBe("Lane 1 · Show the in-app check for “Publish statements”");
+  expect(actions[2]).toBe("Reviewer · Check “Reconcile refunds”");
+  expect(actions[3]).toBe("Lead · Record the decision and its supporting evidence");
+  document.state.finish[3].met = true;
+  document.journal.push({ id: 4, at: minute(10), kind: "finish.met", subject: "finish-4",
+    data: { finish: "finish-4", by: "lead", evidence: "Balance signed off in docs/check.md" } });
+  document.journal.push({ id: 5, at: minute(15), kind: "delivery.closed", data: {} });
+  const [, { app: closed }] = await open(render(document, plan), { steps: [{ click: "#left .pm-more", index: 3 }] });
+  expect(outcomes(closed, ".pm-state")[3]).toBe("Confirmed");
+  expect(closed.querySelector("#left .pm-total").textContent).toBe("2 of 4 outcomes complete");
+  expect(outcomes(closed, ".pm-details")[3]).toContain("Balance signed off in docs/check.md");
+  expect(outcomes(closed, ".pm-state")[1]).toBe("Incomplete at close");
+});
+
+test("a shared check is one result, a unit owing none still counts, and a waiver never passes the check", async () => {
+  const finish = [finishLine("criteria", { criteria: "all", proofs: ["app"] }),
+    finishLine("units", { criteria: [], proofs: ["app"] })];
+  const { document, plan } = proven(["A", "B"], { kinds: [...RECORD_KINDS, APP_KIND], finish,
+    evidence: { A: { app: { state: "done", head: headOf("A"), items: ["Open the invoice"] } } } });
+  plan.units = [unit("A", { criteria: 2, proofs: ["app"] }), unit("B", { criteria: 0, proofs: [] })];
+  const [, opened] = await open(render(document, plan), { steps: [{ click: "#left .pm-more", index: 1 }] });
+  expect(outcomes(opened.app, ".pm-state")).toEqual(["Awaiting verification", "Awaiting verification"]);
+  expect(outcomes(opened.app, ".pm-count")).toEqual(["2 of 2 criteria proven", "2 of 2 units proven"]);
+  expect(outcomes(opened.app, ".pm-result")).toEqual(["In-app check · done · Open the invoice"]);
+  expect(outcomes(opened.app, ".pm-details")[1]).toContain("No check required");
+  plan.evidence.A.app = { state: "waived", head: headOf("A"), reason: "No test device" };
+  const waived = await first(document, plan);
+  expect(outcomes(waived, ".pm-state")).toEqual(["Proof waived", "Proof waived"]);
+  expect(outcomes(waived, ".pm-count")).toEqual(["0 of 2 criteria proven, 2 by waiver", "1 of 2 units proven, 1 by waiver"]);
+  expect(outcomes(waived, ".pm-next")[0]).toContain("Show the in-app check");
+  expect(waived.querySelector("#left .plan-meters").textContent.includes("Lead · Record")).toBe(false);
+  plan.evidence.A.app.head = headOf("B");
+  const stale = await first(document, plan);
+  expect(outcomes(stale, ".pm-next")[0]).toContain("current commit");
+  expect(outcomes(stale, ".pm-count")).toEqual(["0 of 2 criteria proven", "1 of 2 units proven"]);
+});
+
+test("fallback titles never substitute an id or a frozen label for a current outcome", async () => {
+  const { document, plan } = fourOutcomes();
+  const text = "Check the balance for " + "a".repeat(400);
+  delete plan.finish[0].label;
+  plan.finish[1].label = "  ";
+  plan.finish[2].text = text;
+  plan.finish[2].label = " Finish 3 ";
+  delete plan.finish[3].text;
+  document.state.finish[3].text = "";
+  const page = renderPage(document, { config: CONFIG, plan });
+  const [snapshot] = await open(page);
+  const app = snapshot.app;
+  expect(outcomes(app, ".pm-label")).toEqual([plan.finish[0].text, plan.finish[1].text, text, "Outcome unavailable"]);
+  expect(app.querySelector("#left").textContent.includes("finish-")).toBe(false);
+  expect(app.querySelector("#plan").textContent.includes("Finish 3")).toBe(false);
+  const original = plan.approved.snapshot.finish.map((line) => line.label);
+  plan.finish.forEach((line, index) => { line.label = ["Privacy", "Statements", "Refunds", "Balances"][index]; });
+  const corrected = renderPage(document, { config: CONFIG, plan });
+  expect(block(corrected, "delivery-plan").plan.approved.snapshot.finish.map((line) => line.label)).toEqual(original);
+  expect(outcomes((await open(corrected))[0].app, ".pm-label")).toEqual(["Privacy", "Statements", "Refunds", "Balances"]);
+});
+
+test("outcome titles stay literal and an open explanation keeps focus by identity across a slow reordered refresh", async () => {
+  const { document, plan } = fourOutcomes();
+  const literal = "<em>Finance</em>";
+  plan.finish[0].label = literal;
+  plan.finish[1].text = literal + " can read a statement.";
+  const now = render(document, plan);
+  plan.finish[0].label = literal + " checks deposits";
+  plan.finish[1].text = literal + " opens all statements.";
+  plan.finish.reverse();
+  plan.updated = minute(300);
+  document.journal.push({ id: 4, at: minute(300), kind: "plan.updated", data: { updated: plan.updated, changed: ["finish"] } });
+  const changed = render(document, plan);
+  const server = holding(() => changed, 1);
+  const snapshots = await live(now, server.rendered,
+    [{ click: "#left .pm-more" }, { push: document, asked: 1 }, server.release, { wait: 40 },
+      { run(w) {
+        expect(w.document.activeElement.closest(".plan-meter").querySelector(".pm-label").textContent).toBe(literal + " checks deposits");
+      } }]);
+  const after = snapshots.at(-1).app;
+  expect(outcomes(snapshots[0].app, ".pm-label").slice(0, 2)).toEqual([literal, literal + " can read a statement."]);
+  expect(outcomes(after, ".pm-label").slice(-2)).toEqual([literal + " opens all statements.", literal + " checks deposits"]);
+  for (const { app } of snapshots) expect(app.querySelector("#left .plan-meter em")).toBeNull();
+  expect(after.querySelectorAll("#left .pm-more")[3].getAttribute("aria-expanded")).toBe("true");
+  expect(outcomes(after, ".pm-details")[3]).toContain("Account records stay private.");
+});
 
 test("a live page shows a changed plan with no reload, and no note on the way", async () => {
   const { page, plan, replanned, after } = replanning();
@@ -1023,7 +1132,7 @@ test("each unit's status says where it stands, puts what is open first, and its 
   expect(app.querySelector("#plan .plan-grid-head").textContent).toBe("UnitCriteriaStatus");
 });
 
-test("a meter names what it counts, a line with nothing to count is the lead's mark with an all-or-nothing bar, and met with open proofs says both", async () => {
+test("a meter names what it counts, a lead confirmation has no bar, and a marked line with open proofs says both", async () => {
   const { document, plan } = proven(["A", "B"], { finish: [finishLine("landed", { criteria: "all", proofs: ["merged"] }, { label: "Landed" }),
     finishLine("everything", { criteria: "all", proofs: [] }, { label: "Everything" }), finishLine("closed", { criteria: [], proofs: [] }, { label: "Closed out" }),
     finishLine("closed-early", { criteria: [], proofs: [] }, { label: "Not closed" })], queue: [item("A", "merged"), item("B", "queued")] });
@@ -1031,11 +1140,9 @@ test("a meter names what it counts, a line with nothing to count is the lead's m
     { id: "closed", text: "Closed out", met: true }, { id: "closed-early", text: "Not closed", met: false }];
   const app = await first(document, plan);
   const meters = [...app.querySelectorAll("#left .plan-meter")];
-  expect(meters.map((meter) => [meter.className, meter.textContent])).toEqual([
-    ["plan-meter open", "LandedMet, proofs open1 of 2 criteria · merged"], ["plan-meter", "EverythingNot yet1 of 2 criteria proven"],
-    ["plan-meter met", "Closed outMetMarked met by the lead"], ["plan-meter", "Not closedNot yetThe lead marks this one"]]);
-  // A line with nothing to count is whole when the lead marked it met and empty until then, never part-way.
-  expect(meters.map((meter) => meter.querySelector(".pm-bar .pm-done").style.width)).toEqual(["50%", "50%", "100%", "0%"]);
+  expect(outcomes(app, ".pm-state")).toEqual(["Marked complete, proof missing", "In progress", "Confirmed", "Needs confirmation"]);
+  expect(outcomes(app, ".pm-count").slice(0, 2)).toEqual(["1 of 2 criteria proven", "1 of 2 criteria proven"]);
+  expect(meters.map((meter) => meter.querySelector(".pm-bar .pm-done")?.style.width)).toEqual(["50%", "50%", undefined, undefined]);
 });
 
 test("a closed delivery reads as closed, and work resuming after the close reopens it", async () => {
@@ -1230,7 +1337,11 @@ test("standing and stop wording hold without a merged proof, with a waiver besid
   const settled = proven(["A", "B"], { kinds: [...RECORD_KINDS, APP_KIND], finish: [finishLine("checked", { criteria: "all", proofs: ["app"] }, { label: "Checked" })],
     evidence: { A: { app: { state: "waived", head: headOf("A"), reason: "No device." } }, B: { app: { state: "waived", head: headOf("B"), reason: "No device." } } } });
   settled.document.state.finish = [{ id: "checked", text: "Checked", met: false }];
-  expect((await first(settled.document, settled.plan)).querySelector("#left .plan-meter .pm-state").textContent).toBe("Ready to mark");
+  const allWaived = await first(settled.document, settled.plan);
+  expect(outcomes(allWaived, ".pm-state")).toEqual(["Proof waived"]);
+  expect(outcomes(allWaived, ".pm-count")).toEqual(["0 of 2 criteria proven, 2 by waiver"]);
+  expect(outcomes(allWaived, ".pm-next")[0]).toContain("in-app check");
+  expect(allWaived.querySelector("#left .plan-meter").textContent.includes("Ready to mark")).toBe(false);
 });
 
 test("a waived proof is settled on a meter, a removed unit owes nothing, and a full count not marked met says so", async () => {
@@ -1238,7 +1349,10 @@ test("a waived proof is settled on a meter, a removed unit owes nothing, and a f
     evidence: { A: { app: { state: "waived", head: headOf("A"), reason: "no screen" } }, B: { app: { state: "done", head: headOf("B") } } } });
   document.state.finish = [{ id: "checked", text: "Checked", met: true }];
   const app = await first(document, plan);
-  expect(app.querySelector("#left .plan-meter .pm-state").textContent).toBe("Met");
+  expect(outcomes(app, ".pm-state")).toEqual(["Marked complete with a waiver"]);
+  expect(outcomes(app, ".pm-count")).toEqual(["1 of 2 criteria proven, 1 by waiver"]);
+  const [, opened] = await open(render(document, plan), { steps: [{ click: "#left .pm-more" }] });
+  expect(opened.app.querySelector("#left .pm-details").textContent).toContain("no screen");
 
   const removedPlan = planFor([unit("A"), unit("B", { removed: true })], { finish: [] });
   const removed = await first(record({ queue: [item("A", "merged")], journal: journal([[10, "approve", "A"], [11, "candidate.handed", "A"], [12, "candidate.merged", "A"]]) }), removedPlan);

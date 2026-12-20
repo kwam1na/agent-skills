@@ -99,6 +99,67 @@ def project_full(**kw):
 
 
 class ProjectionTests(unittest.TestCase):
+    def test_a_running_suite_publishes_its_status_without_the_local_owner_file_or_process(self):
+        private = 'owner-MUST-STAY-LOCAL'
+        pid = '975318642'
+        paths = [f'/home/{private}/suite/s7/owner.json', f'/Users/{private}/work/suite/s8/owner.json',
+                 rf'C:\Users\{private}\suite\s9\owner.json', rf'C:\Users/{private}/work\suite/s1/owner.json',
+                 rf'\\server\share\{private}\suite\s3\owner.json']
+        public_row = dict(holding=True, source='tests/account.spec.ts:12', text='Rerun the account test',
+                          clears='the check passes', who='lead')
+        for path in paths:
+            for legacy, stale in ((False, False), (True, True)):
+                with self.subTest(path=path, legacy=legacy):
+                    row = dict(holding=False, source=path, clears='the run ends',
+                               text=f'lead-suite running at abcdef1234 since 2026-11-15T00:02:00Z (pid {pid})'
+                                    '; it holds nothing, and the merge queue runs beside its checkout')
+                    if not legacy:
+                        row.update(kind='suiteRunning', who='lead', since='2026-11-15T00:02:00Z',
+                                   **{name: {'headline': f'local {path}', 'why': f'pid {pid}'}
+                                      for name in ('said', 'saidRole', 'saidAll')})
+                    needs = dict(running=True, at='2026-11-15T00:03:00Z',
+                                 staleAfter='2026-11-16T00:00:00Z' if stale else '2099-01-01T00:00:00Z',
+                                 items=[row, public_row])
+                    with tempfile.TemporaryDirectory() as folder:
+                        written = dict(spec=render.NEEDS_SPEC, **needs)
+                        (Path(folder) / render.NEEDS_FILE).write_text(json.dumps(written))
+                        needs = render.read_needs_block(Path(folder))
+                    self.assertEqual(needs['items'][0], row)
+                    before = copy.deepcopy(needs)
+                    cut = self.project(needs=needs)
+                    self.assertEqual(needs, before)
+                    self.assertEqual(cut['needs']['staleAfter'], needs['staleAfter'])
+                    safe, kept = cut['needs']['items']
+                    self.assertEqual(kept, public_row)
+                    self.assertEqual((safe['kind'], safe['who'], safe['holding'], safe['clears']),
+                                     ('suiteRunning', 'lead', False, 'the run ends'))
+                    self.assertIn('suite', safe['text'])
+                    self.assertIn('lead', safe['text'])
+                    self.assertIn('holds nothing', safe['text'])
+                    for forbidden in (private, pid, 'owner.json', 'pid ', path):
+                        self.assertNotIn(forbidden.encode(), public.encode(cut))
+                    public.validate(cut)
+        for needs in (None, {'unreadable': True}, {'items': []}):
+            self.assertEqual(self.project(needs=needs)['needs'], needs)
+        for partial in [dict(source=path) for path in paths] + [dict(text=f'lead-suite running (pid {pid})')]:
+            for row in (partial, {'kind': 'suiteRunning', **partial}):
+                cut = self.project(needs={'running': False, 'items': [row]})
+                self.assertEqual(cut['needs']['items'][0]['source'], 'lead-suite')
+                self.assertNotIn(private.encode(), public.encode(cut))
+                self.assertNotIn(pid.encode(), public.encode(cut))
+
+    def test_outcome_labels_never_draw_from_local_attempts_or_sibling_read_links(self):
+        doc, runs, plan, needs, files = full_record()
+        line = dict(id='finish-1', label='finish-1', text='Compare the reports from ' + SIBLING,
+                    covers={'criteria': [], 'proofs': []}, at=plan['plan']['updated'])
+        plan['plan']['finish'] = [line]
+        for marker in ('PRIVATE-CRITERION-A', 'PRIVATE-CRITERION-B'):
+            runs['run-1']['models'] = {'attempts': [{'criterion': marker}]}
+            cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files)
+            self.assertEqual(cut['plan']['plan']['finish'][0]['text'], 'Compare the reports from web')
+            for forbidden in (marker, SIBLING):
+                self.assertNotIn(forbidden.encode(), public.encode(cut))
+
     def test_local_attempts_and_consultations_do_not_travel_with_a_named_run(self):
         doc, runs = source()
         rows = [{"attemptId": "private-sentinel", "selected": {"model": "never-public"}}]

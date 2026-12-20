@@ -348,6 +348,13 @@ test("local choices on both live pages retain the open attempt through receipt u
   assert.match(missing.text, /No model choices recorded in this clone · Incomplete coverage/);
   const [present] = await openPage(local(shared, true), { layout: {} });
   assert.match(present.text, /Reported by host/);
+  for (const [trackerParent, key, count] of [[row.delivery, "OTHER", 1], ["OTHER", row.delivery, 0],
+    [undefined, row.delivery, 1], [undefined, "OTHER", 0]]) {
+    const meta = { trackerParent, collab: { key } };
+    const mixed = pageWithRuns({ ...doc, state: { ...state, meta, queue: [], planned: [] } });
+    const [shown] = await openPage(local(mixed, true), { layout: {} });
+    assert.equal(shown.app.querySelectorAll("#who .model-choices").length, count);
+  }
   for (const base of [PAGE, map]) {
     function identity(w) {
       const boxes = w.document.querySelectorAll(".model-choices");

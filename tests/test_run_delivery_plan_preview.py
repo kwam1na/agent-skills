@@ -254,6 +254,23 @@ class PlanPreviewTests(unittest.TestCase):
         here = folder(self.fx, slug)
         return tuple(json.loads((here / name).read_text()) for name in ("plan.json", "state.json", "preview.json"))
 
+    def test_four_unnamed_outcomes_keep_their_distinguishing_words_and_complete_text(self) -> None:
+        prefix = "The customer sees " + "the detailed statement for " * 6
+        outcomes = [prefix + word + "." for word in ("deposits", "refunds", "credits", "transfers")]
+        text = PLAN.format(slug="statements").replace(
+            "1. Every saved address survives a sign-out.\n2. The export opens in a spreadsheet.",
+            "\n".join(f"- {outcome}" for outcome in outcomes))
+        self.write("docs/plans/statements.md", text, "statements: the plan")
+        self.view("docs/plans/statements.md")
+        preview, state, _ = self.built("statements")
+        self.assertEqual([line["text"] for line in state["finish"]], outcomes)
+        self.assertEqual([line["text"] for line in preview["finish"]], outcomes)
+        self.assertEqual(len({line["label"] for line in preview["finish"]}), 4)
+        for index, line in enumerate(preview["finish"], 1):
+            self.assertEqual(line["id"], f"finish-{index}")
+            self.assertLessEqual(len(line["label"]), 80)
+            self.assertIn(line["text"].split()[-1].rstrip("."), line["label"])
+
     def test_a_delivery_layout_plan_shows_its_stories_criteria_and_sections(self) -> None:
         head = self.write("docs/plans/addresses.md", PLAN.format(slug="addresses"), "addresses: the plan")
         self.view("docs/plans/addresses.md")
@@ -281,9 +298,9 @@ class PlanPreviewTests(unittest.TestCase):
         at = committer_time(self.fx, head)
         self.assertEqual(plan["approved"], {"at": at, "snapshot": {"units": plan["units"], "finish": plan["finish"]}})
         self.assertEqual(plan["finish"], [
-            {"id": "finish-1", "label": "Finish 1", "text": "Every saved address survives a sign-out.", "at": at,
+            {"id": "finish-1", "label": "Every saved address survives a sign-out", "text": "Every saved address survives a sign-out.", "at": at,
              "covers": {"criteria": [], "proofs": []}},
-            {"id": "finish-2", "label": "Finish 2", "text": "The export opens in a spreadsheet.", "at": at,
+            {"id": "finish-2", "label": "The export opens in a spreadsheet", "text": "The export opens in a spreadsheet.", "at": at,
              "covers": {"criteria": [], "proofs": []}}])
         # Seeded, so the line map finds the plan and the record agreeing on finish lines.
         self.assertEqual(state["finish"], [{"id": "finish-1", "text": "Every saved address survives a sign-out.",

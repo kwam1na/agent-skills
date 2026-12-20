@@ -1,8 +1,8 @@
 """The hosted line-map snapshot and stable source-cut guard.
 
 The hosted page shows what the local live view shows, from the same record: the snapshot carries the same cut the
-local page renders from, story, journal facts, files, left-open work and the forge's checks on the change request included, paths on the publishing machine included. The one
-rule kept is that no credential is published. A configured secret's value anywhere in the cut, or a field under a
+local page renders from, story, journal facts, files, left-open work and the forge's checks on the change request included.
+The lead's suite status travels without its local process and checkout diagnostics. A configured secret's value anywhere in the cut, or a field under a
 credential-named key, refuses the cut with a bounded code. A sibling delivery's hosted link is a read capability, so
 it is left out and the page names the sibling without one. The byte, list and text bounds keep the snapshot within
 what the service accepts. No scanner claims to recognize every secret someone may type. No network or subprocess is
@@ -279,6 +279,28 @@ def _without_merge_nonces(document: dict) -> dict:
     return {**document, 'journal': entries}
 
 
+def _public_need(row):
+    """Rebuild suite status from its kind, including old lists which only carried the run's words and owner file."""
+    if not isinstance(row, dict):
+        return row
+    if row.get('kind') != 'suiteRunning':
+        if row.get('kind'):
+            return row
+        source = str(row.get('source', '')).replace('\\', '/')
+        if not (str(row.get('text', '')).lstrip().startswith('lead-suite running')
+                or re.search(r'(?:^|/)suite/[^/]+/owner\.json$', source)):
+            return row
+    # Every copy of the prose can contain private values. A shared reader can always use the role wording.
+    headline = "The lead's suite is running"
+    why = "It holds nothing up. The merge queue can continue."
+    safe = {'kind': 'suiteRunning', 'who': 'lead', 'holding': False, 'source': 'lead-suite',
+            'text': f'{headline}. {why}', 'clears': 'the run ends',
+            'said': {'headline': headline, 'why': why, 'who': 'Lead', 'clears': 'Clears when the run ends.'}}
+    if isinstance(row.get('since'), str) and render._MOMENT.fullmatch(row['since']):
+        safe['since'] = row['since']
+    return safe
+
+
 def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str, plan: dict | None = None,
             needs: dict | None = None, files: dict | None = None, repository: Path | None = None,
             forge: dict | None = None, secret_values=(), program: dict | None = None) -> dict:
@@ -286,6 +308,8 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     history: the hosted page has none to link to. `program`, {name, href}, is the program hub it belongs to on the
     same viewer, as `view.program`."""
     document = _without_merge_nonces(document)
+    if isinstance(needs, dict) and isinstance(needs.get('items'), list):
+        needs = {**needs, 'items': [_public_need(item) for item in needs['items']]}
     named = render.named_runs(document)
     # A caller accidentally joining the local block to a summary must not publish it.
     selected = {key: {field: fact for field, fact in value.items()

@@ -62,6 +62,25 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         return json.loads(path.read_text())
 
+    def test_rewording_updates_a_generated_name_and_keeps_an_authored_one_and_the_approved_snapshot(self) -> None:
+        fx, _ = self.lead()
+        before = self.plan(fx)["approved"]
+        for ident, wording, extra, expected in [
+            ("finish-2", "Keep balances private. Exercise the shared page.",
+             ["--covers", json.dumps({"criteria": [], "proofs": []})], "Keep balances private"),
+            ("finish-2", "Keep refunds private. Check both themes.", [], "Keep refunds private"),
+            ("acs", "Every check still runs.", [], "Every criterion"),
+        ]:
+            code, out = fx.flow("lead-plan", "change", "--kind", "finish", "--finish", ident, "--text", wording,
+                                *extra, "--why", "Clarify what the lead must verify.", cwd=fx.main)
+            self.assertEqual(code, 0, out)
+            current = self.plan(fx)
+            self.assertEqual(current["approved"], before)
+            line = next(line for line in current["finish"] if line["id"] == ident)
+            self.assertEqual((line["text"], line["label"]), (wording, expected))
+            if not extra:
+                self.assertEqual(current["changes"][-1]["after"], wording)
+
     def test_a_flag_the_kind_does_not_use_is_refused_by_name_and_nothing_is_written(self) -> None:
         fx, held = self.lead()
         covers = json.dumps({"criteria": "all", "proofs": []})
