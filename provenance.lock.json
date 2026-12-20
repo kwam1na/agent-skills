@@ -61,7 +61,7 @@
         },
         {
           "path": "skills/compound-delivery-kernel/scripts/model_policy.py",
-          "sha256": "8232a36efcfefdb82529b28eaeef338390faaee6bee5ff4ccfbb8eea59969740"
+          "sha256": "8873cc477da8b615209fc17d07e944f596e70a044572c2b1a6805035610106eb"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1226,6 +1226,10 @@
           "sha256": "81cf565ba4b0781b33c9b6b58da7f67951a2430c838c39c4909b8391eceaeb30"
         },
         {
+          "path": "skills/run-delivery/scripts/admission.py",
+          "sha256": "9f9d174b9a2a354bebfdb76916b7aed7ce25603e262bb08d0aae8344edb1258c"
+        },
+        {
           "path": "skills/run-delivery/scripts/decisions.py",
           "sha256": "7aa28c43f4ec5f5be7fb60ba0e9ec50d2cce0adbffbbf2b42ceb426574129ab6"
         },
@@ -1267,11 +1271,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/rehearse.py",
-          "sha256": "333389f283ca6fde526b585723d00d4ae0de6be2b30f3af611268f259fa256a0"
+          "sha256": "f313cdc985fbf8e212c7ce8f3d0a9eb14be512aaa7045756299ae0862f327f26"
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "c857b946a82ffcc512b0eb32f887b1489a674577ff9fd2c191266e0abc7504f4"
+          "sha256": "a2e6cbde3195a536cd59d5917bda7cf2d902ab9fed58c6b943290289979341ff"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

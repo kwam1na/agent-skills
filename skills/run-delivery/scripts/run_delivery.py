@@ -90,6 +90,7 @@ import check_failures  # noqa: E402  (beside journal_words, which tracker_publis
 import messaging  # noqa: E402
 import model_review  # noqa: E402
 import linked_review  # noqa: E402
+import admission  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent.parent
 # The installed generation this tool runs from, through any projection link: the folder three above scripts/.
@@ -1429,6 +1430,10 @@ class Config:
         ownership = self.effective_ownership(state)
         for key in self.stories:
             lane = self.lane_of(key, state)
+            if lane is None and any(item["subject"] == key and item["stage"] == "planned"
+                                    and item["lane"] is None for item in state.get("planned", [])):
+                # A held seed has an intended lane, and no actual lane until admission.
+                lane = self.stories[key]["lane"]
             if lane not in ownership:
                 raise Stop(f"{self.delivery_where}: story {key} has lane {lane!r}, which isn't in `lanes`")
 
@@ -12571,6 +12576,10 @@ def lead_init(args) -> None:
     # The integration step's facts are read against this: written only when the delivery rejoins a target.
     target = c.raw.get("integrationTarget")
     integration = {"integration": {"base": c.base_branch, "target": target, "remote": c.remote}} if target else {}
+    try:
+        admission.seed(c, planned)
+    except admission.Held as error:
+        raise Stop(str(error)) from error
     seed = {"meta": {"trackerParent": c.delivery, "handoffsNeedAcceptance": True, **integration}, "planned": planned,
             "finish": finish, "lanes": seeded_lanes(c, planned), "laneOwnership": ownership, "regionsSettled": 0}
     for line in replace_record(c) if args.replace else []:
@@ -12994,7 +13003,7 @@ def assignment_problem(c, key: str, state: dict) -> str | None:
 def assign_command(c, key: str, state: dict) -> str:
     """The lead-assign that records ``key`` on its lane, titled as the lane's row is, else by the lane's name. On a
     record holding no ownership, lead-assign moves no planned entry, so a planned lane that differs is seeded first."""
-    lane = c.lane_of(key, state)
+    lane = c.lane_of(key, state) or c.stories[key]["lane"]
     title = next((row.get("title") for row in state.get("lanes") or [] if row.get("id") == lane), None) or lane
     entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
     seed = (f"{flow_command()} lead-own --seed, then "
@@ -14892,9 +14901,13 @@ def assignments_step(c) -> str:
         # What the assignment warns of, the files outside the lane, goes to the lead with the lane's message.
         import io
         warned = io.StringIO()
-        with contextlib.redirect_stdout(warned):
-            message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"),
-                                     list(data.get("grants") or []), True, answers={key: queued["id"]}, base=landed)
+        try:
+            with contextlib.redirect_stdout(warned):
+                message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"),
+                                         list(data.get("grants") or []), True, answers={key: queued["id"]}, base=landed)
+        except admission.Held as error:
+            said.append(f"{key} is held. {error}")
+            continue
         path = lead_file(c, f"assignments/{key}.md")
         path.parent.mkdir(parents=True, exist_ok=True)
         warnings = warned.getvalue().strip()
@@ -15222,8 +15235,11 @@ def lead_assign(args) -> None:
     # A plain assignment of a story with one queued ends that queued one: its lane.assigned answers it.
     pending = queued_assignments(c)
     answering = {key: pending[key]["id"] for key in keys if key in pending}
-    message = assign_stories(c, keys, args.lane, args.title, args.note, grants, args.force, plan_root=plan_root,
-                             answers=answering)
+    try:
+        message = assign_stories(c, keys, args.lane, args.title, args.note, grants, args.force, plan_root=plan_root,
+                                 answers=answering)
+    except admission.Held as error:
+        raise Stop(str(error)) from error
     said = [line + ("; assigned anyway (--force)" if state == "not-ready" else "")
             for state, line in readiness.values() if line]
     if said:
@@ -15242,6 +15258,11 @@ def queued_assignments(c, doc: dict | None = None) -> dict[str, dict]:
 
 def assign_stories(c, keys: list[str], lane: str, title: str, note: str | None, grants: list[str], force: bool, *,
                    answers: dict[str, int] | None = None, base: str | None = None, plan_root: Path | None = None) -> str:
+    with admission.assigning(c, keys, lane, note, grants, answers, base):
+        return write_assignment(c, keys, lane, title, note, grants, force, answers=answers, base=base, plan_root=plan_root)
+
+
+def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base, plan_root):
     """What lead-assign does once its checks pass, in the same order: the grants, the lanes, planned and queue rows,
     the plan, the warnings it prints, one `lane.assigned` per story, answering the `assignment.queued` ``answers``
     names for it and naming the ``base`` it starts from when given. Returns the lane's assignment message. A queued

@@ -1965,6 +1965,43 @@ class DeliveryRehearsalTests(unittest.TestCase):
     def setUp(self):
         self.shop = RehearsalCheckout(self)
 
+    def test_a_current_proposal_needs_explicit_approval_and_rechecks_cost_and_host_before_start(self):
+        from tests.test_run_delivery import StrategyDelivery
+
+        example = StrategyDelivery(self, autonomy="guided")
+        before = files_of(example.root)
+        view = example.preview()
+        self.assertEqual(view["approvalRevision"], example.view["approvalRevision"])
+        self.assertEqual(before, files_of(example.root))
+        self.assertTrue(view["advisory"])
+        self.assertFalse(example.record.exists())
+        self.assertFalse(example.received())
+        denied = sh(sys.executable, "-I", "-B", example.scripts / "rehearse.py", *example.args, "--accept",
+                    view["approvalRevision"], cwd=example.root, env=example.fx.env, input="approve\n", check=False)
+        self.assertEqual(denied.returncode, 1)
+        self.assertIn("terminal", denied.stdout)
+        example.snapshot["meter"]["value"] = 3
+        example.save()
+        self.assertNotEqual(example.preview()["approvalRevision"], view["approvalRevision"])
+        example.accept(ok=False)
+        example.snapshot["meter"]["value"] = 2
+        example.save()
+        example.accept()
+        example.snapshot["meter"]["value"] = 3
+        example.save()
+        self.assertIn("preview", example.go("lead-init", ok=False))
+        self.assertFalse(example.record.exists())
+        example.snapshot["meter"]["value"] = 2
+        example.snapshot["subjects"]["FX-2"]["live"][0]["host"] = "claude-code"
+        example.save()
+        example.go("lead-init")
+        self.assertEqual([row["lane"] for row in example.show()["planned"]], [None, "lane-2"])
+        example.dispatch("FX-2", ok=False)
+        self.assertEqual(example.received(), [])
+        example.dispatch("FX-3")
+        self.assertEqual(example.received()[0]["subjects"], ["FX-3"])
+        self.assertEqual(example.received()[0]["arguments"], {"model": "sample-strong", "effort": "maximum"})
+
     def test_one_plan_reports_real_work_and_unknown_authority_without_private_files(self):
         view = self.shop.read("--project", "--risk", "SHOP-12=financial")
         self.assertTrue(view["advisory"])

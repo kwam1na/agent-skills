@@ -1475,6 +1475,176 @@ class CharacterizationCase(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class StrategyDelivery:
+    """A real installed lead with two stories. No commands or preferences from a work item."""
+
+    def __init__(self, case, host="codex", *, setup=setup_delivery, intelligence="quality", autonomy="supervised"):
+        installed = installed_release()
+        self.case = case
+        fx = self.fx = Fixture(installed.generation, installed.receipt, product=installed)
+        case.addCleanup(fx.close)
+        self.root, self.host, self.scripts = fx.main, host, fx.tool.parent
+        self.args = ["--delivery", "FX-1", "--host", host, "--starting", "--intelligence", intelligence,
+                     "--autonomy", autonomy]
+        path = setup(fx)
+        spec = json.loads(path.read_text())
+        del spec["stateDirectory"]
+        self.story = spec["stories"]
+        path.write_text(json.dumps(spec, indent=2))
+        self.record = self.root / "lanes/FX-1/.orchestration/state"
+        self.files = self.root / ".git/delivery-strategy"
+        self.registration = self.root / ".git/model-selection/source.json"
+        self.examples = json.loads((ROOT / "tests/fixtures/model-selection/strategy.json").read_bytes())
+        policy = self.examples["model"] | dict(mode="select")
+        (self.root / ".agents/model-policy.json").write_text(json.dumps(policy))
+        (self.root / ".agents/delivery-strategy.json").write_text(json.dumps(self.examples["strategy"]))
+        (self.root / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        commit(self.root, "Trusted policy and delivery setup")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=self.root)
+        self.head = sh("git", "rev-parse", "HEAD", cwd=self.root).stdout.strip()
+        self.registration.parent.mkdir(mode=0o700)
+        self.registration.write_text(json.dumps(dict(commit=self.head)))
+        self.files.mkdir(mode=0o700)
+        source = self.preview()["source"]
+        self.observed = self.files / (source["delivery"] + ".rehearsal.json")
+        self.snapshot = dict(version=1, actor="maintainer", observedAt=int(time.time()), source=source["identity"],
+                             signIn="verified", installation="available", subjects={},
+                             meter=dict(unit="USD", value=2, coverage="full"))
+        for key, item in self.story.items():
+            facts = json.loads(json.dumps(self.examples["filter"]["facts"]))
+            facts["outcome"] = item["title"]
+            facts["scope"] = dict(delivery=source["delivery"], subject=key, candidate=source["head"],
+                                  target=source["target"], revision=source["version"])
+            facts["grant"]["scope"] = facts["scope"].copy()
+            facts["live"] = [dict(facts["live"][0], host=host, role=role)
+                             for role in ("executor", "reviewer", "adversarial")]
+            self.snapshot["subjects"][key] = facts
+        self.save()
+        self.view = self.preview()
+        self.calls = fx.tmp / "host-calls"
+
+    def save(self):
+        self.observed.write_text(json.dumps(self.snapshot))
+        self.observed.chmod(0o600)
+
+    def preview(self):
+        return json.loads(sh(sys.executable, "-I", "-B", self.scripts / "rehearse.py", *self.args, "--json",
+                             cwd=self.root, env=self.fx.env).stdout)
+
+    def terminal(self, script, *args, ok=True, answer="approve"):
+        import select
+        reader, writer = os.openpty()
+        try:
+            launch = ("import fcntl,os,sys,termios; fcntl.ioctl(0,termios.TIOCSCTTY,0); "
+                      "os.execv(sys.argv[1],sys.argv[1:])")
+            argv = [sys.executable, "-I", "-B", "-c", launch, sys.executable, "-I", "-B",
+                    str(self.scripts / script), *args]
+            with subprocess.Popen(argv, cwd=self.root, env=self.fx.env, start_new_session=True,
+                                  stdin=writer, stdout=writer, stderr=writer) as process:
+                os.write(reader, (answer + "\n").encode())
+                deadline, output = time.monotonic() + 30, bytearray()
+                while time.monotonic() < deadline:
+                    if select.select([reader], [], [], 0.1)[0]:
+                        chunk = os.read(reader, 8192)
+                        if not chunk:
+                            break
+                        output.extend(chunk)
+                    elif process.poll() is not None:
+                        break
+                self.case.assertEqual(process.wait(timeout=5), 0 if ok else 1, output.decode())
+                return output.decode()
+        finally:
+            os.close(reader)
+            os.close(writer)
+
+    def accept(self, ok=True, answer="approve"):
+        return self.terminal("rehearse.py", *self.args, "--accept", self.view["approvalRevision"], ok=ok, answer=answer)
+
+    def consent(self, key, *, waiting=False, ok=True, answer="approve"):
+        return self.terminal("admission.py", "consent", "--delivery", "FX-1", "--lane", self.story[key]["lane"],
+                             *(["--waiting"] if waiting else ["--subject", key]), ok=ok, answer=answer)
+
+    def go(self, *args, ok=True):
+        code, out = self.fx.flow(*args, cwd=self.root)
+        self.case.assertEqual(code, 0 if ok else 2, out)
+        return out
+
+    def show(self):
+        return json.loads((self.record / "state.json").read_bytes())
+
+    def dispatch(self, key, *, waiting=False, lose=False, live=None, ok=True):
+        driver = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import admission
+params = json.load(sys.stdin)
+def receive(request):
+    with open(sys.argv[2], 'a') as log:
+        print(json.dumps(request), file=log)
+    if sys.argv[3] == 'lose':
+        raise OSError('acknowledgement lost')
+    return dict(operation=request['operation'], session=request.get('session') or 'lane-session', status='received')
+try:
+    print(json.dumps(admission.dispatch_lane(receiver=receive, **params)))
+except admission.Held as error:
+    print(str(error))
+    sys.exit(1)
+"""
+        params = dict(delivery="FX-1", lane=self.story[key]["lane"], subjects=[] if waiting else [key],
+                      live=live or self.snapshot["subjects"][key]["live"][0], waiting=waiting)
+        done = sh(sys.executable, "-I", "-B", "-c", driver, self.scripts, self.calls, "lose" if lose else "reply",
+                  cwd=self.root, env=self.fx.env, input=json.dumps(params), check=False)
+        self.case.assertEqual(done.returncode, 0 if ok else 1, done)
+        self.case.assertEqual(done.stderr, "")
+        return json.loads(done.stdout) if ok else done.stdout
+
+    def received(self):
+        return [json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ApprovedAssignmentTests(CharacterizationCase):
+    def test_supervised_setup_and_dispatch_are_separate_and_a_waiting_lane_only_receives_a_message(self):
+        example = StrategyDelivery(self)
+        source = example.registration.read_bytes()
+        refused = example.accept(ok=False, answer="")
+        self.assertIn("Approval withheld", refused)
+        self.assertFalse((example.files / "approved").exists())
+        accepted = example.accept()
+        for word in ("FX-1", "FX-2", "lane-1", "sample-strong", "maximum", "Measured 2 USD", "Revision "):
+            self.assertIn(word, accepted)
+        self.assertNotIn("\\n", accepted)
+        example.go("lead-init")
+        self.assertEqual([row["lane"] for row in example.show()["planned"]], [None, None])
+        self.assertEqual({row["state"] for row in example.show()["lanes"]}, {"idle"})
+        self.assertIn("unassigned", example.go("lane-start", "FX-2", "--base", "feature/FX-1", ok=False))
+        self.assertFalse((example.root / "lanes/FX-2").exists())
+        assign = ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1"]
+        self.assertIn("admission.py consent", example.go(*assign, ok=False))
+        example.dispatch("FX-2", ok=False)
+        example.dispatch("FX-2", waiting=True, ok=False)
+        self.assertEqual(example.received(), [])
+        self.assertIn("empty waiting lane", example.consent("FX-2", waiting=True))
+        example.dispatch("FX-2", waiting=True)
+        self.assertIn("Approval withheld", example.consent("FX-2", ok=False, answer="no"))
+        self.assertIn("consent", example.go(*assign, ok=False))
+        approved = example.consent("FX-2")
+        self.assertIn("Continue the existing session by message", approved)
+        self.assertIn("sample-strong", approved)
+        self.assertIn("Revision ", approved)
+        self.assertNotIn("{", approved)
+        example.go(*assign)
+        self.assertEqual(example.show()["planned"][0]["lane"], "lane-1")
+        example.dispatch("FX-2")
+        example.dispatch("FX-2")
+        first, second = example.received()
+        self.assertEqual((first["action"], first["arguments"]), ("start", dict(model="sample-strong", effort="maximum")))
+        self.assertEqual((second["action"], second["session"], second["arguments"]), ("message", "lane-session", {}))
+        self.assertEqual(example.registration.read_bytes(), source)
+        self.assertNotIn("sample-strong", (example.record / "journal.jsonl").read_text())
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ReleaseInstallTests(CharacterizationCase):
     """The built release and its installed generation: runtime, archive bytes, imports and bytecode."""
 
