@@ -15110,10 +15110,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 340
+        "seq": 443
       },
       "path": "queue[subject=V26-4185]/syncedHead",
-      "value": null
+      "value": "9ffa6ed39acb5e646ec66b6b888fe5933cba3c8b"
     },
     {
       "origin": {
