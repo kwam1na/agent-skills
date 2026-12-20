@@ -2130,19 +2130,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 474
+        "seq": 515
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-3704 review round 1"
+      "value": "assigned V26-4135"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 474
+        "seq": 515
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T12:49:19.987013Z"
+      "value": "2026-12-20T13:40:48.739322Z"
     },
     {
       "origin": {
@@ -2160,37 +2160,37 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 514
+        "seq": 515
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T13:40:28.661079Z"
+      "value": "2026-12-20T13:40:44.588418Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 514
+        "seq": 515
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 471
+        "seq": 515
       },
       "path": "lanes[id=lane-1]/title",
-      "value": "Pin lead-add-lane's lead-checkout and record-exists refusals"
+      "value": "Pin that a closing supervisor whose final step fails doesn't say it drew the views one last time"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 514
+        "seq": 515
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-3704"
+      "value": null
     },
     {
       "origin": {
@@ -2779,10 +2779,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 10
+        "seq": 515
       },
       "path": "planned[subject=V26-4135]/lane",
-      "value": "lane-2"
+      "value": "lane-1"
     },
     {
       "origin": {
