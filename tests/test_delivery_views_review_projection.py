@@ -237,6 +237,25 @@ class ClosureOnceTests(unittest.TestCase):
                 rounds = review_projection.round_detail(self.relisted(), commits)
                 self.assertEqual(self.settled(rounds), [[], [(A, "oc-r1-1", "fixed")], []])
                 self.assertEqual(rounds[0]["raised"][0]["state"], "resolved")
+        # A withdrawal is a closure too: listed again, it counts once.
+        withdrawn = [
+            outcome(1, {A: ("changes-requested", [finding("oc-r1-1")], []), B: ("aligned", [], [])}),
+            outcome(2, {A: ("aligned", [], [closure("oc-r1-1", "withdrawn", "Not a problem.")]), B: ("aligned", [], [])}),
+            outcome(3, {A: ("aligned", [], [closure("oc-r1-1", "withdrawn", "Still not.")]), B: ("aligned", [], [])}),
+        ]
+        # A relist in another word changes nothing: the finding stays resolved and no note is added.
+        reworded = self.relisted()[:2] + [
+            outcome(3, {A: ("aligned", [], [closure("oc-r1-1", "deferred", "Later.")]), B: ("aligned", [], [])}),
+        ]
+        for commits in (self.COMMITS, None):
+            with self.subTest(plan=commits is not None, closed="withdrawn"):
+                rounds = review_projection.round_detail(withdrawn, commits)
+                self.assertEqual(self.settled(rounds), [[], [(A, "oc-r1-1", "dropped")], []])
+                self.assertEqual(rounds[0]["raised"][0]["state"], "resolved")
+            with self.subTest(plan=commits is not None, closed="reworded"):
+                rounds = review_projection.round_detail(reworded, commits)
+                self.assertEqual(self.settled(rounds), [[], [(A, "oc-r1-1", "fixed")], []])
+                self.assertEqual(rounds[0]["raised"][0]["state"], "resolved")
         review = review_projection.fit_plan_review(review_projection.round_detail(self.relisted(), self.COMMITS),
                                                    [A, B], "closed")
         self.assertEqual(sum(len(row["settled"]) + row.get("clipped", {}).get("closures", 0)
