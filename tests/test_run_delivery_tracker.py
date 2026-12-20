@@ -3702,6 +3702,9 @@ class UnstartedAssignmentTests(unittest.TestCase):
                 "data": {"round": 1, "outcome": "aligned"}}], ("EP-2",), (), ["EP-2"]),
             "held": ([story("EP-2", "building")], [{"kind": "story.held", "subject": "EP-2",
                                                      "data": {"why": "waits"}}], ("EP-2",), (), []),
+            "released": ([story("EP-2", "building")], [{"kind": "story.held", "subject": "EP-2", "data": {"why": "waits"}},
+                                                       {"kind": "story.unheld", "subject": "EP-2", "data": {}}],
+                         ("EP-2",), (), ["EP-2"]),
         }
         for name, (planned, journal, starts, queue, wanted) in rows.items():
             with self.subTest(name):
