@@ -2174,28 +2174,37 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 545
+        "seq": 546
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": ""
+      "value": "V26-4326 handed off again at 818ca1c5 (listings left out of the merge check)"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 545
+        "seq": 546
+      },
+      "path": "lanes[id=lane-1]/focusAt",
+      "value": "2026-12-20T17:08:04.171660Z"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 546
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T17:07:52.732363Z"
+      "value": "2026-12-20T17:08:04.171355Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 545
+        "seq": 546
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
@@ -22300,15 +22309,6 @@
           "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
         }
       }
-    },
-    {
-      "origin": {
-        "seat": "s-60313bdcf9cd",
-        "seen": {},
-        "seq": 545
-      },
-      "path": "lanes[id=lane-1]/focusAt",
-      "removed": true
     },
     {
       "origin": {
