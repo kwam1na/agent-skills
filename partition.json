@@ -2077,7 +2077,8 @@
             },
             {
               "label": "tests.test_orchestration_state",
-              "state": "pending"
+              "startedAt": "2026-12-20T04:30:59.066203Z",
+              "state": "running"
             },
             {
               "label": "tests.test_linear_qualification",
@@ -3071,7 +3072,7 @@
         },
         {
           "id": "tests.test_orchestration_state",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
