@@ -2311,19 +2311,19 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 595
+        "seq": 599
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-20T15:58:20.334484Z"
+      "value": "2026-12-20T15:59:43.458487Z"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 595
+        "seq": 599
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2338,10 +2338,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 139
+        "seq": 599
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "V26-4235"
     },
     {
       "origin": {
@@ -17537,6 +17537,24 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 599
+      },
+      "path": "queue[subject=V26-4235]/acceptedRegionPaths",
+      "value": [
+        "skills/orchestrate-work/SKILL.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_collab_colead_runtime.py",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_peers.py",
+        "tests/test_run_delivery_supervisor.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 595
       },
       "path": "queue[subject=V26-4235]/after",
@@ -19515,15 +19533,6 @@
         "seen": {},
         "seq": 595
       },
-      "path": "queue[subject=V26-4235]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-b99736ab18b3",
-        "seen": {},
-        "seq": 595
-      },
       "path": "queue[subject=V26-4235]/reportedRounds",
       "value": 5
     },
@@ -19879,6 +19888,15 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 599
+      },
+      "path": "queue[subject=V26-4235]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 139
       },
       "path": "queue[subject=V26-4242]/pending",
@@ -19912,5 +19930,5 @@
       "removed": true
     }
   ],
-  "through": 597
+  "through": 599
 }
