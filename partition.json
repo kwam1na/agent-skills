@@ -2857,7 +2857,8 @@
             },
             {
               "label": "tests.test_run_delivery_peers",
-              "state": "pending"
+              "startedAt": "2026-12-20T13:15:31.960698Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 393,
@@ -13937,7 +13938,7 @@
         },
         {
           "id": "tests.test_run_delivery_peers",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
