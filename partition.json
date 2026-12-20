@@ -1831,37 +1831,37 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 161
+        "seq": 172
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4241: round 1 aligned, reduce refused until the lead regrants run_delivery.py [10319,10324) at d18c1d3e (V26-4192's landing carried it)"
+      "value": "V26-4241 review round 1"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 161
+        "seq": 172
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-20T05:17:59.814321Z"
+      "value": "2026-12-20T05:27:09.485536Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 161
+        "seq": 172
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-20T05:17:59.811037Z"
+      "value": "2026-12-20T05:27:09.485279Z"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 161
+        "seq": 172
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "blocked"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -5929,5 +5929,5 @@
       "removed": true
     }
   ],
-  "through": 171
+  "through": 172
 }
