@@ -101,10 +101,28 @@
     return proposal.execution === "inherited" && proposal.mode === "observe" ? "Recommended · " : "";
   }
 
+  const rejectionReasons = {
+    "surface-or-isolation": "unsupported interface or stale session",
+    "operator-pin": "a different model is pinned",
+    "unavailable-or-refused": "unavailable or refused",
+    "capabilities": "missing required capabilities",
+    "class-limit": "reasoning level outside the allowed range",
+    "unconfirmed-inheritance": "current model settings unconfirmed",
+    "effort-control": "effort cannot be set",
+    "exact-effort": "effort does not match the requirement",
+    "substitution-denied": "a lower reasoning level is not permitted",
+    "unsupported-host": "unsupported host"
+  };
+
   function extra(row, words) {
     const proposed = row.proposal;
-    const lines = [row.subject + " · " + (row.lane || "Lane unknown"), ...row.waits];
+    const lines = (row.criteria || []).map(criterion => criterion.text || criterion);
+    if (words.reviews.length) lines.push("Additional reviews — " + words.reviews.join(", ") + ".");
+    for (const check of words.fixed) lines.push("In-app evidence — " + check);
+    lines.push(...row.waits);
     if (proposed?.choices) {
+      lines.push("Required evidence — " + row.coverage.status);
+      for (const check of row.coverage.checks) lines.push(check.name + " · " + check.status);
       lines.push(words.choices || Object.entries(proposed.choices).map(([key, choice]) =>
         title(key) + " — " + title(choice.value) + " (" + choice.source + ")").join(" · "));
       for (const role of proposed.roles) {
@@ -113,24 +131,22 @@
         const heading = (role.class ? recommendation(proposed) : "") + title(role.role);
         lines.push([heading, change + title(role.class || role.status), role.model, role.effort || "effort unknown",
           "minimum " + title(role.floor), role.reason].filter(Boolean).join(" · "));
-        if (role.rejected?.length) lines.push("Ineligible options — " + role.rejected.join(", "));
+        const reasons = new Set(role.rejected?.filter(code => code?.trim()));
+        if (reasons.size) lines.push("Ineligible options — " +
+          [...reasons].map(code => rejectionReasons[code] || code).join(" · "));
       }
       for (const key of row.unverifiedRoles) lines.push(title(key) + " unverified · minimum " + title(row.minimums[key]));
       for (const facts of row.capabilities) lines.push(title(facts.role) + " · " + facts.host + " · " + facts.surface +
         " · " + (facts.capabilities.join(", ") || "capabilities unknown"));
       lines.push("Current permissions — " + (proposed.permissions.join(", ") || "none confirmed"),
-        "Capacity — " + (row.capacity?.join(", ") || (row.capacity ? "none available" : "unknown")),
-        "Required evidence — " + row.coverage.status);
-      for (const check of row.coverage.checks) lines.push(check.name + " · " + check.status);
+        "Capacity — " + (row.capacity?.join(", ") || (row.capacity ? "none available" : "unknown")));
       for (const issue of proposed.issues) lines.push(issue);
       for (const item of row.changes.filter(c => ["permissions", "concurrency"].includes(c.kind))) {
         const label = value => Array.isArray(value) ? value.join(", ") || "none" : value.value ?? "unknown";
         lines.push(title(item.kind) + " — " + label(item.before) + " → " + label(item.after));
       }
     }
-    for (const criterion of row.criteria || []) lines.push(criterion.text || criterion);
-    if (words.reviews.length) lines.push("Additional reviews — " + words.reviews.join(", ") + ".");
-    for (const check of words.fixed) lines.push(check);
+    lines.push(row.subject + " · " + (row.lane || "Lane unknown"));
     return details(page.key("story", row.subject), "Why this step", lines);
   }
 

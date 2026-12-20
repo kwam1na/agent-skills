@@ -35,14 +35,14 @@ function privateTab({w, d}) {
   assert.equal(w.localStorage.length + w.sessionStorage.length, 0);
 }
 
-function proposal(edit, {label, program, mode, reviewerOnly, approved, notifications, cost}) {
+function proposal(edit, {label, program, mode, reviewerOnly, approved, notifications, cost, rejected}) {
   const inherited = {...project, ...program};
   const chosen = edit?.useRepositorySettings ? project : {...inherited, ...edit?.preferences};
   const result = values => ({
     mode, execution: mode === "select" ? "unchanged" : "inherited",
     choices: Object.fromEntries(Object.entries(values).map(([axis, value]) => [axis, {value, source: "repository"}])),
     roles: [{role: "executor", class: !reviewerOnly && values.intelligence === "quality" ? "frontier" : "standard",
-      model: "writer", floor: "standard", reason: "Eligible"},
+      model: "writer", floor: "standard", reason: "Eligible", rejected},
       {role: "reviewer", class: values.intelligence === "quality" ? "frontier" : "advanced",
        model: "reader", floor: "advanced", reason: "Eligible"}],
     permissions: approved ? ["assign"] : [], issues: approved ? [] : ["grant: missing"]
@@ -55,7 +55,9 @@ function proposal(edit, {label, program, mode, reviewerOnly, approved, notificat
     changes: before.length === after.length ? [] : [{kind: "assignment", before, after}],
     asks: {assignment: after}, pending: {assignment: eligible ? [] : after}, lenses: ["lens.audit", "lens.data"],
     proposal: result(chosen), before: result(inherited), unverifiedRoles: [],
-    coverage: {checks: [], status: "unknown"}, minimums: {reviewer: "advanced"}, capabilities: []};
+    criteria: [{text: "Credit appears on the balance."}, "The shop can reverse it."],
+    coverage: {checks: [{name: "Totals", status: "missing"}], status: "incomplete"},
+    minimums: {reviewer: "advanced"}, capabilities: []};
   const active = {title: "Work underway", subject: "S-2", lane: "lane-2", waits: [], readiness: {status: "active"},
     changes: [], asks: {}, pending: {}, proposal: null, before: null, lenses: ["lens.audit"]};
   return {view: {draft: edit || {}, status, outcome: {summary: "A new plan"}, sourceRevision: "v1",
@@ -65,7 +67,7 @@ function proposal(edit, {label, program, mode, reviewerOnly, approved, notificat
     guards: [], gates: [], lanes: ["lane-1", "lane-2"], cost, notifications},
     presentation: {first: eligible ? "Review the comparison with the lead." : "Approve the strategy first.",
       checks: chosen.assurance === "thorough" ? ["Extra review"] : [],
-      effects: mode === "observe" ? {intelligence: "Recommendations only. Execution stays inherited."} : {},
+      effects: mode === "observe" ? {intelligence: "Recommendations only. The usual model settings still apply."} : {},
       signoffs: ["Sign-off pending — A supervisor checks the totals."],
       stories: [{checks: [], fixed: ["loaded"], reviews: ["audit", "data"]},
         {checks: [], fixed: [], reviews: ["audit"], reason: "Unchanged. Existing work keeps its original assignment."}]}};
@@ -83,7 +85,7 @@ async function tab(t, {manual = false, pair = true, program = {}, mode = "select
   const jobs = new Map(), waits = new Map(), requests = [];
   w.setInterval = (fn, delay) => jobs.set(delay, fn);
   const controller = {label: marker, status: 200, allowed: true, source: "v1", accessStatus: 200, requests, w, d, el,
-    program, mode, reviewerOnly, approved, reduced: true,
+    program, mode, reviewerOnly, approved, reduced: true, rejected: [null, null, null],
     cost: {meter: {status: "unknown"}, missing: ["source", "coverage", "range"]},
     notifications: {status: "unverified", guidance: monitor},
     heartbeat: () => jobs.get(1500)(), refresh: () => jobs.get(12000)(),
@@ -148,7 +150,10 @@ async function tab(t, {manual = false, pair = true, program = {}, mode = "select
 test("only the requesting tab receives the decision on its original open response", async t => {
   const here = await tab(t, {manual: true}), other = await tab(t, {manual: true});
   for (const ui of [here, other]) {
-    assert.match(ui.el("instruction").textContent, /confirm it in the terminal/);
+    const instruction = ui.el("instruction").textContent;
+    assert.match(instruction, /window that showed the preview address/);
+    assert.match(instruction, /ask the lead for the comparison in chat/);
+    assert.match(instruction, /Keep your code private/);
     ui.stream.enqueue(encode(challenge.slice(0, 8)));
     await tick();
     assert.equal(ui.el("code").hidden, true);
@@ -240,6 +245,27 @@ test("one change at a time preserves the supervisor, fixed reviews, authority wa
   }
 });
 
+test("shop examples and evidence come before model details and identifiers", async t => {
+  const ui = await tab(t);
+  const detail = [...ui.d.querySelectorAll(".track > li:nth-child(2) details p")].map(p => p.textContent);
+  assert.deepEqual(detail.slice(0, 6), ["Credit appears on the balance.", "The shop can reverse it.",
+    "Additional reviews — audit, data.", "In-app evidence — loaded", "Required evidence — incomplete", "Totals · missing"]);
+  assert.ok(detail.findIndex(line => line.includes("writer")) >= 6);
+  assert.equal(detail.at(-1), "S-1 · lane-1");
+});
+
+test("eligible options have no rejection line and mixed options show each real reason once", async t => {
+  const ui = await tab(t);
+  const reasons = () => [...ui.d.querySelectorAll(".track details p")].map(p => p.textContent)
+    .filter(line => line.includes("Ineligible options"));
+  const eligible = reasons();
+  ui.rejected = [null, "class-limit", "", "capabilities", null, "class-limit"];
+  ui.refresh();
+  await tick();
+  assert.deepEqual({eligible, mixed: reasons()}, {eligible: [],
+    mixed: ["Ineligible options — reasoning level outside the allowed range · missing required capabilities"]});
+});
+
 test("the roster shows a reviewer-only change and qualifies inherited execution beside recommendations", async t => {
   for (const mode of ["observe", "select"]) {
     const ui = await tab(t, {mode, reviewerOnly: true}), {d} = ui;
@@ -254,11 +280,11 @@ test("the roster shows a reviewer-only change and qualifies inherited execution 
     ui.refresh();
     await tick();
     if (mode === "observe") {
-      assert.match(field(), /Execution stays inherited\./);
+      assert.match(field(), /The usual model settings still apply\./);
       assert.equal(step().querySelector(".change").textContent, "Recommended · Standard reasoning → Frontier reasoning");
       assert.match(step().querySelector("details").textContent, /Recommended · Reviewer · Advanced → Frontier · reader/);
     } else {
-      assert.doesNotMatch(field(), /Execution stays inherited/);
+      assert.doesNotMatch(field(), /The usual model settings still apply/);
       assert.equal(step().querySelector(".change").textContent, "Standard reasoning → Frontier reasoning");
     }
   }

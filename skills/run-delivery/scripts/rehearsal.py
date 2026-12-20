@@ -432,7 +432,7 @@ def assignment_effects(rows):
     # Every proposed task uses the same installed policy. An observing host never applies its recommendation.
     inherited = any(row["proposal"]["execution"] == "inherited" for row in rows)
     if inherited and all(row["proposal"]["mode"] == "off" for row in rows):
-        effects["intelligence"] = "Model selection is off. Execution stays inherited."
+        effects["intelligence"] = "Model selection is off. The usual model settings still apply."
     elif changed:
         label = "Recommended reasoning" if inherited else "Reasoning"
         effects["intelligence"] = f"{label} changes for {changed} task{'s' if changed != 1 else ''}."
@@ -446,7 +446,7 @@ def assignment_effects(rows):
         else:
             effects["intelligence"] = "Some reasoning levels are unverified."
     if inherited and any(row["proposal"]["mode"] == "observe" for row in rows):
-        effects["intelligence"] = effects.get("intelligence", "Recommendations only.") + " Execution stays inherited."
+        effects["intelligence"] = effects.get("intelligence", "Recommendations only.") + " The usual model settings still apply."
     if questions and len(set(questions)) == 1:
         count = len(questions)
         text = "now need" if questions[0] else "no longer need"

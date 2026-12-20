@@ -246,11 +246,11 @@
         },
         {
           "path": "skills/delivery-views/assets/preview.html",
-          "sha256": "fb802dccabd8eb7f1563580f6a85ddca1414b4bebd36ccbc2cb4689a209816b4"
+          "sha256": "85e095ad05edcb8ce902c06fbac6ebaf29952c6aabcf798e78eb4237d39904ec"
         },
         {
           "path": "skills/delivery-views/assets/preview.js",
-          "sha256": "c605da1914faa54be7641308265a06c06da4ac08869b6dc5f8d03097faa209fc"
+          "sha256": "2023891766d0be6674e99c37df97b3aa8a23d300fd62f962b6687f2203d87fbe"
         },
         {
           "path": "skills/delivery-views/assets/program.css",
@@ -1243,7 +1243,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/rehearsal.py",
-          "sha256": "789dc521b2e8a2751f92137dd2971dffeea6f3b9de846259fcda8d84aeec3f9c"
+          "sha256": "06984f538311fb44a057ca9ec51e0f8a3179905e7d64ed5bd40a8ba4328816fe"
         },
         {
           "path": "skills/run-delivery/scripts/rehearse.py",

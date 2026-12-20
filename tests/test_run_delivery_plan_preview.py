@@ -3245,7 +3245,7 @@ class PairedPresentationTests(unittest.TestCase):
 
         for mode, expected in (
             ("select", "Reasoning changes for 1 task."),
-            ("observe", "Recommended reasoning changes for 1 task. Execution stays inherited."),
+            ("observe", "Recommended reasoning changes for 1 task. The usual model settings still apply."),
         ):
             context["policy"] = dict(policy, mode=mode)
             original = engine.compare(context)
@@ -3259,7 +3259,8 @@ class PairedPresentationTests(unittest.TestCase):
             self.assertEqual(check_reviews(view), expected)
             self.assertEqual(engine.compare(context, {}), original)
         context["policy"] = reader.model.OFF
-        self.assertEqual(check_reviews(engine.compare(context, edit)), "Model selection is off. Execution stays inherited.")
+        self.assertEqual(check_reviews(engine.compare(context, edit)),
+                         "Model selection is off. The usual model settings still apply.")
         self.assertFalse(shop.marker.exists())
 
     def test_review_scope_decisions_cost_and_dependency_names_are_shared_only_where_equivalent(self):
