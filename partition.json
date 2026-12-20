@@ -2326,7 +2326,8 @@
             },
             {
               "label": "tests.test_run_event_emission_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-20T04:13:17.322040Z",
+              "state": "running"
             },
             {
               "label": "tests.test_journal_shape",
@@ -4304,7 +4305,7 @@
         },
         {
           "id": "tests.test_run_event_emission_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_journal_shape",
