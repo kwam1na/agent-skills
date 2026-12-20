@@ -4529,7 +4529,11 @@
     if (kindSource(kind) === "producer") {
       var entry = own(own(plan.evidence, subject), kind);
       if (!isObject(entry) || entry.state === "todo") { return { state: "todo", words: "to do" }; }
-      if (item && entry.head !== item.head) { return { state: "stale", words: "for another head" }; }
+      if (item && entry.head !== item.head) {
+        return entry.state === "waived"
+          ? { state: "stale", wasWaived: true, words: "waived for an earlier commit", reason: text(entry.reason) }
+          : { state: "stale", words: "for another head" };
+      }
       return entry.state === "waived" ? { state: "waived", words: "waived", reason: text(entry.reason) } : { state: "done", words: "done" };
     }
     if (kind === "handed") {
@@ -4630,11 +4634,12 @@
         return isObject(entry) && subjectOf(entry) === unit.subject;
       });
       var missing = owed.filter(function (kind) { return proof.states[kind].state !== "done"; });
-      covered.units.push({ unit: unit, proof: proof, owed: owed, piece: piece, criteria: unitsOnly ? [] : criteria });
+      covered.units.push({ unit: unit, proof: proof, owed: owed, piece: piece, criteria: unitsOnly ? [] : criteria,
+        noChange: piece && stageKey(piece) === "nochange" ? piece.noChange : null });
       covered.total += amount;
       if (!missing.length) { covered.done += amount; }
       else if (missing.every(function (kind) { return proof.states[kind].state === "waived"; })) { covered.waived += amount; }
-      if (!piece || piece.stage !== "planned" || owed.some(function (kind) {
+      if ((piece && piece.stage !== "planned") || owed.some(function (kind) {
         return ["done", "stale", "waived"].indexOf(proof.states[kind].state) >= 0;
       })) { covered.started = true; }
     });
@@ -4645,8 +4650,14 @@
   function nextProof(row, kind, closed) {
     var result = row.proof.states[kind];
     var title = "“" + (text(row.unit.title) || unitName(row.unit)) + "”";
-    var lane = row.piece && text(row.piece.lane) ? laneLabel(row.piece.lane) : "Assigned lane";
+    if (row.noChange) {
+      return closed ? "The lead did not accept the no-change evidence for " + title + " before close."
+        : "Lead · Accept the no-change evidence for " + title;
+    }
     if (closed) { return title + " · " + (result.state === "waived" ? kindLabel(kind) + " was waived." : proofSaid(kind, row.proof, true)); }
+    var assigned = row.piece && ((row.piece.stage === "stopped" && text(row.piece.assignedLane)) || text(row.piece.lane));
+    if (!assigned) { return "Lead · Reconcile the missing assignment for " + title; }
+    var lane = laneLabel(assigned);
     if (kind === "review") {
       return "Reviewer · Check " + title + (result.state === "stale" ? " again on the current commit" : "");
     }
@@ -4698,7 +4709,7 @@
   }
 
   /** Open evidence only on demand: many outcomes can cover the same large plan. */
-  function outcomeDetails(box, id, name, coverage, mark) {
+  function outcomeDetails(box, id, name, coverage, mark, closed) {
     if (name.full) { box.appendChild(el("p", "pm-full", name.full)); }
     if (mark && text(mark.data.evidence)) { box.appendChild(el("p", "pm-confirmed", text(mark.data.evidence))); }
     if (!coverage) { return; }
@@ -4709,6 +4720,13 @@
       row.criteria.forEach(function (criterion) {
         unit.appendChild(el("p", "pm-criterion", text(criterion.text) || "Criterion unavailable"));
       });
+      if (row.noChange && row.owed.length) {
+        unit.appendChild(el("p", "pm-result", closed ? "The lead did not accept the no-change evidence before close."
+          : "Waiting for the lead to accept the no-change evidence."));
+        if (text(row.noChange.evidence)) { unit.appendChild(el("p", null, text(row.noChange.evidence))); }
+        box.appendChild(unit);
+        return;
+      }
       if (!row.owed.length) { unit.appendChild(el("p", null, "No check required.")); }
       row.owed.forEach(function (kind) {
         var result = row.proof.states[kind];
@@ -4773,7 +4791,7 @@
       var details = el("div", "pm-details");
       add(box, more, details);
       page.fold({ button: more, region: details }, { key: "outcome:" + id, onOpen: function () {
-        if (!details.childNodes.length) { outcomeDetails(details, id, name, coverage, mark); }
+        if (!details.childNodes.length) { outcomeDetails(details, id, name, coverage, mark, closed); }
       } });
     }
     return box;
@@ -4826,7 +4844,8 @@
     });
     if (stray.length) { flags.push({ title: "Work in the record isn't in the plan", why: stray.join(", "), fix: stray.length === 1 ? "Add it to the plan as a unit." : "Add each to the plan as a unit." }); }
     var planIds = list(plan.finish).filter(isObject).map(function (line) { return text(line.id); });
-    var recordIds = list(doc.state.finish).filter(isObject).map(function (line) { return text(line.id); });
+    var record = list(doc.state.finish).filter(isObject);
+    var recordIds = record.map(function (line) { return text(line.id); });
     var onlyPlan = list(plan.finish).filter(isObject).filter(function (line) { return recordIds.indexOf(line.id) < 0; })
       .map(function (line) { return outcomeName(line).label; });
     var onlyRecord = list(doc.state.finish).filter(isObject).filter(function (line) { return planIds.indexOf(line.id) < 0; })
@@ -4845,7 +4864,11 @@
         .forEach(function (change) {
           touchedCriteria(change).forEach(function (id) { if (live[id] && named.indexOf(id) < 0 && missed.indexOf(id) < 0) { missed.push(id); } });
         });
-      if (missed.length) { flags.push({ title: "A finish line no longer covers the plan", why: outcomeName(line).label + " omits " + missed.join(", "), fix: "Add the missing criteria to the line's covers, or have it cover all." }); }
+      if (missed.length) {
+        var paired = record.find(function (entry) { return entry.id === line.id; });
+        flags.push({ title: "A finish line no longer covers the plan", why: outcomeName(line, paired).label + " omits " + missed.join(", "),
+          fix: "Add the missing criteria to the line's covers, or have it cover all." });
+      }
     });
     var touched = [];
     changes.filter(function (change) { return change.kind === "relaxed" || change.kind === "changed" || change.kind === "removed"; }).forEach(function (change) {
@@ -4969,6 +4992,7 @@
         : words === "waiting for the lead to accept" ? "It's waiting for the lead to accept it." : "It hasn't been handed off yet.";
     }
     if (kindSource(kind) === "producer") {
+      if (state.wasWaived) { return kindLabel(kind) + " was waived for an earlier commit." + (state.reason ? " " + state.reason : ""); }
       return kindLabel(kind) + (state.state === "stale" ? " was done for an earlier commit." : closed ? " was never done." : " is still to do.");
     }
     return state.state === "stale" ? "Its approval is for an earlier commit." : state.state === "none" ? "No review is recorded for it."

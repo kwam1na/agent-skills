@@ -7154,6 +7154,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         code, out, drafted = self.setup(fx, self.with_finish(plan_format_example()))
         self.assertEqual(code, 0, out)
         self.assertEqual(drafted["finish"], [{"id": f"finish-{n}", "label": text.split(". ")[0].removesuffix("."),
+                                              "generatedLabel": text.split(". ")[0].removesuffix("."),
                                               "text": text, "covers": {"criteria": [], "proofs": []}}
                                              for n, text in enumerate(self.FINISH_TEXTS, 1)])
         self.assertIn("drafted 3 finish lines from 'Finish line': each is the lead's to mark until its covers name "
@@ -7241,13 +7242,18 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         lines[1]["label"] = "  "
         lines[2]["label"] = "Finish 3"
         lines[3]["label"] = "Credits by month"
+        lines.append({"id": "release", "label": "release", "text": "Publish the new statement."})
+        lines.extend({"id": name, "text": common + name + " with all deposits from the previous month."}
+                     for name in ("March", "April"))
         prepared = tool.plan_finish(argparse.Namespace(finish=lines), "2026-11-03T12:00:00Z")
         labels = [line["label"] for line in prepared]
-        self.assertEqual(len(set(labels)), 4)
+        self.assertEqual(len(set(labels)), len(lines))
         self.assertIn("charges", labels[0])
         self.assertIn("deposits", labels[1])
         self.assertIn("refunds", labels[2])
         self.assertEqual(labels[3], "Credits by month")
+        self.assertEqual(labels[4], "Publish the new statement")
+        self.assertEqual([line["text"] for line in prepared], [line["text"] for line in lines])
         self.assertTrue(all(len(label) <= 80 for label in labels))
 
     def test_a_long_outcome_ends_at_a_clause_or_word_boundary_and_keeps_all_the_evidence(self) -> None:

@@ -97,16 +97,22 @@ class PlanContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "plan.json"
-            for missing in ("label", "text"):
-                document = plan()
-                for source in (document, document["approved"]["snapshot"]):
-                    del source["finish"][0][missing]
-                old = json.dumps(document)
-                path.write_text(old)
-                self.assertIn(f"finish[0].{missing}", refusal(document))
-                kept = render.read_plan_block(path.parent)
-                self.assertEqual(kept["plan"]["finish"][0]["covers"], plan()["finish"][0]["covers"])
-                self.assertEqual(path.read_text(), old)
+            for prefix in ("", "approved.snapshot."):
+                for key, limit in (("label", 200), ("text", 600)):
+                    document = plan()
+                    source = document["approved"]["snapshot"] if prefix else document
+                    field = f"{prefix}finish[0].{key}"
+                    del source["finish"][0][key]
+                    old = json.dumps(document)
+                    path.write_text(old)
+                    self.assertEqual(refusal(document), field + ": is required")
+                    self.assertEqual(render.read_plan_block(path.parent)["plan"], document)
+                    self.assertEqual(path.read_text(), old)
+                    for invalid in (7, "a" * (limit + 1)):
+                        source["finish"][0][key] = invalid
+                        path.write_text(json.dumps(document))
+                        self.assertIn(field, render.read_plan_block(path.parent)["unreadable"])
+            document = plan()
             document["finish"][0]["extra"] = SECRET
             path.write_text(json.dumps(document))
             self.assertIn("unreadable", render.read_plan_block(path.parent))

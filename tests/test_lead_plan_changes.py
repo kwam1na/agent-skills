@@ -65,11 +65,17 @@ class LeadPlanChangeTests(unittest.TestCase):
     def test_rewording_updates_a_generated_name_and_keeps_an_authored_one_and_the_approved_snapshot(self) -> None:
         fx, _ = self.lead()
         before = self.plan(fx)["approved"]
+        add = ["--covers", json.dumps({"criteria": [], "proofs": []})]
         for ident, wording, extra, expected in [
-            ("finish-2", "Keep balances private. Exercise the shared page.",
-             ["--covers", json.dumps({"criteria": [], "proofs": []})], "Keep balances private"),
+            ("finish-2", "Keep balances private. Exercise the shared page.", add, "Keep balances private"),
             ("finish-2", "Keep refunds private. Check both themes.", [], "Keep refunds private"),
             ("acs", "Every check still runs.", [], "Every criterion"),
+            ("accounts", "Check balances. Inspect the report.", [*add, "--label", "Check balances"], "Check balances"),
+            ("accounts", "Read the statements instead.", [], "Check balances"),
+            ("first", "Verify balances.", add, "Verify balances"),
+            ("second", "Verify balances.", add, "Verify balances (2)"),
+            ("first", "Verify deposits.", [], "Verify deposits"),
+            ("second", "Verify refunds.", [], "Verify refunds"),
         ]:
             code, out = fx.flow("lead-plan", "change", "--kind", "finish", "--finish", ident, "--text", wording,
                                 *extra, "--why", "Clarify what the lead must verify.", cwd=fx.main)
@@ -78,6 +84,7 @@ class LeadPlanChangeTests(unittest.TestCase):
             self.assertEqual(current["approved"], before)
             line = next(line for line in current["finish"] if line["id"] == ident)
             self.assertEqual((line["text"], line["label"]), (wording, expected))
+            self.assertNotIn("generatedLabel", line)
             if not extra:
                 self.assertEqual(current["changes"][-1]["after"], wording)
 

@@ -261,6 +261,21 @@ def _without_capabilities(value: dict) -> None:
             return {scrub(key): scrub(entry) for key, entry in node.items()}
         return node
     if names:
+        # Older automatic names could clip either end of a sibling URL. Use the already scrubbed wording
+        # for those names, and replace any copy the narrator made when the line was marked complete.
+        plan = (value.get('plan') or {}).get('plan') or {}
+        titles = {}
+        for source in (plan, plan.get('approved', {}).get('snapshot', {})):
+            for line in source.get('finish', []):
+                label = line.get('label', '')
+                if '…' not in label:
+                    continue
+                fragments = re.findall(r'https?://[^\s…]+|(?<=… )[\w-]{8,}', label)
+                if any(fragment in link for fragment in fragments for link in names):
+                    words = scrub(line.get('text', '')).strip()
+                    line['label'] = words if len(words) <= 80 else (words[:80].rpartition(' ')[0] or words[:79]) + '…'
+                    titles.setdefault(label, line['label'])
+        names.update(titles)
         value.update(scrub(value))
 
 
@@ -284,7 +299,7 @@ def _public_need(row):
     if not isinstance(row, dict):
         return row
     if row.get('kind') != 'suiteRunning':
-        if row.get('kind'):
+        if row.get('kind') or row.get('holding') is True or row.get('who') not in (None, '', 'lead'):
             return row
         source = str(row.get('source', '')).replace('\\', '/')
         if not (str(row.get('text', '')).lstrip().startswith('lead-suite running')

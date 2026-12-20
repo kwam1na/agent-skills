@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { CORPUS, REPLAYED_RUNS, ROOT, block, embedded, expect, openPage, pageWithRuns, planEnd, readJson, renderPage } from "./support.mjs";
+import { CORPUS, REPLAYED_RUNS, ROOT, block, embedded, expect, openPage, pageWithRuns, planEnd, readJson, renderPage, runSync } from "./support.mjs";
 import { APP_KIND, LENSES, RECORD_KINDS, finishLine, fourOutcomes, headOf, inAppDelivery, item, journal, minute, planFor, record, recordOnlyDelivery, unit } from "./plan-fixtures.mjs";
 
 const NOW = "2026-10-30T12:00:00Z";
@@ -580,8 +580,7 @@ test("four unnamed outcomes separate confirmation from unstarted work and criter
   expect(details.textContent).toContain("Signing out hides the balance.");
   expect(details.querySelector("a.issue-link").getAttribute("href")).toBe("https://tracker.example/issue/SHOP-2");
   const actions = outcomes(app, ".pm-next");
-  expect(actions[0]).toContain("In-app check");
-  expect(actions[0].includes("2 checks passed")).toBe(false);
+  expect(actions[0]).toBe("In-app check · Protect account records");
   expect(actions[1]).toBe("Lane 1 · Show the in-app check for “Publish statements”");
   expect(actions[2]).toBe("Reviewer · Check “Reconcile refunds”");
   expect(actions[3]).toBe("Lead · Record the decision and its supporting evidence");
@@ -596,27 +595,136 @@ test("four unnamed outcomes separate confirmation from unstarted work and criter
   expect(outcomes(closed, ".pm-state")[1]).toBe("Incomplete at close");
 });
 
+test("a finish mark stays with its outcome after the plan is reordered", async () => {
+  const { document, plan } = fourOutcomes();
+  document.journal[2].data.evidence = "Signed out on a shared device";
+  document.state.finish[3].met = true;
+  document.journal.push({ id: 4, at: minute(10), kind: "finish.met", subject: "finish-4",
+    data: { finish: "finish-4", by: "lead", evidence: "Finance accepted the ledger" } });
+  plan.finish.reverse();
+  const [, , opened] = await open(render(document, plan), { steps: [{ click: "#left .pm-more" }, { click: "#left .pm-more", index: 3 }] });
+  expect(outcomes(opened.app, ".pm-confirmed")).toEqual(["Finance accepted the ledger", "Signed out on a shared device"]);
+  const details = outcomes(opened.app, ".pm-details");
+  expect(details[0]).toContain("Finance accepted the ledger");
+  expect(details[0]).not.toContain("Signed out on a shared device");
+  expect(details[3]).toContain("Signed out on a shared device");
+  expect(details[3]).not.toContain("Finance accepted the ledger");
+});
+
+test("a finish line waits on lead acceptance, excludes removed work and reconciles a missing record", async () => {
+  const { document, plan } = proven(["A", "B"], { queue: [item("A", "queued", { pending: true })],
+    finish: [finishLine("handoff", { criteria: [], proofs: ["handed"] }), finishLine("land", { criteria: [], proofs: ["merged"] }),
+      finishLine("removed", { criteria: ["B.1"], proofs: ["merged"] }), finishLine("extra", { criteria: [], proofs: [] })] });
+  plan.units[1].removed = true;
+  document.state.finish.pop();
+  const app = await first(document, plan);
+  expect(outcomes(app, ".pm-state")).toEqual(["In progress", "In progress", "No coverage", "Not in the record"]);
+  expect(outcomes(app, ".pm-next")).toEqual(["Lead · Accept the handoff for “Work A”", "Lead · Accept “Work A” for the merge queue",
+    "Lead · Check which work this outcome covers", "Lead · Reconcile the plan and the record"]);
+  expect(outcomes(app, ".pm-count")).toEqual(["0 of 1 unit proven", "0 of 1 unit proven", "No matching criteria", "Coverage unavailable"]);
+  expect(app.querySelector("#left .pm-total").textContent).toBe("0 of 3 outcomes complete");
+  expect(app.querySelectorAll("#left .pm-bar")).toHaveLength(2);
+});
+
+test("a finish line waiting for no-change acceptance names the lead until settlement or close", async () => {
+  const finish = RECORD_KINDS.map(({ id }) => finishLine(id, { criteria: [], proofs: [id] }));
+  const piece = { subject: "A", title: "Work A", stage: "review", lane: "lane-1",
+    noChange: { evidence: "A.1 passed on the base", baseHead: headOf("main"), handedAt: minute(5) } };
+  const document = record({ planned: [piece], finish: finish.map(({ id, text }) => ({ id, text, met: false })) });
+  const plan = planFor([unit("A")], { finish });
+  const [, { app }] = await open(render(document, plan), { steps: [{ click: "#left .pm-more" }] });
+  expect(outcomes(app, ".pm-next")).toEqual(Array(3).fill("Lead · Accept the no-change evidence for “Work A”"));
+  expect(outcomes(app, ".pm-count")).toEqual(Array(3).fill("0 of 1 unit proven"));
+  expect(outcomes(app, ".pm-details")[0]).toContain("Waiting for the lead to accept the no-change evidence.");
+  expect(outcomes(app, ".pm-details")[0]).toContain(piece.noChange.evidence);
+  document.journal = journal([[15, "delivery.closed", null]]);
+  const [, closed] = await open(render(document, plan), { steps: [{ click: "#left .pm-more" }] });
+  expect(outcomes(closed.app, ".pm-next")).toEqual(Array(3).fill("The lead did not accept the no-change evidence for “Work A” before close."));
+  expect(outcomes(closed.app, ".pm-result")).toEqual(["The lead did not accept the no-change evidence before close."]);
+  document.journal = [];
+  piece.stage = "settled";
+  piece.noChange.settledAt = minute(10);
+  const settled = await first(document, plan);
+  expect(outcomes(settled, ".pm-count")).toEqual(Array(3).fill("1 of 1 unit proven"));
+  expect(outcomes(settled, ".pm-state")).toEqual(Array(3).fill("Awaiting verification"));
+});
+
+test("a finish line uses the reassigned lane for stopped checks and flags an absent assignment", async () => {
+  const finish = [finishLine("repair", { criteria: ["A.1"], proofs: ["handed"] }),
+    finishLine("missing", { criteria: ["B.1"], proofs: ["merged"] })];
+  const { document, plan } = proven(["A", "B"], { finish, queue: [item("A", "stopped", { assignedLane: "lane-2" })] });
+  document.journal = [];
+  const app = await first(document, plan);
+  expect(outcomes(app, ".pm-state")).toEqual(["In progress", "Not started"]);
+  expect(outcomes(app, ".pm-next")).toEqual(["Lane 2 · Resolve the stopped checks for “Work A”",
+    "Lead · Reconcile the missing assignment for “Work B”"]);
+});
+
 test("a shared check is one result, a unit owing none still counts, and a waiver never passes the check", async () => {
   const finish = [finishLine("criteria", { criteria: "all", proofs: ["app"] }),
     finishLine("units", { criteria: [], proofs: ["app"] })];
   const { document, plan } = proven(["A", "B"], { kinds: [...RECORD_KINDS, APP_KIND], finish,
     evidence: { A: { app: { state: "done", head: headOf("A"), items: ["Open the invoice"] } } } });
   plan.units = [unit("A", { criteria: 2, proofs: ["app"] }), unit("B", { criteria: 0, proofs: [] })];
+  const portions = (app) => [...app.querySelectorAll("#left .pm-bar")].map((bar) =>
+    [bar.querySelector(".pm-done").style.width, bar.querySelector(".pm-waived").style.width]);
   const [, opened] = await open(render(document, plan), { steps: [{ click: "#left .pm-more", index: 1 }] });
   expect(outcomes(opened.app, ".pm-state")).toEqual(["Awaiting verification", "Awaiting verification"]);
   expect(outcomes(opened.app, ".pm-count")).toEqual(["2 of 2 criteria proven", "2 of 2 units proven"]);
+  expect(portions(opened.app)).toEqual([["100%", "0%"], ["100%", "0%"]]);
   expect(outcomes(opened.app, ".pm-result")).toEqual(["In-app check · done · Open the invoice"]);
   expect(outcomes(opened.app, ".pm-details")[1]).toContain("No check required");
   plan.evidence.A.app = { state: "waived", head: headOf("A"), reason: "No test device" };
   const waived = await first(document, plan);
   expect(outcomes(waived, ".pm-state")).toEqual(["Proof waived", "Proof waived"]);
   expect(outcomes(waived, ".pm-count")).toEqual(["0 of 2 criteria proven, 2 by waiver", "1 of 2 units proven, 1 by waiver"]);
+  expect(portions(waived)).toEqual([["0%", "100%"], ["50%", "50%"]]);
   expect(outcomes(waived, ".pm-next")[0]).toContain("Show the in-app check");
   expect(waived.querySelector("#left .plan-meters").textContent.includes("Lead · Record")).toBe(false);
   plan.evidence.A.app.head = headOf("B");
   const stale = await first(document, plan);
   expect(outcomes(stale, ".pm-next")[0]).toContain("current commit");
   expect(outcomes(stale, ".pm-count")).toEqual(["0 of 2 criteria proven", "1 of 2 units proven"]);
+  expect(portions(stale)).toEqual([["0%", "0%"], ["50%", "0%"]]);
+  document.journal.push({ id: 7, at: minute(30), kind: "delivery.closed", data: {} });
+  const [, { app }] = await open(render(document, plan), { steps: [{ click: "#left .pm-more" }] });
+  expect(outcomes(app, ".pm-next")).toEqual(Array(2).fill("“Work A” · In-app check was waived for an earlier commit. No test device"));
+  expect(outcomes(app, ".pm-result")).toEqual(["In-app check · waived for an earlier commit · No test device"]);
+  expect(portions(app)).toEqual(portions(stale));
+});
+
+test("a shared title never exposes either end of a sibling link in new or previously shortened outcomes", async () => {
+  const { document, plan } = fourOutcomes();
+  const shared = runSync(process.env.PYTHON || "python3", ["-B", "tests/delivery_views_page/sibling_outcomes.py"],
+    { input: JSON.stringify([document, plan]), cwd: ROOT, encoding: "utf8" });
+  if (shared.status !== 0) throw new Error(shared.stderr);
+  const names = [];
+  for (const cut of shared.stdout.trim().split("\n").map((line) => JSON.parse(line))) {
+    const [, opened] = await open(render(cut.document, undefined, { planBlock: cut.plan }), { steps: [{ click: "#left .pm-more" }] });
+    expect(opened.app.textContent).not.toMatch(/fabc1234|cbad9876|e{16}|deliveries\.example\.com/);
+    const labels = outcomes(opened.app, ".pm-label");
+    for (const [index, word] of ["refunds", "invoices", "receipts"].entries()) expect(labels[index]).toContain(word);
+    names.push(labels);
+  }
+  expect(names).toHaveLength(4);
+  expect(names.slice(0, 2)).toEqual(names.slice(2));
+});
+
+test("a literal id falls back to the paired record in the heading, disclosure, graph and coverage warning", async () => {
+  const { document, plan } = fourOutcomes();
+  const line = plan.finish[1];
+  line.id = line.label = document.state.finish[1].id = "release";
+  document.state.finish[1].text = "Publish the current statement";
+  plan.changes.push({ id: "c1", at: minute(30), kind: "added", subjects: ["SHOP-4"], by: "lead", why: "Asked for." });
+  for (const expected of [line.text, document.state.finish[1].text, "Send statements"]) {
+    const [{ app }] = await open(renderPage(document, { config: CONFIG, plan }));
+    expect(outcomes(app, ".pm-label")[1]).toBe(expected);
+    expect(app.querySelectorAll("#left .pm-more")[1].getAttribute("aria-label")).toBe("Details for " + expected);
+    expect(app.querySelectorAll(".mg-square")[1].getAttribute("aria-label")).toBe(expected + ", not met");
+    expect(flagWhy(app)).toContain(expected + " omits SHOP-4.1, SHOP-4.2");
+    if (line.text) delete line.text;
+    else line.label = "Send statements";
+  }
 });
 
 test("fallback titles never substitute an id or a frozen label for a current outcome", async () => {

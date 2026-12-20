@@ -133,6 +133,8 @@ class ProjectionTests(unittest.TestCase):
                     self.assertEqual(kept, public_row)
                     self.assertEqual((safe['kind'], safe['who'], safe['holding'], safe['clears']),
                                      ('suiteRunning', 'lead', False, 'the run ends'))
+                    if not legacy:
+                        self.assertEqual(safe['since'], '2026-11-15T00:02:00Z')
                     self.assertIn('suite', safe['text'])
                     self.assertIn('lead', safe['text'])
                     self.assertIn('holds nothing', safe['text'])
@@ -147,18 +149,55 @@ class ProjectionTests(unittest.TestCase):
                 self.assertEqual(cut['needs']['items'][0]['source'], 'lead-suite')
                 self.assertNotIn(private.encode(), public.encode(cut))
                 self.assertNotIn(pid.encode(), public.encode(cut))
+        cut = self.project(needs={'items': [{'kind': 'suiteRunning', 'since': paths[1]}]})
+        self.assertEqual(cut['needs']['items'][0]['source'], 'lead-suite')
+        self.assertNotIn('since', cut['needs']['items'][0])
+        self.assertNotIn(private.encode(), public.encode(cut))
+        blockers = [dict(holding=True, source='tests/suite/fixture/owner.json', text='Check the fixture.'),
+                    dict(who='operator', text='lead-suite running requires approval', source='tests/suite.md')]
+        self.assertEqual(self.project(needs={'items': blockers})['needs']['items'], blockers)
 
     def test_outcome_labels_never_draw_from_local_attempts_or_sibling_read_links(self):
+        from tests.delivery_views_page.sibling_outcomes import linked_lines
+        from tests.test_run_delivery import load_tool
+
+        tool = load_tool('delivery_for_sibling_titles')
         doc, runs, plan, needs, files = full_record()
-        line = dict(id='finish-1', label='finish-1', text='Compare the reports from ' + SIBLING,
-                    covers={'criteria': [], 'proofs': []}, at=plan['plan']['updated'])
-        plan['plan']['finish'] = [line]
-        for marker in ('PRIVATE-CRITERION-A', 'PRIVATE-CRITERION-B'):
-            runs['run-1']['models'] = {'attempts': [{'criterion': marker}]}
-            cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files)
-            self.assertEqual(cut['plan']['plan']['finish'][0]['text'], 'Compare the reports from web')
-            for forbidden in (marker, SIBLING):
-                self.assertNotIn(forbidden.encode(), public.encode(cut))
+        last = doc['journal'][-1]
+        doc['journal'].append(dict(id=last['id'] + 1, at=last['at'], kind='finish.met', subject='finish-1',
+                                   lane=None, data={'finish': 'finish-1', 'by': 'lead', 'evidence': 'Refunds checked'}))
+        for legacy in (False, True):
+            previous = None
+            for marker in ('fabc1234', 'cbad9876'):
+                link = SIBLING[:-32] + marker * 4
+                doc['state']['siblings'][0]['link'] = link
+                wording, lines, frozen = linked_lines(tool.drafted_finish, link, plan['plan']['updated'])
+                self.assertEqual([line['text'] for line in lines], wording)
+                for line in lines:
+                    self.assertNotIn('https://', line['label'])
+                    self.assertNotIn(marker, line['label'])
+                if legacy:
+                    lines = copy.deepcopy(frozen)
+                lines[3]['label'] = 'Confirm totals'
+                plan['plan']['finish'] = lines
+                plan['plan']['approved']['snapshot']['finish'] = frozen
+                doc['state']['finish'] = [dict(id=line['id'], text=line['text'], met=line['id'] == 'finish-1') for line in lines]
+                runs['run-1']['models'] = {'attempts': [{'criterion': 'PRIVATE-CRITERION-' + marker}]}
+                original = copy.deepcopy((doc, plan, runs))
+                cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files)
+                self.assertEqual((doc, plan, runs), original)
+                for forbidden in (marker, 'PRIVATE-CRITERION', SIBLING[:45], 'e' * 16, link[-30:]):
+                    self.assertNotIn(forbidden.encode(), public.encode(cut))
+                shared = cut['plan']['plan']
+                self.assertIn(shared['finish'][0]['label'], json.dumps(cut['document']['story']['beats']))
+                for source in (shared, shared['approved']['snapshot']):
+                    self.assertEqual([line['text'] for line in source['finish']], [s.replace(link, 'web') for s in wording])
+                    for line, word in zip(source['finish'], ('refunds', 'invoices', 'receipts')):
+                        self.assertIn(word, line['label'])
+                self.assertEqual(shared['finish'][3]['label'], 'Confirm totals')
+                if previous is not None:
+                    self.assertEqual(shared, previous)
+                previous = shared
 
     def test_local_attempts_and_consultations_do_not_travel_with_a_named_run(self):
         doc, runs = source()
