@@ -1223,7 +1223,7 @@
         },
         {
           "path": "skills/run-delivery/references/lead-coordination.md",
-          "sha256": "f66af954fcba9a3e8c81f9fe49db34a56d06d4f96c5ece0ae3f8311dd7236344"
+          "sha256": "44fe3fe8a93636a04c3829c6cc7d93f89ba920df07001e8f6a2efe1fb34286a9"
         },
         {
           "path": "skills/run-delivery/references/rehearsal.md",
@@ -1239,7 +1239,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/lead_coordination.py",
-          "sha256": "36f5b892cef916720813d95ef3c29815bf74bc06adaf96fe18a551ca4d155da6"
+          "sha256": "7c7fecb7eea84a6c556314f0e15dc243f7a2c6fff037203afc137ea800fb63ed"
         },
         {
           "path": "skills/run-delivery/scripts/messaging.py",

@@ -108,11 +108,12 @@ its record is unavailable, leave sending disabled until the original record is r
 ## Trust a discussion command
 
 Delivery uses the first forge in `.agents/delivery-views.json` and its repository. With that entry present,
-`state.forgeSnapshot.argv` in `.agents/orchestration.json` supplies `--token-env` when declared. The `forge`
-object in `.agents/run-delivery.json` (or the earlier `.agents/flow.json` when absent) can add `argv` and fill
-missing settings. Resolve conflicting `adapter`, `repository` or `tokenEnv` values before continuing. The reader
-loads these files as data. It ignores no conflict, runs no snapshot or harness, and refuses configuration
-overrides from the environment.
+`state.forgeSnapshot.argv` in `.agents/orchestration.json` can name one credential variable with
+`--token-env NAME` or `--token-env=NAME`. Empty or repeated declarations hold the command. The `forge` object
+in `.agents/run-delivery.json` (or the earlier `.agents/flow.json` when absent) can add `argv` and fill missing
+settings. Include `"schemaVersion": "delivery-flow/1"` in either nonempty settings object. Resolve conflicting
+`adapter`, `repository` or `tokenEnv` values before continuing. The reader loads these files as data, runs no
+snapshot or harness and refuses configuration overrides from the environment.
 
 Have the operator verify a standalone executable and its dependencies outside every checkout. Use a private
 installation with a fixed interpreter and no checkout imports. Pick the applicable setup on each machine.
@@ -126,6 +127,10 @@ installation with a fixed interpreter and no checkout imports. Pick the applicab
   names that repository, always supply `--origin` to select the intended endpoint. A private command pinned
   for that origin takes precedence. Only `--origin https://github.com` can select the built-in transport and
   only when there is no such private command for that origin.
+
+When GitHub's `pullUrl` and `commitUrl` templates are present, both must name the same HTTPS origin.
+An enterprise endpoint requires a private command and an explicit `--origin` matching those links.
+If the settings change during a budget wait, the reader checks the destination again before contacting it.
 
 Save an object like this in `~/.config/run-delivery/lead-coordination.json`. Own the directory with mode
 `0700` and the file with mode `0600`. Use the configured adapter name (lowercase for a delivery-views name),

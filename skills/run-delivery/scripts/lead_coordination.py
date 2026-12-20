@@ -118,19 +118,27 @@ def configured(root, repo):
     own = settings("run-delivery.json")
     if own is None:
         own = settings("flow.json", {})
-    require(own.get("schemaVersion", "delivery-flow/1") == "delivery-flow/1", "check the delivery settings version")
+    require(not own or own.get("schemaVersion") == "delivery-flow/1", "check the delivery settings version")
     forge = own.get("forge", {})
     forges = settings("delivery-views.json", {}).get("forges", [])
     require(isinstance(forge, dict) and isinstance(forges, list), "check the delivery forge configuration")
+    origin = None
     if forges:
         first = forges[0]
         derived = dict(adapter=first["name"].lower(), repository=first["repository"])
+        if derived["adapter"] == "github":
+            origin = github_origin(first)
         snapshot = settings("orchestration.json", {}).get("state", {}).get("forgeSnapshot", {}).get("argv", [])
         require(isinstance(snapshot, list) and all(isinstance(item, str) for item in snapshot),
                 "check the forge snapshot command")
+        # The snapshot parser accepts --token-env NAME and --token-env=NAME. Never choose between two declarations.
+        snapshot = [part for word in snapshot for part in
+                    (word.split("=", 1) if word.startswith("--token-env=") else [word])]
         if "--token-env" in snapshot:
-            require(snapshot.count("--token-env") == 1, "select a single credential variable for the forge")
-            derived["tokenEnv"] = snapshot[snapshot.index("--token-env") + 1]
+            pos = snapshot.index("--token-env") + 1
+            require(snapshot.count("--token-env") == 1 and pos < len(snapshot) and snapshot[pos],
+                    "select a single nonempty credential variable for the forge")
+            derived["tokenEnv"] = snapshot[pos]
         for key, value in derived.items():
             require(key not in forge or forge[key] == value,
                     f"resolve the conflicting forge.{key} in the delivery settings")
@@ -144,7 +152,7 @@ def configured(root, repo):
             "configure a credential variable name without an access value")
     if "argv" in forge:
         require(isinstance(forge["argv"], list) and forge["argv"], "check the configured forge.argv command")
-    return dict(adapter=forge.get("adapter"), repository=repo, tokenEnv=token, argv=forge.get("argv"))
+    return dict(adapter=forge.get("adapter"), repository=repo, origin=origin, tokenEnv=token, argv=forge.get("argv"))
 
 
 def outside_checkout(path, root):
@@ -156,7 +164,21 @@ def outside_checkout(path, root):
 def https_origin(value):
     url = urlsplit(value)
     return (value == f"https://{url.netloc}" and url.hostname and url.username is None and value.isprintable()
-            and not value.endswith(":") and url.port != 0 and not re.search(r"[\s\\%]", value))
+            and not value.endswith(":") and url.port != 0 and not re.search(r"[\s\\%{}]", value))
+
+
+def github_origin(first):
+    """GitHub Enterprise may have the same project path and logins as the public service."""
+    origins = set()
+    for field in ("pullUrl", "commitUrl"):
+        if field in first:
+            template = first[field]
+            url = urlsplit(template)
+            require(template.isprintable() and url.scheme == "https" and https_origin("https://" + url.netloc),
+                    "use a fixed HTTPS origin for the configured GitHub links")
+            origins.add("https://" + url.netloc.lower().removesuffix(":443"))
+    require(len(origins) <= 1, "resolve the conflicting GitHub pull and commit link origins before coordination")
+    return next(iter(origins), None)
 
 
 def valid_link(link, origin):
@@ -171,6 +193,9 @@ def valid_link(link, origin):
 def trusted(home, root, forge, origin):
     """Select only a privately pinned command, or the explicitly configured github.com transport."""
     path = home / ".config/run-delivery/lead-coordination.json"
+    if forge["origin"] is not None:
+        require((origin or "https://github.com") == forge["origin"],
+                "select --origin matching the configured GitHub links and privately trust its discussion command")
     field = "argv" if forge["argv"] is not None else "coordinationArgv"
     builtin = (forge["adapter"] == "github" and forge["argv"] is None and origin in (None, "https://github.com"))
     hint = (f"Check lead-coordination.md and privately trust one {field} command for this forge, repository "
@@ -275,7 +300,7 @@ class Selection:
         raise NotCalled("The selected forge or its trust changed. Verify the configuration and read again.")
 
 
-def call_github(argv, data, env):
+def call_github(argv, data, env, check=None):
     budget = None
     if forge_budget is not None:
         # --hostname selects github.com even if the default GitHub CLI host is different.
@@ -284,8 +309,10 @@ def call_github(argv, data, env):
         if not budget.acquire("review", time.time() + 30).admitted:
             raise NotCalled("The GitHub request budget is on hold. Read again later.")
     try:
+        if check is not None:
+            check()  # The configured destination may have changed during budget admission.
         result = subprocess.run(argv, input=data, capture_output=True, timeout=30, env=env)
-    except (OSError, subprocess.TimeoutExpired):
+    except (NotCalled, OSError, subprocess.TimeoutExpired):
         if budget is not None:
             budget.report()
         raise
@@ -299,7 +326,7 @@ def call_github(argv, data, env):
     return result
 
 
-def api(endpoint, body=None, *, env=None):
+def api(endpoint, body=None, *, env=None, check=None):
     """Use the GitHub adapter's gh sign-in. Never print its diagnostics, retry a write or select another account."""
     argv = ["gh", "api", "--hostname", "github.com", "--method", "POST" if body else "GET", endpoint]
     data = None
@@ -307,7 +334,7 @@ def api(endpoint, body=None, *, env=None):
         argv.extend(["--input", "-"])
         data = json.dumps({"body": body}, ensure_ascii=False).encode("utf-8")
     try:
-        result = call_github(argv, data, env if env is not None else os.environ.copy())
+        result = call_github(argv, data, env if env is not None else os.environ.copy(), check)
         if result.returncode:
             raise Uncertain("GitHub failed or limited this request. Check access and read again.")
         return parse(result.stdout)
@@ -342,24 +369,26 @@ class GitHub:
             require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", value), "check the GitHub login")
         return value.lower()
 
+    def request(self, endpoint, body=None):
+        return api(endpoint, body, env=self.env, check=self.selection.check)
+
     def check_author(self, author):
         require(self.env.get("GH_TOKEN", "").strip() or self.env.get("GITHUB_TOKEN", "").strip(),
                 "sending requires a fixed GitHub CLI environment")
-        require(self.account(api("user", env=self.env)["login"]) == author, "check the designated GitHub account")
+        require(self.account(self.request("user")["login"]) == author, "check the designated GitHub account")
 
     def post(self, author, body):
-        self.selection.check()
-        api(self.endpoint + "/comments", body, env=self.env)
+        self.request(self.endpoint + "/comments", body)
 
     def comments(self):
         """Even a short page in the middle must not look like silence."""
-        meta = api(self.endpoint, env=self.env)
+        meta = self.request(self.endpoint)
         count = meta["comments"]
         if ("pull_request" in meta or meta["html_url"] != self.link or meta["number"] != self.target["issue"]
                 or type(meta["number"]) is not int or type(count) is not int or count < 0):
             raise Uncertain("Select a discussion issue on the configured repository.")
         for start in range(0, count, 100):
-            rows = api(f"{self.endpoint}/comments?per_page=100&page={1 + start // 100}", env=self.env)
+            rows = self.request(f"{self.endpoint}/comments?per_page=100&page={1 + start // 100}")
             if not isinstance(rows, list) or len(rows) != min(100, count - start):
                 raise Uncertain("Incomplete comment history. Read again.")
             for row in rows:
@@ -370,7 +399,7 @@ class GitHub:
                     raise Uncertain("Misplaced comment. Read again.")
                 yield dict(id=str(number), author=row["user"]["login"], body=row["body"],
                            at=row["created_at"], permalink=row["html_url"])
-        after = api(self.endpoint, env=self.env)
+        after = self.request(self.endpoint)
         if ("pull_request" in after or not identifier(meta["updated_at"]) or
                 any(type(meta[k]) is not type(after[k]) or meta[k] != after[k]
                     for k in ("comments", "updated_at", "number", "html_url"))):
@@ -399,11 +428,12 @@ class External:
         return value
 
     def call(self, operation, **fields):
-        self.selection.check()
         command = self.grant.get("argv") or self.grant["coordinationArgv"]
+        data = json.dumps({**self.target, **fields}).encode()
+        self.selection.check()
         try:
             result = subprocess.run([*command, "coordination", operation], env=self.env, cwd=self.selection.home,
-                                    input=json.dumps({**self.target, **fields}).encode(), capture_output=True, timeout=30)
+                                    input=data, capture_output=True, timeout=30)
             if result.returncode in (2, 64):
                 raise Held("This command lacks coordination support. Install a trusted adapter per lead-coordination.md.")
             if result.returncode == 1:
