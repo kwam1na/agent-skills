@@ -530,17 +530,24 @@ The command is called with one of:
 - `get --url URL` prints `{"url", "state": "open"|"merged"|"closed", "draft", "head", "source", "destination"}`. It
   refuses a URL that isn't one of the repository's PRs. `head` may be abbreviated, to 7 characters at least.
 - `ready --url URL` marks a draft ready and prints `{"url", "draft": false}`. `lead-accept` calls it, before the queue
-  may take the candidate, when the delivery's `authority` grants `readyPullRequests`. A refusal leaves the hand-off
-  pending.
+  may take the candidate, when the delivery's `authority` grants `readyPullRequests`, retrying a transient failure for
+  up to 120 seconds. A refusal, or a transient failure past those 120 seconds, leaves the hand-off pending.
 - `retarget --url URL --destination D` moves an open PR to the base `D` and prints `{"url", "destination"}`. It
   refuses a PR that is not open, and leaves one already on `D` as it is. `lead-sync --to-integration` calls it for each
-  open story. A repository's own forge command need not answer it: where it doesn't, the move names the PR and the base
+  open story, retrying a transient failure for up to 120 seconds. A repository's own forge command need not answer it: where it doesn't, the move names the PR and the base
   to move it to, and goes on.
 - `merge --url URL --strategy merge|squash [--head SHA]` merges the PR through the forge and prints `{"url", "state":
-  "merged"}`, refusing a PR whose head moved from `--head`.
+  "merged"}`, refusing a PR whose head moved from `--head`. It prints merged only once the PR reads merged: after the
+  forge's answer it reads the PR every 5 seconds for at most `FLOW_FORGE_MERGE_WAIT_SECONDS` (120 by default),
+  following a Bitbucket merge answered 202 through the merge task its `Location` names first. A PR still open at that
+  bound exits 75, saying the forge accepted the merge and hasn't finished it; one that reads declined or closed, or a
+  merge task that reads failed, exits 1 with the reason. A PR already merged with its head at `--head` prints merged
+  without merging again, so a merge step tried again after exit 75 finds the merge done; without `--head`, a PR that
+  reads merged prints merged, its head unchecked. One merged at another head is refused.
 - `merge --source BRANCH --head SHA --strategy merge|squash [--destination D]` merges the branch's one open PR, at
   exactly `--head`. It refuses a branch with no open PR or with more than one, and a PR whose head isn't `--head`. With
-  `--destination`, it also refuses a PR that doesn't target `D`, naming the base it does target. `--destination` is
+  `--destination`, it also refuses a PR that doesn't target `D`, naming the base it does target. A branch with no open
+  PR but one merged at `--head` (and targeting `D`, with `--destination`) prints merged without merging again. `--destination` is
   optional, but a binding that serves several bases should pass it as `{base}`, or a PR retargeted in the forge merges
   into another base. A binding's `merge` step, which knows the branch and the checked head but not the PR, calls it
   directly: `["python3", "-B", ".agent-skills/current/skills/run-delivery/adapters/forge_bitbucket.py", "merge",
@@ -560,12 +567,14 @@ command.
 An adapter exits 0 with its JSON, 1 with a message on stderr, or 75 (`EX_TEMPFAIL`) when the failure is transient: a
 timeout, a connection error, an HTTP 5xx or 429, a 403 the forge marks as a rate limit, or a call the forge budget held
 past its wait (below). Any other 4xx, and anything else, is exit 1. A `forge.argv` adapter of
-your own should do the same. Among run-delivery's commands only a PR-review wait retries exit 75: `reviews` in
-`pr-review --wait`, and `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most 60, until
-the wait's deadline, where the refusal carries the last transient message. `pr-review-current` exits 75 for a
+your own should do the same. Among run-delivery's commands a PR-review wait retries exit 75: `find` and `reviews` in
+`pr-review --wait`, and `find`, `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most
+60, until the wait's deadline, where the refusal carries the last transient message. `lead-accept`'s `ready` and
+`lead-sync --to-integration`'s `retarget`, writes that are safe to repeat, are retried the same way for at most 120
+seconds. run-delivery never retries `open` or `merge`. `pr-review-current` exits 75 for a
 last call that failed transiently, with or without `--wait`, and 4 when its wait ended before every required review
-arrived, so the merge queue can tell either from a refusal, which exits 2. The `find` before each wait, every call
-without `--wait`, and every other command refuse at once. The merge queue tries the binding's `candidate`, `ready`,
+arrived, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
+other command, refuse at once. The merge queue tries the binding's `candidate`, `ready`,
 `reviewGate` and `merge` steps again on exit 75 the same way, for the binding's `forgeRetrySeconds` (300 by default),
 then puts the candidate back to the queue as `forge_unavailable` and leaves the base alone. So a `reviewGate`'s `timeoutSeconds` must exceed `review.pr`'s `waitSeconds` by at least 120,
 so that the last backoff and one adapter call fit inside it. With `forge.mergeNeedsReady` set, `doctor` reports a delivery without the `readyPullRequests` grant, and
