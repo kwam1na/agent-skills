@@ -12065,14 +12065,18 @@ tool.main(sys.argv[3:])
                 fx = self.fixture()
                 before = self.unmoved(fx)
                 self.interrupted(fx, phase)
+                ledger = fx.call("read_resources", fx.main, "FX-1", cwd=fx.main)
                 code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
                 self.assertEqual(code, 0, out)
                 self.assertIn(f"abandoned the pending switch of FX-1 onto {self.BRANCH}", out)
                 self.assertIn("supervisor: parked; resume with", out)
                 self.assertFalse(self.pending(fx).exists())
                 self.assertEqual(self.unmoved(fx), before)
-                # The branch the move made and deleted is no longer listed standing.
+                # The branch the move made and deleted is no longer listed standing; a move stopped before it made
+                # one leaves the ledger as it was, with no removal of a branch it never listed.
                 self.assertFalse(fx.call("listed_resource", fx.main, "FX-1", "branch", self.BRANCH, cwd=fx.main))
+                if phase == "creating":
+                    self.assertEqual(fx.call("read_resources", fx.main, "FX-1", cwd=fx.main), ledger)
                 code, out = fx.flow("lead-sync", "--abandon", cwd=fx.main)
                 self.assertEqual(code, 2, out)
                 self.assertIn("no base move is pending", out)
