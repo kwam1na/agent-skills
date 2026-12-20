@@ -205,10 +205,19 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual([c["id"] for c in self.plan(fx)["changes"]], ["c1", "c2"], out)
         # Each refusal writes nothing.
-        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after", "FX-2",
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after", "FX-2", "FX-2",
                             "--why", "Back after thing one.", cwd=m)
         self.assertEqual(code, 0, out)
+        self.assertEqual(committed()["FX-3"]["after"], ["FX-2"], "a key given twice is recorded once")
+        self.assertEqual(self.plan(fx)["changes"][-1]["after"], "after FX-2")
+        # A third story after FX-3, so a cycle can run through a story between.
+        code, out = fx.flow("lead-plan", "change", "--kind", "added", "--subjects", "FX-4", "--title", "Thing three",
+                            "--text", "Thing three works", "--lane", "lane-1", "--after", "FX-3",
+                            "--why", "Thing three builds on thing two.", cwd=m)
+        self.assertEqual(code, 0, out)
         for argv, words in (
+                (["--kind", "changed", "--subjects", "FX-2", "--after", "FX-4"],
+                 "--after FX-4 would make a cycle: FX-2 after FX-4 after FX-3 after FX-2"),
                 (["--kind", "changed", "--subjects", "FX-2", "--after", "FX-3"],
                  "--after FX-3 would make a cycle: FX-2 after FX-3 after FX-2"),
                 (["--kind", "changed", "--subjects", "FX-2", "--after", "FX-2"],
@@ -224,24 +233,34 @@ class LeadPlanChangeTests(unittest.TestCase):
                 self.refused(fx, held, argv, words)
         # A rerun after the record's patch failed patches the planned entry alone, committing and recording nothing.
         record = json.loads((fx.tmp / "record/state.json").read_text())
-        record["planned"] = [{k: v for k, v in i.items() if k != "after"} for i in record["planned"]]
+        record["planned"] = [{k: v for k, v in i.items() if k != "after" or i["subject"] != "FX-3"} for i in record["planned"]]
         (fx.tmp / "record/state.json").write_text(json.dumps(record))  # a fixture shortcut for a failed patch
         head, logged = sh("git", "rev-parse", "HEAD", cwd=m).stdout, (fx.tmp / "flow-log/plan-changes.jsonl").read_bytes()
         code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after", "FX-2",
                             "--why", "Back after thing one.", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertIn("FX-3's planned entry now reads after FX-2, as the delivery file does", out)
-        self.assertEqual(self.planned_after(fx), {"FX-2": [], "FX-3": ["FX-2"]})
+        self.assertEqual(self.planned_after(fx), {"FX-2": [], "FX-3": ["FX-2"], "FX-4": ["FX-3"]})
         self.assertEqual((sh("git", "rev-parse", "HEAD", cwd=m).stdout, (fx.tmp / "flow-log/plan-changes.jsonl").read_bytes()),
                          (head, logged))
-        # A story that has merged keeps the dependencies it merged under.
+        # A running story, handed off and in the queue, still takes a change of its dependencies.
         record = json.loads((fx.tmp / "record/state.json").read_text())
-        record["queue"].append({"subject": "FX-3", "title": "two", "lane": "lane-2", "stage": "merged", "head": "a" * 40,
-                                "syncedHead": "a" * 40, "checks": [], "runId": None, "order": 1, "leadInputs": [],
+        record["queue"].append({"subject": "FX-3", "title": "two", "lane": "lane-2", "stage": "queued", "head": "a" * 40,
+                                "syncedHead": None, "checks": [], "runId": None, "order": 1, "leadInputs": [],
                                 "reportedRounds": 1})
         record["planned"] = [i for i in record["planned"] if i["subject"] != "FX-3"]
+        (fx.tmp / "record/state.json").write_text(json.dumps(record))  # a fixture shortcut for "it is in the queue"
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-3", "--after",
+                            "--why", "Thing two no longer waits.", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("after", committed()["FX-3"])
+        self.assertEqual(self.plan(fx)["changes"][-1]["before"], "after FX-2")
+        # A story that has merged keeps the dependencies it merged under.
+        record = json.loads((fx.tmp / "record/state.json").read_text())
+        record["queue"] = [{**i, "stage": "merged", "syncedHead": "a" * 40} if i["subject"] == "FX-3" else i
+                           for i in record["queue"]]
         (fx.tmp / "record/state.json").write_text(json.dumps(record))  # a fixture shortcut for "it merged"
-        self.refused(fx, held, ["--kind", "changed", "--subjects", "FX-3", "--after"],
+        self.refused(fx, held, ["--kind", "changed", "--subjects", "FX-3", "--after", "FX-2"],
                      "FX-3 has merged, so its dependencies no longer order anything")
 
 

@@ -1113,6 +1113,7 @@ class ClaimsCheckTests(CommandCase):
             self) -> None:
         import subprocess
         import sys
+        import time
         from tests.test_run_delivery import CACHED_MAIN, commit
         w = numbered(20, "w")
         self.push_base({"lib/w.txt": w})
@@ -1135,12 +1136,16 @@ class ClaimsCheckTests(CommandCase):
             if "run_delivery.py lead-own " in line:
                 break
         self.assertEqual(self.requests("".join(seen)), [request], "".join(seen))
+        # Two polls or more read the same request before the lead grants it; once granted, the next poll ends the wait.
+        time.sleep(5)
         self.flow(*request)
+        granted = time.monotonic()
         rest = proc.stdout.read()
-        self.assertEqual(proc.wait(timeout=60), 0, "".join(seen) + rest)
+        self.assertEqual(proc.wait(timeout=10), 0, "".join(seen) + rest)
+        self.assertLess(time.monotonic() - granted, 10, "the wait reads the record every 2 seconds")
         self.assertIn("nothing more to claim", rest)
         # The request is printed once while it stays the same, and the grant then holds the file.
-        self.assertNotIn("run_delivery.py lead-own ", rest)
+        self.assertEqual(self.requests("".join(seen) + rest), [request], "".join(seen) + rest)
         self.assertIn("holds lib/w.txt", rest)
 
 
