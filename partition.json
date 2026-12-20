@@ -1873,37 +1873,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 651
+        "seq": 704
       },
       "path": "knownFailures",
-      "value": [
-        {
-          "baseHead": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-b99736ab18b3",
-            "seq": 650
-          },
-          "reason": "Load-only live-view rows, redeclared at the moved base.",
-          "repair": "V26-4264",
-          "tests": [
-            ".*LiveViewAddressTests\\.test_.*"
-          ]
-        },
-        {
-          "baseHead": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-b99736ab18b3",
-            "seq": 651
-          },
-          "reason": "Redeclared at the moved base (decision 452).",
-          "repair": "V26-4264",
-          "tests": [
-            ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
-          ]
-        }
-      ]
+      "value": []
     },
     {
       "origin": {
@@ -2272,19 +2245,40 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 658
+        "seq": 704
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4260 review round 2"
+      "value": "V26-4260 merged"
     },
     {
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 658
+        "seq": 704
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-20T19:32:31.565354Z"
+      "value": "2026-12-20T20:44:31.414974Z"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 704
+      },
+      "path": "lanes[id=lane-3]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 704
+      },
+      "path": "lanes[id=lane-3]/restedFrom",
+      "value": {
+        "at": "2026-12-20T19:32:31.565354Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -2317,10 +2311,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 666
+        "seq": 704
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4260"
+      "value": null
     },
     {
       "origin": {
@@ -2334,10 +2328,10 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 616
+        "seq": 704
       },
       "path": "meta/baseHead",
-      "value": "800478c2f0c6d8a1570aa5fbe8a758061fe3ad45"
+      "value": "aae4fe777b235070173b688c269b958980395561"
     },
     {
       "origin": {
@@ -24177,6 +24171,15 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 704
+      },
+      "path": "queue[subject=V26-4260]/landedSha",
+      "value": "aae4fe777b235070173b688c269b958980395561"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 662
       },
       "path": "queue[subject=V26-4260]/lane",
@@ -25000,7 +25003,7 @@
         "seq": 704
       },
       "path": "queue[subject=V26-4260]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
