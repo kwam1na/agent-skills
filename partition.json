@@ -6620,10 +6620,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 228
+        "seq": 229
       },
       "path": "queue[subject=V26-4194]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
