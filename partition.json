@@ -1767,7 +1767,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 344
+        "seq": 345
       },
       "path": "laneRegions",
       "value": [
@@ -1794,30 +1794,6 @@
           "path": "tests/test_collab_colead_runtime.py",
           "start": 518,
           "story": "V26-4235"
-        },
-        {
-          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-          "end": 11977,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery.py",
-          "start": 11893,
-          "story": "V26-4190"
-        },
-        {
-          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-          "end": 11998,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery.py",
-          "start": 11996,
-          "story": "V26-4190"
-        },
-        {
-          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
-          "end": 12027,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery.py",
-          "start": 11999,
-          "story": "V26-4190"
         },
         {
           "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
@@ -2054,6 +2030,38 @@
           "lane": "lane-1",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 6542,
+          "story": "V26-4261"
+        },
+        {
+          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
+          "end": 11977,
+          "lane": "lane-3",
+          "path": "tests/test_run_delivery.py",
+          "start": 11893,
+          "story": "V26-4190"
+        },
+        {
+          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
+          "end": 11998,
+          "lane": "lane-3",
+          "path": "tests/test_run_delivery.py",
+          "start": 11996,
+          "story": "V26-4190"
+        },
+        {
+          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
+          "end": 12027,
+          "lane": "lane-3",
+          "path": "tests/test_run_delivery.py",
+          "start": 11999,
+          "story": "V26-4190"
+        },
+        {
+          "baseHead": "af48df7a4a99d5ef0cf8474232cc2d19d57778fa",
+          "end": 314,
+          "lane": "lane-1",
+          "path": "tests/test_run_delivery.py",
+          "start": 270,
           "story": "V26-4261"
         }
       ]
@@ -12128,5 +12136,5 @@
       "removed": true
     }
   ],
-  "through": 345
+  "through": 346
 }
