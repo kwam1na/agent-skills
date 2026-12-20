@@ -1381,7 +1381,7 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 48
+        "seq": 49
       },
       "path": "laneRegions",
       "value": [
@@ -1573,6 +1573,14 @@
           "lane": "lane-2",
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
           "start": 5714,
+          "story": "V26-4227"
+        },
+        {
+          "baseHead": "d18c1d3e05bc486df43610aae04d76ec7ab0afea",
+          "end": 5794,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/scripts/delivery_state.py",
+          "start": 5781,
           "story": "V26-4227"
         }
       ]
@@ -2596,5 +2604,5 @@
       "removed": true
     }
   ],
-  "through": 49
+  "through": 50
 }
