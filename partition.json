@@ -21035,19 +21035,19 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 509
+        "seq": 510
       },
       "path": "queue[subject=V26-4326]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 503
+        "seq": 510
       },
       "path": "queue[subject=V26-4326]/syncedHead",
-      "value": null
+      "value": "1667f797a51fa77a408727a51582fdeed0d688a1"
     },
     {
       "origin": {
