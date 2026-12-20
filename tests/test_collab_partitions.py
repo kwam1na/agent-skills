@@ -590,6 +590,9 @@ class ExchangeTests(SharedFixture):
         written = self.artifact(self.a, digest).stat().st_mtime_ns
         self.assertEqual(self.a.take()["ingested"], [])
         self.assertEqual(self.artifact(self.a, digest).stat().st_mtime_ns, written)
+        kept = self.artifact(self.a, digest).read_bytes()
+        self.assertFalse(state_tool.store_carried_review_artifact(self.a.directory, digest, b"other bytes"))
+        self.assertEqual(self.artifact(self.a, digest).read_bytes(), kept)
         self.assertEqual(sorted(path.name for path in (self.a.directory / "review-artifacts").iterdir()), [f"{digest}.json"])
         self.a.push()
         tip = f"refs/agent-skills/{KEY}/{self.a.seat()}"
