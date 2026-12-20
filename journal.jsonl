@@ -431,3 +431,4 @@
 {"at":"2026-12-20T11:28:01.308443Z","data":{"findings":{"P0":0,"P1":0,"P2":0,"P3":0},"lens":"lens.adversarial-testing","round":2,"verdict":"approve"},"kind":"review.lens.returned","lane":"lane-3","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":431},"subject":"V26-4188"}
 {"at":"2026-12-20T11:29:07.255746Z","data":{"cause":"exited","exitCode":1,"source":"forge"},"kind":"snapshot.stale","lane":null,"origin":{"seat":"s-b99736ab18b3","seen":{},"seq":432},"subject":null}
 {"answers":[{"seat":"s-b99736ab18b3","seq":432}],"at":"2026-12-20T11:32:12.362217Z","data":{"source":"forge"},"kind":"snapshot.retaken","lane":null,"origin":{"seat":"s-b99736ab18b3","seen":{},"seq":433},"subject":null}
+{"at":"2026-12-20T11:32:26.192989Z","data":{"findings":{"P0":0,"P1":0,"P2":0,"P3":0},"lens":"lens.outcome-correctness","round":2,"verdict":"approve"},"kind":"review.lens.returned","lane":"lane-3","origin":{"seat":"s-b99736ab18b3","seen":{},"seq":434},"subject":"V26-4188"}
