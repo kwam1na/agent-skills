@@ -653,7 +653,8 @@ test("a finish line waiting for no-change acceptance names the lead until settle
 
 test("a finish line keeps producer results while the lead considers a no-change handoff", async () => {
   const finish = [finishLine("screen", { criteria: [], proofs: ["app"] }),
-    finishLine("mixed", { criteria: "all", proofs: ["review", "handed", "app", "clip"] })];
+    finishLine("mixed", { criteria: "all", proofs: ["review", "handed", "app", "clip"] }),
+    finishLine("waiver", { criteria: [], proofs: ["clip"] })];
   const noChange = { evidence: "A.1 passed on the base", baseHead: headOf("main"), handedAt: minute(5) };
   const document = record({ planned: [{ subject: "A", title: "Work A", stage: "review", lane: "lane-1", noChange }],
     finish: finish.map(({ id, text }) => ({ id, text, met: id === "screen" })) });
@@ -662,18 +663,21 @@ test("a finish line keeps producer results while the lead considers a no-change 
     app: { state: "done", head: noChange.baseHead, items: ["Checked invoices on mobile"] },
     clip: { state: "waived", head: noChange.baseHead, reason: "No capture device", items: ["Manual checklist"] },
   } } });
-  const [, , { app }] = await open(render(document, plan), { steps: [{ click: "#left .pm-more" }, { click: "#left .pm-more", index: 1 }] });
-  expect(outcomes(app, ".pm-state")).toEqual(["Complete", "In progress"]);
-  expect(outcomes(app, ".pm-count")).toEqual(["1 of 1 unit proven", "0 of 1 criterion proven"]);
-  expect(outcomes(app, ".pm-next")).toEqual(["In-app check · Work A", "Lead · Accept the no-change evidence for “Work A”"]);
-  const [producer, mixed] = app.querySelectorAll("#left .pm-details");
+  const [, , , { app }] = await open(render(document, plan), { steps: finish.map((_, index) => ({ click: "#left .pm-more", index })) });
+  expect(outcomes(app, ".pm-state")).toEqual(["Complete", "In progress", "Proof waived"]);
+  expect(outcomes(app, ".pm-count")).toEqual(["1 of 1 unit proven", "0 of 1 criterion proven", "0 of 1 unit proven, 1 by waiver"]);
+  const action = "Lead · Accept the no-change evidence for “Work A”";
+  expect(outcomes(app, ".pm-next")).toEqual(["In-app check · Work A", action, action]);
+  const [producer, mixed, waiver] = app.querySelectorAll("#left .pm-details");
   const results = (row) => [...row.querySelectorAll(".pm-result")].map((node) => node.textContent);
   const passed = "In-app check · done · Checked invoices on mobile";
+  const waiting = "Waiting for the lead to accept the no-change evidence.";
+  const waived = "Clip · waived · No capture device · Manual checklist";
   expect(results(producer)).toEqual([passed]);
   expect(producer.textContent).not.toContain(noChange.evidence);
-  expect(results(mixed)).toEqual(["Waiting for the lead to accept the no-change evidence.", passed,
-    "Clip · waived · No capture device · Manual checklist"]);
-  expect(mixed.textContent.split(noChange.evidence)).toHaveLength(2);
+  expect(results(mixed)).toEqual([waiting, passed, waived]);
+  expect(results(waiver)).toEqual([waiting, waived]);
+  for (const row of [mixed, waiver]) expect(row.textContent.split(noChange.evidence)).toHaveLength(2);
 });
 
 test("a finish line uses the reassigned lane for stopped checks and flags an absent assignment", async () => {

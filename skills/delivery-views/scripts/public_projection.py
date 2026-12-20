@@ -254,20 +254,58 @@ def _without_capabilities(value: dict) -> None:
         return
     omit_links = {id(row) for row in holders}
     replacements = dict(names)
-    # The plan reader clips a long outcome to 599 characters and an ellipsis, even inside a link.
-    clipped = re.compile(r'(https?://[^\s…]+) ?…')
+    # The reader can clip an address at character 599. Start at the known read path, even inside a
+    # redirect or next to another Markdown link. The host and its homepage are public.
+    addresses = [(link[:-64], link[-64:], name) for link, name in names.items()
+                 if re.search(r'/d/[a-f0-9]{64}$', link)]
+    paths = '|'.join(sorted({re.escape(path) for path, _, _ in addresses}))
+    clipped = re.compile(r'(?:' + paths + r')[a-f0-9]{1,63}(?= ?…)')
+
+    def sibling(matches, original):
+        if not matches:
+            return original
+        return matches[0] if len(matches) == 1 else 'the sibling'
 
     def replace_prefix(match):
-        matches = [name for link, name in names.items() if link.startswith(match[1])]
-        if not matches:
-            return match[0]
-        return (matches[0] if len(matches) == 1 else 'the sibling') + '…'
+        return sibling([name for link, name in names.items() if link.startswith(match[0])], match[0])
+
+    # The old writer spliced the last 31 characters after an ellipsis, sometimes from an already
+    # clipped line. A confirmation can still quote that excerpt after the plan is gone.
+    excerpt = re.compile(r'(?<=… )([a-z0-9+.:/-]{0,31}/d/|d/|/)([a-f0-9]{1,64})')
+    bare = re.compile(r'(?<=… )[a-f0-9]{8,64}')
+
+    def replace_excerpt(match):
+        path, digits = match.groups()
+        matches = [name for address, key, name in addresses if address.endswith(path) and key.startswith(digits)]
+        return sibling(matches, match[0])
+
+    def replace_bare(match):
+        digits = match[0]
+        matches = [name for _, key, name in addresses if digits in key]
+        if matches:
+            return sibling(matches, digits)
+        # A word after the link can start with hex letters. Keep everything after the identifier.
+        for end in range(len(digits) - 1, 7, -1):
+            matches = [name for _, key, name in addresses if key.endswith(digits[:end])]
+            if matches:
+                return sibling(matches, digits) + digits[end:]
+        return digits
+
+    def without_excerpts(text):
+        if '…' not in text or not addresses:
+            return text
+        text = clipped.sub(replace_prefix, text)
+        text = excerpt.sub(replace_excerpt, text)
+        return bare.sub(replace_bare, text)
+
+    def replace_known(text, mapping):
+        for original, name in mapping.items():
+            text = text.replace(original, name)
+        return text
 
     def scrub(node):
         if isinstance(node, str):
-            for link, name in replacements.items():
-                node = node.replace(link, name)
-            return clipped.sub(replace_prefix, node) if '…' in node else node
+            return without_excerpts(replace_known(node, replacements))
         if isinstance(node, list):
             return [scrub(entry) for entry in node]
         if isinstance(node, dict):
@@ -275,25 +313,14 @@ def _without_capabilities(value: dict) -> None:
                     if key != 'link' or id(node) not in omit_links}
         return node
 
-    # Older automatic titles took the start and end of a line, sometimes after the reader clipped it.
-    # Compare a trailing fragment only with the private identifier. A hostname word can be an ordinary title.
-    def private_tail(label):
-        # A second cut at the end of the old 31-character excerpt can leave just part of the /d/ path.
-        for tail in re.findall(r'… ([\w./:-]{8,})', label):
-            for link in names:
-                if tail in (link if '/' in tail else link.rpartition('/')[2]):
-                    return True
-        return False
-
     value['plan'] = copy.deepcopy(value.get('plan'))
     plan = (value['plan'] or {}).get('plan') or {}
     for source in (plan, plan.get('approved', {}).get('snapshot', {})):
         for line in source.get('finish', []):
-            label = line.get('label', '')
-            if '…' not in label:
-                continue
-            if clipped.sub(replace_prefix, label) != label or private_tail(label):
-                words = scrub(line.get('text', '')).strip()
+            # An authored title can include a complete link. Keep the words on either side of it.
+            label = replace_known(line.get('label', ''), names)
+            if without_excerpts(label) != label:
+                words = scrub(line.get('text', '') or label).strip()
                 line['label'] = words if len(words) <= 80 else (words[:80].rpartition(' ')[0] or words[:79]) + '…'
                 # The narrator and a lead's confirmation can both quote the original title.
                 replacements.setdefault(label, line['label'])

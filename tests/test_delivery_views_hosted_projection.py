@@ -213,6 +213,92 @@ class ProjectionTests(unittest.TestCase):
                     self.assertEqual(shared, previous)
                 previous = shared
 
+    def test_a_clipped_sibling_after_a_public_link_matches_only_the_private_address(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+        from tests.test_run_delivery import load_tool
+
+        tool = load_tool('delivery_for_adjacent_links')
+        doc, runs, plan, _, _ = full_record()
+        at = plan['plan']['updated']
+        path = 'https://example.org/d/'
+        shared = '11223344'
+        link = path + shared + 'a' * 56
+        doc['state']['siblings'] = [dict(name='web', link=link, addedAt=at),
+                                    dict(name='shop', link=path + shared + 'b' * 56, addedAt=at)]
+        before = ('[source](https://billing.example.com)[report](', 'https://billing.example.com,',
+                  'https://billing.example.com/?redirect=')
+        texts, expected = [], []
+        for length in range(1, 64):
+            lead = before[length % len(before)]
+            prefix = 'Check ' + '9' * (599 - len('Check  ' + lead + path) - length) + ' ' + lead
+            text = tool.plan_line(prefix + link + ')')
+            self.assertEqual(text, prefix + link[:len(path) + length] + '…')
+            texts.append(text)
+            expected.append(prefix + ('the sibling…' if length <= len(shared) else 'web…'))
+        texts.append(before[0] + link + '), then continue.')
+        expected.append(before[0] + 'web), then continue.')
+        titles = ['See https://docs.example.org/guide…', 'See https://example.org/d/00abc123…',
+                  'Confirm invoices … example.org/', 'Confirm invoices … https://example.org/',
+                  'Confirm invoices … https://example.org/…', 'Check … delivery', f'Confirm … {link}, then continue.']
+        rows = [dict(line, at=at) for line in tool.drafted_finish(texts + ['Check invoices.'] * len(titles))]
+        for line, title in zip(rows[-len(titles):], titles, strict=True):
+            line['label'] = title
+        plan['plan']['finish'] = rows
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(rows)
+        mark_outcomes(doc, rows)
+        cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan)
+        visible = [title.replace(link, 'web') for title in titles]
+        for source in (cut['plan']['plan'], cut['plan']['plan']['approved']['snapshot']):
+            self.assertEqual([line['label'] for line in source['finish'][-len(titles):]], visible)
+            self.assertEqual([line['text'] for line in source['finish'][:len(texts)]], expected)
+        self.assertEqual([line['text'] for line in cut['document']['state']['finish'][:len(texts)]], expected)
+        self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(titles):]],
+                         [f'Passed “{title}” on a phone.' for title in visible])
+        self.assertNotIn(shared.encode(), public.encode(cut))
+
+    def test_old_private_excerpts_in_confirmation_stay_private_even_without_a_readable_plan(self):
+        from tests.delivery_views_page.sibling_outcomes import mark_outcomes
+
+        doc, runs, plan, _, _ = full_record()
+        identifier = '0435eff11072ebccb664459a10592cabca762aa5e4740bb9771ae8ed07a31f37'
+        link = 'https://delivery.example.invalid/d/' + identifier
+        doc['state']['siblings'][0]['link'] = link
+        lines, quotes = [], []
+        # The old writer dropped one final period and spliced the last 31 characters into repeated titles.
+        endings = ('...', ':', '', ').', '…', '/help', '/d/abc', '#details', '?query', 'added', '[next]', '-next')
+        for index, ending in enumerate(endings, 1):
+            start = f'Check reports. Confirm invoice {index} on '
+            text = start + link + ending
+            tail = text.removesuffix('.')[-31:]
+            label = start + '… ' + tail
+            lines.append(dict(id=f'finish-{index}', text=text, label=label, at=plan['plan']['updated'],
+                              covers=dict(criteria=[], proofs=[])))
+            quotes.append(start + '… web' + ending.removesuffix('.'))
+        plan['plan']['finish'] = lines
+        plan['plan']['approved']['snapshot']['finish'] = copy.deepcopy(lines)
+        mark_outcomes(doc, lines)
+        doc['journal'][-1]['data']['evidence'] += ' See commit 1a2b3c4d.'
+        for block in (plan, None, {'absent': 'docs/plan.md'}, {'unreadable': 'plan.json at finish'}):
+            with self.subTest(plan=next(iter(block or {}), None)):
+                cut = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=block)
+                if block is plan:
+                    shared = cut['plan']['plan']
+                    labels = [line['text'].replace(link, 'web') for line in lines]
+                    for source in (shared, shared['approved']['snapshot']):
+                        self.assertEqual([line['label'] for line in source['finish']], labels)
+                    activity = ' '.join(beat['words']['line'] for beat in cut['document']['story']['beats']
+                                        if beat['kind'] == 'finish.met')
+                    for label in labels:
+                        self.assertIn(label, activity)
+                else:
+                    labels = quotes
+                expected = [f'Passed “{title}” on a phone.' for title in labels]
+                expected[-1] += ' See commit 1a2b3c4d.'
+                self.assertEqual([entry['data']['evidence'] for entry in cut['document']['journal'][-len(lines):]], expected)
+                self.assertEqual(cut['links']['commits']['1a2b3c4d'], 'https://github.com/example/app/commit/1a2b3c4d')
+                encoded = public.encode(cut)
+                self.assertFalse(any(identifier[i:i + 8].encode() in encoded for i in range(len(identifier) - 7)))
+
     def test_local_attempts_and_consultations_do_not_travel_with_a_named_run(self):
         doc, runs = source()
         rows = [{"attemptId": "private-sentinel", "selected": {"model": "never-public"}}]
