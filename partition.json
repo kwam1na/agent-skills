@@ -19918,10 +19918,10 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
-        "seq": 497
+        "seq": 498
       },
       "path": "queue[subject=V26-4157]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
