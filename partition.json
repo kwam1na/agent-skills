@@ -1843,7 +1843,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 551
+        "seq": 554
       },
       "path": "knownFailures",
       "value": [
@@ -1858,6 +1858,19 @@
           "repair": "V26-4264",
           "tests": [
             ".*PeerDeliveryTests\\.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+          ]
+        },
+        {
+          "baseHead": "2c7c5d904d9525552ce2c9270efa7037ecad8936",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-b99736ab18b3",
+            "seq": 554
+          },
+          "reason": "Load-only live-view rows, redeclared at the moved base; the follow-up pin is fixed by V26-4354 and no longer declared.",
+          "repair": "V26-4264",
+          "tests": [
+            ".*LiveViewAddressTests\\.test_.*"
           ]
         }
       ]
@@ -17075,5 +17088,5 @@
       "removed": true
     }
   ],
-  "through": 553
+  "through": 554
 }
