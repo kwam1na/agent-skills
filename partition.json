@@ -2912,7 +2912,8 @@
             },
             {
               "label": "tests.test_collab_messaging",
-              "state": "pending"
+              "startedAt": "2026-12-20T17:48:44.575080Z",
+              "state": "running"
             },
             {
               "label": "tests.test_delivery_views_render",
@@ -18897,7 +18898,7 @@
         },
         {
           "id": "tests.test_collab_messaging",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_render",
