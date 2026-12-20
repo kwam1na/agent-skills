@@ -6226,7 +6226,9 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "peer-waits.json", "live.json", "supervisor.json", "evidence-page.json",
                            "evidence-notes.json", "friction.md", "supervisor.blockers.json", "supervisor.jsonl",
                            "wait.json", "lead-wait.json", "lead-woke.json", "wakes.jsonl", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
-                           "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json"})
+                           "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json",
+                           # the supervisor's mark beside the record that the delivery is parked, which serve reads
+                           "parked.json"})
 
 
 def review_round(number: int, candidate: str, *, finding: bool = False, resolved: bool = False) -> dict:

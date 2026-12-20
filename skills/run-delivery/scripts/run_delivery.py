@@ -18060,8 +18060,8 @@ def parked_by(doc: dict, needs: list[dict]) -> list[str]:
     """The texts of the "Needs you" items holding the close when only the operator can move the delivery: nothing in
     the queue to take or under way, no hand-off waiting for the lead's acceptance, no lane assigned, at work or handed
     off, and at least one holding item, every one of them the operator's. Empty when anything else can move it."""
-    state = doc["state"]
-    if any(item["stage"] in MOVING_STAGES or item.get("pending") for item in state["queue"]):
+    state = doc.get("state") or {}
+    if any(item.get("stage") in MOVING_STAGES or item.get("pending") for item in state.get("queue", [])):
         return []
     if any(row.get("state") in MOVING_LANE_STATES for row in state.get("lanes", [])):
         return []
@@ -18090,8 +18090,12 @@ def park_step(c, doc: dict, needs: list[dict]) -> dict | None:
         since = json.loads(path.read_text(encoding="utf-8"))["since"]
     except (OSError, ValueError, TypeError, KeyError):
         since = now()
-    # The local journal's last id, as serve reads it: any later entry but a snapshot note unparks the delivery.
-    through = max((entry["id"] for entry in delivery_state.read_journal(c.state)), default=0)
+    try:
+        # The local journal's last id, as serve reads it: any later entry but a snapshot note unparks the delivery.
+        through = max((entry["id"] for entry in delivery_state.read_journal(c.state)), default=0)
+    except (delivery_state.StateError, OSError):
+        path.unlink(missing_ok=True)
+        return None
     replace_file(path, json.dumps({"schemaVersion": "parked/1", "since": since, "through": through, "why": why},
                                   indent=2) + "\n")
     item = {"holding": False, "source": delivery_state.PARKED_FILE,
