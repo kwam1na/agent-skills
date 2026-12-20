@@ -313,6 +313,98 @@
       }
     }
   },
+  "installed": {
+    "filter": {
+      "preferences": {
+        "autonomy": "supervised",
+        "assurance": "critical"
+      },
+      "choices": {
+        "intelligence": {
+          "value": "balanced",
+          "source": "repository",
+          "preset": "routine"
+        },
+        "autonomy": {
+          "value": "supervised",
+          "source": "delivery"
+        },
+        "assurance": {
+          "value": "critical",
+          "source": "delivery"
+        }
+      },
+      "checks": {
+        "tests": "command",
+        "smoke": "command",
+        "independent": "reviewer",
+        "adversarial": "adversarial"
+      },
+      "approvals": {
+        "acceptance": [
+          "strategy"
+        ],
+        "assignment": [
+          "strategy",
+          "assignment"
+        ],
+        "integration": [
+          "strategy",
+          "integration",
+          "human"
+        ],
+        "retry": [
+          "strategy",
+          "assignment",
+          "retry"
+        ]
+      },
+      "eligible": {
+        "acceptance": false,
+        "assignment": false,
+        "integration": false,
+        "retry": false
+      }
+    },
+    "credit": {
+      "preferences": {
+        "intelligence": "economy",
+        "autonomy": "autonomous",
+        "assurance": "thorough"
+      },
+      "choices": {
+        "intelligence": {
+          "value": "economy",
+          "source": "delivery"
+        },
+        "autonomy": {
+          "value": "autonomous",
+          "source": "delivery"
+        },
+        "assurance": {
+          "value": "thorough",
+          "source": "delivery"
+        }
+      },
+      "checks": {
+        "tests": "command",
+        "smoke": "command",
+        "independent": "reviewer"
+      },
+      "approvals": {
+        "acceptance": [],
+        "assignment": [],
+        "integration": [],
+        "retry": []
+      },
+      "eligible": {
+        "acceptance": true,
+        "assignment": true,
+        "integration": false,
+        "retry": false
+      }
+    }
+  },
   "expected": [
     {
       "subject": "filter",

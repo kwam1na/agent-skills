@@ -84,7 +84,8 @@ class StrategyDecisionTests(unittest.TestCase):
 
     def record_checks(self, result):
         for check in result["checks"]:
-            role = check["role"]
+            role = {"independent": "reviewer", "adversarial": "adversarial"}.get(check["name"], "command")
+            self.assertEqual(check["role"], role)
             proof = dict(scope=copy.deepcopy(self.trial.facts["scope"]), fresh=True, role=role, check=check["name"],
                          record=check["name"] + "-record", result="passed")
             if role != "command":
@@ -102,6 +103,10 @@ class StrategyDecisionTests(unittest.TestCase):
                 expected = "delegate" if autonomy == "autonomous" else "strategy"
                 self.assertIn(expected, pending["decisions"]["acceptance"]["missing"])
                 grant["permissions"].append("delegate")
+                if autonomy == "guided":
+                    assignment = self.proposal(autonomy=autonomy)["decisions"]["assignment"]
+                    self.assertFalse(assignment["eligible"])
+                    self.assertEqual(assignment["missing"], ["strategy"])
                 self.record_checks(pending)
                 if autonomy != "autonomous":
                     self.approve(self.proposal(autonomy=autonomy), "strategy")
@@ -123,6 +128,52 @@ class StrategyDecisionTests(unittest.TestCase):
                 self.approve(changed, "checkpoint:owner")
                 self.assertTrue(self.proposal(autonomy=autonomy)["decisions"]["integration"]["eligible"])
 
+    def test_grants_and_approval_scope_are_required_even_with_current_checks_and_revision(self):
+        self.record_checks(self.proposal())
+        grant = self.trial.facts["grant"]
+        for action, permission, unaffected in (("assignment", "assign", "integration"),
+                                               ("integration", "integrate", "assignment")):
+            with patch.dict(grant, permissions=[p for p in grant["permissions"] if p != permission]):
+                delegated = self.proposal(autonomy="autonomous")["decisions"]
+                held = delegated[action]
+                self.assertFalse(held["eligible"])
+                self.assertEqual(held["missing"], ["grant:" + permission])
+                self.assertTrue(delegated[unaffected]["eligible"])
+            self.assertTrue(self.proposal(autonomy="autonomous")["decisions"][action]["eligible"])
+            self.approve(self.proposal(autonomy="supervised"), "strategy", "assignment", "integration")
+            decision = self.trial.facts["decisions"][action]
+            for key, value in (("subject", "other"), ("candidate", "next"), ("target", "other"), ("revision", 2)):
+                with self.subTest(action=action, field=key), patch.dict(decision["scope"], {key: value}):
+                    held = self.proposal(autonomy="supervised")["decisions"][action]
+                    self.assertFalse(held["eligible"])
+                    self.assertEqual(held["missing"], [action])
+            self.assertTrue(self.proposal(autonomy="supervised")["decisions"][action]["eligible"])
+        subset = {"autonomy": "guided", "permissions": ["assign"]}
+        self.approve(self.proposal(**subset), "strategy", "integration")
+        chosen = self.proposal(**subset)
+        self.assertEqual(chosen["permissions"], ["assign"])
+        self.assertTrue(chosen["decisions"]["assignment"]["eligible"])
+        self.assertFalse(chosen["decisions"]["integration"]["eligible"])
+        self.assertEqual(chosen["decisions"]["integration"]["missing"], ["grant:integrate"])
+
+    def test_every_checkpoint_source_applies_to_fully_delegated_work(self):
+        self.trial.config["limits"]["checkpoints"] = ["privacy"]
+        self.trial.facts["program"] = {"limits": {"checkpoints": ["finance"]}}
+        self.trial.facts["limits"]["checkpoints"] = ["owner"]
+        result = self.proposal(autonomy="autonomous")
+        self.record_checks(result)
+        self.trial.facts["retry"] = {"accepted": True, "revision": result["revision"],
+                                     "failure": "temporary", "attempts": 0}
+        names = ("checkpoint:privacy", "checkpoint:finance", "checkpoint:owner")
+        self.approve(result, *names)
+        for name in names:
+            with patch.dict(self.trial.facts["decisions"][name], fresh=False):
+                decisions = self.proposal(autonomy="autonomous")["decisions"]
+                for action, decision in decisions.items():
+                    self.assertFalse(decision["eligible"], action)
+                    self.assertEqual(decision["missing"], [name], action)
+        self.assertTrue(all(item["eligible"] for item in self.proposal(autonomy="autonomous")["decisions"].values()))
+
     def test_retry_must_be_one_granted_exception_on_an_accepted_revision(self):
         accepted = self.proposal(autonomy="guided")
         self.trial.facts["retry"] = {"accepted": True, "revision": accepted["revision"],
@@ -142,7 +193,7 @@ class StrategyDecisionTests(unittest.TestCase):
                 stale = self.proposal(autonomy="autonomous")
                 self.assertTrue(stale["decisions"]["assignment"]["eligible"])
                 self.assertFalse(stale["decisions"]["retry"]["eligible"])
-        for change in (dict(attempts=1), dict(failure="uncertain"), dict(accepted=False)):
+        for change in (dict(attempts=1), dict(failure="uncertain"), dict(failure="permanent"), dict(accepted=False)):
             with patch.dict(self.trial.facts["retry"], change):
                 self.assertFalse(self.proposal(autonomy="autonomous")["decisions"]["retry"]["eligible"])
         grant = self.trial.facts["grant"]
@@ -153,12 +204,22 @@ class StrategyDecisionTests(unittest.TestCase):
                 held = self.proposal(autonomy="autonomous")["decisions"]["retry"]
                 self.assertFalse(held["eligible"])
                 self.assertEqual(held["missing"], ["grant:" + denied])
+        supervised = self.proposal(autonomy="supervised")
+        self.trial.facts["retry"]["revision"] = supervised["revision"]
+        self.approve(supervised, "strategy", "retry")
+        held = self.proposal(autonomy="supervised")["decisions"]["retry"]
+        self.assertFalse(held["eligible"])
+        self.assertEqual(held["missing"], ["assignment"])
+        self.approve(supervised, "assignment")
+        self.assertTrue(self.proposal(autonomy="supervised")["decisions"]["retry"]["eligible"])
         self.trial.facts["limits"]["checkpoints"] = ["owner"]
         for mode in ("guided", "autonomous"):
             updated = self.proposal(autonomy=mode)
             self.trial.facts["retry"]["revision"] = updated["revision"]
             self.approve(updated, "strategy", "retry")
-            self.assertEqual(self.proposal(autonomy=mode)["decisions"]["retry"]["missing"], ["checkpoint:owner"])
+            held = self.proposal(autonomy=mode)["decisions"]["retry"]
+            self.assertFalse(held["eligible"])
+            self.assertEqual(held["missing"], ["checkpoint:owner"])
 
     def test_assurance_accumulates_obligations_without_treating_advice_as_approval(self):
         for assurance, additions in (("standard", []), ("thorough", ["independent"]),
@@ -173,43 +234,53 @@ class StrategyDecisionTests(unittest.TestCase):
         def integration():
             return self.proposal(**request)["decisions"]["integration"]
 
+        def blocked(name):
+            decision = integration()
+            self.assertFalse(decision["eligible"])
+            self.assertIn(name, decision["missing"])
+
         self.assertEqual(integration()["missing"], [])
         self.assertTrue(integration()["eligible"])
         for name, proof in list(self.trial.facts["evidence"].items()):
             self.trial.facts["evidence"].pop(name)
-            self.assertIn(name, integration()["missing"])
+            blocked(name)
             self.trial.facts["evidence"][name] = proof
-            for change in (dict(fresh=False), dict(result="advice"), dict(result="failed"), dict(check="another"),
+            for field in (("record",) if name in ("tests", "smoke") else ("record", "actor", "attestation")):
+                current = proof.pop(field)
+                blocked(name)
+                proof[field] = current
+            for change in (dict(record=""), dict(fresh=False), dict(result="advice"), dict(result="failed"),
+                           dict(check="another"),
                            dict(scope=proof["scope"] | {"candidate": "candidate-b"}),
                            dict(scope=proof["scope"] | {"target": "target-b"})):
                 with patch.dict(proof, change):
-                    self.assertIn(name, integration()["missing"])
+                    blocked(name)
         for name in ("independent", "adversarial"):
             proof = self.trial.facts["evidence"][name]
-            for change in (dict(independent=False), dict(actor="implementer"), dict(role="command")):
+            for change in (dict(independent=False), dict(actor="implementer"), dict(actor="implementer "),
+                           dict(actor="implementer\t"), dict(actor="implementer\u00a0"), dict(actor="reviewer\u200b"),
+                           dict(actor=""), dict(attestation=""), dict(role="command")):
                 with patch.dict(proof, change):
-                    self.assertIn(name, integration()["missing"])
-            attestation = proof.pop("attestation")
-            self.assertIn(name, integration()["missing"])
-            proof["attestation"] = attestation
+                    blocked(name)
         for key, value in (("candidate", "candidate-b"), ("target", "target-b"), ("revision", 2)):
             with patch.dict(self.trial.facts["scope"], {key: value}):
                 for missing in ("tests", "independent", "adversarial", "human"):
-                    self.assertIn(missing, integration()["missing"])
+                    blocked(missing)
         for role in ("human", "reviewer", "adversarial"):
             with patch.dict(self.trial.facts, capacity=[c for c in self.trial.facts["capacity"] if c != role]):
                 held = self.proposal(**request)
                 self.assertEqual(held["status"], "held")
-                self.assertIn("capacity:" + role, integration()["missing"])
+                blocked("capacity:" + role)
         human = self.trial.facts["decisions"].pop("human")
-        self.assertIn("human", integration()["missing"])
+        blocked("human")
+        self.assertEqual(integration()["missing"], ["human"])
         self.trial.facts["decisions"]["human"] = human
         for change in (dict(fresh=False), dict(actor="implementer"), dict(result="refused"),
                        dict(evidenceDigest="a" * 64), dict(revision="a" * 64)):
             with patch.dict(human, change):
-                self.assertIn("human", integration()["missing"])
+                blocked("human")
         with patch.dict(self.trial.facts["evidence"]["tests"], record="new-proof"):
-            self.assertIn("human", integration()["missing"])
+            blocked("human")
         self.assertTrue(integration()["eligible"])
 
     def test_decisions_expire_when_policy_assignment_or_operator_changes(self):
@@ -231,10 +302,16 @@ class StrategyDecisionTests(unittest.TestCase):
         independent = self.trial.facts["evidence"]["independent"]
         adversarial = self.trial.facts["evidence"]["adversarial"]
         for key in ("actor", "attestation", "record"):
-            with patch.dict(adversarial, {key: independent[key]}):
-                trial = self.proposal(assurance="critical", autonomy="autonomous")
-                self.assertIn("adversarial", trial["decisions"]["integration"]["missing"])
+            for duplicate in (independent[key], independent[key] + " ", "\t" + independent[key], independent[key] + "\u00a0"):
+                with self.subTest(key=key, duplicate=duplicate), patch.dict(adversarial, {key: duplicate}):
+                    trial = self.proposal(assurance="critical", autonomy="autonomous")
+                    self.approve(trial, "human")
+                    decision = self.proposal(assurance="critical", autonomy="autonomous")["decisions"]["integration"]
+                    self.assertFalse(decision["eligible"])
+                    self.assertEqual(decision["missing"], ["adversarial"])
+        self.trial.facts["decisions"].pop("human")
         changed = self.proposal(assurance="critical", autonomy="autonomous")
+        self.assertFalse(changed["decisions"]["integration"]["eligible"])
         self.assertEqual(changed["decisions"]["integration"]["missing"], ["human"])
 
     def test_a_repository_check_can_cover_the_same_independent_obligation_only_once(self):
@@ -243,9 +320,16 @@ class StrategyDecisionTests(unittest.TestCase):
         self.assertEqual([row["name"] for row in result["checks"]].count("independent"), 1)
         self.record_checks(result)
         self.assertTrue(self.proposal(assurance="thorough", autonomy="autonomous")["decisions"]["integration"]["eligible"])
-        self.trial.facts["evidence"]["independent"]["independent"] = False
-        self.assertIn("independent", self.proposal(assurance="thorough", autonomy="autonomous")[
-            "decisions"]["integration"]["missing"])
+        evidence = self.trial.facts["evidence"]
+        proof = evidence.pop("independent")
+        for replacement in (None, proof | {"independent": False}, proof | {"result": "advice"}):
+            if replacement is not None:
+                evidence["independent"] = replacement
+            decision = self.proposal(assurance="thorough", autonomy="autonomous")["decisions"]["integration"]
+            self.assertFalse(decision["eligible"])
+            self.assertEqual(decision["missing"], ["independent"])
+        evidence["independent"] = proof
+        self.assertTrue(self.proposal(assurance="thorough", autonomy="autonomous")["decisions"]["integration"]["eligible"])
 
 
 class ReviewAcquisitionTests(unittest.TestCase):

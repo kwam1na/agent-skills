@@ -725,7 +725,6 @@ class StrategyFixture:
         request = self.request | {"preferences": choices}
         return self.strategy.resolve(request, self.facts, self.model, self.config, "a" * 40)
 
-
     @staticmethod
     def write_facts(root, facts):
         folder = root / ".git/delivery-strategy"
@@ -734,7 +733,6 @@ class StrategyFixture:
         path.write_text(json.dumps(facts))
         path.chmod(0o600)
         return path
-
 
 
 class StrategyTests(StrategyFixture, unittest.TestCase):
@@ -774,6 +772,21 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
 
     def test_floor_and_capability_and_effort_are_constraints_on_every_choice(self):
         live = self.facts["live"][0]
+        with patch.dict(live, required=["tools"]):
+            self.assertEqual(self.proposal()["roles"][0]["required"], ["read", "tools", "write"])
+            with patch.dict(live, capabilities=["read", "write"]):
+                missing = self.proposal()
+                self.assertEqual(missing["status"], "held")
+                self.assertIn("capabilities", missing["roles"][0]["rejected"])
+                self.assertFalse(missing["decisions"]["assignment"]["eligible"])
+            self.assertEqual(self.proposal()["status"], "eligible")
+        for source, limits in (("repository", self.config["limits"]), ("host", self.facts["limits"])):
+            with patch.dict(limits, floor="frontier"):
+                constrained = self.proposal(intelligence="economy")
+                self.assertEqual(constrained["status"], "eligible")
+                role = constrained["roles"][0]
+                self.assertEqual(role["floors"][source + "-limit"], "frontier")
+                self.assertEqual((role["floor"], role["class"], role["model"]), ("frontier", "frontier", "sample-strong"))
         self.model["roles"] = {"executor": {"minimum": "advanced", "effort": "high", "exact": True,
                                              "required": ["tools"]}}
         self.facts["live"].append(live | {"role": "planner", "surface": "session"})
@@ -818,8 +831,6 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
         self.assertEqual(stale["permissions"], [])
         self.assertFalse(stale["decisions"]["assignment"]["eligible"])
 
-
-
     def test_a_conflicting_pair_holds_and_quality_uses_the_strongest_approved_alternative(self):
         live = self.facts["live"][0]
         live["available"].pop()
@@ -840,6 +851,50 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
                 self.assertEqual(self.proposal()["status"], "held")
         self.facts["task"].update(raiseTo="advanced", reason="New shared behavior")
         self.assertEqual(self.proposal()["status"], "held")
+
+    def test_inherited_execution_still_blocks_impossible_assignments(self):
+        case = self.example["credit"]
+        request = case["request"] | {"preferences": {"autonomy": "autonomous"}}
+        for commit, policy in ((None, self.strategy.model.OFF), ("a" * 40, {"version": 1, "mode": "off"})):
+            def trial(**overrides):
+                live = case["facts"]["live"][0] | overrides
+                facts = case["facts"] | {"live": [live]}
+                return self.strategy.resolve(request, facts, policy, {"version": 1}, commit)
+
+            ready = trial()
+            self.assertTrue(ready["decisions"]["assignment"]["eligible"])
+            self.assertEqual(ready["roles"][0]["status"], "inherited")
+            self.assertNotIn("model", ready["roles"][0])
+            for conflict, reason in (({"fresh": False}, "surface-or-isolation"), ({"available": []}, "unavailable-or-refused"),
+                                     ({"ceiling": "standard"}, "class-limit"), ({"capabilities": ["read"]}, "capabilities"),
+                                     ({"pin": "other"}, "operator-pin")):
+                with self.subTest(commit=commit, conflict=conflict):
+                    held = trial(**conflict)
+                    self.assertEqual(held["status"], "held")
+                    self.assertEqual(held["execution"], "inherited")
+                    self.assertIn(reason, held["roles"][0]["rejected"])
+                    self.assertIn(reason, str(held["issues"]))
+                    self.assertNotIn("model", held["roles"][0])
+                    self.assertFalse(held["decisions"]["assignment"]["eligible"])
+            optional = trial(role="explorer", available=[], optional=True)
+            self.assertEqual(optional["roles"][0]["status"], "skip")
+            self.assertEqual(optional["status"], "eligible")
+
+    def test_a_lead_raise_is_separate_from_the_risk_floor_and_the_intelligence_reason(self):
+        for name, risk in (("filter", "fast"), ("credit", "advanced")):
+            case = self.example[name]
+            request = case["request"] | {"preferences": {"intelligence": "economy"}}
+            case["facts"]["task"].update(raiseTo="frontier", reason="Shared behavior changed")
+            proposal = self.strategy.resolve(request, case["facts"], self.model, self.config, "a" * 40)
+            role = proposal["roles"][0]
+            self.assertEqual(role["floors"]["risk"], risk)
+            self.assertEqual(role["floors"]["raise"], "frontier")
+            self.assertEqual(role["raiseReason"], "Shared behavior changed")
+            self.assertEqual((role["floor"], role["class"], role["model"]), ("frontier", "frontier", "sample-strong"))
+            self.assertEqual(role["reason"], "required-minimum")
+        for reason in ("", "line one\nline two", "x" * 241):
+            self.facts["task"]["reason"] = reason
+            self.assertEqual(self.proposal()["status"], "held")
 
     def test_a_preference_or_hint_cannot_activate_selection_or_supply_an_unknown_effort(self):
         for mode in ("off", "observe"):
@@ -868,6 +923,21 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
         self.assertIsNone(uncertain["roles"][0]["effort"])
         self.assertIn("effort", uncertain["unknown"])
 
+    def test_verified_notification_and_an_optional_explorer_are_distinct_from_missing_support(self):
+        self.assertEqual(self.proposal()["unknown"], ["cost", "notification"])
+        self.facts["confirmation"]["notification"] = True
+        self.assertEqual(self.proposal()["unknown"], ["cost"])
+        explorer = self.facts["live"][0] | {"role": "explorer", "optional": True, "available": []}
+        self.facts["live"].append(explorer)
+        optional = self.proposal()
+        self.assertEqual(optional["roles"][1]["status"], "skip")
+        self.assertEqual(optional["status"], "eligible")
+        explorer["optional"] = False
+        mandatory = self.proposal()
+        self.assertEqual(mandatory["roles"][1]["status"], "handoff")
+        self.assertEqual(mandatory["status"], "held")
+        self.assertFalse(mandatory["decisions"]["assignment"]["eligible"])
+
     def test_unavailable_facts_keep_the_repository_obligations_visible_and_hold_every_decision(self):
         result = self.strategy.resolve(self.request, None, self.model, self.config, "a" * 40)
         self.assertEqual(result["status"], "held")
@@ -877,7 +947,6 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
         self.assertEqual(result["permissions"], [])
         self.assertFalse(any(r["eligible"] for r in result["decisions"].values()))
         self.assertTrue(any("facts" in reason for reason in result["issues"]))
-
 
     def test_verified_install_rehearses_the_same_proposal_without_changing_a_trace(self):
         import contextlib
@@ -918,7 +987,7 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
                 return {p.relative_to(base): p.read_bytes() for p in root.rglob("*") if p.is_file()} | {
                     "calls": marker.read_bytes()}
 
-            def rehearse(request, host=".agents", *, invalid=False):
+            def rehearse(request, host=".agents", *, invalid=False, expected=None):
                 before = trace()
                 with contextlib.chdir(root):
                     lead = self.strategy.propose(request)
@@ -929,7 +998,15 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
                                       cwd=root, text=True, capture_output=True, timeout=30)
                 self.assertEqual(done.returncode, int(invalid), done)
                 self.assertEqual(done.stderr, "")
-                self.assertEqual(json.loads(done.stdout), lead)
+                cli = json.loads(done.stdout)
+                self.assertEqual(cli, lead)
+                if expected:
+                    for actual in (lead, cli):
+                        self.assertEqual(actual["choices"], expected["choices"])
+                        checks = {item["name"]: item["role"] for item in actual["checks"]}
+                        self.assertEqual(checks, expected["checks"])
+                        for field in ("approvals", "eligible"):
+                            self.assertEqual({k: v[field] for k, v in actual["decisions"].items()}, expected[field])
                 self.assertEqual(trace(), before)
                 self.assertTrue(lead["advisory"])
                 return lead
@@ -956,7 +1033,9 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
                             case = self.example[name]
                             case["facts"]["live"][0]["host"] = native
                             self.write_facts(root, case["facts"])
-                            result = rehearse(case["request"], host)
+                            expected = self.example["installed"][name]
+                            request = case["request"] | {"preferences": expected["preferences"]}
+                            result = rehearse(request, host, expected=expected)
                             self.assertEqual(result["mode"], mode)
                             self.assertEqual(result["execution"], "unchanged" if mode == "select" else "inherited")
                             role = result["roles"][0]
@@ -975,7 +1054,6 @@ class StrategyTests(StrategyFixture, unittest.TestCase):
                 self.assertEqual(rehearse(self.request | {"facts": self.facts}, invalid=True)["status"], "held")
                 registration.write_text('{"commit":"bad"}')
                 self.assertEqual(rehearse(self.request, invalid=True)["status"], "held")
-
 
 
 class ModelComparisonTests(unittest.TestCase):

@@ -206,12 +206,35 @@ def constrain(request, facts, choices, limits, issues):
     return concurrency, sorted(permissions), authority
 
 
+def inherited_assignment(live, result, issues):
+    """Check known host conflicts without assuming a model class for an unregistered pair."""
+    rejected = []
+    if not live["fresh"]:
+        rejected.append("surface-or-isolation")
+    if not live["available"]:
+        rejected.append("unavailable-or-refused")
+    if "pin" in live and not any(row["model"] == live["pin"] for row in live["available"]):
+        rejected.append("operator-pin")
+    if not set(result["required"]).issubset(live["capabilities"]):
+        rejected.append("capabilities")
+    if model.CLASSES.index(result["floor"]) > model.CLASSES.index(live.get("ceiling", "frontier")):
+        rejected.append("class-limit")
+    if not rejected:
+        return dict(result, status="inherited", reason="selection-off")
+    optional = live["role"] == "explorer" and live.get("optional")
+    if not optional:
+        issues.append(f"{live['role']}: resolve inherited host constraints ({', '.join(rejected)})")
+    return dict(result, status="skip" if optional else "handoff", reason="no-eligible-binding", rejected=rejected)
+
+
 def assignment(live, task, limits, policy, intelligence, unknown, issues):
     role = live["role"]
     minimum = model.ROLES[role][0]
     if policy["mode"] != "off":
         minimum = policy.get("roles", {}).get(role, {}).get("minimum", minimum)
     floors = {"role": minimum, "risk": task["floor"], "host": live.get("floor", "fast")}
+    if "raiseTo" in task:
+        floors["raise"] = task["raiseTo"]
     for origin, limit in limits.items():
         if "floor" in limit:
             floors[origin + "-limit"] = limit["floor"]
@@ -219,8 +242,10 @@ def assignment(live, task, limits, policy, intelligence, unknown, issues):
     required = sorted({"read", *live.get("required", []), *task["required"]})
     result = dict(role=role, host=live["host"], surface=live["surface"], floor=floor, floors=floors,
                   risks=task["risks"], required=required, reason=REASONS[intelligence])
+    if "raiseTo" in task:
+        result["raiseReason"] = task["reason"]
     if policy["mode"] == "off":
-        return dict(result, status="inherited", reason="selection-off")
+        return inherited_assignment(live, result, issues)
     launch = dict(live, floor=floor, required=required)
     decision = model.resolve(dict(policy, posture=intelligence), launch, advisory=True)
     result.update(required=decision["requested"]["capabilities"], rejected=decision["rejected"])
@@ -241,6 +266,11 @@ def assignment(live, task, limits, policy, intelligence, unknown, issues):
     return result
 
 
+def reference(value):
+    """Reject malformed evidence references before comparing identities."""
+    return isinstance(value, str) and bool(value) and value.isprintable() and value == value.strip()
+
+
 def assessments(facts, limits, assurance):
     required = {}
     for source, rules in limits.items():
@@ -256,12 +286,11 @@ def assessments(facts, limits, assurance):
         proof = facts.get("evidence", {}).get(check, {})
         valid = (proof.get("scope") == facts["scope"] and proof.get("check") == check and proof.get("fresh") is True and
                  proof.get("role") == role and proof.get("result") == "passed" and
-                 isinstance(proof.get("record"), str) and bool(proof["record"].strip()))
+                 reference(proof.get("record")))
         if role != "command":
             valid = (valid and proof.get("independent") is True and
-                     isinstance(proof.get("actor"), str) and bool(proof["actor"].strip()) and
-                     proof["actor"] != facts["author"] and isinstance(proof.get("attestation"), str) and
-                     bool(proof["attestation"].strip()))
+                     reference(proof.get("actor")) and proof["actor"] != facts["author"] and
+                     reference(proof.get("attestation")))
             if check == "adversarial" and "independent" in required:
                 other = facts.get("evidence", {}).get("independent", {})
                 valid = valid and all(proof[key] != other.get(key) for key in ("actor", "record", "attestation"))
@@ -342,6 +371,11 @@ def proposal(request, facts, policy, strategy, commit):
     for role in sorted(capacity.difference(facts.get("capacity", []))):
         issues.append("capacity:" + role)
     task = model.requirement(facts["task"], {})
+    if "raiseTo" in facts["task"]:
+        reason = facts["task"]["reason"]
+        require(reason.isprintable() and len(reason) <= 240, "reason", "give a short, private one-line explanation")
+        risk = model.requirement({"risks": task["risks"], "required": task["required"]}, {})
+        task.update(floor=risk["floor"], raiseTo=facts["task"]["raiseTo"], reason=reason)
     unknown = {"cost", *(key for key in ("model", "effort", "notification")
                          if not facts.get("confirmation", {}).get(key))}
     for live in facts["live"]:

@@ -101,6 +101,13 @@ class StrategyBoundaryTests(StrategyFixture, unittest.TestCase):
                 self.assertIsNone(before["source"]["commit"])
                 self.assertEqual(before["mode"], "off")
                 self.assertEqual(before["execution"], "inherited")
+                self.assertEqual(before["source"]["strategyDigest"], hashlib.sha256(b'{"version":1}').hexdigest())
+                self.assertEqual(before["choices"], {
+                    "intelligence": {"value": "balanced", "source": "inherited"},
+                    "autonomy": {"value": "supervised", "source": "inherited"},
+                    "assurance": {"value": "standard", "source": "inherited"},
+                })
+                self.assertEqual([item["name"] for item in before["checks"]], ["smoke"])
                 self.assertNotIn("model", before["roles"][0])
                 self.assertFalse(source.exists())
                 fake = self.strategy.propose(self.request | {"commit": commit, "grant": self.facts["grant"]})
@@ -110,7 +117,15 @@ class StrategyBoundaryTests(StrategyFixture, unittest.TestCase):
                 source.write_text(json.dumps({"commit": commit}))
                 trusted = self.strategy.propose(self.request)
                 self.assertEqual(trusted["source"]["commit"], commit)
-                self.assertEqual(trusted["choices"]["intelligence"]["value"], "quality")
+                for key, document in (("modelDigest", self.model), ("strategyDigest", self.config)):
+                    canonical = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
+                    self.assertEqual(trusted["source"][key], hashlib.sha256(canonical).hexdigest())
+                    self.assertNotEqual(trusted["source"][key], before["source"][key])
+                self.assertEqual(trusted["choices"]["intelligence"],
+                                 {"value": "quality", "source": "repository", "preset": "careful"})
+                self.assertEqual(trusted["choices"]["assurance"]["value"], "critical")
+                self.assertEqual([item["name"] for item in trusted["checks"]],
+                                 ["tests", "smoke", "independent", "adversarial"])
                 self.assertEqual(trusted["roles"][0]["model"], "sample-strong")
                 path.write_text('{"version":1,"defaults":{"preset":"untrusted"}}')
                 run_git(root, "commit", "-qam", "Candidate edits have no authority")
@@ -181,7 +196,6 @@ class StrategyBoundaryTests(StrategyFixture, unittest.TestCase):
                 self.assertEqual(result["status"], "held")
                 self.assertFalse(any(d["eligible"] for d in result["decisions"].values()))
 
-
     def test_preferences_never_expand_repository_or_host_ceilings(self):
         before = self.proposal()
         self.assertEqual(before["concurrency"]["value"], 4)
@@ -212,6 +226,21 @@ class StrategyBoundaryTests(StrategyFixture, unittest.TestCase):
         self.facts["grant"]["fresh"] = False
         self.assertEqual(self.proposal()["permissions"], [])
         self.assertEqual(self.proposal()["authority"]["grant"], [])
+
+    def test_policy_posture_and_delivery_override_have_distinct_sources(self):
+        self.config.pop("defaults")
+        self.model["posture"] = "quality"
+        policy = self.proposal()
+        self.assertEqual(policy["choices"]["intelligence"], {"value": "quality", "source": "model-policy"})
+        self.assertEqual(policy["roles"][0]["model"], "sample-strong")
+        explicit = self.proposal(preset="careful", intelligence="economy")
+        self.assertEqual(explicit["choices"]["intelligence"], {"value": "economy", "source": "delivery"})
+        self.assertEqual(explicit["roles"][0]["model"], "sample-small")
+        self.assertEqual(explicit["choices"]["assurance"],
+                         {"value": "critical", "source": "delivery", "preset": "careful"})
+        self.assertEqual([item["name"] for item in explicit["checks"]],
+                         ["tests", "smoke", "independent", "adversarial"])
+        self.assertIn("human", explicit["decisions"]["integration"]["approvals"])
 
     def test_precedence_preserves_provenance_and_intersects_restrictions(self):
         baseline = self.proposal()
@@ -280,6 +309,30 @@ class StrategyBoundaryTests(StrategyFixture, unittest.TestCase):
         self.assertEqual(self.proposal()["status"], "eligible")
         self.assertEqual(self.proposal()["choices"]["assurance"]["source"], "host")
 
+    def test_trusted_bounds_apply_even_to_unused_presets(self):
+        presets = self.config["presets"]
+        presets.update({f"unused-{i}": {"intelligence": "balanced"} for i in range(30)})
+        self.config["limits"]["concurrency"] = 1024
+        self.assertEqual(len(presets), 32)
+        accepted = self.proposal()
+        self.assertEqual(accepted["status"], "eligible")
+        self.assertEqual(accepted["concurrency"]["limits"]["repository"], 1024)
+        with patch.dict(self.config["limits"], concurrency=1025):
+            held = self.proposal()
+            self.assertEqual(held["status"], "held")
+            self.assertIn("repository.limits.concurrency: choose a concurrency limit from 1 to 1024", held["issues"])
+        with patch.dict(presets, excess={"autonomy": "guided"}):
+            held = self.proposal()
+            self.assertEqual(held["status"], "held")
+            self.assertIn("presets: define at most 32 combinations", held["issues"])
+        presets.pop("unused-0")
+        for key, value, expected in (("Bad Name", {"autonomy": "guided"}, "use a short lowercase identifier"),
+                                     ("too-long-" + "a" * 55, {"autonomy": "guided"}, "use a short lowercase identifier"),
+                                     ("empty", {}, "specify at least one preference")):
+            with patch.dict(presets, {key: value}), self.subTest(key=key):
+                held = self.proposal()
+                self.assertEqual(held["status"], "held")
+                self.assertIn("preset: " + expected, held["issues"])
 
     def test_invalid_trusted_defaults_and_ambiguous_requests_are_never_eligible(self):
         for bad in ({"version": True}, {"version": 2}, {"private-unexpected": True},
@@ -296,7 +349,6 @@ class StrategyBoundaryTests(StrategyFixture, unittest.TestCase):
         draft = self.proposal(autonomy="autonomous")
         self.assertEqual(draft["status"], "draft")
         self.assertFalse(any(row["eligible"] for row in draft["decisions"].values()))
-
 
 
 class CoreBoundaryTests(unittest.TestCase):

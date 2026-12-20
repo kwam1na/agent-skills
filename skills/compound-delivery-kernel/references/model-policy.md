@@ -114,7 +114,8 @@ from 1 to 1024. Repository and program defaults can also name a preset. Delivery
 `permissions`. Limits can include `concurrency`, `permissions`, a model class `floor`, a minimum
 `assurance`, and lists of mandatory `checks` and `checkpoints`. All mandatory restrictions apply together.
 
-- Intelligence uses the role targets below. With selection off the work stays inherited. Observation gives
+- Intelligence uses the role targets below. With selection off the work stays inherited. The proposal
+  still flags missing isolation, unavailable pairs, missing capabilities and conflicting ceilings. Observation gives
   a recommendation only. The rehearsal never supplies launch arguments.
 - Supervised requires acceptance, an approval per assignment and integration approval. Guided asks for
   acceptance, exceptions and integration. Autonomous requires explicit delegation. Every mode retains
@@ -134,7 +135,9 @@ facts the preview cannot establish readiness. Include only opaque references and
 - Use version 1, matching `outcome`, `author` of the proposed change, and a `scope` containing `delivery`,
   highest-risk `subject`, exact `candidate` and `target` identities and positive assignment `revision`.
 - Supply a `task` with risks and required capabilities as below, including prior raises, and a `live` list
-  of the existing launch inputs, one per proposed role. Include only verified current availability. Set the
+  of the existing launch inputs, one per proposed role. For a `raiseTo` give a private one-line `reason`
+  up to 240 characters, free of secrets. Each role shows this separately from the underlying risk floor.
+  Include only verified current availability. Set the
   `confirmation` flags `model`, `effort` and `notification` only for capabilities verified across those
   surfaces. Actual execution still needs a host receipt.
 - Include applicable host `limits`, program `defaults` and `limits` under `program`, and available roles
@@ -147,6 +150,7 @@ facts the preview cannot establish readiness. Include only opaque references and
   with a `record` reference, `fresh` flag, `role` and `result`. Only `passed` counts. Ordinary checks use
   `command`. For `independent` and `adversarial`, use the approved reviewer and adversarial roles,
   distinct `actor` and `attestation` references, and `independent` true only after verifying independence.
+  Use printable references without leading or trailing spaces for each actor, record and attestation.
   Advice never counts. The rehearsal does not acquire or replace a required lens.
 - Project the operator's actual `decisions` by name from the proposal's `approvals`. Each repeats the
   exact `scope`, proposal `revision`, `actor`, `fresh` flag and `result`. Only `approved` counts. The
