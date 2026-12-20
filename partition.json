@@ -1703,7 +1703,7 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
-        "seq": 173
+        "seq": 174
       },
       "path": "laneRegions",
       "value": [
@@ -2033,6 +2033,14 @@
           "lane": "lane-2",
           "path": "skills/orchestrate-work/SKILL.md",
           "start": 1068,
+          "story": "V26-4235"
+        },
+        {
+          "baseHead": "fe0a43dbe7385d3966c5487bf545a1afffe7c014",
+          "end": 628,
+          "lane": "lane-2",
+          "path": "tests/test_collab_colead_runtime.py",
+          "start": 623,
           "story": "V26-4235"
         }
       ]
@@ -6971,5 +6979,5 @@
       "removed": true
     }
   ],
-  "through": 174
+  "through": 175
 }
