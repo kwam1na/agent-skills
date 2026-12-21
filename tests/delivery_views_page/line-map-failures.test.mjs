@@ -182,3 +182,25 @@ test("a stopped piece says how many of a diff-scoped check's failures are new an
   // A check with no pre-existing failures reads as it always has.
   expect(lines[2]).toBe("plain failed: tests.a.B.test_snake_case");
 });
+
+test("a check its limit stopped names the limit, and a running check whose slowest run neared its limit says so", async () => {
+  const slow = { id: "slow", state: "timed_out", limitSeconds: 3, log: "logs/slow.log" };
+  const stopped = record({ queue: [item("A", "stopped", { checks: [slow, UNREAD, PLAIN] })],
+    journal: journal([[10, "candidate.handed", "A"], [11, "candidate.stopped", "A"]]) });
+  const [, shown] = await open(stopped, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
+  // A row from before the runner recorded the limit reads as it always has.
+  expect([...shown.app.querySelectorAll("#detail .d3")].map((line) => line.textContent)).toEqual([
+    "slow timed out at its 3s limit", "lint timed out: pattern-one", "plain failed: tests.a.B.test_snake_case"]);
+  const near = { id: "suite", state: "running", limitSeconds: 1200, slowestSeconds: 1100 };
+  const steps = [{ label: "suite", state: "running", startedAt: minute(1) }];
+  // A check that already finished says nothing of its slowest run, near its limit or not.
+  const finished = { id: "unit", state: "passed", limitSeconds: 60, slowestSeconds: 58 };
+  const checking = record({ queue: [item("A", "checking", { checks: [near, { id: "lint", state: "pending", limitSeconds: 60 },
+    finished] })],
+    journal: journal([[0, "candidate.handed", "A"]]),
+    meta: { checking: { now: { subject: "A", title: "Work A", startedAt: minute(1), steps } } } });
+  const [, card] = await open(checking, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);
+  // Only the row whose slowest run neared its limit is said, and only while it is still to finish.
+  expect([...card.app.querySelectorAll("#detail .d-near")].map((line) => line.textContent)).toEqual([
+    "suite: its slowest run took 18m of its 20m limit"]);
+});

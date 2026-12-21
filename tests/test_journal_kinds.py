@@ -74,7 +74,7 @@ TABLE = {
     "selection.refused": ("H", "problem", "*detail*", "", "-"),
     "check.started": ("S", "note", "batch?", "", "-"),
     "check.finished": ("S", "note", "batch?", "cause", "-"),
-    "check.failed": ("S", "problem", "check timedOut failing more log found? unshown?", "cause", "-"),
+    "check.failed": ("S", "problem", "check timedOut failing more log found? unshown? limitSeconds? seconds?", "cause", "-"),
     "check.superseded": ("S", "decision", "base head by phase", "cause", "-"),
     "check.retried": ("S", "note", "check failing flake onBase only?", "", "ticket-or-epic: Check retried"),
     "check.excused": ("S", "note", "check tests repair? flake? onBase", "", "ticket-or-epic: Check excused"),

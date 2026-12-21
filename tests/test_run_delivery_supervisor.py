@@ -150,6 +150,9 @@ import os, pathlib, sys, time
 verdict = pathlib.Path(os.environ["FX_HEALTH"])
 with open(str(verdict) + ".runs", "a") as runs:
     runs.write("run\n")
+# The machine claim the run's argv sees, so a case can tell it is the run's own.
+with open(str(verdict) + ".claims", "a") as claims:
+    claims.write(os.environ.get("AGENT_SKILLS_MACHINE_CLAIM", "") + "\n")
 said = verdict.read_text().strip() if verdict.exists() else ""
 if said == "slow":
     time.sleep(float(os.environ.get("FX_HEALTH_SECONDS", "30")))
@@ -6335,8 +6338,12 @@ class SupervisorPostureTipTests(unittest.TestCase):
 
     def test_the_base_moving_to_focused_after_a_failed_run_frees_the_close_and_is_recorded_once(self) -> None:
         fx = self.fixture()
+        ledger = case_machine(fx, 4)
         (fx.tmp / "health").write_text("fail")
         self.once(fx)
+        # The failed run's cost is in its failed list, never a pass the machine's estimate would read.
+        [cost] = [e for e in ledger.costs()["entries"] if e["kind"] == "fullHealth"]
+        self.assertEqual(([run["result"] for run in cost["failed"]], cost["passed"]), (["failed"], []))
         self.assertTrue(any(h.startswith("fullHealth failed at") for h in self.once(fx)["closeHeldBy"]))
         self.assertEqual(health_runs(fx), 1)
         declare(fx, declaration())
@@ -8018,6 +8025,8 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
     def test_a_run_waits_for_the_machine_in_its_own_process_and_is_still_the_one_run(self) -> None:
         fx = self.merged_fixture()
         ledger = case_machine(fx, 1)
+        # Once admitted, the run holds until the case lets it go, so a pass can say what it does while it runs.
+        (fx.tmp / "health").write_text("gated")
         holder = ledger.acquire("run", "holder", label="a lane's suite", slots=1, delivery="FX-9")
         self.addCleanup(holder.release)
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
@@ -8042,6 +8051,16 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         self.assertEqual([c["kind"] for c in ledger.reading()["waiting"] + ledger.reading()["running"]].count(
             "fullHealth"), 1)
         holder.release()
+        wait_for(lambda: (fx.tmp / "health.claims").exists(), "the admitted run's argv to start", 90)
+        admitted_at = len(passes(fx))
+        # A pass after admission names the run, and no longer says it waits for the machine.
+        named = f"fullHealth running at {run['head'][:10]}"
+        after = lambda: [p["fullHealth"] for p in passes(fx)[admitted_at:] if named in (p.get("fullHealth") or "")]
+        wait_for(after, "a pass after admission to name the run", 60)
+        self.assertIn(f"(pid {run['pid']})", after()[-1])
+        wait_for(lambda: not after()[-1].endswith("(waiting for the machine)"),
+                 "a pass after admission to stop saying the run waits", 30)
+        (fx.tmp / "health.release").write_text("go")
         wait_for(lambda: self.results(fx), "the run's result once admitted", 90)
         self.assertEqual(health_runs(fx), 1)
         # The run journals its base event after it writes its result: wait for the event, not only the result.
@@ -8051,6 +8070,9 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         self.assertEqual(ledger.reading()["running"] + ledger.reading()["waiting"], [])
         admitted = [e for e in ledger.read_history() if e.get("kind") == "fullHealth"]
         self.assertEqual([(e["event"], e["admittedBy"]) for e in admitted], [("admitted", "capacity")])
+        # The run's argv saw the claim it was admitted under, the one that waited.
+        self.assertEqual((fx.tmp / "health.claims").read_text().split(), [admitted[0]["claim"]])
+        self.assertEqual(admitted[0]["claim"], claim["id"])
         self.assertNotIn("gave-up", [e["event"] for e in ledger.read_history()])
         [cost] = [e for e in ledger.costs()["entries"] if e["kind"] == "fullHealth"]
         self.assertEqual([r["result"] for r in cost["passed"]], ["passed"])
@@ -8550,7 +8572,8 @@ one = pathlib.Path("src/one.txt")
 with open(os.environ["FX_SUITE_LOG"], "a") as log:
     log.write(json.dumps({"cwd": os.getcwd(), "args": sys.argv[1:], "pid": os.getpid(),
                           "prepared": pathlib.Path("prepared.txt").exists(),
-                          "progress": os.environ.get("RUN_DELIVERY_SUITE_PROGRESS")}) + "\n")
+                          "progress": os.environ.get("RUN_DELIVERY_SUITE_PROGRESS"),
+                          "claim": os.environ.get("AGENT_SKILLS_MACHINE_CLAIM")}) + "\n")
 if mode == "wait":
     # A worker of its own, as a real suite starts: only a stop of the run's whole group reaches it.
     import subprocess
@@ -8768,6 +8791,10 @@ class LeadSuiteTests(unittest.TestCase):
                   if e.get("subject") == "lead-suite"]
         self.assertEqual(claims, [("admitted", "suite", "lead-suite", "capacity", None),
                                   ("override", "suite", "lead-suite", "now", "the lead's own call")])
+        # Each run's argv saw the claim it was admitted under, by its id, so what it starts claims inside it.
+        admitted = [e["claim"] for e in ledger.read_history() if e.get("subject") == "lead-suite"]
+        self.assertEqual(len(set(admitted)), 2, admitted)
+        self.assertEqual([run["claim"] for run in self.runs(fx)], admitted)
         self.assertEqual(kinds(fx, "decision.recorded")[-1]["data"],
                          {"text": f"ran lead-suite at {moved[:10]} at once, stepping off the machine's wait",
                           "why": "the lead's own call"})
@@ -8781,6 +8808,7 @@ class LeadSuiteTests(unittest.TestCase):
 
     def test_extra_arguments_a_budget_exit_and_a_failure_each_exit_non_zero_with_their_line(self) -> None:
         fx = self.fixture()
+        ledger = case_machine(fx, 4)
         (fx.tmp / "suite-mode").write_text("budget")
         code, out = fx.flow("lead-suite", "--", "--budget", "tests/suite-budget.json", cwd=fx.main)
         self.assertEqual(code, 3, out)
@@ -8792,6 +8820,9 @@ class LeadSuiteTests(unittest.TestCase):
         code, out = fx.flow("lead-suite", cwd=fx.main)
         self.assertEqual(code, 1, out)
         self.assertEqual([(line["result"], line["exit"]) for line in self.lines(fx)], [("failed", 3), ("failed", 1)])
+        # Neither failed run is a pass the machine's estimate would read.
+        [cost] = [e for e in ledger.costs()["entries"] if (e["kind"], e["subject"]) == ("suite", "lead-suite")]
+        self.assertEqual(([run["result"] for run in cost["failed"]], cost["passed"]), (["failed", "failed"], []))
         self.assertEqual(self.suite_checkouts(fx), [])
         self.assertFalse(Path(self.runs(fx)[-1]["cwd"]).exists())
         # A short --at is recorded as the commit it resolves to.
