@@ -367,6 +367,7 @@ class ApprovedReviewTests(unittest.TestCase):
 
         send(request, ok=False)
         example.dispatch("FX-2")
+        self.assertEqual(example.paired("advice", "FX-2")["status"], "Requested")
         send(request, cwd=example.root, ok=False)
         send(dict(request, data=dict(request["data"], caller="reviewer")), ok=False)
         other = dict(owner, inherited=dict(model="sample-strong", effort="maximum"))
@@ -398,6 +399,8 @@ class ApprovedReviewTests(unittest.TestCase):
         outcome = send(dict(request, data=dict(caller="owner", event="return", attempt=reply["attempt"],
                                               response=dict(status="completed", **call["arguments"]), advice=advice)))
         self.assertEqual((outcome["status"], outcome["authority"]), ("advice", "owner"))
+        self.assertIn("Advice received", example.terminal("controls.py", "show", "--delivery", example.delivery,
+                                                         "--subject", "FX-2"))
         self.assertFalse(any(event.get("kind", "").startswith("review.") for event in map(
             json.loads, (example.record / "journal.jsonl").read_text().splitlines())))
 

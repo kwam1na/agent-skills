@@ -1305,6 +1305,7 @@ class Runner:
         renderer: list[str] | None = None,
         slot_wait: float | None = None,
         after_merge: bool = False,
+        conditional=None,
         # ``renderer`` is the interpreter prefix the wrapper runs under. ``slot_wait`` bounds the wait for the base's
         # merge slot, the binding's checkTimeoutSeconds when None; ``after_merge`` says this queue's last command merged.
     ) -> None:
@@ -1316,6 +1317,7 @@ class Runner:
         self.lock_wait = lock_wait
         self.slot_wait = slot_wait
         self.after_merge = after_merge
+        self.conditional = conditional
         self.seams = seams or {}
         self.renderer = renderer or [sys.executable, "-B"]
         # Notes collected while a subcommand runs, such as a failed render.
@@ -2651,6 +2653,43 @@ class Runner:
             raise Stop("ref_invalid", f"{subject} resolved to the base branch")
         return branch, resolved["head"]
 
+    def conditional_step(self, step, context, *, resume_only=False):
+        """Inherited deliveries keep their forge commands. An enrolled one never falls back to argv."""
+        delivery = delivery_state.read_state(self.state_directory)["meta"].get("trackerParent")
+        if not delivery:
+            return None
+        common = Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+        name = hashlib.sha256(json.dumps(delivery).encode()).hexdigest()
+        try:
+            for path in (common / "delivery-strategy/approved" / (name + ".json"),
+                         common / "model-selection" / ("approval-" + name + ".pin")):
+                try:
+                    path.lstat()
+                    break
+                except FileNotFoundError:
+                    pass
+            else:
+                return None
+            scripts = Path(__file__).resolve().parents[2] / "run-delivery/scripts"
+            if Path.cwd() != self.repository or not (scripts / "controls.py").is_file():
+                raise Stop("merge_refused", "Use the approved installation in the lead checkout for integration.")
+            sys.path.insert(0, str(scripts))
+            try:
+                import controls
+            finally:
+                sys.path.remove(str(scripts))
+            values = context.values
+            try:
+                controls.integrate(delivery, self.conditional, step, values["expectedHead"], values["baseHead"],
+                                   subject=values["candidate"], branch=values["branch"], handed=values["handed"],
+                                   directory=self.state_directory, base=self.base, remote=self.remote,
+                                   resume_only=resume_only)
+            except controls.writer.Held as error:
+                raise Stop("merge_refused", str(error)) from None
+            return Completed(0, "", "", False, 0)
+        except (ImportError, OSError, KeyError, ValueError, TypeError, AttributeError):
+            raise Stop("merge_refused", "The lead must restore the private integration writer and current evidence.") from None
+
     def forge_step(self, step_id: str, argv: list[str], cwd: Path, context: Context, timeout: float,
                    landed: Callable[[], bool] | None = None) -> Completed:
         """Run a step that talks to the forge, trying it again while it exits 75, after a wait from FORGE_RETRY_FIRST
@@ -2660,6 +2699,10 @@ class Runner:
         limit = self.binding.get("forgeRetrySeconds", FORGE_RETRY_SECONDS)
         began, wait = self.clock(), FORGE_RETRY_FIRST
         while True:
+            if step_id in ("ready", "merge"):
+                guarded = self.conditional_step(step_id, context)
+                if guarded is not None:
+                    return guarded
             completed = self.run_argv(argv, cwd, context, timeout)
             if completed.timed_out or completed.returncode != machine.EX_TEMPFAIL:
                 return completed
@@ -4436,7 +4479,8 @@ class Runner:
         self.seam("before_merge", subject)
         branch, head = self.resolve(subject, context, anchor)
         result.head = head
-        if head != handed:
+        resumed = head != handed
+        if resumed and (head != synced or not self.conditional):
             raise Stop("candidate_moved", f"{subject} moved from its handed head {handed} to {head}")
         if self.fetch_queued(subject) != synced:
             raise Stop("candidate_moved", f"{self.queue_ref(subject)} is no longer at {subject}'s checked head {synced}")
@@ -4453,7 +4497,7 @@ class Runner:
             delivery_state.slot_doing(self.slot_lock, {"what": "merge", "subject": subject})
         resolving = context
         context = context.with_values(
-            branch=branch, head=synced, expectedHead=synced, baseHead=base_head, treeSha=self.tree(synced),
+            branch=branch, head=synced, expectedHead=synced, baseHead=base_head, treeSha=self.tree(synced), handed=handed,
             checkMode="single" if batch_synced is None else "batch",
         )
         timeout = self.binding["checkTimeoutSeconds"]
@@ -4466,7 +4510,10 @@ class Runner:
             self.journal("review.gate.carried", subject,
                          data={"from": handed, "to": synced, "base": {"ref": self.base, "head": base_head}})
         # The forge merges a branch and a review gate reads the branch's head, so the branch holds the synced head now.
-        moved = self.move_branch(branch, handed, synced)
+        conditional = self.conditional_step("move", context, resume_only=resumed)
+        if resumed and conditional is None:
+            raise Stop("candidate_moved", f"{subject} moved from its handed head {handed} to {head}")
+        moved = conditional or self.move_branch(branch, handed, synced)
         if moved.returncode != 0:
             if self.remote_ref(f"refs/heads/{branch}") != handed:
                 raise Stop("candidate_moved",
@@ -4495,7 +4542,7 @@ class Runner:
                 raise Stop("merge_refused", f"merge refused {subject} at {synced}: {said}; {kept}")
         except BaseException as error:
             # Only the queue's own synced commit is dropped: a branch pushed to since is left alone, and the stop says so.
-            left = self.move_back(branch, synced, handed)
+            left = synced if conditional else self.move_back(branch, synced, handed)
             if isinstance(error, Stop):
                 error.left_on_branch = left
             raise

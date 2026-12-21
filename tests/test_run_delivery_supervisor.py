@@ -9348,3 +9348,37 @@ class LaneChangesBytesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class DispatchRecoveryTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_absence_permits_one_retry_and_a_lost_reply_can_settle_without_repeating_it(self):
+        from tests.test_run_delivery import StrategyDelivery
+        for autonomy in ("guided", "autonomous"):
+            example = StrategyDelivery(self, autonomy=autonomy)
+            example.accept()
+            example.go("lead-init")
+            example.dispatch("FX-2", lose=True, ok=False)
+            first = dict(delivery=example.delivery, operation=example.received()[0]["operation"])
+            for bad in ("other", "busy", "applied"):
+                example.driver("settle_dispatch", first, reply=bad, ok=False)
+                example.dispatch("FX-2", ok=False)
+            self.assertEqual(example.driver("settle_dispatch", first)["status"], "absent")
+            example.driver("settle_dispatch", first, ok=False)
+            if autonomy == "guided":
+                self.assertIn("approve one retry", example.dispatch("FX-2", ok=False))
+                args = ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane one"]
+                for note in (["--note", "replace"], []):
+                    example.go(*args, *note, ok=False)
+                    self.assertIn("approve one retry", example.dispatch("FX-2", ok=False))
+                self.assertEqual(example.paired("retry", "FX-2")["status"], "Confirmed")
+            self.assertEqual(len(example.received()), 1)
+            example.dispatch("FX-2", lose=True, ok=False)
+            second = dict(first, operation=example.received()[1]["operation"])
+            self.assertNotEqual(first, second)
+            example.driver("settle_dispatch", second, ok=False)
+            receipt = example.driver("settle_dispatch", second, reply="received")
+            self.assertEqual(example.dispatch("FX-2"), receipt)
+            self.assertEqual(len(example.received()), 2)

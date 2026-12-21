@@ -371,7 +371,8 @@
       if (question) {
         app.hidden = false;
         gate.hidden = true;
-        byId("identity").textContent = result.view.unavailable ? "Paired · Read only" : "Paired · Private decision";
+        byId("identity").textContent = result.view.unavailable ? "Paired · Read only" :
+          result.view.control ? "Paired · Private controls" : "Paired · Private decision";
         question.draw(result.view, why, id);
       } else render(result, why);
     } catch (error) {

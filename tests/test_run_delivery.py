@@ -1594,6 +1594,49 @@ class StrategyDelivery:
             os.close(reader)
             os.close(writer)
 
+    def stop_proof(self, key, session, calls, request):
+        state = self.show()
+        ownership = json.dumps([state["laneOwnership"], state.get("laneRegions")], sort_keys=True, separators=(",", ":"))
+        expected = dict(delivery=self.delivery, subject=key, revision=calls[-1]["assignments"][0]["revision"],
+                        operation=calls[-1]["operation"], attempts=sorted(call["operation"] for call in calls),
+                        session=session, lane=calls[-1]["lane"], ownership=hashlib.sha256(ownership.encode()).hexdigest(),
+                        request=request)
+        return dict(delivery=self.delivery, subject=key, expected=expected)
+
+    def paired(self, action, subject=None, slots=None):
+        """Drive the installed private writer. Refuse a stale token before trying the current one."""
+        code = """
+import sys,json
+sys.path.insert(0, sys.argv[1])
+import controls, decisions
+decisions.terminal_identity = lambda: "test terminal"
+control = controls.Control(**json.loads(sys.argv[2]))
+with decisions.QuestionDashboard(control, 1) as panel:
+    code, pending = panel.begin()
+    assert panel.authorize_answer(code)
+    grant = panel.complete(code, pending)
+    auth = {k: grant[k] for k in ("grant", "scope", "proof")}
+    def read(serial):
+        status, result = panel.request("/read", dict(auth, serial=serial, edit=None))
+        assert status == 200
+        view = result["view"]
+        key, = view["controls"]
+        return dict(auth, serial=serial, question=1, choice=key, revision=view["revision"], confirmation=view["controls"][key])
+    stale, current = read(1), read(2)
+    assert panel.request("/answer", dict(current, confirmation=stale["confirmation"]))[0] == 403
+    assert panel.question()["receipt"] is None
+    assert panel.request("/answer", current)[0] == 200
+    assert panel.request("/answer", current)[0] == 403
+    receipt = panel.question()["receipt"]
+    assert receipt["choice"] == control.action and receipt["via"] == "dashboard"
+    print(json.dumps(receipt))
+"""
+        params = dict(delivery=self.delivery, action=action, subject=subject, slots=slots)
+        done = sh(sys.executable, "-I", "-B", "-c", code, self.scripts, json.dumps(params),
+                  cwd=self.root, env=self.fx.env, check=False)
+        self.case.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
     def accept(self, ok=True, answer="approve"):
         return self.terminal("rehearse.py", *self.args, "--accept", self.view["approvalRevision"], ok=ok, answer=answer)
 
@@ -1741,6 +1784,8 @@ def receive(request):
         raise OSError('acknowledgement lost')
     session = request.get('session') or request.get('lens') or (
         'lane-session' if request.get('lane') == 'lane-1' else 'other-session')
+    if mode == "fresh-session" and request["action"] == "start":
+        session = "second-executor"
     receipt = dict(operation=request['operation'], session=session, status='received')
     if sys.argv[3] == 'other':
         receipt['operation'] = 'another-operation'
@@ -1748,10 +1793,43 @@ def receive(request):
         receipt['confirmed'] = request['arguments']
     return receipt
 try:
-    if sys.argv[4] == "release_idle":
+    if sys.argv[4] == "settle_dispatch":
+        import controls
+        def inspect(query):
+            action = json.loads(Path(sys.argv[2]).read_text().splitlines()[-1])
+            if mode == "received":
+                return dict(identity=query, evidence="receipt", status="received", operation=query["operation"],
+                            session="observed", request=action)
+            if mode == "other":
+                query["operation"] = "not-this-one"
+            return dict(identity=query, evidence="host", status="temporary", noEffect=mode != "applied", fenced=mode != "busy")
+        print(json.dumps(controls.settle_dispatch(inspect=inspect, **params)))
+    elif sys.argv[4] == "reconcile":
+        import controls
+        expected = params.pop("expected", None)
+        def inspect(query):
+            if expected is not None:
+                assert query == expected, (query, expected)
+            if mode == "different-session":
+                query["session"] = "wrong"
+
+            proof = dict(identity=query, acknowledged=True, work=True, files=True, effects=True,
+                         ownership=True, claimCleared=True, evidence="host-record")
+            proof.pop(sys.argv[3], None)
+            return proof
+        print(json.dumps(controls.reconcile(inspect=inspect, **params)))
+    elif sys.argv[4] == "release_idle":
         assignment = params.pop("assignment", None)
         def inspect(query):
             unlocked(query)
+            if mode == "cancel-during-inspection":
+                import controls, decisions
+                decisions.terminal_identity = lambda: "test terminal"
+                control = controls.Control(query["delivery"], "cancel", "FX-2")
+                view = control.read()
+                control.answer(1, view["revision"], "session", "cancel")
+            if mode == "inspection-forbidden":
+                raise AssertionError("the first locked read must refuse before inspecting")
             if assignment:
                 subprocess.run([sys.executable, "-I", "-B", str(Path(sys.argv[1]) / "run_delivery.py"),
                                 "--delivery", params["delivery"], "lead-assign", assignment["subjects"][0],
@@ -1782,6 +1860,144 @@ except admission.Held as error:
 class ApprovedAssignmentTests(CharacterizationCase):
     run_quietly = True
 
+    def pending_stop_during_idle_inspection(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+        launch = example.dispatch("FX-2")
+        state = example.show()
+        state["planned"][0].update(stage="settled", noChange=dict(evidence="covered", baseHead=example.head,
+                                   handedAt="2026-12-01T00:00:00Z", settledAt="2026-12-01T00:00:00Z"))
+        (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        release = dict(delivery=example.delivery, operation=launch["operation"])
+        for mode in ("cancel-during-inspection", "inspection-forbidden"):
+            refusal = example.driver("release_idle", release, reply=mode, ok=False)
+            self.assertIn("Reconcile the existing session", refusal)
+        self.assertIn("Stop requested", example.terminal("controls.py", "show", "--delivery", example.delivery,
+                                                        "--subject", "FX-2"))
+        return example, launch
+
+    def test_pending_stop_wins_both_idle_reads_and_keeps_the_other_lane_free(self):
+        example, launch = self.pending_stop_during_idle_inspection()
+        other = example.dispatch("FX-3")
+        self.assertNotEqual(other["session"], launch["session"])
+        proof = dict(delivery=example.delivery, subject="FX-2")
+        self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
+        self.assertEqual(example.dispatch("FX-3"), other)
+        self.assertEqual(len(example.received()), 2)
+
+    def test_pending_stop_blocks_consented_work_on_the_same_lane_until_fresh_consent(self):
+        example, launch = self.pending_stop_during_idle_inspection()
+        assign = ["lead-assign", "FX-3", "--lane", "lane-1", "--title", "First"]
+        example.story["FX-3"]["lane"] = "lane-1"
+        self.assertIn("consent", example.go(*assign, ok=False))
+        self.assertIn("Continue the existing session by message", example.consent("FX-3"))
+        self.assertIn("Reconcile the existing session", example.go(*assign, ok=False))
+        example.dispatch("FX-3", ok=False)
+        self.assertEqual([call["operation"] for call in example.received()], [launch["operation"]])
+
+        proof = dict(delivery=example.delivery, subject="FX-2")
+        self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
+        self.assertIn("consent", example.go(*assign, ok=False))
+        self.assertIn("Start a new session", example.consent("FX-3"))
+        example.go(*assign)
+        fresh = example.dispatch("FX-3", reply="fresh-session")
+        self.assertNotEqual(fresh["session"], launch["session"])
+        self.assertEqual(example.dispatch("FX-3"), fresh)
+        self.assertEqual([(call["action"], call["subjects"]) for call in example.received()],
+                         [("start", ["FX-2"]), ("start", ["FX-3"])])
+
+    def test_idle_session_closes_launch_and_messages_before_lane_reuse(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+        example.dispatch("FX-2")
+        for note in ("one", "two"):
+            example.go("lead-assign", "FX-2", "--lane", "lane-1", "--title", "First", "--note", note)
+            last = example.dispatch("FX-2")
+        self.assertEqual([r["action"] for r in example.received()], ["start", "message", "message"])
+        state = example.show()
+        state["planned"][0].update(stage="settled", noChange=dict(evidence="covered", baseHead=example.head,
+                                   handedAt="2026-12-01T00:00:00Z", settledAt="2026-12-01T00:00:00Z"))
+        (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        release = dict(delivery=example.delivery, operation=last["operation"])
+        self.assertEqual(example.driver("release_idle", release)["status"], "ended")
+        assign = ["lead-assign", "FX-3", "--lane", "lane-1", "--title", "First"]
+        self.assertIn("consent", example.go(*assign, ok=False))
+        example.story["FX-3"]["lane"] = "lane-1"
+        example.consent("FX-3")
+        example.go(*assign)
+        fresh = example.dispatch("FX-3", reply="fresh-session")
+        self.assertNotEqual(fresh["session"], last["session"])
+        stop = example.paired("cancel", "FX-3")
+        proof = example.stop_proof("FX-3", fresh["session"], example.received()[-1:], stop["revision"])
+        self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
+
+    def test_absent_update_preserves_running_assignment_until_reassignment(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+        launch = example.dispatch("FX-2")
+        example.go("lead-assign", "FX-2", "--lane", "lane-1", "--title", "First", "--note", "update")
+        example.dispatch("FX-2", lose=True, ok=False)
+        original, message = example.received()
+        self.assertEqual(message["action"], "message")
+        failure = dict(delivery=example.delivery, operation=message["operation"])
+        self.assertEqual(example.driver("settle_dispatch", failure)["status"], "absent")
+        stop = example.paired("reassign", "FX-2")
+        proof = example.stop_proof("FX-2", launch["session"], [original], stop["revision"])
+        self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
+        assign = ["lead-assign", "FX-2", "--lane", "lane-2", "--title", "Second"]
+        self.assertIn("consent", example.go(*assign, ok=False))
+        example.story["FX-2"]["lane"] = "lane-2"
+        example.consent("FX-2")
+        example.go(*assign)
+        example.dispatch("FX-2", subjects=["FX-2", "FX-3"])
+        self.assertEqual([r["action"] for r in example.received()], ["start", "message", "start"])
+
+    def test_controls_preserve_independent_work_and_hold_unconfirmed_recovery(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+
+        def change(action, *args, ok=True):
+            return example.terminal("controls.py", action, "--delivery", example.delivery, *args, ok=ok)
+
+        one = ("--subject", "FX-2")
+        self.assertEqual(example.paired("limit", slots=1)["status"], "Confirmed")
+        example.dispatch("FX-2", ok=False)
+        self.assertEqual(example.paired("limit", slots=example.view["concurrencyLimit"])["status"], "Confirmed")
+        for level in ("thorough", "critical"):
+            example.paired(level)
+            self.assertIn(level.capitalize() + " review", change("show"))
+        self.assertIn("Confirmed", change("pause", *one))
+        self.assertIn("paused", example.dispatch("FX-2", ok=False))
+        example.dispatch("FX-3")
+        change("resume", *one)
+        change("limit", "--slots", "1")
+        example.dispatch("FX-2", ok=False)
+        change("limit", "--slots", "99", ok=False)
+        change("limit", "--slots", str(example.view["concurrencyLimit"]))
+        change("hold")
+        example.dispatch("FX-2", lose=True, ok=False)
+        change("release")
+        self.assertIn("Waiting for evidence", change("cancel", *one))
+        self.assertIn("Waiting for evidence", change("show", *one))
+        params = dict(delivery=example.delivery, subject="FX-2")
+        for fact in ("identity", "acknowledged", "work", "files", "effects", "ownership", "claimCleared", "evidence"):
+            self.assertIn("unconfirmed", example.driver("reconcile", params, reply=fact, ok=False))
+        self.assertEqual(example.driver("reconcile", params)["status"], "Stop confirmed")
+        self.assertIn("Cancelled", change("show", *one))
+        example.dispatch("FX-2", ok=False)
+        state = example.show()
+        state["planned"] = [item for item in state["planned"] if item["subject"] != "FX-3"]
+        state["queue"] = [dict(order=0, subject="FX-3", title="Work", lane="lane-2", stage="queued",
+                               head=example.head, syncedHead=None, leadInputs=[], reportedRounds=2, runId=None, checks=[])]
+        (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        self.assertIn("queued work", change("cancel", "--subject", "FX-3", ok=False))
+        self.assertNotIn("Stop requested", change("show", "--subject", "FX-3"))
+        self.assertEqual(len(example.received()), 2)
+
     def test_a_new_executor_requires_the_complete_compatible_batch(self):
         def setup(fx):
             path = setup_delivery(fx)
@@ -1807,6 +2023,9 @@ class ApprovedAssignmentTests(CharacterizationCase):
                     self.assertIn("Split the work", response)
                     self.assertFalse(example.received())
                 else:
+                    denied = example.terminal("controls.py", "cancel", "--delivery", example.delivery,
+                                              "--subject", "FX-2", ok=False)
+                    self.assertIn("shared sessions", denied)
                     example.go("lead-assign", "FX-3", "--lane", "lane-1", "--title", "First", "--note", "Update")
                     example.dispatch("FX-3")
                     first, second = example.received()
