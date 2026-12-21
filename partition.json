@@ -33162,6 +33162,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 1005
+      },
+      "path": "queue[subject=V26-3859]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
+        "reason": "base-merged onto ce1d2f4a with the review carried; all 22 checks pass at the merged head and its claims map"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 775
       },
       "path": "queue[subject=V26-3859]/checks",
@@ -47735,5 +47748,5 @@
       "removed": true
     }
   ],
-  "through": 1004
+  "through": 1005
 }
