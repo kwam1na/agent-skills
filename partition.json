@@ -3291,7 +3291,7 @@
         "seq": 623
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3859: started"
+      "value": "V26-3859: may I change line-map.js lines 3880 and 3916 beside reserved refreshRuns, and lane-2's hosted.py/public_projection.py?"
     },
     {
       "origin": {
@@ -3300,7 +3300,7 @@
         "seq": 623
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T16:16:01.487457Z"
+      "value": "2026-12-21T16:16:50.334983Z"
     },
     {
       "origin": {
@@ -3321,7 +3321,7 @@
         "seq": 623
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T16:16:01.486900Z"
+      "value": "2026-12-21T16:16:50.327126Z"
     },
     {
       "origin": {
@@ -3330,7 +3330,7 @@
         "seq": 623
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -3347,8 +3347,17 @@
         "seen": {},
         "seq": 623
       },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 623
+      },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
@@ -29200,15 +29209,6 @@
         "seq": 294
       },
       "path": "lanes[id=lane-2]/waitingFrom",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 408
-      },
-      "path": "lanes[id=lane-3]/waitingBy",
       "removed": true
     },
     {
