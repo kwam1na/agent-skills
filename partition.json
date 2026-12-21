@@ -2830,7 +2830,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 653
+        "seq": 654
       },
       "path": "laneOwnership",
       "value": {
@@ -2851,7 +2851,6 @@
         ],
         "lane-2": [
           "skills/delivery-views/scripts/hosted.py",
-          "skills/delivery-views/scripts/public_projection.py",
           "docs/own-deliveries.md",
           "hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts",
           "tests/test_run_delivery_hosted.py",
@@ -29592,5 +29591,5 @@
       "removed": true
     }
   ],
-  "through": 654
+  "through": 655
 }
