@@ -20456,22 +20456,32 @@ class StoryProposalTests(unittest.TestCase):
         self.assertIn("--proposed prints the checks the diff brings and runs nothing: it takes no ids", str(stop.exception))
         ran.assert_not_called()
 
-    APP = ("import argparse\n\nLIMIT = 3\n\n\ndef assign_one(key):\n    return key.upper()\n\n\n"
+    APP = ("import argparse\nimport functools\n\nLIMIT = 3\n\n\ndef assign_one(key):\n    return key.upper()\n\n\n"
            "def lead_assign(args):\n    return [assign_one(key) for key in args.keys]\n\n\n"
            "def lead_accept(args):\n    return args.key\n\n\n"
+           "class Board:\n    def __init__(self):\n        self.rows = []\n\n    def helper(self):\n        return 1\n\n"
+           "    def total(self):\n        return self.helper() + 1\n\n\n"
+           "@functools.lru_cache\ndef cached():\n    return sorted([3, 1])\n\n\n"
            "def main(argv=None):\n    parser = argparse.ArgumentParser()\n"
            "    sub = parser.add_subparsers(dest=\"command\")\n"
-           "    command = lambda name, **kw: sub.add_parser(name, **kw)\n"
-           "    p = command(\"lead-assign\")\n    p.add_argument(\"keys\", nargs=\"+\")\n"
+           "    command = lambda group, name, **kw: group.add_parser(name, **kw)\n\n"
+           "    def register(name):\n        return sub.add_parser(name)\n\n"
+           "    p = command(sub, \"lead-assign\")\n    p.add_argument(\"keys\", nargs=\"+\")\n"
            "    p.set_defaults(fn=lead_assign)\n"
-           "    p = command(\"lead-accept\")\n    p.add_argument(\"key\")\n    p.set_defaults(fn=lead_accept)\n"
+           "    p = command(sub, \"lead-accept\")\n    p.add_argument(\"key\")\n    p.set_defaults(fn=lead_accept)\n"
+           "    p = register(\"lead-close\")\n    p.add_argument(\"--why\")\n"
            "    args = parser.parse_args(argv)\n    return args.fn(args)\n")
     READERS = {"test_both": "from tools import app\n\napp.lead_assign(None)\n",
                "test_name_only": "# lead_assign, as another tool has it\n",
                "test_app_only": "from tools import app\n\napp.main([])\n",
                "test_command": "from tools import app\n\napp.main([\"lead-assign\", \"FX-1\"])\n",
                "test_neighbour": "from tools import app\n\napp.main([\"lead-accept\", \"FX-1\"])\n",
-               "test_constant": "from tools import app\n\nassert app.LIMIT == 3\n"}
+               "test_close": "from tools import app\n\napp.main([\"lead-close\"])\n",
+               "test_constant": "from tools import app\n\nassert app.LIMIT == 3\n",
+               "test_total": "from tools import app\n\n# a board's total\n",
+               "test_cached": "from tools import app\n\n# what cached returns\n",
+               "test_dunder": "from tools import app\n\n# what __init__ sets\n",
+               "test_helper_user": "from tests import helper\n\nhelper.helper_fn()\n"}
 
     def callers_base(self, readers: dict[str, str] | None = None) -> None:
         """A base holding tools/app.py, a parser and its handlers, and test modules that read it or don't, each in the
@@ -20486,6 +20496,7 @@ class StoryProposalTests(unittest.TestCase):
         (self.repo / "tests").mkdir(exist_ok=True)
         for name, text in readers.items():
             (self.repo / f"tests/{name}.py").write_text(text)
+        (self.repo / "tests/helper.py").write_text("def helper_fn():\n    return 1\n")
         commit(self.repo, "the app and its tests")
         sh("git", "checkout", "-q", "story", cwd=self.repo)
         sh("git", "merge", "-q", "--ff-only", "main", cwd=self.repo)
@@ -20555,6 +20566,50 @@ class StoryProposalTests(unittest.TestCase):
                          (["where"], []))
         self.assertEqual(self.tool.changed_names(before, before.replace("return text", "return text.strip()")),
                          (["load"], []))
+
+    def test_a_changed_method_brings_the_readers_of_a_method_calling_it_through_self(self) -> None:
+        self.callers_base()
+        found, _ = self.callers(self.app_change("        return 1\n", "        return 2\n"))
+        self.assertEqual(found["tests.test_total"], "names total, which the story changes in tools/app.py")
+        self.assertNotIn("tests.test_dunder", found, "a dunder name is never matched")
+
+    def test_a_changed_decorator_alone_is_a_changed_definition(self) -> None:
+        self.callers_base()
+        found, _ = self.callers(self.app_change("@functools.lru_cache\n", "@functools.lru_cache(maxsize=1)\n"))
+        self.assertEqual(found, {"tests.test_cached": "names cached, which the story changes in tools/app.py"})
+
+    def test_a_parser_registered_through_a_function_brings_the_modules_holding_its_command(self) -> None:
+        self.callers_base()
+        found, _ = self.callers(self.app_change('    p.add_argument("--why")', '    p.add_argument("--why", required=True)'))
+        self.assertEqual(found, {"tests.test_close": 'holds "lead-close", a command the story changes in tools/app.py'})
+
+    def test_a_deleted_parser_line_belongs_to_the_command_above_it(self) -> None:
+        self.callers_base()
+        found, _ = self.callers(self.app_change('    p.add_argument("keys", nargs="+")\n', ""))
+        self.assertIn("tests.test_command", found)
+        self.assertNotIn("tests.test_neighbour", found)
+
+    def test_a_command_the_head_removes_still_brings_the_modules_holding_it_when_its_handler_changes(self) -> None:
+        self.callers_base()
+        text = (self.repo / "tools/app.py").read_text()
+        text = text.replace('    p = command(sub, "lead-accept")\n    p.add_argument("key")\n'
+                            '    p.set_defaults(fn=lead_accept)\n', "")
+        found, _ = self.callers(self.change("tools/app.py", text.replace("    return args.key\n",
+                                                                       "    return args.key.strip()\n")))
+        self.assertEqual(found["tests.test_neighbour"],
+                         'holds "lead-accept", a command the story changes in tools/app.py')
+
+    def test_a_change_under_a_test_folder_brings_no_callers(self) -> None:
+        self.callers_base()
+        head = self.change("tests/helper.py", "def helper_fn():\n    return 2\n")
+        self.assertEqual(self.callers(head), ({}, []))
+
+    def test_a_name_exactly_the_limit_of_modules_match_is_proposed_module_by_module(self) -> None:
+        many = {f"test_many_{n:02}": "from tools import app\n\napp.assign_one('x')\n" for n in range(25)}
+        self.callers_base({**self.READERS, **many})
+        found, over = self.callers(self.app_change("    return key.upper()", "    return key.strip().upper()"))
+        self.assertEqual(over, [])
+        self.assertEqual(len([name for name in found if name.startswith("tests.test_many_")]), 25)
 
     def test_a_name_too_many_modules_match_is_named_with_its_count_instead(self) -> None:
         many = {f"test_many_{n:02}": "from tools import app\n\napp.assign_one('x')\n" for n in range(26)}

@@ -7003,8 +7003,9 @@ def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = No
     or removed; each module-level name whose value differs; each definition in the same file whose body names one of
     those (a direct caller); and the sub-commands a changed parser line or a changed handler (`lead_assign` for
     `lead-assign`) belongs to. A test module at `read_at` (`head` by default) reads a change when it names the changed
-    file, by module stem or path, and names a changed definition as a whole word or holds a changed command quoted.
-    Returns ({id: why}, [(name, count)] for each name more than CALLERS_AT_MOST modules match, which proposes none)."""
+    file, by its module stem as a whole word (its path holds that too), and names a changed definition as a whole word
+    or holds a changed command quoted. Returns ({id: why}, [(name, count)] for each name more than CALLERS_AT_MOST
+    modules match, which proposes none)."""
     read_at = read_at or head
     paths = [path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
              if path.endswith(".py") and not {"tests", "test"} & set(Path(path).parts[:-1])]
@@ -7028,7 +7029,7 @@ def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = No
                             if commands else r"(?!)")
         held: dict[str, set[str]] = {}
         for module, text in texts.items():
-            if not (stem.search(text) or path in text):
+            if not stem.search(text):  # a path names the file too, and holds its stem as a whole word
                 continue
             for match in {*words.findall(text), *(f'"{m[1:-1]}"' for m in quoted.findall(text))}:
                 held.setdefault(match, set()).add(module)  # a command by its quoted name: a name may match it
