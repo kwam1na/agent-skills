@@ -1408,6 +1408,14 @@ itself at its next check, and until then its lease counts as no listener, for th
 messaging loop alike. A lease another session started is no listener for this session's stop, when both ids are
 known. A lease from an older generation, without these fields, is read by its pid and age alone.
 
+A listener whose parent is pid 1 when it starts reads pid 1's command name once, with `ps -o comm= -p 1`, by its
+basename. `launchd`, `init`, `systemd`, `tini`, `dumb-init`, `catatonit` and `docker-init` are an init's names: the
+listener's starter had already ended and it was re-parented, so it started detached and ends at its first check. So
+does one whose pid 1 name can't be read. Any other name, such as a container's entrypoint, means pid 1 started it:
+its lease's `parent` adds `starter: true`, and it is judged by pid 1's start time, as any starter is. A container
+whose init goes by another name reads as a starter, so a listener re-parented there keeps listening until its record
+closes.
+
 A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid, when the lease
 is this session's own or either session id is unknown. When both are known and differ, it takes the lease: it stops
 the old listener by its pid only while that pid's start time still matches `pidStarted`, and otherwise takes the lease

@@ -1344,6 +1344,34 @@ class LeaseTests(unittest.TestCase):
                 self.assertEqual(flow.lease_reach(self.state, "session-1", self.at), (lease, "detached"))
                 self.assertEqual(flow.lease_reach(self.state, None, self.at), (lease, "detached"))
 
+    def test_a_lease_started_by_a_pid_1_that_isnt_an_init_is_judged_by_pid_1s_start_time(self) -> None:
+        # Where pid 1 is the real starter, a container's entrypoint, the lease says so, and pid 1 is judged as any
+        # starter is, by its start time. A lease that doesn't say so was re-parented to pid 1: detached, as before.
+        started = flow.process_started(1)
+        self.assertIsNotNone(started)
+        lease = self.lease(parent={"pid": 1, "started": started, "starter": True}, session="session-1")
+        self.assertEqual(flow.lead_listener(self.state, self.at), lease)
+        self.assertEqual(flow.lease_reach(self.state, "session-1", self.at), (lease, None))
+        for name, parent in {"pid 1 now started at another time": {"pid": 1, "started": "Thu Jan  1 00:00:00 1970",
+                                                                   "starter": True},
+                             "no starter mark": {"pid": 1, "started": started},
+                             "a starter mark that isn't true": {"pid": 1, "started": started, "starter": "yes"}}.items():
+            with self.subTest(name):
+                lease = self.lease(parent=parent, session="session-1")
+                self.assertIsNone(flow.lead_listener(self.state, self.at))
+                self.assertEqual(flow.lease_reach(self.state, "session-1", self.at), (lease, "detached"))
+
+    def test_a_lease_held_for_a_starter_at_pid_1_says_so_and_one_re_parented_there_doesnt(self) -> None:
+        seen: list[dict] = []
+        read = lambda: seen.append(json.loads((self.state / "lead-wait.json").read_text()))
+        with mock.patch.object(flow.os, "getppid", lambda: 1):
+            flow.hold_lease(self.state, FakeWait(ticks=1, on_tick=read), after=7, checkout=Path("/lead"), every=0.01,
+                            starter=True)
+            flow.hold_lease(self.state, FakeWait(ticks=1, on_tick=read), after=7, checkout=Path("/lead"), every=0.01)
+        self.assertEqual([set(lease) for lease in seen], [LEASE_FIELDS] * 2)
+        self.assertEqual(seen[0]["parent"], {"pid": 1, "started": flow.process_started(1), "starter": True})
+        self.assertEqual(seen[1]["parent"], {"pid": 1, "started": flow.process_started(1)})
+
     def test_a_lease_without_the_new_fields_is_read_as_before(self) -> None:
         lease = self.lease()
         self.assertEqual(flow.lead_listener(self.state, self.at), lease)
@@ -2072,18 +2100,71 @@ class OneListenerTests(unittest.TestCase):
 
     def test_a_listener_whose_starter_was_gone_before_it_read_its_parent_ends(self) -> None:
         # A starter that ended at once, as a shell's `&` does, leaves the listener re-parented to pid 1 before it reads
-        # its parent: that listener started detached, and its first check ends it.
+        # its parent: that listener started detached, and its first check ends it. Pid 1 here is an init.
         listeners = []
         for ppid, ended in ((1, True), (os.getppid(), False)):
             with self.subTest(ppid=ppid), mock.patch.object(flow, "cfg", lambda: self.c), \
                     mock.patch.object(flow, "record_session", lambda *a: None), \
                     mock.patch.object(flow.os, "getppid", lambda: ppid), \
+                    mock.patch.object(flow, "pid_one_name", lambda: "launchd"), \
                     mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: FakeWait(ticks=0)), \
                     mock.patch.object(flow, "hold_lease", lambda state, listener, **_: listeners.append(listener) or 0), \
                     self.assertRaises(SystemExit):
                 flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=True))
             with mock.patch.object(flow.os, "getppid", lambda: ppid):
                 self.assertIs(listeners[-1].ended(), ended)
+
+    def test_a_listener_whose_starter_is_pid_1_keeps_listening_unless_pid_1_is_an_init(self) -> None:
+        # In a container pid 1 can be the process that started the lead: that listener keeps listening past its first
+        # check. A pid 1 named as an init, or whose name can't be read, adopted a listener whose starter had ended.
+        for name, ended in (("node", False), ("/usr/local/bin/node", False), ("launchd", True), ("/sbin/launchd", True),
+                            ("systemd", True), ("tini", True), (None, True), ("", True)):
+            listeners, held = [], []
+            with self.subTest(name=name), mock.patch.object(flow, "cfg", lambda: self.c), \
+                    mock.patch.object(flow, "record_session", lambda *a: None), \
+                    mock.patch.object(flow.os, "getppid", lambda: 1), \
+                    mock.patch.object(flow, "pid_one_name", lambda: name), \
+                    mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: FakeWait(ticks=0)), \
+                    mock.patch.object(flow, "hold_lease",
+                                      lambda state, listener, **k: listeners.append(listener) or held.append(k) or 0):
+                with self.assertRaises(SystemExit):
+                    flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=True))
+                self.assertIs(listeners[-1].ended(), ended)
+                self.assertIs(held[-1].get("starter", False), not ended)
+        # A listener whose parent isn't pid 1 never reads pid 1's name.
+        with mock.patch.object(flow, "cfg", lambda: self.c), mock.patch.object(flow, "record_session", lambda *a: None), \
+                mock.patch.object(flow, "pid_one_name", lambda: self.fail("read pid 1's name")), \
+                mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: FakeWait(ticks=0)), \
+                mock.patch.object(flow, "hold_lease", lambda state, listener, **k: held.append(k) or 0), \
+                self.assertRaises(SystemExit):
+            flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=True))
+        self.assertIs(held[-1].get("starter", False), False)
+
+    def test_the_init_names_are_the_decided_ones_read_by_their_basename(self) -> None:
+        names = ("launchd", "init", "systemd", "tini", "dumb-init", "catatonit", "docker-init")
+        self.assertEqual(flow.INIT_NAMES, frozenset(names))
+        # The guide names the rule and the list where it says how a listener's starter is read.
+        guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        for phrase in ("A listener whose parent is pid 1 when it starts reads pid 1's command name once, with "
+                       "`ps -o comm= -p 1`, by its basename. `launchd`, `init`, `systemd`, `tini`, `dumb-init`, "
+                       "`catatonit` and `docker-init` are an init's names",
+                       "So does one whose pid 1 name can't be read",
+                       "its lease's `parent` adds `starter: true`, and it is judged by pid 1's start time"):
+            self.assertIn(phrase, guide)
+        for name in (*names, "/sbin/launchd", "/usr/lib/systemd/systemd", " tini\n"):
+            with self.subTest(name=name):
+                self.assertTrue(flow.init_name(name))
+                self.assertFalse(flow.pid_one_starts(read=lambda: name))
+        for name in ("node", "/usr/bin/node", "python3", "bash", "sh", "initd", "my-init"):
+            with self.subTest(name=name):
+                self.assertFalse(flow.init_name(name))
+                self.assertTrue(flow.pid_one_starts(read=lambda: name))
+        for name in (None, "", "  "):
+            with self.subTest(name=name):
+                self.assertFalse(flow.pid_one_starts(read=lambda: name), "an unreadable name is read as an init")
+        if sys.platform == "darwin":  # this machine's pid 1 is launchd, read through ps
+            self.assertTrue(flow.init_name(flow.pid_one_name()))
+            self.assertFalse(flow.pid_one_starts())
 
     def replace(self, lease: dict, session: str | None, now_started: str | None) -> tuple[list, list, str]:
         """lead-wait --follow from session `session` over `lease`, the lease's pid now started at `now_started`: the
