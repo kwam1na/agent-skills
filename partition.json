@@ -1986,7 +1986,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 353
+        "seq": 374
       },
       "path": "knownFailures",
       "value": [
@@ -1995,9 +1995,9 @@
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-f83321b6ed37",
-            "seq": 225
+            "seq": 374
           },
-          "reason": "Reads the real machine's load; re-declared at the new base. No-rerun ruling.",
+          "reason": "Reads the real machine's load; re-declared at the current base.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
             ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
@@ -17388,5 +17388,5 @@
       "removed": true
     }
   ],
-  "through": 373
+  "through": 374
 }
