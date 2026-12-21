@@ -2,7 +2,8 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-4236"
+        "V26-4236",
+        "V26-4385"
       ],
       "closedEntry": null,
       "logs": {
@@ -2818,26 +2819,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 680
+        "seq": 813
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
-          "check": "tests.test_run_delivery_hosted",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 676
-          },
-          "reason": "Load-timing rows; re-declared after V26-4236 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
-          "tests": [
-            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
-            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
-          ]
-        },
-        {
-          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "baseHead": "079c6a14900d11b7863e17fca366c885744f45ab",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -2849,32 +2836,6 @@
             ".*EventTests\\..*",
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*"
-          ]
-        },
-        {
-          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 678
-          },
-          "reason": "WebKit skeleton-bar timing; re-declared after V26-4236 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 680
-          },
-          "reason": "Load-timing row; re-declared after V26-4236 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
           ]
         }
       ]
@@ -3677,10 +3638,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 674
+        "seq": 813
       },
       "path": "meta/baseHead",
-      "value": "98d5f16515d70eec8945da775d37673f9879983c"
+      "value": "079c6a14900d11b7863e17fca366c885744f45ab"
     },
     {
       "origin": {
@@ -29507,6 +29468,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 813
+      },
+      "path": "queue[subject=V26-4385]/landedSha",
+      "value": "079c6a14900d11b7863e17fca366c885744f45ab"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 594
       },
       "path": "queue[subject=V26-4385]/lane",
@@ -29889,10 +29859,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 810
+        "seq": 813
       },
       "path": "queue[subject=V26-4385]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -35244,5 +35214,5 @@
       "removed": true
     }
   ],
-  "through": 813
+  "through": 814
 }
