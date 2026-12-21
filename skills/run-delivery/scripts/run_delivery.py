@@ -200,7 +200,8 @@ def remember_hosted(raw):
     name=member.get('tokenEnv')
     if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name):return
     value=os.environ.pop(name,None)
-    if value is not None:
+    # A variable exported empty is no token: storing it would hand the publisher an empty credential.
+    if value:
         HOSTED_TOKENS[(name,str(member.get('origin','')).rstrip('/'),str(member.get('repositoryId','')))]=value
 
 
@@ -506,11 +507,21 @@ def keep_pending_final(c,record,*,deadline=None):
             if left()>0:retry_archive(main,record,True,timeout=left())
 
 
+def hosted_token(member):
+    """The token this process holds for the binding `member`: under its own variable, origin and repository, or, once
+    a base change rewrote the binding's origin or repository, the one value held under its variable, which is what the
+    lead's shell would export to a `lead-run --resume` there. None when there is none, or several."""
+    token=HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
+    if token is not None:return token
+    held={value for (name,_,_),value in HOSTED_TOKENS.items() if name==member['tokenEnv']}
+    return held.pop() if len(held)==1 else None
+
+
 def hosted_credentials_pipe(c):
     settings=hosted_settings(c)
     if settings is None:return None
     _,member=settings
-    token=HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
+    token=hosted_token(member)
     if token is None:return None
     if not re.fullmatch(r'[A-Za-z0-9_-]{43,128}',token):return None
     read,write=os.pipe()
@@ -14265,7 +14276,7 @@ def switch_base(c, args) -> None:
     print(f"next: regenerate the lane brief so it names {branch}: {flow_command()} lead-brief")
     resume = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
     if not args.no_supervisor and not supervisor_off():
-        print(run(resume).stdout.strip())
+        print(resume_supervisor(c, resume).stdout.strip())
     else:
         print(f"supervisor: parked; resume with {shlex.join(resume)}")
 
@@ -14506,7 +14517,7 @@ def lead_sync(args) -> None:
     print(f"moved {c.base_branch} to {intent['preparedHead']}; lanes start from {c.remote}/{c.base_branch}")
     resume = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
     if not args.no_supervisor and not supervisor_off():
-        print(run(resume).stdout.strip())
+        print(resume_supervisor(c, resume).stdout.strip())
     else:
         print(f"supervisor: parked; resume with {shlex.join(resume)}")
 
@@ -17386,6 +17397,24 @@ def closed_words(closed: dict) -> str:
 def supervisor_off() -> bool:
     """RUN_DELIVERY_SUPERVISOR=off: lead-init starts no supervisor, as --no-supervisor says."""
     return os.environ.get("RUN_DELIVERY_SUPERVISOR") == "off"
+
+
+def resume_supervisor(c, resume: list[str]) -> subprocess.CompletedProcess:
+    """Run `resume`, a `lead-run --resume`, after a base change, handing it the hosted token through the private pipe
+    start_supervisor uses: this process quarantined the token from its environment, so the restarted publisher would
+    otherwise start without it. A hosted configuration that doesn't validate hands nothing; the restarted `lead-run --resume` reports it."""
+    try:
+        descriptor = hosted_credentials_pipe(c)
+    except Stop:
+        descriptor = None
+    environment = dict(os.environ)
+    if descriptor is not None:
+        environment["RUN_DELIVERY_HOSTED_FD"] = str(descriptor)
+    try:
+        return run(resume, env=environment, pass_fds=() if descriptor is None else (descriptor,))
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
 
 
 def start_supervisor(c) -> str:
