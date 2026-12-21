@@ -3859,7 +3859,8 @@
             {
               "expectedSeconds": 36,
               "label": "hosted.test",
-              "state": "pending"
+              "startedAt": "2026-12-21T10:58:06.882416Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1,
@@ -10173,7 +10174,7 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.browser-install",
@@ -13456,7 +13457,7 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.browser-install",
