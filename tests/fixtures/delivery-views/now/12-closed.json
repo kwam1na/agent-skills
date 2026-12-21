@@ -628,7 +628,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "Delivered Oct 30: 9 stories into main.",
     "link": null,

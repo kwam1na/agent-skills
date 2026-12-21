@@ -59,7 +59,7 @@ const ASKS = { scope: "lane:lane-2", seat: A, lane: "lane-2", all: ["Ama's lead"
 const asksFor = { [A]: item("laneAsks", "lead", { ...ASKS, said: ["The lead", "Lane 2 waits on the lead"] }),
   [B]: item("laneAsks", "lead", { ...ASKS, said: ["Ama's lead", "Lane 2 waits on Ama's lead"] }) };
 
-/** The page as the renderer embeds it: the list, the forge's facts and, on a local page, the seat it is drawn for. */
+/** The page as the renderer embeds it: the list and, on a local page, the seat it is drawn for. */
 function page(document, list, viewer, integration = MERGE.integration) {
   const blocks = [["delivery-needs", list], ["delivery-integration", integration], ["delivery-viewer", viewer ? { seat: viewer } : null]]
     .filter(([, value]) => value)

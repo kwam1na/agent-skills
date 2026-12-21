@@ -14,10 +14,11 @@ import { CONFIG, NOW_FIXTURES } from "./now-fixtures.mjs";
 const FIXTURES = readdirSync(NOW_FIXTURES).filter((name) => name.endsWith(".json")).sort()
   .map((name) => JSON.parse(readFileSync(path.join(NOW_FIXTURES, name), "utf8")));
 
-/** The page for a fixture, with its Needs you list and the forge's facts embedded as the renderer embeds them. */
+/** The page for a fixture, with its Needs you list embedded as the renderer embeds it; and, when a case sets one, the
+ * forge-checks block an older renderer or hosted cut embedded, which the page no longer reads. */
 export function fixturePage(fixture) {
   const blocks = [["delivery-needs", fixture.needs], ["delivery-integration", fixture.integration]]
-    .filter(([, value]) => value !== null)
+    .filter(([, value]) => value !== null && value !== undefined)
     .map(([id, value]) => `<script type="application/json" id="${id}">${JSON.stringify(value)}</script>\n`).join("");
   return pageWithRuns(fixture.document, {}, { config: CONFIG }).replace("<script>\n", blocks + "<script>\n");
 }
@@ -166,13 +167,14 @@ test("the count line and the drift sentence the old top of Now carried are gone"
   }
 });
 
-test("a failing check the target passes says so, and so does a mix", async () => {
+test("a forge-checks block an older renderer embedded changes nothing: no checks fact, no checks-running stage", async () => {
   const merge = FIXTURES.find((fixture) => fixture.name === "08-waits-for-merge");
-  const fact = async (failing) => nowOf(await drawn({ ...merge, integration: { checks: { pending: 0, failing } } })).fact;
-  expect(await fact([{ name: "lint", onTarget: false }])).toBe("1 forge check fails, and main passes it.");
-  expect(await fact([{ name: "lint", onTarget: true }, { name: "e2e", onTarget: false }])).toBe("2 forge checks fail, 1 of them on main too.");
-  expect(await fact([{ name: "lint", onTarget: true }, { name: "e2e", onTarget: true }])).toBe("2 forge checks fail, on main too.");
-  expect(await fact([])).toBe(null);
+  for (const checks of [{ pending: 0, failing: [{ name: "lint", onTarget: true }] }, { pending: 2, failing: [] }]) {
+    const app = await drawn({ ...merge, integration: { checks } });
+    expect(nowOf(app)).toEqual(nowOf(await drawn(merge)));
+    expect(app.textContent.includes("forge check")).toBe(false);
+    expect(app.textContent.includes("checks are still running")).toBe(false);
+  }
 });
 
 test("the reader's call goes to the lane that asks while stories land, and its fact names that lane", async () => {
@@ -254,9 +256,7 @@ test("the target moving yields to a suite at the new head, and a silent supervis
   expect(nowOf(await drawn(silent)).fact).toBe("Last update 20 minutes ago · may be out of date");
 });
 
-test("a forge block with a malformed count draws nothing of the forge, and a passing suite with no round sends the review next", async () => {
-  const malformed = nowOf(await drawn(derived("08-waits-for-merge", { integration: { checks: { pending: -1, failing: [{ name: "lint", onTarget: true }] } } })));
-  expect([malformed.sentence, malformed.fact]).toEqual(["All 9 stories are in. #7 waits for your merge.", null]);
+test("a passing suite with no round sends the review next", async () => {
   const passed = FIXTURES.find((fixture) => fixture.name === "04-suite-failed");
   const suite = passed.document.journal.find((entry) => entry.kind === "integration.suite");
   const green = { ...passed, document: { ...passed.document, journal: passed.document.journal.map((entry) => entry === suite ? { ...entry, data: { ...entry.data, result: "passed" } } : entry) } };

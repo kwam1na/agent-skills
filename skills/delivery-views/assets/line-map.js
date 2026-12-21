@@ -251,22 +251,12 @@
   // What a closed delivery left open, as the renderer derived it from the record and said it from the table.
   var leftBlock = document.getElementById("delivery-left-open");
   var LEFT_OPEN = leftBlock ? readNeeds(leftBlock.textContent) : null;
-  // What the forge says of the integration's change request, as the renderer read it beside the record:
-  // { checks: { pending, failing: [{ name, onTarget }] } }. Without it Now says nothing of the forge's checks.
   // The running suite's progress, as lead-suite's fullHealth keeps it beside the record: suite-progress/1, its commit,
   // units done of all, tests passed and what has failed so far. Without it the suite's row draws its clock alone.
   var suiteBlock = document.getElementById("delivery-suite");
   var modelBlock = document.getElementById("delivery-models");
   var models = modelBlock ? readNeeds(modelBlock.textContent) : null;
   var SUITE = suiteBlock ? readNeeds(suiteBlock.textContent) : null;
-  var integrationBlock = document.getElementById("delivery-integration");
-  var FORGE = integrationBlock ? readForge(integrationBlock.textContent) : null;
-  function readForge(textContent) {
-    try { var block = JSON.parse(textContent); } catch (error) { return null; }
-    var checks = isObject(block) && isObject(block.checks) ? block.checks : null;
-    var count = function (value) { return typeof value === "number" && value >= 0 && Math.floor(value) === value; };
-    return checks && count(checks.pending) && Array.isArray(checks.failing) ? { checks: checks } : null;
-  }
   function changeLink(changeRequest) {
     var target = changeTarget(changeRequest);
     if (!target) { return el("span", "pr-num", text(changeRequest)); }
@@ -1416,21 +1406,6 @@
     });
     return start && typeof start.data.round === "number" && text(start.data.head) === step.head ? start : null;
   }
-  /** The forge's word on a failing check of the change request: how many fail, and whether the target fails them too. */
-  function failingFact(step) {
-    var failing = isObject(FORGE) && isObject(FORGE.checks) ? list(FORGE.checks.failing).filter(isObject) : [];
-    if (!failing.length) { return null; }
-    var onTarget = failing.filter(function (check) { return check.onTarget === true; }).length;
-    var said = failing.length === 1 ? "1 forge check fails" : failing.length + " forge checks fail";
-    var target = step.target;
-    if (onTarget === failing.length) { return said + ", on " + target + " too."; }
-    if (!onTarget) { return said + ", and " + target + (failing.length === 1 ? " passes it." : " passes them."); }
-    return said + ", " + onTarget + " of them on " + target + " too.";
-  }
-  function pendingChecks() {
-    var checks = isObject(FORGE) && isObject(FORGE.checks) ? FORGE.checks : null;
-    return checks && typeof checks.pending === "number" && checks.pending > 0 ? checks.pending : 0;
-  }
   /** The follow-ups the close-out still has to file. */
   function unfiled(doc) {
     return list(doc.state.followups).filter(function (entry) { return isObject(entry) && (!text(entry.reference) || entry.reference === entry.id); }).length;
@@ -1492,10 +1467,7 @@
       return { sentence: [step.target + " moved. The lead is bringing ", requestLink(), " up to date."], marks: rejoinMarks(2, "live", "lead", "updating") };
     }
     if (standing(step, "requested")) {
-      var fact = failingFact(step);
-      fact = fact ? { text: fact } : null;
-      if (pendingChecks()) { return { sentence: [allInNow, requestLink(true), "'s checks are still running."], marks: rejoinMarks(2, "live", "forge"), fact: fact }; }
-      return { sentence: [allInNow, requestLink(true), " waits for " + rejoinWhose(doc) + " merge."], marks: rejoinMarksFor(doc, rejoinMarks(2, "live", "you")), fact: fact };
+      return { sentence: [allInNow, requestLink(true), " waits for " + rejoinWhose(doc) + " merge."], marks: rejoinMarksFor(doc, rejoinMarks(2, "live", "you")) };
     }
     var running = rejoinRoundRunning(doc, step);
     if (running) {
@@ -3877,7 +3849,7 @@
   // moved comes once their views are written, so that re-read waits for nothing.
   var runsAsked = null;
   // The blocks a refresh reads, and each as the page now has it, so a refresh that finds nothing new draws nothing.
-  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite", "models"];
+  var REFRESHED = ["runs", "links", "reviews", "needs", "files", "left-open", "suite", "models"];
   var inUse = {};
   REFRESHED.forEach(function (name) {
     var block = document.getElementById("delivery-" + name);
@@ -3913,7 +3885,6 @@
         NEEDS = read.needs !== null ? readNeeds(read.needs) : null;
         FILES = read.files !== null ? readNeeds(read.files) : null;
         LEFT_OPEN = read["left-open"] !== null ? readNeeds(read["left-open"]) : null;
-        FORGE = read.integration !== null ? readForge(read.integration) : null;
         SUITE = read.suite !== null ? readNeeds(read.suite) : null;
         models = read.models !== null ? readNeeds(read.models) : null;
         if (isObject(next)) { runs = next; }

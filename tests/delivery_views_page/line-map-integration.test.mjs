@@ -77,16 +77,17 @@ test("the target gaining commits never reaches Now: no count of its moves, its c
   }
 });
 
-test("a page that polls takes in the forge's new word on the change request's checks, with no reload", async () => {
+test("a page that polls reads no forge word on the change request's checks: it waits for your merge before and after", async () => {
   const document = delivery([merged(30, M), suite(31, M), round(32, M), requested(33, M)]);
   const page = pageWithRuns(document, {}, { config: CONFIG });
   const forge = (checks) => page.replace("<script>\n", `<script type="application/json" id="delivery-integration">${JSON.stringify({ checks })}</script>\n<script>\n`);
   const snapshots = await openPage(forge({ pending: 2, failing: [] }), { now: NOW,
     rendered: forge({ pending: 0, failing: [{ name: "lint", onTarget: false }] }), steps: [{ push: document }, { wait: 3100 }] });
-  expect(count(snapshots[0].app)).toBe("All 2 stories are in. The change request's checks are still running.");
-  expect(snapshots[0].app.querySelector("#now .now-fact")).toBe(null);
-  expect(count(snapshots[2].app)).toBe("All 2 stories are in. The change request waits for your merge.");
-  expect(snapshots[2].app.querySelector("#now .now-fact").textContent).toBe("1 forge check fails, and main passes it.");
+  for (const snapshot of [snapshots[0], snapshots[2]]) {
+    expect(count(snapshot.app)).toBe("All 2 stories are in. The change request waits for your merge.");
+    expect(snapshot.app.querySelector("#now .now-fact")).toBe(null);
+    expect(snapshot.app.textContent.includes("forge check")).toBe(false);
+  }
 });
 
 test("the line draws one bar of four steps past the ticks, labelled by the step it is on, and bends into the target at the finish post", async () => {

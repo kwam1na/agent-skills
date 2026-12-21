@@ -1,5 +1,5 @@
 // The Now page's fixture deliveries: one record for each of the twelve stages a delivery passes through and for each of
-// the three overrides, with the Needs you list and the forge's facts beside it, and what Now must say of it. Run with
+// the three overrides, with the Needs you list beside it, and what Now must say of it. Run with
 // `node tests/delivery_views_page/now-fixtures.mjs` to rewrite tests/fixtures/delivery-views/now/: read every expectation
 // it writes before committing it, since the page tests and the hosted projection test both read those files.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -88,12 +88,13 @@ export function fixtures() {
     ["07-review-fix", "Review asked for a fix", delivery([suite(50, H), reviewStarted(55, H, 1), round(60, H, 1, "changes", { P1: 1 })]),
       { sentence: "Round 1 asked for 1 fix. The lead is making it.", marks: marks(SUITE, live("Review · fixing", "lead"), todo("Merge"), todo("Landed")) }],
     ["08-waits-for-merge", "Waits for your merge", delivery([...throughReview, requested(70, H)]),
-      { sentence: "All 9 stories are in. #7 waits for your merge.", link: ["#7", REQUEST], fact: "1 forge check fails, on main too.",
-        marks: marks(SUITE, REVIEW, live("Merge", "you"), todo("Landed")),
-        integration: { checks: { pending: 0, failing: [{ name: "lint", onTarget: true }] } } }],
-    ["09-checks-running", "Checks still running", delivery([...throughReview, requested(70, H)]),
-      { sentence: "All 9 stories are in. #7's checks are still running.", link: ["#7", REQUEST],
-        marks: marks(SUITE, REVIEW, live("Merge", "forge"), todo("Landed")), integration: { checks: { pending: 2, failing: [] } } }],
+      { sentence: "All 9 stories are in. #7 waits for your merge.", link: ["#7", REQUEST],
+        marks: marks(SUITE, REVIEW, live("Merge", "you"), todo("Landed")) }],
+    // Once a stage for the change request's checks still running; nothing produces the forge's checks, so Now says only
+    // that the request waits for your merge, as 08 does.
+    ["09-checks-running", "Change request open, its forge checks unread", delivery([...throughReview, requested(70, H)]),
+      { sentence: "All 9 stories are in. #7 waits for your merge.", link: ["#7", REQUEST],
+        marks: marks(SUITE, REVIEW, live("Merge", "you"), todo("Landed")) }],
     ["10-target-moved", "Target moved", delivery([...throughReview, requested(70, H), merged(80, H2)]),
       { sentence: "main moved. The lead is bringing #7 up to date.", link: ["#7", REQUEST],
         marks: marks(SUITE, REVIEW, live("Merge · updating", "lead"), todo("Landed")) }],
@@ -122,9 +123,9 @@ export function fixtures() {
         marks: marks(SUITE, REVIEW, live("Merge", "you"), todo("Landed")), needs: needs([trackerLag]) }],
   ];
   return stages.map(([name, title, document, expected]) => {
-    const { needs: list = null, integration = null, ...now } = expected;
+    const { needs: list = null, ...now } = expected;
     if (list && list.staleAfter === undefined) { delete list.staleAfter; }
-    return { name, title, now: NOW, document, needs: list, integration,
+    return { name, title, now: NOW, document, needs: list,
       expected: { sentence: now.sentence, link: now.link ?? null, stop: now.stop ?? false, marks: now.marks, fact: now.fact ?? null, factStop: now.factStop ?? false } };
   });
 }

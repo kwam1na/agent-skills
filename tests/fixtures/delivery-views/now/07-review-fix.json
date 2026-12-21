@@ -598,7 +598,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "Round 1 asked for 1 fix. The lead is making it.",
     "link": null,
