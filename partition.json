@@ -3835,7 +3835,8 @@
             {
               "expectedSeconds": 4,
               "label": "hosted.build",
-              "state": "pending"
+              "startedAt": "2026-12-21T10:08:49.602672Z",
+              "state": "running"
             },
             {
               "label": "hosted.test",
@@ -10164,7 +10165,7 @@
         },
         {
           "id": "hosted.build",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
