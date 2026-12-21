@@ -3005,7 +3005,7 @@ BASE_RERUNS_KEPT = 100
 
 def check_definition(check: dict, binding: dict) -> str:
     """How a check runs, as one digest: its argv, cwd, prerequisites, timeout and environment, and, when it declares
-    them, its scope and pre-existing policy.
+    them, its scope, pre-existing policy and per-path allowance.
 
     The argv is digested before its placeholders are filled in, so the same
     definition digests alike on every tree; a reusable check may use only
@@ -3028,9 +3028,9 @@ def check_definition(check: dict, binding: dict) -> str:
         "prepare": binding["prepare"],
         "hooks": binding["hooks"],
     }
-    # Its scope changes what it runs over, and its pre-existing policy how its failures are judged. A check that
-    # declares neither digests as it did before either existed.
-    described.update({key: check[key] for key in ("scope", "preExisting") if key in check})
+    # Its scope changes what it runs over, its pre-existing policy how its failures are judged, and its per-path
+    # allowance how long it may run. A check that declares none digests as it did before any existed.
+    described.update({key: check[key] for key in ("scope", "preExisting", "timeoutPerPath") if key in check})
     text = json.dumps(described, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()
 
