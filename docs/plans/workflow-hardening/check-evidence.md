@@ -738,6 +738,10 @@ Lane 3, tier 1, after V26-3864. Characterization-first. Files: `tests/test_run_d
 its fixture: a re-queue with `--repair` of a row patched `pending` is accepted, then stops naming
 `repair --subject FX-2`, and the row carries no `repair`. The mark-already-carried branch is pinned by that test.
 
+### V26-4382. Pin a stopped suite's report through the queue's check runner, once a check's stop has its grace
+
+Lane 3, tier 1, after V26-4237 and V26-3836. Added mid-delivery: V26-3836's scenario 5 needs V26-4237's grace; V26-3836 converged in 3 rounds without it, so the row moves to its own story rather than reopening a reviewed one.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
