@@ -2883,7 +2883,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 739
+        "seq": 800
       },
       "path": "laneOwnership",
       "value": {
@@ -2910,7 +2910,8 @@
           "docs/own-deliveries.md",
           "hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts",
           "tests/test_run_delivery_hosted.py",
-          "tests/test_own_deliveries.py"
+          "tests/test_own_deliveries.py",
+          "tests/test_needs_kinds_docs.py"
         ],
         "lane-3": [
           "skills/orchestrate-work/scripts/narrator.py",
@@ -2957,7 +2958,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 798
+        "seq": 799
       },
       "path": "laneRegions",
       "value": [
@@ -3431,6 +3432,14 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 19339,
+          "story": "V26-4224"
+        },
+        {
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "end": 19548,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 19529,
           "story": "V26-4224"
         }
       ]
@@ -35011,5 +35020,5 @@
       "removed": true
     }
   ],
-  "through": 799
+  "through": 801
 }
