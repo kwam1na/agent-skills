@@ -3812,7 +3812,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 919
+        "seq": 929
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3820,11 +3820,11 @@
           "hosted.browser": {
             "flakes": 0,
             "seconds": [
-              388,
               397,
               384,
               404,
-              367
+              367,
+              376
             ]
           },
           "hosted.browser-install": {
@@ -3840,69 +3840,69 @@
           "hosted.build": {
             "flakes": 0,
             "seconds": [
-              8,
               4,
               3,
               3,
+              4,
               4
             ]
           },
           "hosted.conformance": {
             "flakes": 0,
             "seconds": [
-              85,
               37,
               27,
               22,
-              22
+              22,
+              23
             ]
           },
           "hosted.conformance-node": {
             "flakes": 0,
             "seconds": [
-              15,
               10,
               10,
               9,
-              6
+              6,
+              10
             ]
           },
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              7,
               2,
               3,
               3,
-              3
+              3,
+              4
             ]
           },
           "hosted.node-test": {
             "flakes": 0,
             "seconds": [
-              11,
               12,
               10,
               10,
+              9,
               9
             ]
           },
           "hosted.test": {
             "flakes": 0,
             "seconds": [
-              47,
               30,
               32,
               29,
+              30,
               30
             ]
           },
           "hosted.typecheck": {
             "flakes": 0,
             "seconds": [
-              4,
               3,
               4,
+              3,
               3,
               3
             ]
@@ -3910,11 +3910,11 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              12,
               14,
               8,
               10,
-              9
+              9,
+              10
             ]
           },
           "tests.test_check_failures": {
@@ -3989,7 +3989,8 @@
               196,
               185,
               190,
-              211
+              211,
+              261
             ]
           },
           "tests.test_delivery_views_render": {
@@ -3997,6 +3998,7 @@
             "seconds": [
               32,
               38,
+              34,
               34
             ]
           },
@@ -4015,8 +4017,8 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              5,
               6,
+              5,
               5,
               5,
               5
@@ -4057,11 +4059,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              114,
               91,
               60,
               66,
-              63
+              63,
+              53
             ]
           },
           "tests.test_live_address_corpus": {
@@ -4093,8 +4095,8 @@
             "seconds": [
               0,
               0,
-              0,
               1,
+              0,
               0
             ]
           },
@@ -4128,11 +4130,11 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              59,
               77,
               80,
               78,
-              56
+              56,
+              42
             ]
           },
           "tests.test_program_hub_docs": {
@@ -4150,7 +4152,8 @@
           "tests.test_program_view": {
             "flakes": 0,
             "seconds": [
-              2
+              2,
+              1
             ]
           },
           "tests.test_region_claims": {
@@ -4164,11 +4167,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              69,
               56,
               59,
               37,
-              54
+              54,
+              38
             ]
           },
           "tests.test_release_integration": {
@@ -4200,11 +4203,11 @@
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1070,
               937,
               1005,
               900,
-              815
+              815,
+              981
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -4213,7 +4216,8 @@
               33,
               49,
               46,
-              46
+              46,
+              41
             ]
           },
           "tests.test_run_delivery_messaging": {
@@ -4233,11 +4237,11 @@
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1497,
               1320,
               918,
               1086,
-              1181
+              1181,
+              995
             ]
           },
           "tests.test_run_delivery_tracker": {
@@ -4259,11 +4263,11 @@
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
-              11,
               10,
               7,
               13,
-              9
+              9,
+              14
             ]
           },
           "tests.test_waits_review": {
@@ -4277,10 +4281,10 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              0,
               1,
               0,
               1,
+              0,
               0
             ]
           }
@@ -4304,171 +4308,15 @@
       "value": {
         "next": [],
         "now": {
-          "startedAt": "2026-12-21T20:03:54.197917Z",
+          "startedAt": "2026-12-21T20:56:57.174705Z",
           "steps": [
             {
-              "expectedSeconds": 1181,
-              "finishedAt": "2026-12-21T20:22:41.779044Z",
-              "label": "tests.test_run_delivery_supervisor",
-              "startedAt": "2026-12-21T20:06:02.508068Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 34,
-              "finishedAt": "2026-12-21T20:46:12.379080Z",
-              "label": "tests.test_delivery_views_render",
-              "startedAt": "2026-12-21T20:45:33.144023Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 193,
-              "finishedAt": "2026-12-21T20:43:46.336756Z",
-              "label": "tests.test_delivery_views_page",
-              "startedAt": "2026-12-21T20:39:18.893308Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-21T20:46:36.383428Z",
-              "label": "tests.test_waits",
-              "startedAt": "2026-12-21T20:46:17.224856Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 66,
-              "finishedAt": "2026-12-21T20:05:10.945880Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-21T20:04:14.014960Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 56,
-              "finishedAt": "2026-12-21T20:05:58.564297Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-21T20:05:15.563682Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 5,
-              "finishedAt": "2026-12-21T20:47:38.562366Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-21T20:47:28.658913Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T20:56:39.979198Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-21T20:56:35.267241Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 77,
-              "finishedAt": "2026-12-21T20:44:38.010223Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-21T20:43:50.744984Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 46,
-              "finishedAt": "2026-12-21T20:45:28.424447Z",
-              "label": "tests.test_run_delivery_hosted",
-              "startedAt": "2026-12-21T20:44:42.957738Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 2,
-              "finishedAt": "2026-12-21T20:49:55.652011Z",
-              "label": "tests.test_program_view",
-              "startedAt": "2026-12-21T20:49:50.739199Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 937,
-              "finishedAt": "2026-12-21T20:39:11.817901Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-21T20:22:46.482540Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-21T20:47:51.432909Z",
-              "label": "hosted.install",
-              "startedAt": "2026-12-21T20:47:43.198866Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 30,
-              "finishedAt": "2026-12-21T20:48:29.491790Z",
-              "label": "hosted.test",
-              "startedAt": "2026-12-21T20:47:55.773346Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 4,
-              "finishedAt": "2026-12-21T20:49:00.114573Z",
-              "label": "hosted.build",
-              "startedAt": "2026-12-21T20:48:51.877789Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T20:50:05.492721Z",
-              "label": "hosted.browser-install",
-              "startedAt": "2026-12-21T20:50:00.085304Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 388,
-              "finishedAt": "2026-12-21T20:56:31.342675Z",
-              "label": "hosted.browser",
-              "startedAt": "2026-12-21T20:50:10.466405Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 27,
-              "finishedAt": "2026-12-21T20:49:32.515945Z",
-              "label": "hosted.conformance",
-              "startedAt": "2026-12-21T20:49:04.558661Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-21T20:49:45.689190Z",
-              "label": "hosted.typecheck",
-              "startedAt": "2026-12-21T20:49:37.322669Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-21T20:48:47.730815Z",
-              "label": "hosted.node-test",
-              "startedAt": "2026-12-21T20:48:34.128924Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-21T20:47:00.352401Z",
-              "label": "hosted.conformance-node",
-              "startedAt": "2026-12-21T20:46:42.687286Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T20:56:43.926521Z",
+              "label": "selecting checks",
               "state": "running"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-21T20:47:23.945257Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T20:47:06.477688Z",
-              "state": "passed"
             }
           ],
           "subject": "V26-3861",
-          "title": "Finding the failing member, prefix of 3: V26-3861, V26-3711, V26-4110"
+          "title": "Finding the failing member, prefix of 4: V26-3861, V26-3711, V26-4110, V26-3637"
         }
       }
     },
@@ -30586,8 +30434,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -32125,8 +32005,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -35233,8 +35145,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
