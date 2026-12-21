@@ -414,3 +414,4 @@
 {"answers":[{"seat":"s-f83321b6ed37","seq":413}],"at":"2026-12-21T16:04:55.883740Z","data":{"head":"a857baa4d09de97386e93edc7fa375f38460e6fa"},"kind":"handoff.requeued","lane":null,"origin":{"seat":"s-f83321b6ed37","seen":{},"seq":414},"subject":"V26-4177"}
 {"at":"2026-12-21T16:06:34.927548Z","data":{},"kind":"check.started","lane":"lane-2","origin":{"seat":"s-f83321b6ed37","seen":{},"seq":415},"subject":"V26-4177"}
 {"at":"2026-12-21T16:06:57.408992Z","data":{"check":"tests.test_linear_qualification","from":"V26-4177","head":"a857baa4d09de97386e93edc7fa375f38460e6fa"},"kind":"check.reused","lane":"lane-2","origin":{"seat":"s-f83321b6ed37","seen":{},"seq":416},"subject":"V26-4177"}
+{"at":"2026-12-21T16:07:05.299509Z","data":{"check":"tests.test_registry","from":"V26-4177","head":"a857baa4d09de97386e93edc7fa375f38460e6fa"},"kind":"check.reused","lane":"lane-2","origin":{"seat":"s-f83321b6ed37","seen":{},"seq":417},"subject":"V26-4177"}
