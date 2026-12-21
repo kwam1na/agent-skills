@@ -10,6 +10,16 @@
       "closedEntry": null,
       "logs": {
         "acceptance": {
+          "V26-3601": [
+            {
+              "at": "2026-12-21T13:22:28.181747Z",
+              "blocked": {},
+              "by": "s-5771b023a7ae",
+              "head": "41cdea76a730641ef6ed6d37730521f7ae8c6c17",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4008": [
             {
               "at": "2026-12-21T11:25:08.465760Z",
@@ -213,6 +223,13 @@
               "by": "s-5771b023a7ae",
               "lane": "lane-3",
               "subject": "V26-3601",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T13:22:27.792122Z",
+              "by": "s-5771b023a7ae",
+              "lane": "lane-3",
+              "subject": "V26-4384",
               "tenure": null
             }
           ]
@@ -3181,19 +3198,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 473
+        "seq": 480
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3601 review round 2"
+      "value": "V26-4384: started"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 473
+        "seq": 480
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T13:10:33.657134Z"
+      "value": "2026-12-21T13:22:26.978784Z"
     },
     {
       "origin": {
@@ -3211,19 +3228,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 478
+        "seq": 480
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T13:21:39.718138Z"
+      "value": "2026-12-21T13:22:26.977854Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 478
+        "seq": 480
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
@@ -4550,10 +4567,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 413
+        "seq": 480
       },
       "path": "planned[subject=V26-4384]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
@@ -20414,6 +20431,17 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 482
+      },
+      "path": "queue[subject=V26-3601]/acceptedRegionPaths",
+      "value": [
+        "skills/orchestrate-work/references/orchestration-guide.md"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 478
       },
       "path": "queue[subject=V26-3601]/after",
@@ -21580,15 +21608,6 @@
         "seen": {},
         "seq": 478
       },
-      "path": "queue[subject=V26-3601]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 478
-      },
       "path": "queue[subject=V26-3601]/reportedRounds",
       "value": 2
     },
@@ -21927,6 +21946,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 482
+      },
+      "path": "queue[subject=V26-3601]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 371
       },
       "path": "queue[subject=V26-4008]/pending",
@@ -22032,5 +22060,5 @@
       "removed": true
     }
   ],
-  "through": 480
+  "through": 482
 }
