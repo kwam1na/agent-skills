@@ -2570,12 +2570,22 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 224
+        "seq": 251
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T09:51:08.015659Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3706",
+          "title": "Batch of 5: V26-3706, V26-3709, V26-4383, V26-3864, V26-4161"
+        }
       }
     },
     {
@@ -7544,6 +7554,19 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 252
+      },
+      "path": "queue[subject=V26-4161]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "ecd81a55bd4c133292ba70cd16b27364e840cb20",
+        "reason": "check --proposed and the story proposal: callers of a changed name, diff-scoped test modules; readers of proposed_checks/story_proposal plus the lane's 30 modules after 3 rounds. merge_check's hook-poisoned rows are a known failure under V26-4383; peers' integration-lead row under V26-4273."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 138
       },
       "path": "queue[subject=V26-4161]/checks",
@@ -9794,6 +9817,19 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 252
+      },
+      "path": "queue[subject=V26-3709]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "794ba5e81cfd22e9a9b4e8a81be14df25c8d00f0",
+        "reason": "Test-only pin in tests/test_run_delivery_plan_review.py; its module and the guards passed at 794ba5e8 after one aligned round."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 189
       },
       "path": "queue[subject=V26-3709]/checks",
@@ -10216,6 +10252,19 @@
       },
       "path": "queue[subject=V26-4383]/changeRequest",
       "value": "https://github.com/kwam1na/agent-skills/pull/792"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 252
+      },
+      "path": "queue[subject=V26-4383]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "17fd986ddc74893919e0e10e1edfc65119e4f732",
+        "reason": "test_merge_check's refusing-hook row now sets core.hooksPath through the fixture's own GIT_CONFIG_*, outranking the runner's; the whole module passed through the runner at 17fd986d, which is the repair's proof."
+      }
     },
     {
       "origin": {
@@ -10788,6 +10837,19 @@
       },
       "path": "queue[subject=V26-3864]/changeRequest",
       "value": "https://github.com/kwam1na/agent-skills/pull/794"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 252
+      },
+      "path": "queue[subject=V26-3864]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "c9f441ceb57a63c8c52e7418127d19aa58cc97e6",
+        "reason": "Test-only pin in tests/test_lane_changes.py; its module and the guards passed at c9f441ce after one aligned round."
+      }
     },
     {
       "origin": {
@@ -11467,5 +11529,5 @@
       "removed": true
     }
   ],
-  "through": 250
+  "through": 252
 }
