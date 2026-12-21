@@ -4434,7 +4434,8 @@
             {
               "expectedSeconds": 23,
               "label": "hosted.conformance",
-              "state": "pending"
+              "startedAt": "2026-12-21T21:34:01.242084Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 3,
@@ -30274,7 +30275,7 @@
         },
         {
           "id": "hosted.conformance",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
@@ -31624,7 +31625,7 @@
         },
         {
           "id": "hosted.conformance",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
@@ -34543,7 +34544,7 @@
         },
         {
           "id": "hosted.conformance",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
@@ -35974,7 +35975,7 @@
         },
         {
           "id": "hosted.conformance",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
