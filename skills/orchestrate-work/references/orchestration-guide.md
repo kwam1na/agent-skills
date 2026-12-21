@@ -1396,8 +1396,9 @@ python3 -B <run-delivery skill>/scripts/run_delivery.py --delivery <key> lead-wa
 It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts where the lead
 last stopped listening: the last wait's `restart`, read from the default output while it fits the journal, with the
 conditions that wait had seen, and any argument the lead gives replaces the restart's of that name. With no restart
-that fits, it starts after the journal's last entry. It says on standard error after which journal entry it listens,
-and why, so a wait that starts behind the journal wakes at once with what it missed. Without `--output` it writes the
+that fits, it starts after the journal's last entry, so a wait that starts behind the journal wakes at once with what
+it missed. On a terminal it says on standard error after which journal entry it listens, and why; to a host's capture,
+which merges standard error with the wait's one document, it says nothing. Without `--output` it writes the
 result to the flow log's `<delivery>.wait.json`. While it
 runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`,
 `checkout`, `follow`, `pidStarted`, `parent` and `session`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is

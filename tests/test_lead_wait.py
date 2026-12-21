@@ -772,13 +772,17 @@ class RestartTests(RecordCase):
         self.assertEqual(again.returncode, state_tool.WAIT_EXPIRED_EXIT, again.stdout + again.stderr)
         self.assertEqual(json.loads(again.stdout)["restart"], restart)
 
-    def lead_wait_words(self, *passed: str) -> tuple[list[str], str]:
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    def lead_wait_words(self, *passed: str, terminal: bool = True) -> tuple[list[str], str]:
         """The arguments `lead-wait *passed` starts its wait with, and what it says on standard error of where it
-        starts, on the fixture record with its flow log beside it."""
+        starts, on the fixture record with its flow log beside it: to a terminal, or to a host's capture."""
         folder = self.record.directory.parent
         c = types.SimpleNamespace(state=self.record.directory, release=ROOT, root=folder, delivery="FX-1",
                                   flow_log=folder / "flow-log")
-        started, said = [], io.StringIO()
+        started, said = [], (self.Terminal() if terminal else io.StringIO())
         with mock.patch.object(flow, "cfg", lambda: c), mock.patch.object(flow, "record_session", lambda *a: None), \
                 mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: started.append(argv) or FakeWait(ticks=0)), \
                 mock.patch.object(flow, "hold_lease", lambda *a, **k: 0), contextlib.redirect_stderr(said), \
@@ -820,6 +824,8 @@ class RestartTests(RecordCase):
         words, said = self.lead_wait_words()
         self.assertEqual(words[:2], ["--after", "6"])
         self.assertIn("listening after journal entry 6, the journal's last entry", said)
+        # A host's capture merges standard error with the wait's one document: it is told nothing there.
+        self.assertEqual(self.lead_wait_words(terminal=False), (words, ""))
         # A restart past the journal's last entry is from another record, or one since rebuilt: it doesn't fit.
         self.last_wait(40)
         words, said = self.lead_wait_words()

@@ -18066,7 +18066,10 @@ def lead_wait(args) -> None:
         after = journal[-1]["id"] if journal else 0
         passed = ["--after", str(after), *passed]
         source = "the journal's last entry"
-    print(f"lead-wait: listening after journal entry {after}, {source}", file=sys.stderr, flush=True)
+    # Said only to a person at a terminal: a host that captures the command merges its standard error with the wait's
+    # document, or with --follow's one line a wake, and a reader of either takes nothing else.
+    if sys.stderr.isatty():
+        print(f"lead-wait: listening after journal entry {after}, {source}", file=sys.stderr, flush=True)
     if parsed.output is None:
         wait_output(c).parent.mkdir(parents=True, exist_ok=True)
         passed.append(f"--output={wait_output(c)}")
