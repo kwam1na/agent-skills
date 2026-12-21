@@ -25207,10 +25207,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 545
+        "seq": 546
       },
       "path": "queue[subject=V26-4233]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
