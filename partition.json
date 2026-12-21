@@ -4177,7 +4177,8 @@
             {
               "expectedSeconds": 1122,
               "label": "tests.test_run_delivery_supervisor",
-              "state": "pending"
+              "startedAt": "2026-12-21T19:09:20.587104Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 35,
@@ -29791,7 +29792,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_render",
@@ -30738,7 +30739,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_render",
@@ -33254,7 +33255,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_render",
@@ -34282,7 +34283,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_render",
@@ -34865,7 +34866,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_render",
@@ -36876,7 +36877,7 @@
       "value": [
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_render",
