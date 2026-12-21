@@ -349,6 +349,23 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('hosted: current '+CFG['hosted']['origin']+'/d/'+publisher.identity['publicId'],detail)
         self.assertIn('FIXTURE_PUBLISH_TOKEN is unset',detail)
         self.assertEqual({p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()},before)
+    def test_doctor_names_where_the_repositorys_own_guide_keeps_an_unset_token(self):
+        publisher=hosted.Publisher(self.state,self.views['hosted'],'APP-1',FakeAPI())
+        hosted.atomic(self.state/hosted.STATUS,{'spec':'hosted-delivery-status/1',**publisher.step(lambda:copy.deepcopy(VALID))})
+        doctor=SimpleNamespace(c=self.c)
+        def said():
+            with mock.patch.object(flow,'HOSTED_TOKENS',{}),mock.patch.dict(os.environ,{},clear=True):
+                return flow.Doctor.hosted(doctor)
+        # A repository with no guide of its own: the row says only to export it.
+        self.assertEqual(said()[0],'warn')
+        self.assertIn('FIXTURE_PUBLISH_TOKEN is unset; export it to start or retry publishing',said()[1])
+        # One whose own guide keeps it: the row names the guide and its section, and the restart, never a value.
+        (self.root/'docs').mkdir();(self.root/'docs/own-deliveries.md').write_text('## Hosted progress\n')
+        verdict,detail=said()
+        self.assertEqual(verdict,'warn')
+        self.assertIn("FIXTURE_PUBLISH_TOKEN is unset; export it from where the repository's own guide keeps it "
+                      "(`docs/own-deliveries.md`, Hosted progress), then restart the supervisor with lead-run --resume",detail)
+        self.assertNotIn(TOKEN,detail)
     def test_binding_shelf_config_is_materialized_and_only_uploader_receives_token(self):
         applied=self.root/'.agent-skills';applied.mkdir();other=self.root/'other-generation';other.mkdir()
         (applied/'current').symlink_to(other)
@@ -499,6 +516,57 @@ class LifecycleTests(unittest.TestCase):
             self.assertNotIn('RUN_DELIVERY_HOSTED_FD',os.environ)
             self.assertEqual(flow.HOSTED_TOKENS[('FIXTURE_PUBLISH_TOKEN',CFG['hosted']['origin'],'repo_A')],TOKEN)
         self.assertEqual(list(self.state.iterdir()),[])
+    def test_a_variable_exported_empty_is_no_token_and_still_leaves_the_environment(self):
+        for value,held in (('',{}),(TOKEN,{('FIXTURE_PUBLISH_TOKEN',CFG['hosted']['origin'],'repo_A'):TOKEN})):
+            with self.subTest(empty=not value),mock.patch.object(flow,'HOSTED_TOKENS',{}), \
+                    mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':value}):
+                flow.remember_hosted(self.views)
+                self.assertEqual(flow.HOSTED_TOKENS,held)
+                self.assertNotIn('FIXTURE_PUBLISH_TOKEN',os.environ)
+                self.assertEqual(flow.hosted_credentials_pipe(self.c) is None,not value)
+    def test_a_changed_binding_takes_the_token_its_variable_holds_and_two_values_take_none(self):
+        old=('FIXTURE_PUBLISH_TOKEN',CFG['hosted']['origin'],'repo_A')
+        self.views['hosted']['repositoryId']='repo_B'
+        member=self.views['hosted']
+        with mock.patch.object(flow,'HOSTED_TOKENS',{old:TOKEN}),mock.patch.dict(os.environ,{},clear=False):
+            os.environ.pop('FIXTURE_PUBLISH_TOKEN',None)
+            self.assertEqual(flow.hosted_token(member),TOKEN)
+            descriptor=flow.hosted_credentials_pipe(self.c)
+            flow.HOSTED_TOKENS.clear()
+            os.environ['RUN_DELIVERY_HOSTED_FD']=str(descriptor)
+            flow.receive_hosted_credentials()
+            # The restarted supervisor holds it under the binding it now reads.
+            self.assertEqual(flow.HOSTED_TOKENS,{('FIXTURE_PUBLISH_TOKEN',CFG['hosted']['origin'],'repo_B'):TOKEN})
+        other='b'*43
+        with mock.patch.object(flow,'HOSTED_TOKENS',{old:TOKEN,('FIXTURE_PUBLISH_TOKEN','https://other.example.com','repo_C'):other}):
+            self.assertIsNone(flow.hosted_token(member))
+            self.assertIsNone(flow.hosted_credentials_pipe(self.c))
+        # The binding's own key comes first, whatever else its variable holds.
+        with mock.patch.object(flow,'HOSTED_TOKENS',{(old[0],old[1],'repo_B'):TOKEN,('FIXTURE_PUBLISH_TOKEN','https://other.example.com','repo_C'):other}):
+            self.assertEqual(flow.hosted_token(member),TOKEN)
+        with mock.patch.object(flow,'HOSTED_TOKENS',{('OTHER_TOKEN',CFG['hosted']['origin'],'repo_B'):TOKEN}):
+            self.assertIsNone(flow.hosted_token(member))
+    def test_a_base_change_restart_hands_its_child_the_token_and_never_its_environment(self):
+        probe=('import hashlib,json,os,sys\n'
+               'descriptor=int(os.environ["RUN_DELIVERY_HOSTED_FD"]);data=json.loads(os.read(descriptor,4097))\n'
+               'print(json.dumps({"name":data["name"],"repositoryId":data["repositoryId"],'
+               '"token":hashlib.sha256(data["token"].encode()).hexdigest(),"inEnvironment":"FIXTURE_PUBLISH_TOKEN" in os.environ}))')
+        with mock.patch.object(flow,'HOSTED_TOKENS',{}),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            flow.remember_hosted(self.views)
+            done=flow.resume_supervisor(self.c,[sys.executable,'-c',probe])
+        self.assertEqual(json.loads(done.stdout),{'name':'FIXTURE_PUBLISH_TOKEN','repositoryId':'repo_A',
+                         'token':hashlib.sha256(TOKEN.encode()).hexdigest(),'inEnvironment':False})
+        # With no token held, or a configuration that doesn't validate, the restart runs as before, handing nothing.
+        bare=[sys.executable,'-c','import os;print("RUN_DELIVERY_HOSTED_FD" in os.environ)']
+        with mock.patch.object(flow,'HOSTED_TOKENS',{}),mock.patch.dict(os.environ,{},clear=False):
+            os.environ.pop('FIXTURE_PUBLISH_TOKEN',None)
+            self.assertEqual(flow.resume_supervisor(self.c,bare).stdout.strip(),'False')
+            with mock.patch.object(flow,'hosted_settings',side_effect=flow.Stop('hosted: configuration_invalid')):
+                self.assertEqual(flow.resume_supervisor(self.c,bare).stdout.strip(),'False')
+    def test_both_base_change_restarts_go_through_the_hand_off(self):
+        source=inspect.getsource(flow.lead_sync)+inspect.getsource(flow.switch_base)
+        self.assertEqual(source.count('resume_supervisor(c, resume)'),2)
+        self.assertNotIn('run(resume)',source)
     def test_invalid_optional_config_preserves_core_copy_and_valid_hosted_identity(self):
         publisher=hosted.Publisher(self.state,self.views['hosted'],'APP-1')
         (self.state/'state.json').write_text(json.dumps(render.review_state.initial_state('Local remains usable')))
@@ -1726,6 +1794,28 @@ class InstalledLifecycleTests(unittest.TestCase):
         generic=[present for argv,present,_ in rows if any(word in argv for word in ('collect','--state-config'))]
         self.assertTrue(generic);self.assertFalse(any(generic))
         self.assertTrue(any(auth=='Bearer '+TOKEN for _,auth,_ in self.observed))
+    def test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands(self):
+        self.command('lead-init','--no-supervisor')
+        current=lambda:(hosted.read_json(self.state/hosted.STATUS,optional=True) or {}).get('state')=='current'
+        self.wait_for(current)
+        public_id=hosted.read_json(self.state/hosted.IDENTITY)['publicId']
+        # What lead-sync stops before it moves the base: the watcher. Then the restart it runs once the move lands, from
+        # a lead process that has quarantined the token, as lead-sync's own is.
+        hosted.stop(self.state);self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK))
+        cuts=sum(op=='snapshots' for op,_,_ in self.observed)
+        self.isolate_supervisor_start('lead_run')
+        probe=('import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import run_delivery as f;'
+               'f.CFG=c=f.Config(Path.cwd(),"FX-1");f.hosted_settings(c);'
+               'assert "FIXTURE_PUBLISH_TOKEN" not in __import__("os").environ;'
+               'resume=[sys.executable,"-B",sys.argv[2],"--delivery","FX-1","lead-run","--resume"];'
+               'print(f.resume_supervisor(c,resume).stdout)')
+        self.delivery.sh(sys.executable,'-B','-c',probe,self.fx.tool.parent,self.fx.tool,cwd=self.fx.main,
+                         env=self.supervisor.running(self.fx))
+        self.wait_for(lambda:sum(op=='snapshots' for op,_,_ in self.observed)>cuts)
+        self.wait_for(current)
+        self.assertEqual(hosted.read_json(self.state/hosted.IDENTITY)['publicId'],public_id)
+        log=self.state/hosted.WATCH_LOG
+        self.assertNotIn('credential_invalid',log.read_text() if log.exists() else '')
     def test_real_automatic_close_freezes_finished_record_and_pending_normal_resume(self):
         data=json.loads(self.path.read_text());data.update(stories={},lanes={},finish=[])
         self.path.write_text(json.dumps(data));self.commit('An empty completed delivery')

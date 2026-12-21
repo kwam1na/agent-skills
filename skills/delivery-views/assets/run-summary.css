@@ -149,6 +149,10 @@ a.run-commit { text-decoration: underline; text-decoration-color: color-mix(in s
 }
 /* The mark's gutter is the fold's own padding, so the mark stays inside what the slide clips and never blinks out. */
 .run-closures { font-size: 13px; line-height: 1.5; margin-left: -22px; padding-left: 22px; }
+/* A round's findings stay inside its card: the findings grid's items and a summary's text column may shrink below
+   their content, and a finding's code spans and file references wrap anywhere rather than run past the card's edge. */
+.run-findings > li, .run-closures, .run-closures > summary .run-finding-text { min-width: 0; }
+.run-findings .prose-code, .run-findings .prose-ref { overflow-wrap: anywhere; white-space: normal; }
 .run-closures > summary { cursor: pointer; list-style: none; position: relative; grid-template-columns: minmax(0, 1fr) auto 10px;
   color: var(--soft, #4d545a); font-weight: 400; }
 .run-closures > summary::-webkit-details-marker { display: none; }

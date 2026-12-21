@@ -220,6 +220,18 @@ checks may need no file at all.
     "deafSeconds": 120                        // a live lead-wait sitting behind an entry it should have woken for
                                               // longer is its `listenerDeaf` item
   },
+  "program": {                                // optional: the program session's wait (program-wait)
+    "notify": ["./scripts/notify-operator"]   // an argv run once a wake that holds new items, from the main checkout,
+                                              // with a `program-digest/1` document on standard input, under 30 s:
+                                              // {spec, program, hub (the hosted hub's link, or null), items: [{row,
+                                              // key, what, since, waitingOn, token}]}, waitingOn `lead` or `operator`,
+                                              // token the wake key, `row@kind@since@level`, as program-wait
+                                              // compares: it says this line's attention changed, and isn't a
+                                              // question's identity (two can share one; an escalation changes it). Its
+                                              // exit and last line of output go into the wake; a failure is said,
+                                              // never retried, and the item comes again only if its level changes.
+                                              // Without it nothing runs; no messaging adapter ships with run-delivery
+  },
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2
     "autoGrant": false                        // true: the delivery holder's supervisor grants a requested
@@ -1322,7 +1334,12 @@ The delivery's `integrationTarget` names the default branch. The command takes `
 files whose digests equal that branch's applied receipt. It uses the supported product apply and recovery
 lifecycle. Its pending intent is in the repository's common Git metadata at `run-delivery/base-move-<delivery>.json`.
 It remains discoverable when a merged binding changes configuration. Keep it through an interrupted publication and run `lead-sync --merge --resume` from the same checkout. The supervisor stays parked until
-record reconciliation finishes. `--no-supervisor` also leaves it parked after success. A move that published
+record reconciliation finishes. `--no-supervisor` also leaves it parked after success. Otherwise the supervisor
+restarts on its own, and so does `lead-sync --to-integration`'s. That restart is handed the hosted publishing token
+through the same private pipe as `lead-run --resume`, so the hosted page keeps publishing. When the merge rewrote
+the binding's `origin` or `repositoryId`, the restart takes the one value held under its `tokenEnv`, which is
+what the lead's shell exports. When that variable holds two different values it hands nothing, and the publisher
+reads stopped until a `lead-run --resume` from the lead's shell. A variable exported empty is no token. A move that published
 nothing can be dropped with `lead-sync --abandon`, which removes the intent and changes neither the record nor
 the remote. Before publishing, each merged queue item must be on the prepared base by its `landedSha`, or, for an
 item without one, by its head or by its change request the forge's `get` shows merged into the base at that head,

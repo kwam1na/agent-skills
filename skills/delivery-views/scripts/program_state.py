@@ -29,7 +29,7 @@ STATES = CLOSED_STATES + RUNNING_STATES + PLAN_STATES
 LEGACY_STATES = ("Running",)
 LEGACY_FLAGS = ("Needs you", "Waiting", "Quiet", "Out of date")
 # A line's health marks, in the order it carries them. A mark never changes the state or reaches the attention list.
-MARKS = ("listener", "stale", "quiet")
+MARKS = ("listener", "stale", "quiet", "page")
 PROGRAM_STATES = ("Needs you", "Underway", "Releasing", "Drafting", "Complete")
 QUIET_SECONDS = 6 * 3600
 STALE_SECONDS = 3600
@@ -88,17 +88,44 @@ def _said(value: object) -> str | None:
 
 def need_words(item: dict) -> str:
     """How a "Needs you" item is said on the hub: the supervisor's own headline for it when it words one, since the
-    item's text is written for a row and repeats what waits on it; its text otherwise."""
+    item's text is written for a row and repeats what waits on it; its text otherwise. A lead's item overdue at the
+    operator's level says, in the table of wait sentences' words, since when the lead hasn't acted on it."""
     said = item.get("said")
     headline = said.get("headline") if isinstance(said, dict) else None
-    return headline.strip() if isinstance(headline, str) and headline.strip() else item["text"]
+    words = headline.strip() if isinstance(headline, str) and headline.strip() else item["text"]
+    if not escalated(item):
+        return words
+    return _wait_said("needsYou", "leadOverdue", {"since": item.get("since") or "it was listed", "headline": words})
+
+
+def escalated(item: dict) -> bool:
+    """Whether a lead's item stood past the operator's limit: only the operator can move a lead who isn't acting."""
+    overdue = item.get("overdue")
+    return item.get("who") == "lead" and isinstance(overdue, dict) and overdue.get("level") == "operator"
+
+
+_WAIT_WORDS: list = []
+
+
+def _wait_said(group: str, name: str, fields: dict) -> str:
+    """One sentence from orchestrate-work's table of wait sentences, read through its own state tool once."""
+    if not _WAIT_WORDS:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "program_wait_words", Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts" / "delivery_state.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        _WAIT_WORDS.append((tool, tool.load_wait_words()))
+    tool, table = _WAIT_WORDS[0]
+    return tool.wait_said(table, group, name, fields)
 
 
 def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, live: bool,
                  read: str | None = None) -> dict:
     """What the sheet reads from a member's record (`live`) or its archived or hosted copy, and `read`, when the hub
     last read a hosted copy: whether it closed, whether every finish line is met, the operator's items on its "Needs
-    you" list (`needs`, each {text, kind, since}) and whether the lead's not-listening item is there (`listener`), its
+    you" list and each lead's item overdue at the operator's level (`needs`, each {text, kind, since, waitingOn},
+    `waitingOn` the operator or the lead) and whether the lead's not-listening item is there (`listener`), its
     last journal entry, when its list was last written (`listAt`), its stops (stories done of planned), whether a
     candidate is merging (`queued`), in review (`review`) or being built (`building`), the parties it waits on
     (`waits`, each {party, since}), and its integration branch. A record that closed needs and waits on nothing."""
@@ -112,8 +139,9 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
         items = [item for item in needs.get("items") or []
                  if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()]
     asked = [{"text": need_words(item), "kind": item["kind"] if isinstance(item.get("kind"), str) else None,
-              "since": item["since"] if isinstance(item.get("since"), str) else None}
-             for item in items if item.get("who") == "operator"]
+              "since": item["since"] if isinstance(item.get("since"), str) else None,
+              "waitingOn": "operator" if item.get("who") == "operator" else "lead"}
+             for item in items if item.get("who") == "operator" or escalated(item)]
     planned = [entry for entry in state.get("planned") or [] if isinstance(entry, dict)]
     queue = [entry for entry in state.get("queue") or [] if isinstance(entry, dict)]
     lanes = [lane for lane in state.get("lanes") or [] if isinstance(lane, dict)]
@@ -174,11 +202,101 @@ def named_waits(state: dict, journal: list[dict], subjects: set) -> list[dict]:
 
 
 NEEDS_FILE = "needs-you.json"
+# What a member's hosted publisher writes beside its record, as delivery-views' hosted.py names each, and, for a hosted
+# copy, when its page's viewer last confirmed the cut the hub read.
+HOSTED_IDENTITY = "hosted-identity.json"
+HOSTED_STATUS = "hosted-status.json"
+HOSTED_OWNER = "hosted-owner.json"
+HOSTED_TERMINAL = "hosted-terminal.json"
+HOSTED_CURRENT = "hosted-current.json"
+PAGE_AWAY = ("failed", "stopped", "final-publication-pending")
+PAGE_WATCHED = ("current", "pending", "retrying")
 
 
-def folder_facts(folder: Path, *, live: bool, copied: bool = False) -> dict | None:
+def _json(path: Path) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return None
+
+
+def _stamp(seconds: float) -> str:
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _millis(value: object) -> str | None:
+    return _stamp(value / 1000) if type(value) is int and value > 0 else None
+
+
+def page_mark(state: str | None, *, since: str | None, owner_running: bool, heard: str | None) -> dict | None:
+    """The `page` mark for a member whose hosted page has fallen behind, from its publisher's `state` as the publisher
+    reads its own status: {kind, since, why}. `failed`, `stopped` and `final-publication-pending` are behind since
+    `since`; `current`, `pending` and `retrying` are behind only once its watcher no longer runs (`owner_running`),
+    since it was last `heard` from, as `owner_gone`. Any other state, or none, has no mark."""
+    if state in PAGE_AWAY:
+        return {"kind": "page", **({"since": since} if since else {}), "why": state}
+    if state in PAGE_WATCHED and not owner_running:
+        return {"kind": "page", **({"since": heard} if heard else {}), "why": "owner_gone"}
+    return None
+
+
+def hosted_page(folder: Path, *, closed: bool, alive: Callable[[object], bool] | None) -> dict | None:
+    """`page_mark` for a record or archive whose hosted identity sits beside it, as its publisher left its status, its
+    owner and its final cut. A closed member's state is its final cut's: final-published once the publisher accepted
+    the terminal cut it asked for, else final-publication-pending. A watcher is running while `alive` (delivery-views'
+    hosted.process_matches unless given) says its owner record matches a running process, and was last heard from at
+    the newest of its owner, status and identity files' writes, or its last confirmation when that is later."""
+    identity = _json(folder / HOSTED_IDENTITY)
+    terminal = _json(folder / HOSTED_TERMINAL)
+    if not isinstance(identity, dict) and not isinstance(terminal, dict):
+        return None
+    status = _json(folder / HOSTED_STATUS)
+    status = status if isinstance(status, dict) else {}
+    receipt = identity.get("receipt") if isinstance(identity, dict) and isinstance(identity.get("receipt"), dict) else {}
+    state = status.get("state") if isinstance(status.get("state"), str) else None
+    if closed or isinstance(terminal, dict):
+        published = (isinstance(terminal, dict) and terminal.get("state") == "published"
+                     and terminal.get("digest") is not None and terminal.get("digest") == receipt.get("digest"))
+        state = "final-published" if published or state == "final-published" and terminal is None else \
+            "final-publication-pending"
+    since = _millis(status.get("since")) or _millis(receipt.get("publishedAt"))
+    if state not in PAGE_WATCHED:
+        return page_mark(state, since=since, owner_running=True, heard=None)
+    if alive is None:
+        if str(Path(__file__).resolve().parent) not in __import__("sys").path:
+            __import__("sys").path.insert(0, str(Path(__file__).resolve().parent))
+        import hosted  # noqa: E402  (delivery-views' publisher, beside this file)
+        alive = hosted.process_matches
+    owner = _json(folder / HOSTED_OWNER)
+    written = []
+    for name in (HOSTED_OWNER, HOSTED_STATUS, HOSTED_IDENTITY):
+        try:
+            written.append(os.stat(folder / name).st_mtime)
+        except OSError:
+            continue
+    confirmed = status.get("sourceConfirmedAt")
+    if type(confirmed) is int and confirmed > 0:
+        written.append(confirmed / 1000)
+    return page_mark(state, since=since, owner_running=alive(owner), heard=_stamp(max(written)) if written else None)
+
+
+def copy_page(folder: Path, now: datetime.datetime) -> dict | None:
+    """The `page` mark for a member from another repository, read from its hosted page: its viewer hasn't confirmed
+    the cut the hub read for over STALE_SECONDS, as `unconfirmed`, since its last confirmation; None while it has."""
+    current = _json(folder / HOSTED_CURRENT)
+    confirmed = current.get("sourceConfirmedAt") if isinstance(current, dict) else None
+    at = confirmed / 1000 if type(confirmed) is int and confirmed > 0 else None
+    if at is not None and now.timestamp() - at <= STALE_SECONDS:
+        return None
+    return {"kind": "page", **({"since": _stamp(at)} if at is not None else {}), "why": "unconfirmed"}
+
+
+def folder_facts(folder: Path, *, live: bool, copied: bool = False, alive: Callable[[object], bool] | None = None,
+                 now: datetime.datetime | None = None) -> dict | None:
     """`record_facts` for the record (`live`), archived copy or hosted copy (`copied`) in `folder`: its state.json, its
-    journal.jsonl (lines that aren't JSON are skipped) and its "Needs you" list. A hosted copy was last read when its
+    journal.jsonl (lines that aren't JSON are skipped) and its "Needs you" list, and its `page` mark, from its hosted
+    publisher's files (`hosted_page`, with `alive`) or, for a hosted copy, its last confirmation at `now`
+    (`copy_page`). A hosted copy unconfirmed that long lists none of its items. A hosted copy was last read when its
     state.json was last written. None when its state.json can't be read as JSON."""
     folder = Path(folder)
     try:
@@ -202,7 +320,13 @@ def folder_facts(folder: Path, *, live: bool, copied: bool = False) -> dict | No
         needs = None
     read = None if written is None else datetime.datetime.fromtimestamp(written, datetime.timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
-    return record_facts(state, journal, needs, live=live, read=read)
+    if copied:
+        page = copy_page(folder, now or datetime.datetime.now(datetime.timezone.utc))
+        facts = record_facts(state, journal, None if page else needs, live=live, read=read)
+    else:
+        facts = record_facts(state, journal, needs, live=live, read=read)
+        page = hosted_page(folder, closed=facts["closed"], alive=alive)
+    return {**facts, "page": page}
 
 
 # -- a line --------------------------------------------------------------------------------------------------------
@@ -234,10 +358,14 @@ def line_state(plan_state: str, facts: dict | None, release: dict | None) -> str
 
 def line_marks(state: str, facts: dict | None, now: datetime.datetime) -> list[dict]:
     """A running line's health marks, each {kind, since?}: `listener` (the lead's not-listening item is on its list),
-    `stale` (a live record whose list wasn't rewritten for over an hour, or a hosted copy read over an hour ago) and
-    `quiet` (no journal entry for 6 hours, and it waits on nobody). A closed or plan-side line has none."""
-    if facts is None or state not in RUNNING_STATES:
+    `stale` (a live record whose list wasn't rewritten for over an hour, or a hosted copy read over an hour ago),
+    `quiet` (no journal entry for 6 hours, and it waits on nobody) and `page` (its hosted page has fallen behind, with
+    `why`). A closed line carries only its `page` mark, while its final cut isn't published; a plan-side line none."""
+    if facts is None:
         return []
+    page = [dict(facts["page"])] if isinstance(facts.get("page"), dict) else []
+    if state not in RUNNING_STATES:
+        return page if state in CLOSED_STATES else []
     marks = []
     if facts.get("listener"):
         marks.append({"kind": "listener"})
@@ -249,7 +377,7 @@ def line_marks(state: str, facts: dict | None, now: datetime.datetime) -> list[d
     last = parse_time(facts.get("lastEntry"))
     if last is not None and (now - last).total_seconds() > QUIET_SECONDS and not facts.get("waits"):
         marks.append({"kind": "quiet", "since": facts["lastEntry"]})
-    return marks
+    return marks + page
 
 
 def line(row: int, plan_state: str, facts: dict | None, release: dict | None, now: datetime.datetime) -> dict:
@@ -320,8 +448,8 @@ def closed_count(lines: list[dict]) -> list[int]:
 
 
 def attention(lines: list[dict]) -> dict:
-    """What needs the operator, from the lines in table order. `needs`: every operator item of a running line, each
-    {rows, text, kind, since}, in line order, and a closed line's open ship pull request, which only the operator
+    """What needs the operator, from the lines in table order. `needs`: every operator item of a running line, and each
+    lead's item overdue at the operator's level, each {rows, text, kind, since, waitingOn}, in line order, and a closed line's open ship pull request, which only the operator
     merges. `waiting`: one row per named party across the lines, {party, rows, since} with its earliest `since`,
     longest wait first. Each holds at most MAX_ATTENTION rows."""
     needs = []
@@ -329,10 +457,12 @@ def attention(lines: list[dict]) -> dict:
     for entry in lines:
         if entry["state"] in CLOSED_STATES:
             if (entry.get("release") or {}).get("waiting"):
-                needs.append({"rows": [entry["row"]], "text": SHIP_NEED, "kind": SHIP_KIND, "since": None})
+                needs.append({"rows": [entry["row"]], "text": SHIP_NEED, "kind": SHIP_KIND, "since": None,
+                              "waitingOn": "operator"})
             continue
         needs.extend({"rows": [entry["row"]], "text": need["text"], "kind": need.get("kind"),
-                      "since": need.get("since")} for need in entry.get("needs") or [])
+                      "since": need.get("since"), "waitingOn": need.get("waitingOn") or "operator"}
+                     for need in entry.get("needs") or [])
         for wait in entry.get("waits") or []:
             row = waiting.setdefault(wait["party"], {"party": wait["party"], "rows": [], "since": wait.get("since")})
             if entry["row"] not in row["rows"]:

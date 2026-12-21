@@ -273,3 +273,22 @@ test("a delivery closed with every story in but never rejoined draws its Rejoin 
   expect(shown.marks.at(-1)).toEqual(["Rejoin", "todo", null]);
   expect(shown.marks.slice(0, -1).every(([, state]) => state === "done")).toBe(true);
 });
+
+test("a base broken and then repaired stops nothing: Now reads as it did before the break", async () => {
+  const before = FIXTURES.find((fixture) => fixture.name === "08-waits-for-merge");
+  const mended = nowOf(await drawn(derived("08-waits-for-merge", { entries: [["base.broken", { source: "queue" }], ["base.repaired", { source: "queue" }]] })));
+  expect([mended.sentence, mended.stop]).toEqual([before.expected.sentence, false]);
+  expect(mended.marks.some(([, state]) => state === "stop")).toBe(false);
+  // Broken again after the repair, it stops once more: the last of the two decides.
+  const again = nowOf(await drawn(derived("08-waits-for-merge", { entries: [["base.broken", { source: "queue" }], ["base.repaired", { source: "queue" }],
+    ["base.broken", { source: "queue" }]] })));
+  expect([again.sentence, again.stop]).toEqual(["The queue has stopped: the main line is broken. No repair is named yet.", true]);
+});
+
+test("past three lanes, two keep a mark of their own and the rest share one, named by how many", async () => {
+  const base = FIXTURES.find((fixture) => fixture.name === "01-stories-landing");
+  const planned = [1, 2, 3, 4, 5].map((n) => ({ subject: `L${n}`, title: `Work L${n}`, lane: `lane-${n}`, stage: "planned" }));
+  const five = { ...base, needs: null, document: { ...base.document, journal: [], state: { ...base.document.state, queue: [], planned } } };
+  expect(nowOf(await drawn(five)).marks.map(([label, state]) => [label, state]))
+    .toEqual([["Lane 1 · 0 of 1", "todo"], ["Lane 2 · 0 of 1", "todo"], ["3 more lanes", "todo"], ["Rejoin", "todo"]]);
+});

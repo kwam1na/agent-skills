@@ -381,6 +381,7 @@
         },
         "otherwise": "has stood for {age}"
       },
+      "leadOverdue": "The lead hasn't acted on this since {since}: {headline}",
       "leftOpen": "Left open at close"
     }
   },

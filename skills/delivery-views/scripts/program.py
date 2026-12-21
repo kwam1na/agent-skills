@@ -511,7 +511,8 @@ def kept_line(line: dict, attention: object, since: str | None, *, row: int,
     parties = [] if closed else [who for who in line.get("waitingOn") or [] if isinstance(who, str)]
     held_since = {wait.get("party"): wait.get("since") for wait in said.get("waiting") or []
                   if isinstance(wait, dict) and line.get("row") in (wait.get("rows") or [])}
-    needs = [] if closed else [{"text": need["text"], "kind": need.get("kind"), "since": need.get("since")}
+    needs = [] if closed else [{"text": need["text"], "kind": need.get("kind"), "since": need.get("since"),
+                                "waitingOn": "lead" if need.get("waitingOn") == "lead" else "operator"}
                                for need in said.get("needs") or []
                                if isinstance(need, dict) and isinstance(need.get("text"), str)
                                and line.get("row") in (need.get("rows") or []) and need.get("kind") != program_state.SHIP_KIND]
@@ -538,7 +539,9 @@ def attention(sheet: list[dict]) -> dict:
     return {"closed": program_state.closed_count(sheet),
             "attention": {"needs": [{"rows": need["rows"], "text": sheet_words(need["text"], MAX_TEXT) or "",
                                      "kind": sheet_words(need["kind"], MAX_KIND),
-                                     "since": sheet_words(need["since"], MAX_SINCE)} for need in found["needs"]
+                                     "since": sheet_words(need["since"], MAX_SINCE),
+                                     "waitingOn": "lead" if need.get("waitingOn") == "lead" else "operator"}
+                                    for need in found["needs"]
                                     if sheet_words(need["text"], MAX_TEXT)],
                           "waiting": [{"party": party, "rows": row["rows"], "since": sheet_words(row["since"], MAX_SINCE)}
                                       for row in found["waiting"] if (party := sheet_words(row["party"], MAX_WHO))]}}
@@ -628,15 +631,20 @@ def validate(value: object) -> dict:
               f"{where}.waitingOn", "a closed line waits on nobody")
         marks = line.get("marks")
         _need(marks is None or isinstance(marks, list) and all(
-            isinstance(mark, dict) and mark.get("kind") in program_state.MARKS and set(mark) <= {"kind", "since"}
+            isinstance(mark, dict) and mark.get("kind") in program_state.MARKS
+            and set(mark) <= ({"kind", "since", "why"} if mark.get("kind") == "page" else {"kind", "since"})
             and (mark.get("since") is None and "since" not in mark or isinstance(mark.get("since"), str)
-                 and 0 < len(mark["since"]) <= MAX_SINCE) for mark in marks)
+                 and 0 < len(mark["since"]) <= MAX_SINCE)
+            and ("why" not in mark or isinstance(mark["why"], str) and 0 < len(mark["why"]) <= MAX_KIND)
+            for mark in marks)
               and [mark["kind"] for mark in marks] == sorted({mark["kind"] for mark in marks},
                                                              key=program_state.MARKS.index),
-              f"{where}.marks", "must list marks from listener, stale and quiet, each once, in that order")
+              f"{where}.marks", "must list marks from listener, stale, quiet and page, each once, in that order")
         _need(not marks or line["state"] in program_state.RUNNING_STATES
-              or line["state"] in PLAN_STATES and [mark["kind"] for mark in marks] == ["stale"], f"{where}.marks",
-              "only a running line carries health marks, but for a plan-side line whose record can't be read, stale")
+              or line["state"] in PLAN_STATES and [mark["kind"] for mark in marks] == ["stale"]
+              or line["state"] in program_state.CLOSED_STATES and [mark["kind"] for mark in marks] == ["page"],
+              f"{where}.marks", "only a running line carries health marks, but for a plan-side line whose record "
+              "can't be read, stale, and a closed line whose final cut isn't published, page")
         # What an earlier build wrote beside a line's state, read and never written.
         flags = line.get("flags")
         _need(flags is None or isinstance(flags, list) and all(flag in program_state.LEGACY_FLAGS for flag in flags)
@@ -752,7 +760,9 @@ def _attention(value: object, rows: set) -> None:
           f"must be a list of at most {limit}")
     for i, need in enumerate(needs):
         where = f"$.program.attention.needs[{i}]"
-        _keys(need, where, ("rows", "text", "kind", "since"))
+        _keys(need, where, ("rows", "text", "kind", "since"), ("waitingOn",))
+        _need(need.get("waitingOn", "operator") in ("lead", "operator"), f"{where}.waitingOn",
+              "must be the lead or the operator")
         _rows_named(need["rows"], f"{where}.rows", rows)
         _text(need["text"], f"{where}.text", MAX_TEXT)
         _need(need["kind"] is None or isinstance(need["kind"], str) and 0 < len(need["kind"]) <= MAX_KIND,
