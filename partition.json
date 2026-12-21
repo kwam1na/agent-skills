@@ -2674,17 +2674,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-21T20:57:18.961714Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4167",
-          "title": "Record a run of some of a module's tests as partial, show it so, and tell a lane to run each touched module whole"
-        }
+        "now": null
       }
     },
     {
