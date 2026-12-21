@@ -2107,37 +2107,37 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 142
+        "seq": 143
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4237: review round 4 on the fixture recapture"
+      "value": "V26-4237 review round 4"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 142
+        "seq": 143
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-21T07:00:15.982275Z"
+      "value": "2026-12-21T07:01:01.166585Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 142
+        "seq": 143
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-21T07:00:15.981942Z"
+      "value": "2026-12-21T07:01:01.166234Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 142
+        "seq": 143
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -8551,5 +8551,5 @@
       "removed": true
     }
   ],
-  "through": 142
+  "through": 143
 }
