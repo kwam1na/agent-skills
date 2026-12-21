@@ -17,6 +17,16 @@
               "tenure": null
             }
           ],
+          "V26-4161": [
+            {
+              "at": "2026-12-21T07:02:00.704477Z",
+              "blocked": {},
+              "by": "s-f83321b6ed37",
+              "head": "ecd81a55bd4c133292ba70cd16b27364e840cb20",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4201": [
             {
               "at": "2026-12-21T05:51:58.998698Z",
@@ -518,6 +528,19 @@
             ],
             "title": "Pin a stopped suite's report through the queue's check runner, once a check's stop has its grace",
             "why": "V26-3836's scenario 5 needs V26-4237's grace; V26-3836 converged in 3 rounds without it, so the row moves to its own story rather than reopening a reviewed one."
+          },
+          {
+            "at": "2026-12-21T07:02:16.053749Z",
+            "by": "kwamina-lead",
+            "id": "c2",
+            "kind": "added",
+            "ref": "https://linear.app/v26-technologies/issue/V26-4383",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4383"
+            ],
+            "title": "test_merge_check's refusing-hook row writes into the check runner's shared hooks directory, so the module fails whenever the queue or run-checks runs it",
+            "why": "Found accepting V26-4161: under the runner's core.hooksPath override the row poisons the run's shared hooks directory, so every selection with test_merge_check fails; it's this epic's check-evidence scope."
           }
         ],
         "evidence": {},
@@ -1168,9 +1191,24 @@
             ],
             "subject": "V26-4382",
             "title": "Pin a stopped suite's report through the queue's check runner, once a check's stop has its grace"
+          },
+          {
+            "criteria": [
+              {
+                "id": "v26-4383-1",
+                "text": "The refusing-hook row installs its hooks only in its own fixture repository and still proves the finish commits past them; tests.test_merge_check passes as a whole under run_delivery.py check and the queue."
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4383",
+            "title": "test_merge_check's refusing-hook row writes into the check runner's shared hooks directory, so the module fails whenever the queue or run-checks runs it"
           }
         ],
-        "updated": "2026-12-21T05:08:09.311600Z"
+        "updated": "2026-12-21T07:02:17.312582Z"
       }
     }
   },
@@ -2120,37 +2158,37 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 143
+        "seq": 159
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4237 review round 4"
+      "value": "V26-4237 handed off again; V26-4238 starts once it lands"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 143
+        "seq": 159
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-21T07:01:01.166585Z"
+      "value": "2026-12-21T07:03:25.723975Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 158
+        "seq": 159
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-21T07:02:57.091389Z"
+      "value": "2026-12-21T07:03:25.722152Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 158
+        "seq": 159
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "waiting"
     },
     {
       "origin": {
@@ -2165,10 +2203,31 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 142
+        "seq": 159
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 159
+      },
+      "path": "lanes[id=lane-1]/waitingFrom",
+      "value": {
+        "at": "2026-12-21T07:03:25.724015Z",
+        "state": "handed"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 159
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "V26-4237"
     },
     {
       "origin": {
@@ -9096,24 +9155,6 @@
         "seq": 151
       },
       "path": "followups[id=V26-4383]",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-f83321b6ed37",
-        "seen": {},
-        "seq": 142
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-f83321b6ed37",
-        "seen": {},
-        "seq": 139
-      },
-      "path": "lanes[id=lane-1]/waitingFrom",
       "removed": true
     },
     {
