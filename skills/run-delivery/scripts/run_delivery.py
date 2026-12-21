@@ -371,9 +371,11 @@ def hosted_line(c,*,archive=None):
 
 def hosted_fix(c,info):
     """The command that sets a publisher that stopped going again, or None: hosted-retry --resume, or lead-run --resume
-    when the publishing token is unset, since only a restart takes a later export."""
+    when the publishing token is unset, since only a restart takes a later export. None for an archive, which has no
+    seat, and on a shared record's seat that doesn't publish it."""
     if info.get('state') not in ('failed','stopped') and info.get('code')!='owner_gone':return None
-    settings=hosted_settings(c) if c is not None else None
+    if c is None or not delivery_publishes(c):return None
+    settings=hosted_settings(c)
     member=settings[1] if settings else None
     token=member and HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
     return f"{flow_command()} {'hosted-retry --resume' if token else 'lead-run --resume'}"
@@ -25208,7 +25210,7 @@ class Doctor:
             said=hosted_line(self.c) or 'hosted: pending'
             if not token:return 'warn',said+'; '+member['tokenEnv']+' is unset; export it to start or retry publishing'
             # A publisher that stopped is said with its code, since and fix, never as current.
-            if hosted_info(self.c).get('state') in ('failed','stopped'):return 'warn',said
+            if hosted_info(self.c).get('state') in ('failed','stopped') and delivery_publishes(self.c):return 'warn',said
             hubs=hub_troubles(self.c)
             if hubs:return 'warn','; '.join([said,*hubs])
             return 'ok',said

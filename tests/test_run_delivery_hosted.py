@@ -2093,10 +2093,16 @@ class HostedStoppedTests(unittest.TestCase):
                 if state=='retrying':info['code']='transport'
                 if state!='current':info.pop('receipt',None);info.pop('sourceConfirmedAt',None)
                 hosted.atomic(self.state/hosted.STATUS,info)
-                with self.owner(False),self.tokens():
+                with self.owner(False),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=True), \
+                        mock.patch.object(flow,'hub_troubles',return_value=[]):
                     said=flow.hosted_info(self.c)
                     self.assertEqual((said['state'],said['code']),('stopped','owner_gone'))
-                    self.assertNotIn('current',flow.hosted_line(self.c).split(' (')[0])
+                    line=flow.hosted_line(self.c)
+                    self.assertNotIn('current',line.split(' (')[0])
+                    self.assertTrue(line.endswith(f'; fix: {flow.flow_command()} hosted-retry --resume'),line)
+                    [item]=flow.hosted_needs(self.c)
+                    self.assertIn('hosted-retry --resume',item['text'])
+                    self.assertEqual(flow.Doctor.hosted(SimpleNamespace(c=self.c))[0],'warn')
                 self.published()
     def test_owner_gone_dates_from_the_newest_of_its_files_or_its_last_confirmation(self):
         self.published();now=time.time()
@@ -2116,6 +2122,14 @@ class HostedStoppedTests(unittest.TestCase):
         hosted.atomic(self.state/hosted.STATUS,status);os.utime(self.state/hosted.STATUS,(now-60,now-60))
         with self.owner(False):
             self.assertEqual(flow.hosted_info(self.c)['since'],int((now-10)*1000))
+        # Only the receipt's confirmation is later, then the identity file is the newest of all.
+        status['sourceConfirmedAt']=1;status['receipt']['sourceConfirmedAt']=int((now-20)*1000)
+        hosted.atomic(self.state/hosted.STATUS,status);os.utime(self.state/hosted.STATUS,(now-60,now-60))
+        with self.owner(False):
+            self.assertEqual(flow.hosted_info(self.c)['since'],int((now-20)*1000))
+        os.utime(self.state/hosted.IDENTITY,(now-5,now-5))
+        with self.owner(False):
+            self.assertEqual(flow.hosted_info(self.c)['since'],int((now-5)*1000))
     def test_retrying_is_an_item_only_once_it_stood_longer_than_the_leads_limit(self):
         self.published();now=time.time()
         for minutes,items in ((10,0),(31,1)):
@@ -2123,10 +2137,39 @@ class HostedStoppedTests(unittest.TestCase):
                 self.status('retrying',code='transport',since=int((now-minutes*60)*1000))
                 with self.owner(True),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=True):
                     self.assertEqual(len(flow.hosted_needs(self.c)),items)
-    def test_a_seat_that_does_not_publish_the_delivery_gets_no_item(self):
-        self.published();self.status('failed',code='resume_required',since=1797840000000)
-        with self.owner(True),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=False):
+        # A configured limit is the one read: five minutes makes ten minutes of retrying an item.
+        self.c.flow_raw={**self.c.flow_raw,'attention':{'leadSeconds':300}}
+        self.status('retrying',code='transport',since=int((now-10*60)*1000))
+        with self.owner(True),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=True):
+            self.assertEqual(len(flow.hosted_needs(self.c)),1)
+    def test_a_final_is_said_without_its_code_or_since(self):
+        url=self.published()
+        for state in ('final-published','final-publication-pending'):
+            with self.subTest(state=state):
+                info=hosted.read_json(self.state/hosted.STATUS)
+                hosted.atomic(self.state/hosted.STATUS,{**info,'state':state,'code':'final_publication_pending','since':1797840000000})
+                with self.owner(False),self.tokens():
+                    self.assertEqual(flow.hosted_line(self.c),f'hosted: {state} {url}')
+    def test_needs_you_itself_lists_the_item_and_ages_it(self):
+        from tests import test_waits as waits
+        item={'holding':False,'source':'hosted-status.json in the record','text':'t','clears':'c','kind':'hostedStopped',
+              'who':'lead','since':'2026-12-21T00:00:00Z','fields':{'state':'failed','code':'resume_required','command':'x','detail':'d'}}
+        with mock.patch.object(waits.run_delivery,'hosted_needs',lambda c:[dict(item)]):
+            [listed]=[i for i in waits.NeedsYouRowTests.needs_you(None,waits.record()) if i['kind']=='hostedStopped']
+        self.assertEqual((listed['said']['headline'],listed['overdue']['level']),('The hosted page stopped updating','operator'))
+    def test_a_seat_that_does_not_publish_the_delivery_gets_no_item_no_fix_and_no_warning(self):
+        url=self.published();self.status('failed',code='resume_required',since=1797840000000)
+        with self.owner(True),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=False), \
+                mock.patch.object(flow,'hub_troubles',return_value=[]):
             self.assertEqual(flow.hosted_needs(self.c),[])
+            line=f'hosted: failed (resume_required since {flow.utc_stamp(1797840000)}) {url}'
+            self.assertEqual(flow.hosted_line(self.c),line)
+            self.assertEqual(flow.Doctor.hosted(SimpleNamespace(c=self.c)),('ok',line))
+    def test_an_archive_s_line_names_no_seat_s_fix(self):
+        said={'state':'failed','code':'resume_required','since':1797840000000}
+        with mock.patch.object(flow,'hosted_info',return_value=said):
+            self.assertEqual(flow.hosted_line(None,archive='archive'),
+                             f'hosted: failed (resume_required since {flow.utc_stamp(1797840000)})')
     def test_doctor_warns_on_a_stopped_publisher_naming_the_fix(self):
         url=self.published();self.status('failed',code='resume_required',since=1797840000000)
         with self.owner(True),self.tokens(),mock.patch.object(flow,'hub_troubles',return_value=[]):

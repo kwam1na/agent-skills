@@ -31,7 +31,8 @@ state and whether its watcher still runs: a status its watcher left as
 watcher is gone, dated from the newest of its files or its last confirmation.
 Any state but `current` and the finals shows its code and since when, and a
 `failed` or `stopped` one its fix, `hosted-retry --resume`, or `lead-run
---resume` while the token is unset; `doctor` warns on it. Needs you lists a
+--resume` while the token is unset; `doctor` warns on it. Neither the fix nor the
+warning shows on a shared record's seat that doesn't publish it, or for an archive. Needs you lists a
 `hostedStopped` item, holding nothing, for a publisher this seat runs that is
 `failed` or `stopped`, or `retrying` longer than `attention.leadSeconds`.
 `final-publication-pending` survives archive and retry. Only the matching
