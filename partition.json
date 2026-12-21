@@ -11438,10 +11438,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 245
+        "seq": 294
       },
       "path": "queue[subject=V26-3706]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
