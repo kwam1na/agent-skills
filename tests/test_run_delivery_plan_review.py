@@ -251,6 +251,11 @@ class PlanReviewWithoutDeliveryTests(PlanReviewCase):
             self.assertIn("`subjectRef`: `x-plan.plan`", brief)
             self.assertIn("The plan under review is `docs/plans/x.md` in your checkout.", brief)
             self.assertNotIn("delivery None", brief)
+            # The brief names its claim command, and with no delivery to name, that command takes no --delivery.
+            claim = re.search(r"`([^`]*) claim \[--slots N\] \[--label L\] -- <argv>`", brief)
+            self.assertIsNotNone(claim, "the brief names no claim command")
+            self.assertNotIn("--delivery", claim[1])
+            self.assertEqual(claim[1], "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py")
         results(fx, 1, {OC: {"findings": [finding(OC, 1, 1)]}}, folder, "x-plan.plan")
         code, out = self.flow(fx, "reduce", "--plan", "docs/plans/x.md")
         self.assertEqual(code, 0, out)
