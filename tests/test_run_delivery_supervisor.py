@@ -6049,8 +6049,29 @@ class SupervisorFollowUpTests(unittest.TestCase):
         self.assertFalse([i for i in last["needsYou"] if i["holding"] and i["source"].startswith("tracker")], last)
 
 
-FOCUSED_REASON = "The gate is still being optimized."
+# A declaration written for another delivery, naming its key and a commit outside this one's history: the posture's
+# change reports it, and no skip the close records carries it.
+FOCUSED_REASON = "AB-9's close-out: the gate is still being optimized; the suite passed on 0badc0de."
+OTHER_DELIVERY = ("AB-9", "0badc0de")
 PASS_WORDING = re.compile(r"\bpass(ed|es|ing)?\b", re.IGNORECASE)
+
+
+def skip_reason(tip: str) -> str:
+    """What a focused close says of its skip at the base's tip, from this delivery's facts alone."""
+    return f"the base declares the focused posture on origin/feature/FX-1 at {tip[:10]}; no full run at {tip[:10]}"
+
+
+def suite_ran(fx: Fixture, commit: str, result: str, **more) -> None:
+    """A lead-suite run's line in the suite log, as lead-suite writes it."""
+    with open(fx.tmp / "flow-log/FX-1.suite.jsonl", "a") as log:
+        log.write(json.dumps({"commit": commit, "result": result, "exit": 0 if result == "passed" else 1,
+                              "argv": ["true"], "seconds": 1.0, "output": "", **more,
+                              "at": "2026-01-01T00:00:00.000000Z"}) + "\n")
+
+
+def health_log(fx: Fixture) -> list[dict]:
+    path = fx.tmp / "flow-log/FX-1.full-health.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
 
 
 def declaration(posture: str = "focused", reason: str = FOCUSED_REASON) -> str:
@@ -6126,6 +6147,45 @@ def fix_criteria(path: Path) -> None:
     path.write_text(json.dumps(d, indent=2))
 
 
+class SuiteAtTests(unittest.TestCase):
+    """suite_at: the latest lead-suite run whose commit is the head, or whose tree is the head's tree."""
+
+    TREES = {"head": "t1", "same": "t1", "other": "t2", "gone": None}
+
+    def setUp(self) -> None:
+        self.module = loaded_run_delivery(self, "run_delivery_for_suite_at")
+        self.asked: list[str] = []
+
+    def tree_of(self, commit: str) -> str | None:
+        self.asked.append(commit)
+        return self.TREES.get(commit)
+
+    def at(self, *entries: dict, head: str = "head") -> dict | None:
+        return self.module.suite_at(list(entries), head, self.tree_of)
+
+    def test_a_run_at_the_head_or_its_tree_is_found_and_the_latest_wins(self) -> None:
+        first, second = {"commit": "head", "result": "failed"}, {"commit": "same", "result": "passed"}
+        self.assertIs(self.at(first), first)
+        self.assertIs(self.at(second), second)
+        self.assertIs(self.at(first, second), second)
+        self.assertIs(self.at(second, first), first)
+
+    def test_a_run_elsewhere_or_with_no_result_or_commit_is_no_run_at_the_head(self) -> None:
+        for entries in ([], [{"commit": "other", "result": "passed"}], [{"commit": "head"}],
+                        [{"result": "passed"}], [{"commit": "gone", "result": "passed"}]):
+            with self.subTest(entries=entries):
+                self.assertIsNone(self.at(*entries))
+
+    def test_an_unreadable_head_tree_matches_no_other_commit(self) -> None:
+        self.assertIsNone(self.at({"commit": "gone", "result": "passed"}, head="gone2"))
+        self.assertEqual(self.at({"commit": "gone2", "result": "passed"}, head="gone2"),
+                         {"commit": "gone2", "result": "passed"})
+
+    def test_a_run_at_the_head_s_own_commit_reads_no_tree(self) -> None:
+        self.at({"commit": "head", "result": "passed"})
+        self.assertEqual(self.asked, [])
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SupervisorPostureTests(unittest.TestCase):
     """`focused` on the delivery's base: the close-out runs no fullHealth, says so everywhere, and never reads as a pass."""
@@ -6170,23 +6230,35 @@ class SupervisorPostureTests(unittest.TestCase):
         return out
 
     def assert_says_skipped(self, fx: Fixture, text: str) -> None:
-        for words in ("skipped", "focused", "origin/feature/FX-1", FOCUSED_REASON):
+        """The skip in this delivery's own words: the posture, its source, the tip and the head, and nothing of the
+        declaration's text, which named another delivery and a commit outside this one's history."""
+        tip = closed_of(fx)["fullHealth"]["head"]
+        for words in ("skipped", "focused", "origin/feature/FX-1", skip_reason(tip)):
             self.assertIn(words, text)
+        for words in OTHER_DELIVERY:
+            self.assertNotIn(words, text)
         self.assertIsNone(PASS_WORDING.search(text), text)
 
     def assert_skip_recorded(self, fx: Fixture) -> None:
+        tip = closed_of(fx)["fullHealth"]["head"]
         said = skips(fx)
         self.assertEqual(len(said), 1, said)
-        assert_facts(self, said[0], "fullhealth.skipped", {"head": closed_of(fx)["fullHealth"]["head"],
-                                                           "posture": "focused", "source": "origin/feature/FX-1",
-                                                           "why": FOCUSED_REASON})
+        assert_facts(self, said[0], "fullhealth.skipped", {"head": tip, "posture": "focused",
+                                                           "source": "origin/feature/FX-1", "why": skip_reason(tip)})
         self.assertEqual(plan_of(fx)["closeOut"], {"fullHealth": "skipped", "posture": "focused",
-                                                   "source": "origin/feature/FX-1", "reason": FOCUSED_REASON})
+                                                   "source": "origin/feature/FX-1", "reason": skip_reason(tip)})
+        self.assertEqual(closed_of(fx)["fullHealth"], {"state": "skipped", "posture": "focused",
+                                                       "source": "origin/feature/FX-1", "reason": skip_reason(tip),
+                                                       "head": tip})
         self.assert_says_skipped(fx, json.dumps(closed_of(fx)["fullHealth"]))
+        self.assertFalse([e for e in health_log(fx) if e.get("source") == "lead-suite"], health_log(fx))
         self.assertEqual(health_runs(fx), 0, "a run started under focused")
 
     def test_focused_on_the_base_closes_with_no_run_and_every_record_says_skipped(self) -> None:
         fx = self.fixture()
+        # A lead-suite run that passed before the declaration, at a commit with another tree, is no run at the head.
+        earlier = sh("git", "rev-parse", "origin/feature/FX-1", cwd=fx.main).stdout.strip()
+        suite_ran(fx, earlier, "passed")
         declare(fx, declaration())
         last = self.once(fx)
         self.assertEqual(last["closeHeldBy"], [], last)
@@ -6205,6 +6277,44 @@ class SupervisorPostureTests(unittest.TestCase):
         self.once(fx)
         self.assert_skip_recorded(fx)
         self.assertEqual(len(posture_moves(fx)), 0)
+
+    def assert_suite_recorded(self, fx: Fixture, tip: str, commit: str, result: str, log: str) -> None:
+        """A focused close that found a lead-suite run at the head: the run is the head's result, and nothing skips."""
+        last = self.once(fx)
+        self.assertEqual(last["closeHeldBy"], [], last)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
+        recorded = [e for e in health_log(fx) if e.get("source") == "lead-suite"]
+        self.assertEqual([{key: e.get(key) for key in ("head", "result", "source", "commit", "log")} for e in recorded],
+                         [{"head": tip, "result": result, "source": "lead-suite", "commit": commit, "log": log}])
+        self.assertFalse([e for e in health_log(fx) if e.get("skipped")], health_log(fx))
+        self.assertEqual(skips(fx) + posture_moves(fx), [])
+        self.assertNotIn("closeOut", plan_of(fx))
+        self.assertNotIn("fullHealth", closed_of(fx))
+        said = last["closeOut"][0]
+        for words in (f"fullHealth {result} at {tip[:10]}", f"lead-suite run at {commit[:10]}", log):
+            self.assertIn(words, said)
+        self.assertEqual(health_runs(fx), 0, "a run started under focused")
+        # A later pass records it no second time, and reads no change of posture.
+        self.once(fx)
+        self.assertEqual(len([e for e in health_log(fx) if e.get("source") == "lead-suite"]), 1, health_log(fx))
+        self.assertFalse([e for e in health_log(fx) if not e.get("source") == "lead-suite"], health_log(fx))
+        self.assertEqual(noted(fx, "posture.changed"), [])
+
+    def test_a_passed_lead_suite_run_at_the_final_head_is_its_result_and_nothing_skips(self) -> None:
+        fx = self.fixture()
+        tip = declare(fx, declaration())
+        suite_ran(fx, tip, "passed")
+        self.assert_suite_recorded(fx, tip, tip, "passed", str(fx.tmp / "flow-log/FX-1.suite.jsonl"))
+
+    def test_a_failed_lead_suite_run_at_the_head_s_tree_is_its_result_and_holds_nothing(self) -> None:
+        fx = self.fixture()
+        tip = declare(fx, declaration())
+        sh("git", "fetch", "-q", "origin", cwd=fx.main)
+        # Another commit with the head's tree: a run there checked exactly what the head holds.
+        same = sh("git", "commit-tree", f"{tip}^{{tree}}", "-p", tip, "-m", "the same tree", cwd=fx.main).stdout.strip()
+        log = str(fx.tmp / "flow-log/FX-1.suite-logs/a-failed-run.log")
+        suite_ran(fx, same, "failed", failed=[{"check": "tests.test_one"}], log=log)
+        self.assert_suite_recorded(fx, tip, same, "failed", log)
 
     def test_gate_or_nothing_declared_runs_and_holds_as_it_always_did(self) -> None:
         for name, text in (("undeclared", None), ("gate", declaration("gate", "The gate is on."))):
@@ -6258,14 +6368,15 @@ class SupervisorPostureTests(unittest.TestCase):
 
     def test_a_long_multi_line_reason_still_reaches_the_plan_and_every_record(self) -> None:
         fx = self.fixture()
-        declare(fx, declaration("focused", "first line\nsecond " + "x" * 700))
+        tip = declare(fx, declaration("focused", "first line\nsecond " + "x" * 700))
         last = self.once(fx)
         self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
+        # The skip says this delivery's facts; the declaration's long text reaches none of its records.
         shown = plan_of(fx)["closeOut"]["reason"]
-        self.assertTrue(shown.startswith("first line second "), shown)
-        self.assertLessEqual(len(shown), 600)
+        self.assertEqual(shown, skip_reason(tip))
         self.assertEqual(closed_of(fx)["fullHealth"]["reason"], shown)
-        self.assertEqual(len(skips(fx)), 1)
+        [skip] = skips(fx)
+        self.assertEqual(skip["data"]["why"], shown)
 
     def test_a_malformed_declaration_runs_with_the_reason_named_once(self) -> None:
         fx = self.fixture()
@@ -6491,8 +6602,8 @@ class SupervisorPostureRestoredTests(unittest.TestCase):
                 break
             last = self.once(fx)
         self.assertTrue((fx.tmp / "flow-log/FX-1.closed.json").exists(), last)
-        self.assertEqual(plan_of(fx)["closeOut"]["reason"], "A newer reason.")
-        self.assertEqual((closed_of(fx)["fullHealth"]["reason"], closed_of(fx)["fullHealth"]["head"]), ("A newer reason.", tip))
+        self.assertEqual(plan_of(fx)["closeOut"]["reason"], skip_reason(tip))
+        self.assertEqual((closed_of(fx)["fullHealth"]["reason"], closed_of(fx)["fullHealth"]["head"]), (skip_reason(tip), tip))
         self.assertEqual(len(skips(fx)), 1, "each skip after the first was journalled")
         self.assertEqual(posture_moves(fx), [])
         self.assertEqual(health_runs(fx), 0)
