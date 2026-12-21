@@ -22593,6 +22593,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 533
+      },
+      "path": "queue[subject=V26-4233]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "53fe408e35cc326be0037f7ed4776faa432333cd",
+        "reason": "Lease resume and the pending-final sweep across hosted.py and run_delivery.py's hosted retry, after 4 rounds. The hosted module passed whole at the rebased head; at 53fe408e only the known OwnedProcessTests close-success-delay row failed (V26-4297, failing on the base in the runner)."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 494
       },
       "path": "queue[subject=V26-4233]/checks",
