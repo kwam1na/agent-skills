@@ -560,7 +560,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "All 9 stories are in. The full suite is running at 7057f24: 28 min, about 31 usual. The integration review runs once it passes.",
     "link": null,

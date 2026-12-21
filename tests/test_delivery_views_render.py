@@ -706,6 +706,32 @@ class RendererTests(unittest.TestCase):
         self.assertFalse(block(page, "delivery-view")["runs"])
         self.assertEqual(self.runs.calls(), [])
 
+    def test_a_forge_snapshot_whose_item_carries_checks_renders_nothing_of_them(self) -> None:
+        # No producer writes an item's checks (work-snapshot/1 forbids them); one built by hand still says nothing.
+        repository = self.repository()
+        request = "https://github.com/example/app/pull/7"
+        with tempfile.TemporaryDirectory() as elsewhere:
+            served = Path(elsewhere) / "record"
+            (served / "snapshots").mkdir(parents=True)
+            (served / "snapshots" / "forge.json").write_text(json.dumps({"items": [{
+                "changeRequest": request, "checks": {"pending": 2, "failing": [{"name": "lint", "onTarget": True}]}}]}))
+            document = {"state": {"meta": {"integration": {"target": "main"}}}, "journal": [
+                {"id": 1, "at": "2026-11-16T09:00:00Z", "kind": "integration.requested", "lane": None, "subject": None,
+                 "data": {"head": "a" * 40, "changeRequest": request}}]}
+            result = repository.render(document, "--state-dir", str(served))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page = result.stdout.decode()
+        self.assertIsNone(block(page, "delivery-integration"))
+        self.assertNotIn("delivery-integration", page)
+
+    def test_no_page_text_renderer_or_skill_page_names_the_forge_checks_fact(self) -> None:
+        skill = Path(render.__file__).resolve().parents[1]
+        for path in (skill / "assets" / "line-map.js", skill / "scripts" / "render.py", skill / "SKILL.md"):
+            with self.subTest(path=path.name):
+                said = " ".join(path.read_text(encoding="utf-8").split()).lower()
+                for words in ("forge check", "checks are still running", "read_forge_block"):
+                    self.assertFalse(words in said, f"{path.name} names {words!r}")
+
     def test_a_missing_config_or_binding_fails_naming_it(self) -> None:
         repository = self.repository()
         (self.root / ".agents" / "delivery-views.json").unlink()
@@ -1424,68 +1450,6 @@ def narrated(name: str) -> bytes:
     plan = json.loads((folder / "plan.json").read_text(encoding="utf-8")) if (folder / "plan.json").is_file() else None
     story = render.narrator.narrate(journal, state=state, plan=plan)
     return (json.dumps(story, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-
-
-class ForgeChecksTests(unittest.TestCase):
-    """The forge's checks on the integration's latest change request, read from the forge snapshot kept beside the
-    record, for Now's sentence and fact; absent whenever the record, the snapshot or the item can't say."""
-
-    REQUEST = "https://github.com/acme/app/pull/7"
-
-    def setUp(self) -> None:
-        self.state = Path(tempfile.mkdtemp(prefix="forge-checks-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.state, ignore_errors=True))
-
-    def document(self, *requests: str, integration: bool = True) -> dict:
-        journal = [{"id": number, "at": "2026-11-18T10:00:00Z", "kind": "integration.requested", "lane": None,
-                    "subject": "APP", "data": {"changeRequest": request, "head": "a" * 40}}
-                   for number, request in enumerate(requests, start=1)]
-        meta = {"headline": "App", "trackerParent": "APP",
-                **({"integration": {"base": "integrate/app", "target": "main", "remote": "origin"}} if integration else {})}
-        return {"state": {"meta": meta, "queue": [], "planned": []}, "journal": journal}
-
-    def snapshot(self, *items: dict) -> None:
-        (self.state / "snapshots").mkdir(exist_ok=True)
-        (self.state / render.FORGE_FILE).write_text(json.dumps({"source": "forge", "takenAt": "2026-11-18T10:00:00Z",
-                                                                "items": list(items)}))
-
-    def test_the_latest_requests_item_gives_its_checks_and_the_page_embeds_them(self) -> None:
-        checks = {"pending": 1, "failing": [{"name": "lint", "onTarget": True}]}
-        self.snapshot({"subject": "APP-1", "changeRequest": "https://github.com/acme/app/pull/3",
-                       "checks": {"pending": 9, "failing": []}},
-                      {"subject": "APP", "changeRequest": self.REQUEST, "state": "open", "checks": checks})
-        document = self.document("https://github.com/acme/app/pull/3", self.REQUEST)
-        self.assertEqual(render.read_forge_block(self.state, document), {"checks": checks})
-        page = render.render_line_map(document, {}, config(), theme_key="local", history=None,
-                                      forge=render.read_forge_block(self.state, document))
-        self.assertEqual(block(page, "delivery-integration"), {"checks": checks})
-        self.assertIsNone(block(render.render_line_map(document, {}, config(), theme_key="local", history=None),
-                                "delivery-integration"))
-
-    def test_no_integration_request_snapshot_item_or_trustworthy_checks_gives_nothing(self) -> None:
-        good = {"subject": "APP", "changeRequest": self.REQUEST, "checks": {"pending": 0, "failing": []}}
-        self.snapshot(good)
-        self.assertIsNone(render.read_forge_block(self.state, self.document(self.REQUEST, integration=False)))
-        self.assertIsNone(render.read_forge_block(self.state, self.document()))
-        self.assertIsNone(render.read_forge_block(self.state, self.document("https://github.com/acme/app/pull/8")))
-        for checks in (None, {"pending": -1, "failing": []}, {"pending": True, "failing": []}, {"pending": 0},
-                       {"pending": 0, "failing": [{"name": "lint"}]}, {"pending": 0, "failing": [{"name": 3, "onTarget": False}]}):
-            with self.subTest(checks=checks):
-                self.snapshot({**good, "checks": checks})
-                self.assertIsNone(render.read_forge_block(self.state, self.document(self.REQUEST)))
-        (self.state / render.FORGE_FILE).write_text("{not json")
-        self.assertIsNone(render.read_forge_block(self.state, self.document(self.REQUEST)))
-        (self.state / render.FORGE_FILE).unlink()
-        (self.state / render.FORGE_FILE).symlink_to(self.state / "elsewhere.json")
-        (self.state / "elsewhere.json").write_text(json.dumps({"items": [good]}))
-        self.assertIsNone(render.read_forge_block(self.state, self.document(self.REQUEST)))
-
-    def test_names_are_cut_and_the_failing_list_is_bounded(self) -> None:
-        failing = [{"name": "x" * 500, "onTarget": False}] * (render.FORGE_FAILING + 5)
-        self.snapshot({"changeRequest": self.REQUEST, "checks": {"pending": 0, "failing": failing}})
-        read = render.read_forge_block(self.state, self.document(self.REQUEST))["checks"]["failing"]
-        self.assertEqual(len(read), render.FORGE_FAILING)
-        self.assertEqual(len(read[0]["name"]), render.FORGE_NAME)
 
 
 class StoryFixtureTests(unittest.TestCase):

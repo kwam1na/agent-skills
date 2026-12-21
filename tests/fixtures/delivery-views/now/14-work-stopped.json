@@ -419,7 +419,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "The queue has stopped: the main line is broken. B3 is the repair.",
     "link": null,

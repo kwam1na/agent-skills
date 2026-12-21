@@ -195,7 +195,7 @@ them"; a close that stopped partway is one "the lead finishes by resuming".
   accept.", with its time against the budget as the fact, until a review starts
   at that head; the integration review
   in its round; a round that asked for fixes; the change request waiting for your
-  merge, or with its checks still running (the forge holds it); the target moved
+  merge; the target moved
   and the lead bringing the change request up to date; merged and closing, with
   the follow-ups still to file as the fact; and delivered.
 - **The suite under the marks.** While the rejoin is at its suite, a row under
@@ -221,12 +221,6 @@ them"; a close that stopped partway is one "the lead finishes by resuming".
   the fact. A stopped or silent supervisor, or a record with no update for over
   an hour and a half, is the fact in the stop colour: "..., so this page may be
   out of date."
-- **The forge's checks.** A failing check on the change request is the fact,
-  saying whether the target fails it too: "1 forge check fails, on main too."
-  The renderer reads them from the forge snapshot kept at
-  `snapshots/forge.json`, from the item whose `changeRequest` is the
-  integration's latest, as `checks: {pending, failing: [{name, onTarget}]}`;
-  without them Now says nothing of the forge's checks.
 - **What never reaches Now.** An item that holds nothing the reader can act on:
   a tracker behind the record, or the target gaining commits the change request
   already holds. Needs you keeps a tracker lag, and it no longer says it holds up
@@ -1484,14 +1478,14 @@ reacquire or take over another owner, even with that flag. Operator takeover is
 not offered by this command.
 
 Every send comes from a fresh coherent cut of canonical state/journal, optional
-plan/Needs you paths (including absence), the files view's `lane-changes.json`, the forge snapshot,
+plan/Needs you paths (including absence), the files view's `lane-changes.json`,
 selected native review artifacts and fresh run inventory/view/artifact reads checked
 again after collection. Never use previously rendered HTML or a cached run byte
 count as freshness proof.
 
 The hosted page shows what the local live view shows, from the same record. The
 snapshot is the cut the local page renders from: every chapter, the story, each
-journal entry with its facts, the integration step and the forge's checks on its change request,
+journal entry with its facts, the integration step,
 the plan, Needs you, review evidence with its briefs and results, the files view and
 what a closed delivery left open, with the paths and commands its prose holds. The
 hosted page draws it with the same `line-map.js`, so the two views tell the same

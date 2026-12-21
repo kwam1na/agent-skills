@@ -577,22 +577,21 @@ class CollectionTests(unittest.TestCase):
         (self.state/render.LANE_CHANGES_FILE).write_text(json.dumps({**changes,'at':'2026-11-15T00:01:00Z'}))
         refiled=hosted.collect(self.inputs)
         self.assertNotEqual(filed['sourceFingerprint'],refiled['sourceFingerprint'])
-    def test_the_cut_carries_the_forges_checks_on_the_change_request_as_the_local_page_reads_them(self):
+    def test_the_cut_carries_nothing_of_a_forge_snapshots_checks_on_the_change_request(self):
+        # No producer writes an item's checks; one built by hand reaches no cut, and changing it makes no new one.
         self.document['meta']['integration']={'base':'integrate/app','target':'main','remote':'origin'};self.write_state()
         request='https://github.com/acme/app/pull/7'
         (self.state/'journal.jsonl').write_text(json.dumps({'id':1,'at':'2026-11-15T00:00:00Z','kind':'integration.requested',
             'lane':None,'subject':'APP','data':{'changeRequest':request,'head':'a'*40}})+'\n')
-        checks={'pending':0,'failing':[{'name':'lint','onTarget':True}]}
         (self.state/'snapshots').mkdir()
-        (self.state/render.FORGE_FILE).write_text(json.dumps({'items':[{'changeRequest':request,'checks':checks}]}))
+        forge=self.state/'snapshots'/'forge.json'
+        forge.write_text(json.dumps({'items':[{'changeRequest':request,'checks':{'pending':0,'failing':[{'name':'lint','onTarget':True}]}}]}))
         value=hosted.collect(self.inputs)
-        self.assertEqual(value['integration'],{'checks':checks})
-        self.assertEqual(value['integration'],render.read_forge_block(self.state,hosted.record_document(self.state)))
-        # A new forge read is a new cut.
-        (self.state/render.FORGE_FILE).write_text(json.dumps({'items':[{'changeRequest':request,'checks':{'pending':1,'failing':[]}}]}))
+        self.assertNotIn('integration',value)
+        forge.write_text(json.dumps({'items':[{'changeRequest':request,'checks':{'pending':1,'failing':[]}}]}))
         again=hosted.collect(self.inputs)
-        self.assertEqual(again['integration'],{'checks':{'pending':1,'failing':[]}})
-        self.assertNotEqual(value['sourceFingerprint'],again['sourceFingerprint'])
+        self.assertNotIn('integration',again)
+        self.assertEqual(value['sourceFingerprint'],again['sourceFingerprint'])
     def test_changed_cut_symlink_and_different_run_response_are_refused(self):
         original=render.read_needs_block
         def mutate(directory):
@@ -780,7 +779,7 @@ class CollectionTests(unittest.TestCase):
         doc=render.review_state.show(self.state)
         return render.line_map_data(doc,{},self.config,theme_key='hosted-delivery',history=None,repository=self.root,
             plan=render.read_plan_block(self.state,doc),needs=render.read_needs_block(self.state),
-            files=render.read_lane_changes_block(self.state),forge=render.read_forge_block(self.state,doc))
+            files=render.read_lane_changes_block(self.state))
 
     def journal(self,kind,data,**entry):
         lines=(self.state/'journal.jsonl').read_text().splitlines()

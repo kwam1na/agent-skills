@@ -613,7 +613,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "The integration review is in round 2.",
     "link": null,

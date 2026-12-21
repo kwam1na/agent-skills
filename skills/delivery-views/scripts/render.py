@@ -1726,50 +1726,6 @@ def left_open(document: dict) -> dict | None:
         return None
 
 
-# What the forge says of the integration's change request, as its snapshot kept beside the record: whether its checks
-# still run and which fail, each with whether the target fails it too. Only read here, for Now's sentence and fact.
-
-FORGE_FILE = "snapshots/forge.json"
-FORGE_LIMIT_BYTES = 4 * 1024 * 1024
-FORGE_FAILING = 50
-FORGE_NAME = 200
-
-
-def read_forge_block(state_directory: Path, document: object) -> dict | None:
-    """The forge's checks on the integration's latest change request, ``{"checks": {"pending", "failing": [{"name",
-    "onTarget"}]}}``, from the forge snapshot's item for that request. None for a record without an integration or a
-    request, with no snapshot or no item for the request, and whenever the item's checks can't be trusted."""
-    state = document.get("state") if _is_object(document) and _is_object(document.get("state")) else {}
-    meta = state.get("meta") if _is_object(state.get("meta")) else {}
-    if not _is_object(meta.get("integration")):
-        return None
-    requests = [entry["data"]["changeRequest"] for entry in (document.get("journal") if isinstance(document.get("journal"), list) else ())
-                if _is_object(entry) and entry.get("kind") == "integration.requested" and _is_object(entry.get("data"))
-                and isinstance(entry["data"].get("changeRequest"), str) and entry["data"]["changeRequest"]]
-    if not requests:
-        return None
-    path = state_directory / FORGE_FILE
-    try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > FORGE_LIMIT_BYTES:
-            return None
-        snapshot = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError):
-        return None
-    items = snapshot.get("items") if _is_object(snapshot) else None
-    found = next((item for item in items if _is_object(item) and item.get("changeRequest") == requests[-1]), None) \
-        if isinstance(items, list) else None
-    checks = found.get("checks") if found is not None else None
-    if not _is_object(checks) or type(checks.get("pending")) is not int or checks["pending"] < 0 \
-            or not isinstance(checks.get("failing"), list):
-        return None
-    failing = []
-    for check in checks["failing"][:FORGE_FAILING]:
-        if not _is_object(check) or not isinstance(check.get("name"), str) or type(check.get("onTarget")) is not bool:
-            return None
-        failing.append({"name": check["name"][:FORGE_NAME], "onTarget": check["onTarget"]})
-    return {"checks": {"pending": checks["pending"], "failing": failing}}
-
-
 # A running lead-suite's progress, which the binding's fullHealth keeps beside the record as each unit finishes: read
 # only while its commit is the head of the integration suite that is running, for the local page alone, since its
 # logs are paths on the lead's machine.
@@ -1837,7 +1793,7 @@ def read_suite_block(state_directory: Path, document: object) -> dict | None:
 
 def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                   plan: dict | None = None, needs: dict | None = None, story: bool = True,
-                  files: dict | None = None, repository: Path | None = None, forge: dict | None = None) -> dict:
+                  files: dict | None = None, repository: Path | None = None) -> dict:
     """The shared bounded view data; the local page and the hosted snapshot consume the same cut. Without ``story``,
     the record is not narrated."""
     reviews = native_review_summaries(document)
@@ -1887,21 +1843,18 @@ def line_map_data(document: object, runs: dict, config: dict, *, theme_key: str,
     if story:
         # What a closed delivery left open goes with the story too.
         data["leftOpen"] = left_open(document)
-        # What the forge says of the change request goes with the story: Now's sentence and fact read it.
-        if forge is not None:
-            data["integration"] = forge
     return data
 
 
 def render_line_map(document: object, runs: dict, config: dict, *, theme_key: str, history: str | None,
                     plan: dict | None = None, needs: dict | None = None, files: dict | None = None,
-                    operator: str | None = None, repository: Path | None = None, forge: dict | None = None,
+                    operator: str | None = None, repository: Path | None = None,
                     viewer: str | None = None, program: dict | None = None, suite: dict | None = None) -> str:
     """The local page. ``viewer`` is the seat it is drawn for, embedded on its own: the hosted cut never carries one.
     ``program`` is the crumb of the program the delivery belongs to (`program_crumb`), the local page's own: the hosted
     cut takes its `view.program` from the hub's link instead."""
     data = line_map_data(document, runs, config, theme_key=theme_key, history=history, plan=plan, needs=needs,
-                         files=files, repository=repository, forge=forge)
+                         files=files, repository=repository)
     document, runs, reviews, view = (data[key] for key in ("document", "runs", "reviews", "view"))
     if program is not None:
         view = {**view, "program": program}
@@ -1932,8 +1885,6 @@ def render_line_map(document: object, runs: dict, config: dict, *, theme_key: st
         *([f'<script type="application/json" id="delivery-files">{embed(files)}</script>'] if files is not None else []),
         *([f'<script type="application/json" id="delivery-left-open">{embed(data["leftOpen"])}</script>']
           if data.get("leftOpen") is not None else []),
-        *([f'<script type="application/json" id="delivery-integration">{embed(data["integration"])}</script>']
-          if data.get("integration") is not None else []),
         # The running suite's progress is the local page's alone: its logs are paths on the lead's machine.
         *([f'<script type="application/json" id="delivery-suite">{embed(suite)}</script>'] if suite is not None else []),
         f"<script>\n{_asset('page.js')}{_asset('run-summary.js')}{_asset('line-map.js')}</script>",
@@ -2018,7 +1969,6 @@ def line_map(arguments: argparse.Namespace) -> int:
                            plan=read_plan_block(inputs.state_directory, document),
                            needs=read_needs_block(inputs.state_directory),
                            files=read_lane_changes_block(inputs.state_directory),
-                           forge=read_forge_block(inputs.state_directory, document),
                            suite=read_suite_block(inputs.state_directory, document),
                            operator=checkout_operator(inputs.root), repository=inputs.root,
                            viewer=viewer_seat(inputs.state_directory, document),
