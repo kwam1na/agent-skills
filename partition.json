@@ -2711,10 +2711,11 @@
     {
       "origin": {
         "seat": "s-5771b023a7ae",
-        "seq": 1
+        "seen": {},
+        "seq": 37
       },
       "path": "meta/baseHead",
-      "value": null
+      "value": "d0e042fba22f25a05292cdf19fbb9c624925d159"
     },
     {
       "origin": {
@@ -2725,17 +2726,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-21T03:00:11.273755Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4206",
-          "title": "Pin lead-wait's delivery-scope check before it replaces another listener"
-        }
+        "now": null
       }
     },
     {
@@ -4424,16 +4415,16 @@
         "seq": 37
       },
       "path": "queue[subject=V26-4206]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 29
+        "seq": 37
       },
       "path": "queue[subject=V26-4206]/syncedHead",
-      "value": null
+      "value": "109f6f35f4e2a835e7e9a5671325e283c05a5c4f"
     },
     {
       "origin": {
