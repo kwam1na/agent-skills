@@ -215,7 +215,8 @@
           "seatRequest": "{peer} asks to join",
           "scopeRequest": "{peer} asks for {scope}",
           "question": "Question {entry} for the operator[ on {subject:ticket}]",
-          "unansweredMessage": "A message from {sender}[ about question {question}]"
+          "unansweredMessage": "A message from {sender}[ about question {question}]",
+          "hostedStopped": "The hosted page stopped updating"
         },
         "otherwise": "Something needs {whom}"
       },
@@ -265,7 +266,8 @@
           "seatRequest": "The delivery's holder admits it.",
           "scopeRequest": "[{reason}]",
           "question": "{detail} The lead recommends: {recommendation}",
-          "unansweredMessage": "[{detail}]"
+          "unansweredMessage": "[{detail}]",
+          "hostedStopped": "{detail}."
         },
         "otherwise": ""
       },
@@ -315,7 +317,8 @@
           "seatRequest": "Clears when {peer} is admitted.",
           "scopeRequest": "Clears when the holder of {scope} passes it on or keeps it.",
           "question": "Clears when its answer is recorded.",
-          "unansweredMessage": "Clears when the lead replies, answers a question with it, or records a decision because of it."
+          "unansweredMessage": "Clears when the lead replies, answers a question with it, or records a decision because of it.",
+          "hostedStopped": "Clears when the hosted publisher reads current again."
         },
         "otherwise": ""
       },

@@ -341,7 +341,9 @@ class LifecycleTests(unittest.TestCase):
             **publisher.step(lambda:copy.deepcopy(VALID))})
         before={p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()}
         doctor=SimpleNamespace(c=self.c)
-        with mock.patch.object(flow,'HOSTED_TOKENS',{}),mock.patch.dict(os.environ,{},clear=True):
+        # Its watcher runs: a current status reads current only while its owner does.
+        with mock.patch.object(flow,'HOSTED_TOKENS',{}),mock.patch.dict(os.environ,{},clear=True), \
+             mock.patch.object(flow.hosted_module(ROOT),'process_matches',return_value=True):
             verdict,detail=flow.Doctor.hosted(doctor)
         self.assertEqual(verdict,'warn')
         self.assertIn('hosted: current '+CFG['hosted']['origin']+'/d/'+publisher.identity['publicId'],detail)
@@ -2046,5 +2048,91 @@ class SecretIntakeTests(unittest.TestCase):
         api=self.watch('one-run-of-0123456789-with-no-space')
         self.assertTrue(any(call[1]=='snapshots' for call in api.calls))
         self.assertEqual(hosted.read_json(self.state/hosted.STATUS)['state'],'current')
+
+class HostedStoppedTests(unittest.TestCase):
+    """A publisher that stopped is said to have stopped wherever the lead looks, and never called current."""
+    setUp=LifecycleTests.setUp
+    def status(self,state,**fields):
+        hosted.atomic(self.state/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':state,**fields})
+    def published(self):
+        """An identity whose viewer took a cut, its status current; the URL the line names."""
+        self.viewer=getattr(self,'viewer',None) or FakeAPI()
+        publisher=hosted.Publisher(self.state,self.views['hosted'],'APP-1',self.viewer)
+        result=publisher.step(lambda:copy.deepcopy(VALID))
+        self.status(**{'state':'current',**{k:v for k,v in result.items() if k!='state'}})
+        return CFG['hosted']['origin']+'/d/'+publisher.identity['publicId']
+    def owner(self,running):
+        """The owner record, written once, read as running or not."""
+        if not (self.state/hosted.OWNER).exists():
+            hosted.atomic(self.state/hosted.OWNER,{'pid':4242,'started':'Mon Dec 21 00:00:00 2026','scriptDigest':'a'*64,'generation':'b'*64})
+        return mock.patch.object(flow.hosted_module(ROOT),'process_matches',return_value=running)
+    def tokens(self,present=True):
+        return mock.patch.object(flow,'HOSTED_TOKENS',{('FIXTURE_PUBLISH_TOKEN',CFG['hosted']['origin'],'repo_A'):TOKEN} if present else {})
+    def test_a_failed_publisher_is_said_with_its_code_since_and_fix_and_is_one_lead_item(self):
+        url=self.published();since=1797840000000
+        self.status('failed',code='resume_required',since=since)
+        at=flow.utc_stamp(since/1000)
+        for present,fix in ((True,'hosted-retry --resume'),(False,'lead-run --resume')):
+            with self.subTest(token=present),self.owner(True),self.tokens(present):
+                self.assertEqual(flow.hosted_line(self.c),
+                                 f'hosted: failed (resume_required since {at}) {url}; fix: {flow.flow_command()} {fix}')
+        with self.owner(True),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=True):
+            [item]=flow.hosted_needs(self.c)
+        self.assertEqual((item['kind'],item['who'],item['holding'],item['since']),('hostedStopped','lead',False,at))
+        self.assertIn('resume_required',item['text']);self.assertIn('hosted-retry --resume',item['text'])
+        # Back to current, its owner running: no item, and the line says current alone.
+        self.published()
+        with self.owner(True),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=True):
+            self.assertEqual(flow.hosted_needs(self.c),[])
+            self.assertEqual(flow.hosted_line(self.c),f'hosted: current {url}')
+    def test_a_current_status_whose_owner_is_gone_reads_stopped_never_current(self):
+        url=self.published()
+        for state in ('current','pending','retrying'):
+            with self.subTest(state=state):
+                info=hosted.read_json(self.state/hosted.STATUS);info['state']=state
+                if state=='retrying':info['code']='transport'
+                if state!='current':info.pop('receipt',None);info.pop('sourceConfirmedAt',None)
+                hosted.atomic(self.state/hosted.STATUS,info)
+                with self.owner(False),self.tokens():
+                    said=flow.hosted_info(self.c)
+                    self.assertEqual((said['state'],said['code']),('stopped','owner_gone'))
+                    self.assertNotIn('current',flow.hosted_line(self.c).split(' (')[0])
+                self.published()
+    def test_owner_gone_dates_from_the_newest_of_its_files_or_its_last_confirmation(self):
+        self.published();now=time.time()
+        with self.owner(False):pass
+        for name,age in ((hosted.OWNER,3*3600),(hosted.IDENTITY,2*3600),(hosted.STATUS,60)):
+            os.utime(self.state/name,(now-age,now-age))
+        status=hosted.read_json(self.state/hosted.STATUS)
+        status['sourceConfirmedAt']=1;status['receipt']['sourceConfirmedAt']=1
+        hosted.atomic(self.state/hosted.STATUS,status);os.utime(self.state/hosted.STATUS,(now-60,now-60))
+        with self.owner(False),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=True):
+            said=flow.hosted_info(self.c)
+            self.assertEqual(said['since'],int((now-60)*1000))
+            [item]=flow.mark_overdue(flow.hosted_needs(self.c),now,flow.attention_limits(self.c))
+        self.assertNotIn('overdue',item)
+        # A last confirmation later than every file is when the stretch began.
+        status['sourceConfirmedAt']=int((now-10)*1000)
+        hosted.atomic(self.state/hosted.STATUS,status);os.utime(self.state/hosted.STATUS,(now-60,now-60))
+        with self.owner(False):
+            self.assertEqual(flow.hosted_info(self.c)['since'],int((now-10)*1000))
+    def test_retrying_is_an_item_only_once_it_stood_longer_than_the_leads_limit(self):
+        self.published();now=time.time()
+        for minutes,items in ((10,0),(31,1)):
+            with self.subTest(minutes=minutes):
+                self.status('retrying',code='transport',since=int((now-minutes*60)*1000))
+                with self.owner(True),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=True):
+                    self.assertEqual(len(flow.hosted_needs(self.c)),items)
+    def test_a_seat_that_does_not_publish_the_delivery_gets_no_item(self):
+        self.published();self.status('failed',code='resume_required',since=1797840000000)
+        with self.owner(True),self.tokens(),mock.patch.object(flow,'delivery_publishes',return_value=False):
+            self.assertEqual(flow.hosted_needs(self.c),[])
+    def test_doctor_warns_on_a_stopped_publisher_naming_the_fix(self):
+        url=self.published();self.status('failed',code='resume_required',since=1797840000000)
+        with self.owner(True),self.tokens(),mock.patch.object(flow,'hub_troubles',return_value=[]):
+            verdict,detail=flow.Doctor.hosted(SimpleNamespace(c=self.c))
+        self.assertEqual(verdict,'warn')
+        self.assertIn(f'hosted: failed (resume_required since {flow.utc_stamp(1797840000)}) {url}',detail)
+        self.assertIn('hosted-retry --resume',detail)
 
 if __name__=='__main__':unittest.main()
