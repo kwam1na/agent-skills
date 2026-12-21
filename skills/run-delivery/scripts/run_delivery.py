@@ -384,6 +384,13 @@ def hosted_retry(args):
     owner=module.read_json(record/module.OWNER,optional=True)
     if module.process_matches(owner) and not module.locked(record/module.LOCK):
         raise Stop('hosted: owner_elsewhere; retry after the recorded watcher exits')
+    # One watcher per archive: while one runs, a retry says where it stands and starts nothing, unless --resume finds
+    # it failed or stopped, when start stops it by its owner record and starts another.
+    if module.locked(record/module.LOCK):
+        # The watcher's own state decides, since the archive's status reads a pending final over a failed watcher.
+        watcher=(module.read_json(record/module.STATUS,optional=True) or {}).get('state')
+        if not (args.resume and watcher in ('failed','stopped')):
+            print(json.dumps(module.archive_status(record)));return
     identity=module.read_json(record/module.IDENTITY)
     settings=hosted_settings(c)
     if settings is None:raise Stop('hosted: not_configured')
@@ -4282,7 +4289,9 @@ def claim(args) -> None:
     """Claim machine slots for argv, waiting while the machine is full unless --now steps off with --why, then run it
     under the claim, measure it into the machine's cost record and release the claim, whatever happens to the run.
     The claim names this delivery and the story whose checkout it runs in."""
-    c = cfg()
+    global CFG
+    # A delivery that can be told is the claim's; with none, the claim is unattributed, labelled by --label alone.
+    c = cfg() if DELIVERY_ARG or setting("RUN_DELIVERY_DELIVERY") else (CFG := Config(repo(), need_delivery=False))
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:
         raise Stop("give the command to run after --")
@@ -4296,17 +4305,21 @@ def claim(args) -> None:
     # An unlabelled run is measured by a digest of its whole command line, as machine.py measures one, so no argument,
     # a secret included, reaches the shared ledger.
     subject = args.label or f"{Path(argv[0]).name} {hashlib.sha256(shlex.join(argv).encode('utf-8')).hexdigest()[:16]}"
-    story = claim_story(c)
+    delivery = getattr(c, "delivery", None)
+    if delivery is None:
+        print("no delivery: the claim is unattributed", file=sys.stderr)
+    story = claim_story(c) if delivery else None
     try:
         held = heavy_claim("run", subject, label=label, slots=args.slots, exclusive=args.exclusive, now_why=why,
-                           wait_seconds=args.wait_seconds, repository=machine_repository(), delivery=c.delivery,
+                           wait_seconds=args.wait_seconds, repository=machine_repository(), delivery=delivery,
                            story=story)
     except machine.GaveUp as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(MACHINE_GAVE_UP) from None
     with held:
-        if why is not None and stepped_off(held):
-            journal_override(c, story or c.delivery, f"ran {label} at once, stepping off the machine's wait", why)
+        # With no delivery there is no journal: the machine ledger alone records the override.
+        if why is not None and stepped_off(held) and delivery:
+            journal_override(c, story or delivery, f"ran {label} at once, stepping off the machine's wait", why)
         measured = machine.measured_run(argv, env={**os.environ, **held.child_environment()})
         held.record_cost(measured)
     code = measured.returncode
@@ -17488,35 +17501,39 @@ def render_views(c, only: str | None = None) -> str:
 def copy_latest(c, attempts: int = 5) -> Path:
     """Copy the record and the flow log, under the state lock, into the archive location's one `latest` folder, so a
     current copy outlives the lead's checkout. A detached run (a fullHealth rerun writing its log, say) can change or
-    remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error."""
+    remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error. The
+    hosted mirror and the swap happen under the same lock, so copies land in the order they read the record and a
+    copy that read first never replaces a later one."""
     target = archive_root(c) / "latest"
     staging = target.with_name(f".latest.{os.getpid()}")
     for attempt in range(1, attempts + 1):
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir(parents=True)
-        try:
-            with open(c.state / "state.lock", "a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+        with open(c.state / "state.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
                 try:
                     shutil.copytree(c.state, staging / c.state.name,
                                     ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
                     if c.flow_log.exists():
                         shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
-                finally:
-                    fcntl.flock(lock, fcntl.LOCK_UN)
-            break
-        except OSError:
-            if attempt == attempts:
-                shutil.rmtree(staging, ignore_errors=True)
-                raise
-            time.sleep(0.1 * attempt)
-    copy_hosted(c,staging/c.state.name)
-    old = target.with_name(f".latest.{os.getpid()}.old")
-    if target.exists():
-        os.replace(target, old)
-    os.replace(staging, target)
-    shutil.rmtree(old, ignore_errors=True)
-    return target
+                except OSError:
+                    if attempt == attempts:
+                        shutil.rmtree(staging, ignore_errors=True)
+                        raise
+                else:
+                    # The mirror locks the staging folder, never the state lock held here.
+                    copy_hosted(c,staging/c.state.name)
+                    old = target.with_name(f".latest.{os.getpid()}.old")
+                    if target.exists():
+                        os.replace(target, old)
+                    os.replace(staging, target)
+                    shutil.rmtree(old, ignore_errors=True)
+                    return target
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+        time.sleep(0.1 * attempt)
+    raise AssertionError("unreachable: the last attempt returns or raises")
 
 
 # The lead's listener. `lead-wait` wraps the state tool's `wait` and keeps a lease in the record while it runs; the
@@ -20130,15 +20147,56 @@ def note_posture(c, posture: dict) -> str | None:
     return append_full_health(c, {"head": posture["baseTipSha"], "code": code, **said})
 
 
+def suite_at(entries: list[dict], head: str, tree_of: Callable[[str], str | None]) -> dict | None:
+    """The latest lead-suite run in the suite log at this head: its commit is the head, or its commit's tree is the
+    head's tree. A run with no commit, or no finished result (an `unreadable` line is a run that never started), is
+    none; a tree that can't be read matches nothing."""
+    tree: str | None = None
+    for entry in reversed(entries):
+        commit = entry.get("commit")
+        if not isinstance(commit, str) or entry.get("result") not in SUITE_FINISHED:
+            continue
+        if commit == head:
+            return entry
+        if tree is None:
+            tree = tree_of(head) or ""
+        if tree and tree_of(commit) == tree:
+            return entry
+    return None
+
+
+def record_suite_result(c, head: str, run: dict, posture: str) -> str:
+    """A lead-suite run at the head, recorded as the head's fullHealth result, once: its result, whatever it is, with
+    the run's own log, or the suite log when the run kept none, and the posture it was found under, so a later pass
+    reads no change of posture. Under focused it holds nothing."""
+    log = run.get("log") or str(flow_log("suite", c.delivery))
+    entry = {"head": head, "result": run["result"], "source": "lead-suite", "commit": run["commit"], "log": log,
+             "posture": posture, **({"flakes": run["flakes"]} if run.get("flakes") else {})}
+    latest = latest_close_out(full_health_entries(c))
+    rebuilt = ""
+    if not (latest and all(latest.get(key) == entry[key] for key in ("head", "result", "source", "commit", "log"))):
+        rebuilt = append_full_health(c, entry)
+    words = f"fullHealth {run['result']} at {head[:10]}: the lead-suite run at {run['commit'][:10]}, its log {log}"
+    return words + (f"; {rebuilt}" if "not rebuilt" in rebuilt else "")
+
+
 def record_focused(c, posture: dict) -> str:
-    """The close-out under `focused`: no run, and a skip in the log unless a real pass already stands at this head. Once
-    per head, source and reason. The first skip is journalled; each later one is the posture change's to say."""
+    """The close-out under `focused`: no run, and a skip in the log unless a real pass already stands at this head or a
+    lead-suite run covered it, which is recorded as the head's result. Once per head, source and reason. The skip's
+    reason is this delivery's own facts, never the declaration's text, which only posture.changed reports. The first
+    skip is journalled; each later one is the posture change's to say."""
     head, said = posture["baseTipSha"], posture_said(posture)
+    said = {**said, "reason": (f"the base declares the {said['posture']} posture on {said['source']} at {head[:10]}; "
+                               f"no full run at {head[:10]}")}
     with plan_lock(c):
         note_posture(c, posture)
         last, _ = full_health_results(c, head)
-        if last and last["result"] == "passed":
+        if last and last["result"] == "passed" and last.get("source") != "lead-suite":
             return f"fullHealth passed at {head[:10]}"
+        run = suite_at(read_log("suite", c.delivery), head,
+                       lambda commit: git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}", check=False) or None)
+        if run is not None:
+            return record_suite_result(c, head, run, said["posture"])
         words = (f"fullHealth skipped at {head[:10]} under the {said['posture']} posture declared on {said['source']}, and "
                  f"no run started: {said['reason']}")
         entries = full_health_entries(c)
@@ -26655,7 +26713,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
     p.set_defaults(fn=mutants_cmd, argv=[])  # the check is what follows --, which main splits off
     p = command(sub, "claim", help="claim machine slots, waiting while the machine is full, then run the command "
-                "after -- under the claim")
+                "after -- under the claim; with no delivery it can tell, the claim is unattributed")
     p.add_argument("--slots", type=int, default=1, help="the slots to claim before a measured run says (default 1)")
     p.add_argument("--label", help="what the run is, as the machine shows it and measures it (default: the command)")
     p.add_argument("--exclusive", action="store_true", help="run with nothing else admitted beside it")
