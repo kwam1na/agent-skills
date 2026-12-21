@@ -298,7 +298,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "3a70898597967f70707b492e510878fbaf4b718eacf17858f14f6c8d01f32c81"
+          "sha256": "2d8efa8cb145cb6688d71439397fbed75cd45401a140fab467635fda9a0020ae"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",

@@ -1606,6 +1606,13 @@ class SecretIntakeTests(unittest.TestCase):
         with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SECRET_FIXTURE':'one-run-0123456789'}):
             os.environ.pop('UNSET_FIXTURE',None)
             self.assertEqual(sorted(hosted.configured_secrets(config)),sorted([TOKEN,'one-run-0123456789']))
+    def test_a_config_without_scrub_env_still_gathers_the_token_and_refuses_one_holding_whitespace(self):
+        config={'hosted':self.inputs.config['hosted']}
+        with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            self.assertEqual(hosted.configured_secrets(config),(TOKEN,))
+        with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':'a token with spaces'}):
+            with self.assertRaises(hosted.PublishError) as refused:hosted.configured_secrets(config)
+        self.assertEqual((refused.exception.code,refused.exception.name),('secret_unbounded','FIXTURE_PUBLISH_TOKEN'))
     def test_a_secret_with_no_whitespace_publishes_as_before(self):
         api=self.watch('one-run-of-0123456789-with-no-space')
         self.assertTrue(any(call[1]=='snapshots' for call in api.calls))

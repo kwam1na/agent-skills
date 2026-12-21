@@ -103,7 +103,8 @@ def configured_secrets(config):
     """The configured secret values set in the environment. One holding whitespace is refused by its name: the bounded
     cut drops a whitespace-free run whole, so only a secret with no whitespace can never be kept in part."""
     values=[]
-    for name in sorted(set(config['scrubEnv'])|{config['hosted']['tokenEnv']}):
+    # A validated config always lists scrubEnv; one built by hand may not, and the token is gathered all the same.
+    for name in sorted(set(config.get('scrubEnv') or ())|{config['hosted']['tokenEnv']}):
         value=os.environ.get(name)
         if not value:continue
         if any(character.isspace() for character in value):raise PublishError('secret_unbounded',name=name)
