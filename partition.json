@@ -4419,7 +4419,8 @@
             {
               "expectedSeconds": 10,
               "label": "plan-record-fixtures",
-              "state": "pending"
+              "startedAt": "2026-12-21T19:50:29.354112Z",
+              "state": "running"
             }
           ],
           "subject": "V26-3861",
@@ -30246,7 +30247,7 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "state": "running"
         }
       ]
     },
@@ -31453,7 +31454,7 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "state": "running"
         }
       ]
     },
@@ -34229,7 +34230,7 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "state": "running"
         }
       ]
     },
@@ -35517,7 +35518,7 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "state": "running"
         }
       ]
     },
@@ -36360,7 +36361,7 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "state": "running"
         }
       ]
     },
@@ -38631,7 +38632,7 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "state": "running"
         }
       ]
     },
