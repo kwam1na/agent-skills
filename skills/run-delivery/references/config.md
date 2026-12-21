@@ -932,11 +932,16 @@ offline, the last fetched tip decides.
 | A symlink, tree or submodule at that path, or a blob over 64 KiB | `gate` | `posture_malformed` |
 | The base ref can't be resolved or read, or `git` fails or times out | `gate` | `posture_unreadable` |
 
-Under `focused` no run starts and a failed run at that head holds nothing; nothing runs instead. The skip goes in the
+Under `focused` no run starts and a failed run at that head holds nothing; nothing runs instead. Before it skips, the
+close-out reads the suite log: a `lead-suite` run whose commit is the head, or whose commit's tree is the head's tree,
+is recorded as the head's result, `{head, result, source: "lead-suite", commit, log}`, whatever its result, and no skip
+is recorded; under `focused` a failed one holds nothing. Otherwise the skip goes in the
 full-health log with no `result`. The first skip journals one `fullhealth.skipped`, and each later change of posture at close-out
 one `posture.changed`. The close-out summary, `delivery.closed`, `closed.json` on both close paths and the plan chapter's `closeOut` say
-the run was skipped, naming the source and the reason. A later `gate` starts a real run, even at the same head, and a
-result clears `closeOut`. Under `gate` nothing changes, and `posture_malformed` or `posture_unreadable` is named once in
+the run was skipped, naming the source and a reason made of this delivery's facts: "the base declares the focused
+posture on <source> at <tip>; no full run at <head>". The declaration's own `reason` is never copied into the skip, its
+`fullhealth.skipped` or `closed.json`; only `posture.changed`, which reports the declaration, carries it. A later `gate` starts a real run, even at the same head, unless a
+`lead-suite` result was recorded there, which is that head's result, and a result clears `closeOut`. Under `gate` nothing changes, and `posture_malformed` or `posture_unreadable` is named once in
 the journal and on each close-out line.
 
 ## Tracker updates

@@ -20045,15 +20045,56 @@ def note_posture(c, posture: dict) -> str | None:
     return append_full_health(c, {"head": posture["baseTipSha"], "code": code, **said})
 
 
+def suite_at(entries: list[dict], head: str, tree_of: Callable[[str], str | None]) -> dict | None:
+    """The latest lead-suite run in the suite log at this head: its commit is the head, or its commit's tree is the
+    head's tree. A run with no commit, or no finished result (an `unreadable` line is a run that never started), is
+    none; a tree that can't be read matches nothing."""
+    tree: str | None = None
+    for entry in reversed(entries):
+        commit = entry.get("commit")
+        if not isinstance(commit, str) or entry.get("result") not in SUITE_FINISHED:
+            continue
+        if commit == head:
+            return entry
+        if tree is None:
+            tree = tree_of(head) or ""
+        if tree and tree_of(commit) == tree:
+            return entry
+    return None
+
+
+def record_suite_result(c, head: str, run: dict, posture: str) -> str:
+    """A lead-suite run at the head, recorded as the head's fullHealth result, once: its result, whatever it is, with
+    the run's own log, or the suite log when the run kept none, and the posture it was found under, so a later pass
+    reads no change of posture. Under focused it holds nothing."""
+    log = run.get("log") or str(flow_log("suite", c.delivery))
+    entry = {"head": head, "result": run["result"], "source": "lead-suite", "commit": run["commit"], "log": log,
+             "posture": posture, **({"flakes": run["flakes"]} if run.get("flakes") else {})}
+    latest = latest_close_out(full_health_entries(c))
+    rebuilt = ""
+    if not (latest and all(latest.get(key) == entry[key] for key in ("head", "result", "source", "commit", "log"))):
+        rebuilt = append_full_health(c, entry)
+    words = f"fullHealth {run['result']} at {head[:10]}: the lead-suite run at {run['commit'][:10]}, its log {log}"
+    return words + (f"; {rebuilt}" if "not rebuilt" in rebuilt else "")
+
+
 def record_focused(c, posture: dict) -> str:
-    """The close-out under `focused`: no run, and a skip in the log unless a real pass already stands at this head. Once
-    per head, source and reason. The first skip is journalled; each later one is the posture change's to say."""
+    """The close-out under `focused`: no run, and a skip in the log unless a real pass already stands at this head or a
+    lead-suite run covered it, which is recorded as the head's result. Once per head, source and reason. The skip's
+    reason is this delivery's own facts, never the declaration's text, which only posture.changed reports. The first
+    skip is journalled; each later one is the posture change's to say."""
     head, said = posture["baseTipSha"], posture_said(posture)
+    said = {**said, "reason": (f"the base declares the {said['posture']} posture on {said['source']} at {head[:10]}; "
+                               f"no full run at {head[:10]}")}
     with plan_lock(c):
         note_posture(c, posture)
         last, _ = full_health_results(c, head)
-        if last and last["result"] == "passed":
+        if last and last["result"] == "passed" and last.get("source") != "lead-suite":
             return f"fullHealth passed at {head[:10]}"
+        run = suite_at(read_log("suite", c.delivery), head,
+                       lambda commit: git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}", check=False) or None)
+        if run is not None:
+            return record_suite_result(c, head, run, said["posture"])
         words = (f"fullHealth skipped at {head[:10]} under the {said['posture']} posture declared on {said['source']}, and "
                  f"no run started: {said['reason']}")
         entries = full_health_entries(c)
