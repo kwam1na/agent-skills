@@ -27,6 +27,19 @@ the since time, unless `--since` gives one, is the earliest first journal entry 
 archives. A program's window only grows, so only its ship pull requests are read and count toward the cap, and
 `--ship-key` is refused beside `--program`. `release_of` reads an epic's release state from the ships, and
 `releases_of` each key's, by key.
+
+The forge kinds (`bitbucket`, `github`) take the machine's forge budget for the account their `--token-env` token is
+(orchestrate-work's `forge_budget.py`), as snapshot calls: each request waits for admission within the run's
+deadline and reports its answer's status and `x-ratelimit-*` headers, and a 429 waits for the budget's backoff rather
+than its own `Retry-After`. A budget that stays held past the deadline fails the snapshot naming it. The tracker kinds
+take no budget.
+
+The forge kinds also keep each successful GET answer in the machine's forge answer cache, beside the budget, for
+``--cache-seconds`` (default 60, at most 600): a read within that age is served from the cache with no call and no
+budget, so the deliveries reading one repository share each listing page. ``--cache-seconds 0`` reads the forge and
+keeps what it read. Every kind accepts the option; the tracker kinds keep nothing. A Bitbucket listing's query starts
+at its since time's UTC day, so deliveries begun on the same day ask the same address, and each still keeps only the
+pull requests made since its own since time.
 """
 
 from __future__ import annotations
@@ -52,6 +65,9 @@ from typing import Callable
 
 from views_common import ConfigError, repository_root
 import program as program_model
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestrate-work" / "scripts"))
+import forge_budget  # noqa: E402
 
 
 MAX_ITEMS = 500
@@ -97,8 +113,13 @@ class Client:
     """JSON over HTTPS to one origin, within one deadline, retrying only what may pass on a retry."""
 
     def __init__(self, base: str, authorization: str, transport: Transport, deadline: float,
-                 clock: Callable[[], float], sleep: Callable[[float], None], headers: dict | None = None) -> None:
+                 clock: Callable[[], float], sleep: Callable[[float], None], headers: dict | None = None,
+                 budget: "forge_budget.Budget | None" = None, cache: "forge_budget.Cache | None" = None) -> None:
         self.origin = _origin(base)
+        # A forge kind's account budget, which admits each request as a snapshot call; None for a tracker.
+        self.budget = budget
+        # A forge kind's kept answers, which serve a GET within their age with no call; None for a tracker.
+        self.cache = cache
         self.authorization = authorization
         self.headers = headers or {"Accept": "application/json"}
         # The headers of the last answer read, for links a provider pages by.
@@ -112,13 +133,26 @@ class Client:
         return self.deadline - self.clock()
 
     def get(self, url: str, *, missing_ok: bool = False) -> object | None:
-        """The JSON at ``url``; None for a 404 when ``missing_ok``."""
+        """The JSON at ``url``; None for a 404 when ``missing_ok``. A kept answer within its age is served without a
+        call."""
+        if self.cache is not None and _origin(url) == self.origin:
+            kept = self.cache.read(url)
+            if kept is not None:
+                body, link = kept
+                try:
+                    document = json.loads(body.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError, RecursionError):
+                    document = None  # a kept answer that doesn't parse is read again from the forge
+                else:
+                    self.last_headers = {"link": link} if link else {}
+                    return document
         return self.request("GET", url, missing_ok=missing_ok)
 
     def post(self, url: str, document: object) -> object | None:
         return self.request("POST", url, json.dumps(document).encode("utf-8"))
 
     def request(self, method: str, url: str, body: bytes | None = None, *, missing_ok: bool = False) -> object | None:
+        asked = url
         retries = 0
         redirects = 0
         while True:
@@ -130,8 +164,16 @@ class Client:
             headers = {**self.headers, "Authorization": self.authorization}
             if body is not None:
                 headers["Content-Type"] = "application/json"
+            if self.budget is not None:
+                admission = self.budget.acquire("snapshot", self.budget.clock() + remaining)
+                if not admission.admitted:
+                    raise Failure(admission.why)
+                remaining = self.remaining()
+                if remaining <= 0:
+                    raise Failure("the deadline passed before the snapshot was complete")
             response = self.transport(method, url, headers, remaining, body)
             status = response.status
+            limited = self.budget is not None and self.budget.report(status=status, headers=response.headers)
             if status in (301, 302, 303, 307, 308):
                 location = response.headers.get("location")
                 target = urllib.parse.urljoin(url, location) if location else None
@@ -142,13 +184,17 @@ class Client:
                     raise Failure("too many redirects")
                 url = target
                 continue
-            if status in (401, 403):
+            if status in (401, 403) and not limited:
                 raise Failure(f"the provider refused the credentials: HTTP {status}")
             if status == 404 and missing_ok:
                 return None
-            if status == 429 or 500 <= status <= 599:
+            if status == 429 or 500 <= status <= 599 or limited:
                 if retries >= MAX_RETRIES:
                     raise Failure(f"the provider kept failing: HTTP {status} after {MAX_RETRIES} retries")
+                if limited:
+                    # The budget holds every caller on the account until its backoff ends: its wait is this one's.
+                    retries += 1
+                    continue
                 wait = _retry_after(response.headers.get("retry-after"), retries)
                 if wait >= self.remaining():
                     raise Failure(f"HTTP {status}, and the retry would pass the deadline")
@@ -161,9 +207,12 @@ class Client:
                 raise Failure("the deadline passed before the snapshot was complete")
             self.last_headers = response.headers
             try:
-                return json.loads(response.body.decode("utf-8"))
+                document = json.loads(response.body.decode("utf-8"))
             except (UnicodeDecodeError, ValueError, RecursionError):
                 raise Failure("the provider's answer was not JSON") from None
+            if self.cache is not None and method == "GET":
+                self.cache.write(asked, response.body, response.headers)
+            return document
 
 
 def _retry_after(value: str | None, retries: int) -> float:
@@ -211,6 +260,22 @@ def urllib_transport(method: str, url: str, headers: dict, timeout: float, body:
                 raise Failure("the provider's answer was over 16 MiB")
         return Response(response.status, {key.lower(): value for key, value in response.headers.items()},
                         bytes(body))
+
+
+def _forge_budget(host: str, environ: dict, token_env: str, clock: Callable[[], float],
+                  sleep: Callable[[float], None]) -> "forge_budget.Budget":
+    """The forge account's budget, on the run's own clock carried onto the wall clock the budget is kept in."""
+    wall, started = time.time(), clock()
+    return forge_budget.Budget(host, environ.get(token_env or "") or None, clock=lambda: wall + (clock() - started),
+                               sleep=sleep)
+
+
+def _forge_cache(host: str, environ: dict, token_env: str, seconds: float,
+                 clock: Callable[[], float]) -> "forge_budget.Cache":
+    """The forge account's kept answers, on the run's own clock carried onto the wall clock they are kept in."""
+    wall, started = time.time(), clock()
+    return forge_budget.Cache(host, environ.get(token_env or "") or None, seconds,
+                              clock=lambda: wall + (clock() - started))
 
 
 def _credential(environ: dict, name: str | None) -> str:
@@ -633,7 +698,8 @@ def bitbucket_snapshot(args: argparse.Namespace, environ: dict, transport: Trans
     else:
         subjects, since = _record(args.binding, cwd, args.since, args.state_dir)
     client = Client(BITBUCKET_API, _authorization(environ, args.token_env, args.user_env), transport, deadline,
-                    clock, sleep)
+                    clock, sleep, budget=_forge_budget(host, environ, args.token_env, clock, sleep),
+                    cache=_forge_cache(host, environ, args.token_env, args.cache_seconds, clock))
     repository = f"{urllib.parse.quote(args.workspace, safe='')}/{urllib.parse.quote(args.repo, safe='')}"
     base = f"{BITBUCKET_API}/2.0/repositories/{repository}"
     default_branch = None
@@ -643,8 +709,11 @@ def bitbucket_snapshot(args: argparse.Namespace, environ: dict, transport: Trans
         default_branch = _branch(main.get("name") if isinstance(main, dict) else None)
         if default_branch is None:
             raise Failure("the repository names no default branch")
+    # The query starts at the since time's UTC day, so deliveries begun that day ask one address and share its
+    # answer; the exact since time still filters below.
+    day = since.astimezone(datetime.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     query = urllib.parse.urlencode(
-        [("q", f"created_on >= {since.strftime('%Y-%m-%dT%H:%M:%S+00:00')}"), ("pagelen", "50"),
+        [("q", f"created_on >= {day.strftime('%Y-%m-%dT%H:%M:%S+00:00')}"), ("pagelen", "50"),
          *(("state", state) for state in BITBUCKET_STATES)])
     url: str | None = f"{base}/pullrequests?{query}"
     pulls: list[dict] = []
@@ -845,8 +914,9 @@ def _ship_keys(args: argparse.Namespace, cwd: Path | None) -> tuple[list[str], d
 
 LINEAR_API = "https://api.linear.app/graphql"
 LINEAR_PAGE_SIZE = 100
+# A duplicate is closed as another issue's copy, so it reads as canceled; a type not listed here is refused.
 LINEAR_STATES = {"triage": "backlog", "backlog": "backlog", "unstarted": "backlog", "started": "started",
-                 "completed": "completed", "canceled": "canceled"}
+                 "completed": "completed", "canceled": "canceled", "duplicate": "canceled"}
 # Linear's personal keys: any of them in a refusal is taken out, not only the one in use.
 LINEAR_KEY = re.compile(r"lin_api_[A-Za-z0-9]+", re.IGNORECASE)
 LINEAR_QUERY = f"""query Children($parent: String!, $after: String) {{
@@ -1235,7 +1305,8 @@ def github_snapshot(args: argparse.Namespace, environ: dict, transport: Transpor
     else:
         subjects, since = _record(args.binding, cwd, args.since, args.state_dir)
     client = Client(GITHUB_API, f"Bearer {_credential(environ, args.token_env)}", transport, deadline, clock, sleep,
-                    headers=GITHUB_HEADERS)
+                    headers=GITHUB_HEADERS, budget=_forge_budget(host, environ, args.token_env, clock, sleep),
+                    cache=_forge_cache(host, environ, args.token_env, args.cache_seconds, clock))
     repository = f"{urllib.parse.quote(args.owner, safe='')}/{urllib.parse.quote(args.repo, safe='')}"
     default_branch = None
     if keys or program:
@@ -1345,6 +1416,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = _Parser(description="Print a delivery's tracker or forge snapshot.", add_help=False)
     parser.add_argument("--kind", required=True, choices=("jira", "bitbucket", "linear", "github"))
     parser.add_argument("--timeout-seconds", type=float, default=DEFAULT_TIMEOUT_SECONDS)
+    parser.add_argument("--cache-seconds", type=float, default=forge_budget.CACHE_SECONDS)
     parser.add_argument("--now")
     parser.add_argument("--token-env", required=True)
     parser.add_argument("--user-env")
@@ -1411,6 +1483,8 @@ def run(argv: list[str], *, environ: dict, transport: Transport = urllib_transpo
                 raise Failure(f"usage: --{name.replace('_', '-')} is required for --kind {args.kind}")
         if not 0 < args.timeout_seconds <= 600:
             raise Failure("usage: --timeout-seconds must be above 0 and at most 600")
+        if not 0 <= args.cache_seconds <= forge_budget.CACHE_MOST:
+            raise Failure(f"usage: --cache-seconds must be from 0 to {forge_budget.CACHE_MOST:g}")
         now = _moment(args.now, "--now") if args.now else datetime.datetime.now(datetime.timezone.utc)
         deadline = clock() + args.timeout_seconds
         args.host = args.host or HOSTS.get(args.kind)

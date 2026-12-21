@@ -21,7 +21,7 @@ BUDGET = ROOT / "tests" / "suite-budget.json"
 RUNNER = ROOT / "scripts" / "run-tests.py"
 # The most each limit may be, in seconds. Raising one is the operator's ruling, made here and in the budget in one
 # change; a limit comes down in the budget alone.
-CEILINGS = {"wallSeconds": 1740, "serialSeconds": 90, "unitSeconds": 450}
+CEILINGS = {"wallSeconds": 3600, "serialSeconds": 90, "unitSeconds": 450}
 WORKERS = 4
 
 

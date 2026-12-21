@@ -164,15 +164,26 @@ class PrivateDecisionArchiveTests(unittest.TestCase):
 
 
 class SnapshotCase(unittest.TestCase):
-    def run_kind(self, argv: list[str], transport: Transport, environ: dict, cwd: Path | None = None):
+    # The machine directory a test shares between its runs, for the forge budget and answer cache; without one, each
+    # run gets a folder of its own, so no run is served another's answer.
+    machine: Path | None = None
+
+    def run_kind(self, argv: list[str], transport: Transport, environ: dict, cwd: Path | None = None,
+                 machine: Path | None = None):
         slept: list[float] = []
 
         def sleep(seconds: float) -> None:
             slept.append(seconds)
             transport.clock += seconds
 
-        code, out, err = snapshot.run(argv, environ=environ, transport=transport, clock=transport.now, sleep=sleep,
-                                      cwd=cwd)
+        machine = machine or self.machine
+        if machine is None:
+            own = tempfile.TemporaryDirectory()
+            self.addCleanup(own.cleanup)
+            machine = Path(own.name)
+        with mock.patch.dict(os.environ, {"AGENT_SKILLS_MACHINE_DIR": str(machine)}):
+            code, out, err = snapshot.run(argv, environ=environ, transport=transport, clock=transport.now,
+                                          sleep=sleep, cwd=cwd)
         for secret in SECRETS:
             self.assertNotIn(secret, out)
             self.assertNotIn(secret, err)
@@ -771,6 +782,33 @@ class BitbucketTests(SnapshotCase):
         self.assertNotIn("head", json.loads(out)["items"][0])
 
 
+    def test_deliveries_begun_on_one_utc_day_share_the_listing_and_each_keeps_its_own_items(self) -> None:
+        self.machine = Path(self.temporary.name) / "machine"
+        code, whole, err = self.run_kind(self.args(), self.full(), self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        # Begun later the same day: the listing and the commits are served; a 404 is never kept, so it is asked again.
+        transport = Transport((API + "commit/eeeeeeeeeeee", 404, BITBUCKET["not-found"]))
+        code, later, err = self.run_kind(self.args("--since", "2026-10-20T10:30:00Z"), transport, self.environ,
+                                         cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(transport.requests), 1)
+        self.assertEqual([item["subject"] for item in json.loads(whole)["items"]], ["ABC-7", "APP-11", "APP-12", "APP-13"])
+        self.assertEqual([item["subject"] for item in json.loads(later)["items"]], ["ABC-7", "APP-12", "APP-13"])
+        # Begun the day before: its query starts that day, so it is a listing of its own.
+        transport = Transport((API + "pullrequests?", 200, BITBUCKET["before-since"]),
+                              (API + "commit/121212121212", 200, BITBUCKET["commit-1"]))
+        code, out, err = self.run_kind(self.args("--since", "2026-10-19T23:59:00Z"), transport, self.environ,
+                                       cwd=self.root)
+        self.assertEqual(code, 0, err)
+        listing = urllib.parse.parse_qs(urllib.parse.urlsplit(transport.requests[0][0]).query)
+        self.assertEqual(listing["q"], ['created_on >= 2026-10-19T00:00:00+00:00'])
+        self.assertEqual([item["subject"] for item in json.loads(out)["items"]], ["APP-14"])
+        transport = Transport((API + "commit/eeeeeeeeeeee", 404, BITBUCKET["not-found"]))
+        code, out, err = self.run_kind(self.args("--since", "2026-10-20T00:00:00Z"), transport, self.environ,
+                                       cwd=self.root)
+        self.assertEqual((code, out, len(transport.requests)), (0, whole, 1), err)
+
+
 GRAPHQL = "https://api.linear.app/graphql"
 LINEAR_ENV = {"LINEAR_API_KEY": "lin_api_" + TOKEN.replace("-", "")}
 LINEAR_ARGS = ["--kind", "linear", "--parent", "ENG-100", "--token-env", "LINEAR_API_KEY", "--now", NOW]
@@ -905,6 +943,27 @@ class LinearTests(SnapshotCase):
         code, _, err = self.run_kind(LINEAR_ARGS, Transport((GRAPHQL, 200, pages["page-1"])), LINEAR_ENV)
         self.assertNotEqual(code, 0)
         self.failed(err, "ENG-100", "limbo")
+
+    def test_a_duplicate_reads_as_canceled_and_a_state_type_it_does_not_know_stays_refused(self) -> None:
+        pages = copy.deepcopy(LINEAR)
+        child = pages["page-1"]["data"]["issue"]["children"]["nodes"][0]
+        child["state"]["type"] = "duplicate"
+        pages["page-1"]["data"]["issue"]["state"] = {"type": "duplicate"}
+        code, out, err = self.run_kind(LINEAR_ARGS, Transport((GRAPHQL, 200, pages["page-1"]),
+                                                              (GRAPHQL, 200, pages["page-2"])), LINEAR_ENV)
+        self.assertEqual(code, 0, err)
+        document = self.checked(out, parent="ENG-100")
+        states = {item["subject"]: item["state"] for item in document["items"]}
+        self.assertEqual(states[child["identifier"]], "canceled")
+        # Every other child reads as the recorded answer gives it.
+        self.assertEqual({k: v for k, v in states.items() if k != child["identifier"]},
+                         {item["subject"]: item["state"] for item in CAPTURED["tracker"]["items"]
+                          if item["subject"] != child["identifier"]})
+        self.assertEqual(document["parent"], {"subject": "ENG-100", "state": "canceled"})
+        child["state"]["type"] = "superseded"
+        code, _, err = self.run_kind(LINEAR_ARGS, Transport((GRAPHQL, 200, pages["page-1"])), LINEAR_ENV)
+        self.assertNotEqual(code, 0)
+        self.failed(err, child["identifier"], "superseded")
 
     def test_refusals(self) -> None:
         for label, script, needle in (
@@ -1246,6 +1305,109 @@ class GithubTests(SnapshotCase):
         self.assertEqual(item["title"], "[ENG-106]: merged later")
         self.assertNotIn("changeRequest", item)
 
+    def budget(self):
+        """The account's forge budget, in a machine directory of this test's own, as the snapshot finds it."""
+        self.machine = Path(self.temporary.name) / "machine"
+        return snapshot.forge_budget.Budget("github.com", TOKEN, directory=self.machine)
+
+    def test_each_listing_is_a_snapshot_call_and_the_forges_rate_limit_headers_are_recorded(self) -> None:
+        budget = self.budget()
+        said = {"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4321", "x-ratelimit-reset": "1900000000"}
+        transport = Transport((PULLS, 200, GITHUB["page-1"], {**said, "Link": f'<{PULLS}page=2>; rel="next"'}),
+                              (PULLS + "page=2", 200, GITHUB["page-2"], {**said, "x-ratelimit-remaining": "4320"}))
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        document = budget.read()
+        self.assertEqual((document["limit"], document["remaining"], document["resetAt"]), (5000, 4320, 1900000000))
+        self.assertEqual([call["class"] for call in document["calls"]], ["snapshot", "snapshot"])
+        self.assertTrue(all("reportedAt" in call for call in document["calls"]))
+
+    def test_a_429_waits_for_the_budgets_backoff_within_the_deadline(self) -> None:
+        budget = self.budget()
+        transport = Transport((PULLS, 429, b"", {"Retry-After": "3"}),
+                              (PULLS, 200, GITHUB["page-1"], {"Link": f'<{PULLS}page=2>; rel="next"'}),
+                              (PULLS + "page=2", 200, GITHUB["page-2"]))
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.slept, [1.0, 1.0, 1.0], "the wait wasn't the budget's polls until its backoff ended")
+        self.assertEqual(budget.read()["backoffReason"], "the forge answered 429")
+
+    def test_a_backoff_that_outlasts_the_deadline_fails_the_snapshot_naming_the_budget(self) -> None:
+        budget = self.budget()
+        budget.report(status=429, headers={"retry-after": "600"})
+        transport = Transport()
+        code, _, err = self.run_kind(self.args(), transport, self.environ, cwd=self.root)
+        self.assertNotEqual(code, 0)
+        account = snapshot.forge_budget.digest(TOKEN)[:8]
+        self.failed(err, f"the forge budget for github.com account {account} is backing off (the forge answered 429)", "opens at")
+        self.assertEqual(transport.requests, [], "the forge was asked while the budget was held")
+        self.assertEqual(self.slept, [])
+
+    def shared(self) -> Transport:
+        return Transport((PULLS, 200, GITHUB["page-1"], {"Link": f'<{PULLS}page=2>; rel="next"'}),
+                         (PULLS + "page=2", 200, GITHUB["page-2"]))
+
+    def alone(self, *extra: str) -> str:
+        """The snapshot a run with no cache to read would take."""
+        own = tempfile.TemporaryDirectory()
+        self.addCleanup(own.cleanup)
+        code, out, err = self.run_kind(self.args(*extra), self.shared(), self.environ, cwd=self.root,
+                                       machine=Path(own.name))
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_snapshots_of_one_repository_within_the_cache_age_share_each_listing_page(self) -> None:
+        budget = self.budget()
+        taken: dict[str, str] = {}
+        for since in ("2026-10-19T00:00:00Z", "2026-10-20T08:00:00Z", "2026-10-20T10:30:00Z"):
+            transport = Transport() if taken else self.shared()
+            code, out, err = self.run_kind(self.args("--since", since), transport, self.environ, cwd=self.root)
+            self.assertEqual(code, 0, err)
+            if taken:
+                self.assertEqual(transport.requests, [], f"the snapshot since {since} called the forge")
+            taken[since] = out
+        self.assertEqual(len(budget.read()["calls"]), 2, "a page served from the cache took the budget")
+        for since, out in taken.items():
+            self.assertEqual(out, self.alone("--since", since), f"the snapshot since {since} holds another's items")
+        self.assertEqual(len(set(taken.values())), 3)
+        # A run that asks for a fresh read calls the forge through the budget, and keeps what it read for the rest.
+        retitled = copy.deepcopy(GITHUB["page-1"])
+        retitled[1]["title"] = "[ENG-105]: deleted fork, retitled"
+        transport = Transport((PULLS, 200, retitled, {"Link": f'<{PULLS}page=2>; rel="next"'}),
+                              (PULLS + "page=2", 200, GITHUB["page-2"]))
+        code, fresh, err = self.run_kind(self.args("--since", "2026-10-19T00:00:00Z", "--cache-seconds", "0"),
+                                         transport, self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(transport.requests), 2, "a fresh read was served from the cache")
+        self.assertEqual(len(budget.read()["calls"]), 4)
+        self.assertIn("deleted fork, retitled", fresh)
+        transport = Transport()
+        code, out, err = self.run_kind(self.args("--since", "2026-10-19T00:00:00Z"), transport, self.environ,
+                                       cwd=self.root)
+        self.assertEqual((code, out, transport.requests), (0, fresh, []), err)
+
+    def test_another_token_is_never_served_this_ones_answers(self) -> None:
+        self.machine = Path(self.temporary.name) / "machine"
+        code, _, err = self.run_kind(self.args(), self.shared(), self.environ, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        transport = self.shared()
+        code, _, err = self.run_kind(self.args(), transport, {"GITHUB_TOKEN": TOKEN + "-other"}, cwd=self.root)
+        self.assertEqual(code, 0, err)
+        self.assertTrue(transport.requests, "one account was served another's answer")
+        self.assertEqual(len(list((self.machine / "forge" / "cache").glob("*.json"))), 4)
+
+    def test_a_failed_answer_is_never_kept(self) -> None:
+        for label, script in (("rate limited", [(PULLS, 429, b"", {"Retry-After": "1"})] * 3),
+                              ("server error", [(PULLS, 503, b"")] * 3),
+                              ("not JSON", [(PULLS, 200, b"{")])):
+            with self.subTest(label):
+                own = tempfile.TemporaryDirectory()
+                self.addCleanup(own.cleanup)
+                code, _, _ = self.run_kind(self.args(), Transport(*script), self.environ, cwd=self.root,
+                                           machine=Path(own.name))
+                self.assertNotEqual(code, 0)
+                self.assertEqual(list(Path(own.name).glob("forge/cache/*.json")), [], "a failed answer was kept")
+
     def test_refusals(self) -> None:
         unknown = copy.deepcopy(GITHUB["page-1"])
         unknown[0]["state"] = "limbo"
@@ -1300,6 +1462,26 @@ class SharedRuleTests(SnapshotCase):
                                              environ, cwd=cwd)
                 self.assertNotEqual(code, 0)
                 self.failed(err, "deadline")
+
+    def test_a_tracker_snapshot_takes_no_forge_budget(self) -> None:
+        machine = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(machine, True))
+        code, _, err = self.run_kind([*LINEAR_ARGS, "--cache-seconds", "30"], Transport((GRAPHQL, 200, LINEAR["page-1"]),
+                                                            (GRAPHQL, 200, LINEAR["page-2"])), LINEAR_ENV,
+                                     machine=Path(machine))
+        self.assertEqual(code, 0, err)
+        self.assertFalse((Path(machine) / "forge").exists(), "a tracker snapshot used the forge budget or cache")
+
+    def test_the_cache_age_is_at_most_600_and_not_below_0(self) -> None:
+        github = GithubTests("test_refusals")
+        github.setUp()
+        self.addCleanup(github.temporary.cleanup)
+        for value in ("601", "-1", "nan"):
+            with self.subTest(value=value):
+                code, _, err = self.run_kind([*github.args(), "--cache-seconds", value], Transport(), github.environ,
+                                             cwd=github.root)
+                self.assertNotEqual(code, 0)
+                self.failed(err, "usage: --cache-seconds must be from 0 to 600")
 
     def test_the_item_cap(self) -> None:
         node = LINEAR["page-2"]["data"]["issue"]["children"]["nodes"][1]
@@ -2262,7 +2444,8 @@ class BitbucketShipTests(ProgramSnapshotCase):
         self.assertEqual(code, 0, err)
         document = self.checked(out)
         listing = urllib.parse.parse_qs(urllib.parse.urlsplit(transport.requests[1][0]).query)
-        self.assertEqual(listing["q"], ["created_on >= 2026-10-20T08:00:00+00:00"])
+        # The query starts at the since time's UTC day; the exact since time filters what it lists.
+        self.assertEqual(listing["q"], ["created_on >= 2026-10-20T00:00:00+00:00"])
         self.assertEqual(document["defaultBranch"], "main")
         self.assertEqual(document["items"], [])
         self.assertEqual(document["ships"], [

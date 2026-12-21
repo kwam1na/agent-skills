@@ -112,6 +112,8 @@ INVENTORY = {
         _key("lead_plan", {"story.approved"}): 1,
         _key("lead_init", {"record.started"}): 1,
         _key("lead_init", {"story.approved"}): 1,
+        _key("lead_init", {"lane.assigned"}): 1,
+        _key("backfill_assignments", {"lane.assigned"}): 1,
         _key("lead_plan_endorse", {"plan.endorsed"}): 1,
         _key("plan_rekey", {"plan.rekeyed"}): 1,
         _key("collab_feedback", {"feedback.raised"}): 1,

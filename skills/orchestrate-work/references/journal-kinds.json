@@ -983,6 +983,14 @@
         "base": {
           "type": "commit",
           "optional": true
+        },
+        "backfilled": {
+          "type": "flag",
+          "optional": true
+        },
+        "seeded": {
+          "type": "flag",
+          "optional": true
         }
       },
       "because": {
@@ -993,7 +1001,13 @@
       ],
       "opensThread": false,
       "words": {
-        "head": "{lane:lane} picked up {subject}",
+        "head": {
+          "by": "backfilled",
+          "cases": {
+            "true": "{lane:lane} picked up {subject}, recorded late"
+          },
+          "otherwise": "{lane:lane} picked up {subject}"
+        },
         "line": "{title}[. {note}][. From {base:commit}, where its blocker merged]"
       },
       "explain": "The lead gave a piece to a lane, which starts work on it.",
@@ -1001,7 +1015,7 @@
         "posts": "ticket",
         "heading": "Started"
       },
-      "instruction": "On the ticket: it moves to started, naming the lane and what it delivers.",
+      "instruction": "On the ticket: it moves to started, naming the lane and what it delivers, and saying when it was recorded late, for a story already running.",
       "messaging": null
     },
     "review.round": {

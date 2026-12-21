@@ -354,7 +354,7 @@ class PeerDeliveryTests(unittest.TestCase):
         self.assertIn("Files another delivery on feature/FX-1 claims (a warning; nothing is refused):", out)
         self.assertIn("src/one.txt is claimed by FX-9 (src/one*; FX-9 has no supervisor); its stories on it: "
                       "FX-92 (queued)", out)
-        assigned = [e for e in self.record(fx, fx.tmp / "record")["journal"] if e["kind"] == "lane.assigned"]
+        assigned = [e for e in self.record(fx, fx.tmp / "record")["journal"] if e["kind"] == "lane.assigned" and not e["data"].get("seeded")]
         self.assertEqual([e["subject"] for e in assigned], ["FX-2"])
         # FX-3 names only src/two.txt, which nobody claims: no warning.
         out = self.flow(fx, "FX-1", "lead-assign", "FX-3", "--lane", "lane-2", "--title", "two", cwd=m)
@@ -2493,6 +2493,8 @@ class AdoptionExamplesTests(unittest.TestCase):
             forge.add(f"ACK red → blue · credit-{n}", "sam")
         forge.add("Ordinary discussion", "sam")
         forge.add("CONFLICT red → blue · credit-1", "stranger")
+        # The shared forge budget keeps its ledger and lock in the machine folder: keep them out of the repository.
+        self.env["AGENT_SKILLS_MACHINE_DIR"] = str(self.folder / "machine")
         gh = self.folder / "bin/gh"
         gh.write_text(r'''#!/usr/bin/env python3
 import json, sys
