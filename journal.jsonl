@@ -639,3 +639,4 @@
 {"at":"2026-12-21T16:32:01.189794Z","data":{"path":"tests/fixtures/delivery-views/now/01-stories-landing.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":639},"subject":null}
 {"at":"2026-12-21T16:32:12.911323Z","data":{"path":"tests/fixtures/delivery-views/now/02-last-landed.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":640},"subject":null}
 {"at":"2026-12-21T16:32:23.066554Z","data":{"path":"tests/fixtures/delivery-views/now/03-suite-running.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":641},"subject":null}
+{"at":"2026-12-21T16:32:33.776219Z","data":{"path":"tests/fixtures/delivery-views/now/04-suite-failed.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":642},"subject":null}
