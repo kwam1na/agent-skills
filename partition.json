@@ -1,0 +1,1470 @@
+{
+  "carried": {
+    "inputs": {
+      "checkoutsLeft": [],
+      "closedEntry": null,
+      "logs": {},
+      "plan": {
+        "approvals": [
+          {
+            "state": "waiting",
+            "text": "The lead approves this plan under the operator's standing grant once its review aligns, and records that it did."
+          },
+          {
+            "state": "waiting",
+            "text": "The tracker edits above, V26-4262's filing among them, are made before `lead-setup`, and the delivery base is asked at setup."
+          },
+          {
+            "state": "waiting",
+            "text": "The wave's candidate, carrying this epic and epic 5, is cut, its hosted service bundle deployed, applied here, and promoted on the same commit (program decision 4)."
+          },
+          {
+            "state": "waiting",
+            "text": "After the release is applied, setting `attention` limits, `program.notify`, or rewording `.agents/delivery-posture.json`'s reason in this repository is a follow-up, filed at close if the lead judges it worth doing."
+          }
+        ],
+        "approved": {
+          "at": "2026-12-17T05:00:29Z",
+          "snapshot": {
+            "finish": [
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-1",
+                "label": "A queue stop journalled during a follow listener's first check",
+                "text": "A queue stop journalled during a follow listener's first check, and one journalled between two of its waits, each wake it; a bare `lead-wait --follow` started after an unseen stop delivers it at once; a follow listener whose starter goes away logs a `listener_ended` wake that `lead-wake` shows; a live listener whose `after` stays behind a stop for `deafSeconds` gives a `listenerDeaf` item; a pause (`requeued: true`) wakes no wait."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-2",
+                "label": "A listener started by a pid 1 that is not an init keeps listening past its…",
+                "text": "A listener started by a pid 1 that is not an init keeps listening past its first check; one re-parented to an init ends as today. The guide says so."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-3",
+                "label": "A seat without `delivery` running `lead-wait --target-quiet N` over another…",
+                "text": "A seat without `delivery` running `lead-wait --target-quiet N` over another known session's live listener is refused with `scope.not_held`, sends no signal, and changes neither the lease nor the record; the mutant that moves `require_scope` after `replace_listener` fails it."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-4",
+                "label": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in…",
+                "text": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in `needs-you.json`, wakes a running wait once, and past `operatorSeconds` shows on the hub as the operator's, in `program-wait`'s wake and in the notifier's digest, naming the stop and how long it has stood; it clears when the stop is answered. A lane quiet past `laneQuietSeconds` is a `laneQuiet` item. A parked delivery stays parked."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-5",
+                "label": "A program member's attention changes and a running `program-wait --follow`…",
+                "text": "A program member's attention changes and a running `program-wait --follow` prints a wake within one poll; the notifier gets a `program-digest/1` document for a new or newly operator-level item."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-6",
+                "label": "A delivery publisher whose lease lapses resumes by itself while its seat…",
+                "text": "A delivery publisher whose lease lapses resumes by itself while its seat publishes the delivery; one on a seat that passed delivery on stops at `resume_required`. A publisher that gets three 429s and then success reaches `current` without `resume_required`."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-7",
+                "label": "A stopped publisher (`failed`",
+                "text": "A stopped publisher (`failed`, `stopped`, or a watcher that died) shows on every `hosted:` line with its code and since when, never `current`; Needs you lists one `hostedStopped` item naming the fix, a running wait wakes once, and `doctor` warns; all clear once the page is current."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-8",
+                "label": "A delivery closed while the fixture viewer is down leaves the archive's watcher…",
+                "text": "A delivery closed while the fixture viewer is down leaves the archive's watcher running after `lead-retire`; when the viewer returns within its window the page reaches `final-published` with no command; after the window, `hosted-retry --pending` or the hub's pass publishes it."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-9",
+                "label": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing",
+                "text": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing; an archive `lead-retire` wrote beside reaches `final-published` with one `hosted-retry --resume`; a terminal cut the viewer already holds reads `final-published`; each failed attempt is a line in `hosted-watch.log`."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-10",
+                "label": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under…",
+                "text": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under an unattributed claim."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-11",
+                "label": "A journal entry holding a string at the limit",
+                "text": "A journal entry holding a string at the limit, one over and 164,896 characters long publishes, with the long strings cut and marked in the cut and whole in the record; local and hosted Now, line map and history agree on status, counts, decisions and final head after a later merge and close; a delivery already stalled on `snapshot.text_bound` catches up on its original link when its watcher runs the fixed generation."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-12",
+                "label": "The hub shows a `page` mark",
+                "text": "The hub shows a `page` mark, and no \"Needs you\" from the page, for a member whose page is out of date; a paused member with an empty list never shows Needs you."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-13",
+                "label": "`docs/own-deliveries.md` says where the publishing token is kept and exports it…",
+                "text": "`docs/own-deliveries.md` says where the publishing token is kept and exports it from `~/.zshenv`; `doctor`'s hosted row names that place when the variable is unset."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-14",
+                "label": "The second-publication browser test passes ten runs in a row on the mobile…",
+                "text": "The second-publication browser test passes ten runs in a row on the mobile project while the machine is loaded."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-15",
+                "label": "`latest/needs-you.json` matches the record once the supervisor stops",
+                "text": "`latest/needs-you.json` matches the record once the supervisor stops, under two copies forced to swap out of order; the named supervisor test passes ten runs under load."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-16",
+                "label": "A focused close's skip names no other delivery's key and no commit outside this…",
+                "text": "A focused close's skip names no other delivery's key and no commit outside this delivery's history; a `lead-suite` run at the final head is recorded as the head's result."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-17",
+                "label": "A record with eight merged stories",
+                "text": "A record with eight merged stories, one settled with no change and one added then removed reads \"Nine pieces landed, one with no change needed\", with the digest's `pieces` and `landed` 9 and 9; every story golden is unchanged."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-18",
+                "label": "The Markdown view and the built-in page list a `check.selected`'s checks and…",
+                "text": "The Markdown view and the built-in page list a `check.selected`'s checks and a `handoff.checked`'s notes."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-19",
+                "label": "The repaired-base and lane-fold mutants each fail a page test",
+                "text": "The repaired-base and lane-fold mutants each fail a page test; both `needs_summary` copies count a null `who` as the lead's; no page text or doc names the forge-checks fact; V26-3637's two mutants each fail a page test."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-20",
+                "label": "An expanded fixed finding with long code and paths",
+                "text": "An expanded fixed finding with long code and paths, beside a collapsed sibling, stays inside its round card at 1683x1191 and at 390 wide, in a browser test."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-21",
+                "label": "Every new Needs you kind",
+                "text": "Every new Needs you kind, wait field, status field, mark kind and configuration key is in the wait-words table, the schemas, `config.md` and the guide, and their pins pass."
+              },
+              {
+                "at": "2026-12-17T05:00:29Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-22",
+                "label": "The full suite passes inside `tests/suite-budget.json`",
+                "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+              }
+            ],
+            "units": [
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4206",
+                "title": "Pin lead-wait's delivery-scope check before it replaces another listener"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4189",
+                "title": "Keep a follow listener whose real starter is pid 1, and say how pid 1 is read"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4243",
+                "title": "Hear every stop: start from what the lead last saw, say when a listener ends, and name a deaf one"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4236",
+                "title": "Mark a lead item that stood too long, raise a quiet lane, and wake once for each"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4262",
+                "title": "Push a program's changed attention to its coordinating session and the operator"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4030",
+                "title": "Bound the hosted cut's text so the hosted page keeps up with the local view"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4204",
+                "title": "Republish an archive's final cut once, from its terminal state, and let claim run with no delivery"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4233",
+                "title": "Resume a lapsed lease by itself, keep a pending final's watcher past retire, and sweep pending finals"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3711",
+                "title": "Say where the publishing token is kept, export it in the recipe, and have doctor name the place"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4110",
+                "title": "Make the hosted viewer's second-publication browser test read the publication at once"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4224",
+                "title": "Say a publisher has stopped wherever the lead looks, and never call it current"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4169",
+                "title": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4231",
+                "title": "Give a focused close's skipped full run its own reason, and record a lead-suite run at the final head"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4008",
+                "title": "Count a delivery's pieces without removed stories, and count a no-change settle as landed"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3601",
+                "title": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3861",
+                "title": "Pin the Now page's repaired base and lane fold, and count a missing holder as the lead's in both copies"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3859",
+                "title": "Drop the Now page's forge-checks fact, which nothing produces"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3637",
+                "title": "Pin the Now page's integration headline against a sibling's part, and the rejoin's finish post"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4033",
+                "title": "Keep expanded and collapsed review findings inside the round card"
+              }
+            ]
+          }
+        },
+        "changes": [],
+        "evidence": {},
+        "finish": [
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-1",
+            "label": "A queue stop journalled during a follow listener's first check",
+            "text": "A queue stop journalled during a follow listener's first check, and one journalled between two of its waits, each wake it; a bare `lead-wait --follow` started after an unseen stop delivers it at once; a follow listener whose starter goes away logs a `listener_ended` wake that `lead-wake` shows; a live listener whose `after` stays behind a stop for `deafSeconds` gives a `listenerDeaf` item; a pause (`requeued: true`) wakes no wait."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-2",
+            "label": "A listener started by a pid 1 that is not an init keeps listening past its…",
+            "text": "A listener started by a pid 1 that is not an init keeps listening past its first check; one re-parented to an init ends as today. The guide says so."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-3",
+            "label": "A seat without `delivery` running `lead-wait --target-quiet N` over another…",
+            "text": "A seat without `delivery` running `lead-wait --target-quiet N` over another known session's live listener is refused with `scope.not_held`, sends no signal, and changes neither the lease nor the record; the mutant that moves `require_scope` after `replace_listener` fails it."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-4",
+            "label": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in…",
+            "text": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in `needs-you.json`, wakes a running wait once, and past `operatorSeconds` shows on the hub as the operator's, in `program-wait`'s wake and in the notifier's digest, naming the stop and how long it has stood; it clears when the stop is answered. A lane quiet past `laneQuietSeconds` is a `laneQuiet` item. A parked delivery stays parked."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-5",
+            "label": "A program member's attention changes and a running `program-wait --follow`…",
+            "text": "A program member's attention changes and a running `program-wait --follow` prints a wake within one poll; the notifier gets a `program-digest/1` document for a new or newly operator-level item."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-6",
+            "label": "A delivery publisher whose lease lapses resumes by itself while its seat…",
+            "text": "A delivery publisher whose lease lapses resumes by itself while its seat publishes the delivery; one on a seat that passed delivery on stops at `resume_required`. A publisher that gets three 429s and then success reaches `current` without `resume_required`."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-7",
+            "label": "A stopped publisher (`failed`",
+            "text": "A stopped publisher (`failed`, `stopped`, or a watcher that died) shows on every `hosted:` line with its code and since when, never `current`; Needs you lists one `hostedStopped` item naming the fix, a running wait wakes once, and `doctor` warns; all clear once the page is current."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-8",
+            "label": "A delivery closed while the fixture viewer is down leaves the archive's watcher…",
+            "text": "A delivery closed while the fixture viewer is down leaves the archive's watcher running after `lead-retire`; when the viewer returns within its window the page reaches `final-published` with no command; after the window, `hosted-retry --pending` or the hub's pass publishes it."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-9",
+            "label": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing",
+            "text": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing; an archive `lead-retire` wrote beside reaches `final-published` with one `hosted-retry --resume`; a terminal cut the viewer already holds reads `final-published`; each failed attempt is a line in `hosted-watch.log`."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-10",
+            "label": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under…",
+            "text": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under an unattributed claim."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-11",
+            "label": "A journal entry holding a string at the limit",
+            "text": "A journal entry holding a string at the limit, one over and 164,896 characters long publishes, with the long strings cut and marked in the cut and whole in the record; local and hosted Now, line map and history agree on status, counts, decisions and final head after a later merge and close; a delivery already stalled on `snapshot.text_bound` catches up on its original link when its watcher runs the fixed generation."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-12",
+            "label": "The hub shows a `page` mark",
+            "text": "The hub shows a `page` mark, and no \"Needs you\" from the page, for a member whose page is out of date; a paused member with an empty list never shows Needs you."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-13",
+            "label": "`docs/own-deliveries.md` says where the publishing token is kept and exports it…",
+            "text": "`docs/own-deliveries.md` says where the publishing token is kept and exports it from `~/.zshenv`; `doctor`'s hosted row names that place when the variable is unset."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-14",
+            "label": "The second-publication browser test passes ten runs in a row on the mobile…",
+            "text": "The second-publication browser test passes ten runs in a row on the mobile project while the machine is loaded."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-15",
+            "label": "`latest/needs-you.json` matches the record once the supervisor stops",
+            "text": "`latest/needs-you.json` matches the record once the supervisor stops, under two copies forced to swap out of order; the named supervisor test passes ten runs under load."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-16",
+            "label": "A focused close's skip names no other delivery's key and no commit outside this…",
+            "text": "A focused close's skip names no other delivery's key and no commit outside this delivery's history; a `lead-suite` run at the final head is recorded as the head's result."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-17",
+            "label": "A record with eight merged stories",
+            "text": "A record with eight merged stories, one settled with no change and one added then removed reads \"Nine pieces landed, one with no change needed\", with the digest's `pieces` and `landed` 9 and 9; every story golden is unchanged."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-18",
+            "label": "The Markdown view and the built-in page list a `check.selected`'s checks and…",
+            "text": "The Markdown view and the built-in page list a `check.selected`'s checks and a `handoff.checked`'s notes."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-19",
+            "label": "The repaired-base and lane-fold mutants each fail a page test",
+            "text": "The repaired-base and lane-fold mutants each fail a page test; both `needs_summary` copies count a null `who` as the lead's; no page text or doc names the forge-checks fact; V26-3637's two mutants each fail a page test."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-20",
+            "label": "An expanded fixed finding with long code and paths",
+            "text": "An expanded fixed finding with long code and paths, beside a collapsed sibling, stays inside its round card at 1683x1191 and at 390 wide, in a browser test."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-21",
+            "label": "Every new Needs you kind",
+            "text": "Every new Needs you kind, wait field, status field, mark kind and configuration key is in the wait-words table, the schemas, `config.md` and the guide, and their pins pass."
+          },
+          {
+            "at": "2026-12-17T05:00:29Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-22",
+            "label": "The full suite passes inside `tests/suite-budget.json`",
+            "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+          }
+        ],
+        "outOfScope": [
+          "Lease length and renewal cadence on the viewer (V26-4224 scope 4).",
+          "A shared forge rate budget (epic 6, V26-4228), which knocked publishers over in V26-4233; this epic makes them recover.",
+          "Which stops the queue makes and how they are journalled (epic 2). This epic only decides which of them wake.",
+          "A timed-out or failed check's evidence and logs (epic 5). The 164,896-character diagnostic in V26-4030 is cut in the hosted cut only; how a check's diagnostic is kept is epic 5's.",
+          "The hub's member states while planned, a member closed on another machine, named waits (epic 7). V26-4262 builds on `program_state.py` as it is; epic 7 builds on V26-4262.",
+          "Messaging adapters and a Slack or Discord notifier (V26-4171).",
+          "A general check that every field a view reads is written by some producer. This epic removes the one orphan found (decision 30); a schema-to-reader cross-check over the page's several hundred reads is a design of its own, filed at close if the lead judges it worth it.",
+          "Changing the hosted viewer's stale threshold or its live line's words.",
+          "Changing `.agents/delivery-posture.json` or `.agents/run-delivery.json` in this repository (approval handoff 4)."
+        ],
+        "outcome": {
+          "summary": "Plan preview (agent review only): Push every stop, stall and stale page to whoever must act - Plan",
+          "text": "A stop, a stall or a stale page reaches whoever must act on it, without anyone having to ask:"
+        },
+        "planReview": {
+          "lenses": [
+            "lens.outcome-correctness",
+            "lens.adversarial-testing"
+          ],
+          "rounds": [
+            {
+              "at": "2026-12-17T04:12:01.150268Z",
+              "candidateRef": "0e386d195801c06bb358aaf653da6fddfc2b175c",
+              "findings": {
+                "P0": 0,
+                "P1": 11,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 22 starts the archive's own watcher from `finalize_hosted` while the live record's watcher is still running and still mirroring into the archive, so two publishers hold one hosted identity and the live one overwrites the archive watcher's `hosted-owner.json`, identity a…"
+                },
+                {
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The hub's `page` mark (decision 17) reads `hosted-status.json` as written, so a member whose watcher died while its status said `current` gets no mark. That is the commonest stopped publisher, the case decision 20 exists for. PS-1's acceptance 2 (\"its publisher stopped\") and fin…"
+                },
+                {
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 4 says 0 turns each `attention` rule off, but only `leadSeconds` 0 and `deafSeconds` 0 have rows; `operatorSeconds` 0 and `laneQuietSeconds` 0 are unpinned, and today's `_quiet_lanes` compares `at - moved > limit`, so a limit of 0 flags every active lane."
+                },
+                {
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "`deaf_listener` rows use only a `candidate.stopped` above the lease's `after`. Nothing pins that a non-waking entry, or a stop that decision 8 drops (`requeued: true`), gives no `listenerDeaf` item, although a healthy listener's `after` routinely sits behind such entries."
+                },
+                {
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 7 limits attention tokens to `listenerDeaf`, `laneQuiet`, `hostedStopped` and items with `overdue`, but the wait rows only exercise `hostedStopped` and an overdue `stopped`. No row shows an item outside that set staying quiet, and no row shows `laneQuiet` waking."
+                },
+                {
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 9 says any argument the lead gives overrides the last restart, and that a restart that does not fit the journal is ignored. No row gives an explicit `--after` to a bare-start wait, so a merge that lets `last_restart` win is unguarded."
+                },
+                {
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 19's `since` must be kept across writes of the same non-current stretch, but the only watcher row asserts that `retrying` 'and its `since`' appear. The `hostedStopped` 31-minute rule is tested from a hand-written status file, so the watcher's keeping of `since` is never…"
+                },
+                {
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 21 relaxes `terminal_source_changed` into a re-cut when the finished entry is unchanged, but no test in `tests/` names `terminal_source_changed` today. The plan adds only the re-cut (allow) row, so the refusal it keeps for a changed finished entry or a reopened record i…"
+                },
+                {
+                  "id": "adversarial-testing-r1-7",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "`suite_at` takes a `lead-suite` run at the head's commit or tree, but its rows only show runs that match and an empty log. No row holds a run at another commit with another tree, so a `suite_at` that takes any run is unguarded."
+                },
+                {
+                  "id": "adversarial-testing-r1-8",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 17's `page` mark has only allow-side rows. Nothing pins that a member whose page is `current`, or a closed member whose terminal is `final-published`, gets no mark, or that a fresh hosted copy keeps its items. The plan also leaves `test_a_closed_record_has_no_waits_and_…"
+                },
+                {
+                  "id": "adversarial-testing-r1-9",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Two `doctor` claims and the views' fallback have no scenario: decision 4's warning on a bad `attention` value or `operatorSeconds` below `leadSeconds`, and finish line 7's 'doctor warns' on a stopped publisher. The views' 'a bad value reads as the default' is unpinned too."
+                }
+              ],
+              "round": 1,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-17T04:27:46.796877Z",
+              "candidateRef": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+              "findings": {
+                "P0": 0,
+                "P1": 1,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "adversarial-testing-r2-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The revised decision 20 sets `owner_gone`'s `since` from the newest of the owner, status and identity files' modification times, or the receipt's last confirmation if that is later, because the owner file alone would date the stop from when the watcher started. No row pins that …"
+                }
+              ],
+              "round": 2,
+              "settled": [
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 22 now has `finalize_hosted` first stop the live record's watcher (`hosted_call(c, \"stop\", c.state, c.delivery, ...)`) and only then start the archive's watcher with `resume=True` (docs/plans/workflow-hardening/push-stops.md:362-368), and V26-4233's design says the same. The close-while-down scenario now asserts two things: the live owner is not running once the archive's watcher has started, and the archive's `hosted-owner.json` names the archive watcher's pid through `lead-retire`. Checked against code: `stop` (skills/delivery-views/scripts/hosted.py:869-878) se…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 17 now gives the `page` mark when the status says `current`, `pending` or `retrying` and `hosted-owner.json` no longer matches a running process, judged by `hosted.process_matches` as decision 20 judges it, with `since` taken the same way (docs/plans/workflow-hardening/push-stops.md:325-328). PS-1's design has `folder_facts` read `hosted-owner.json` and pass the liveness check to `page_mark` as a parameter. A scenario pins a member whose status says `current` with its owner pid gone, and deny-side rows pin a running owner, a `final-published` terminal and a freshl…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: the `operatorSeconds` 0 row, the `laneQuietSeconds` 0 row and the 59-minute boundary row are in V26-4236's scenarios (docs/plans/workflow-hardening/push-stops.md:626-631).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: a non-`WAIT_KINDS` entry 11 and a `requeued: true` stop at 11 each give no `listenerDeaf` item (docs/plans/workflow-hardening/push-stops.md:589-590).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: a fresh list holding a non-overdue `stopped` item and a `healthRunning` item gives no `attention` wake, and a new `laneQuiet` item wakes once (docs/plans/workflow-hardening/push-stops.md:635-636).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: the lead's `--after 5` wins over a restart's `--after 10` and wakes with entry 7, and a restart past the journal's end does not fit (docs/plans/workflow-hardening/push-stops.md:581-583).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: the first and third `retrying` writes carry the same `since`, `current` carries none, and a new stretch gets a later `since` (docs/plans/workflow-hardening/push-stops.md:768-770).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: a replaced `delivery.closed` entry and a reopened record each give `terminal_source_changed` with no snapshot sent (docs/plans/workflow-hardening/push-stops.md:741-742).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-7",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: the no-run row's log holds a passed `lead-suite` run at an earlier commit with a different tree, and the row asserts the skip and no `source: lead-suite` result (docs/plans/workflow-hardening/push-stops.md:874-875).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-8",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written, with its condition met: the `MarksTests` deny-side rows are added, and `test_a_closed_record_has_no_waits_and_no_marks_and_adds_nothing` is named as narrowed, not deleted (docs/plans/workflow-hardening/push-stops.md:683-688).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-9",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written: there is an `attention_limits` defaults row, `RunDeliveryDoctorTests` rows for `operatorSeconds` below `leadSeconds` and for `-1`/`\"abc\"` (docs/plans/workflow-hardening/push-stops.md:638-639), and a doctor row for `failed` / `resume_required` (docs/plans/workflow-hardening/push-stops.md:838).",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "approve"
+              }
+            },
+            {
+              "at": "2026-12-17T04:31:25.607990Z",
+              "candidateRef": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 3,
+              "settled": [
+                {
+                  "fixCommit": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+                  "id": "adversarial-testing-r2-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. A V26-4224 row pins an owner file 3 hours old, a `hosted-status.json` `current` written 1 minute ago and a gone owner pid: `stopped` `owner_gone` with `since` the status file's mtime, and a `hostedStopped` item with no `overdue`. A second row pins a later receipt confirmation as `since` (docs/plans/workflow-hardening/push-stops.md:837-839). Together they kill the owner-mtime-only mutant.",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
+            }
+          ],
+          "state": "aligned"
+        },
+        "preview": {
+          "approval": "agents-only",
+          "commit": "28611111f9a38d86cb39556cf49c48b2adfbef7d",
+          "decisions": [
+            {
+              "body": [
+                "(program decision 4). This epic changes record shapes (see Record shape and release), so its wave goes out as a candidate."
+              ],
+              "head": "Candidate first"
+            },
+            {
+              "body": [
+                "(program decision 1)."
+              ],
+              "head": "The base is asked at setup"
+            },
+            {
+              "body": [
+                "(program decision 6), in this epic's own deliveries' suites, as epic 2 delivers it."
+              ],
+              "head": "Known flakes proceed"
+            },
+            {
+              "body": [
+                "The journal doesn't record which writer acted, so \"no lead action\" can't be read from it. An item stands until its cause is answered, which is the lead's action. So `mark_overdue(items, now, limits)`, pure, called at the end of `needs_you`, gives an item `overdue: {level, seconds, limit}` when its `who` is `lead`, its kind is in `OVERDUE_KINDS` and its `since` is older than `attention.leadSeconds` (`level: \"lead\"`) or `attention.operatorSeconds` (`level: \"operator\"`).",
+                {
+                  "items": [
+                    "`OVERDUE_KINDS`: `stopped`, `baseBroken`, `baseHealth`, `blocker`, `runnerHold`, `unaccepted`, `laneBlocked`, `laneAsks`, `healthFailed`, `readyToStart`, `assignmentStranded` (epic 4), and this epic's `laneQuiet`, `listenerDeaf` and `hostedStopped`. Progress and holds the lead chose are not stalls: `healthRunning`, `suiteRunning`, `paused`, `parked` (epic 6), `report`, `stale`, `feedbackOpen`, and an item with no `since` (the `listener` item, whose own mark already reaches the hub) never age.",
+                    "Defaults: `leadSeconds` 1800, `operatorSeconds` 3600, `laneQuietSeconds` 3600, `deafSeconds` 120, in an `attention` block of `.agents/run-delivery.json` beside `leadWait`. Each is a whole number from 0 to 86400; 0 turns that rule off; `operatorSeconds` below `leadSeconds` is refused by `doctor`. A view never refuses over them: a bad value reads as the default, as `listener_grace_seconds` does.",
+                    "Overdue changes no item's `holding`, `who` or `text`; the item's row says how long it has stood from `since`, as it does today, and wait-words gains the overdue phrase for the hub and the wake."
+                  ]
+                }
+              ],
+              "head": "A stall is a \"Needs you\" item that stood too long, not a missing lead action."
+            },
+            {
+              "body": [
+                "`quiet_lanes` (today's `_quiet_lanes`, made public and pure over `at`) gives a `laneQuiet` item, `who: lead`, holding nothing, for each lane `assigned`, `working` or `reviewing` whose row hasn't moved for `laneQuietSeconds`; its `since` is the moment it turned quiet (the last move plus the limit), so it ages from there."
+              ],
+              "head": "A lane gone quiet is an item."
+            },
+            {
+              "body": [
+                "The lead's listener's heartbeat is its lease (`updatedAt` every 60 s, dead after 180 s or with its pid), and the hosted watcher's is its owner record and `process_matches`. No new heartbeat file is written. A dead listener is today's `listener` item; a dead watcher is V26-4224's `hostedStopped` item."
+              ],
+              "head": "Heartbeats are what exists."
+            },
+            {
+              "body": [
+                "`wait_for_lead` reads the record's `needs-you.json` each poll, when it is the running supervisor's list and not stale (`running` and `staleAfter`, as `needs_count` reads it). An attention token is `kind@source@level`, `level` the item's overdue level or `new`; it covers items whose kind is `listenerDeaf`, `laneQuiet` or `hostedStopped`, and every item with `overdue`. A token not seen wakes once (`woke: \"attention\"`, the result's `attention` list giving each item's kind, text, since and level); `restart` carries `--seen-attention=<token>` for every standing one, and a token that clears is forg…"
+              ],
+              "head": "The wait wakes on attention, read from the record; no journal kind is added."
+            },
+            {
+              "body": [
+                "A `candidate.stopped` with `data.requeued` true, which epic 2 journals for a candidate put back to the queue, is left out of `wait_for_lead`'s events. It needs no lead action, and a stopped candidate (`requeued` absent or false) still wakes. `wake_words` is unchanged for it. A candidate paused again and again is still in the queue's row and history; a stop it ends in wakes."
+              ],
+              "head": "A pause wakes no wait."
+            },
+            {
+              "body": [
+                "`lead_wait` without `--after` takes the last wait's restart when it fits the journal (`last_restart`, as `lead_wait_command` already does), with its seen conditions; any argument the lead gives overrides that argument. With no restart that fits, it starts after the journal's last entry, as today. It prints \"listening after journal entry N\" with where N came from. A wait that starts behind events wakes at once with them, which V26-4243's second acceptance asks."
+              ],
+              "head": "A bare `lead-wait` starts where the lead last stopped listening."
+            },
+            {
+              "body": [
+                "When `Listener`'s `ended` holds for any reason but `listener_ended` (the record gone or its close finished), it logs a wake `{\"ok\": false, \"code\": \"listener_ended\", \"error\": <why>}` (`starter_gone`), and under `--follow` prints its one line, before it exits 0. The unread wake then holds the stop hook, lists the `listener` item and is shown by `lead-wake` with the lead-wait to start. A close-finished end logs nothing, as today."
+              ],
+              "head": "A listener that ends itself says so."
+            },
+            {
+              "body": [
+                "`deaf_listener(c, doc, lease, now)` gives a `listenerDeaf` item, `who: lead`, holding nothing, when a live lease's `after` is below the id of an entry the wait would wake for (a `WAIT_KINDS` entry that decision 8 doesn't drop) journalled more than `attention.deafSeconds` ago. Its text names the entry, its kind, the listener's pid, and says to stop that listener by its pid and start the lead-wait `lead-wake` names. `since` is the entry's time. It clears once the lease's `after` passes the entry."
+              ],
+              "head": "A live listener that hears nothing is named."
+            },
+            {
+              "body": [
+                "At `lead_wait`'s start, when `os.getppid()` is 1, it reads pid 1's command name once (`ps -o comm= -p 1`, basename). `launchd`, `init`, `systemd`, `tini`, `dumb-init`, `catatonit` and `docker-init` mean the listener was re-parented: it started detached, and ends at its first check as today. Any other name means pid 1 started it: the lease's `parent` gains `starter: true` with pid 1's start time, `ended` compares `os.getppid()` with 1 as with any parent, and `parent_gone` judges it by its start time. An unreadable name is read as an init. The guide's lead-wait paragraph says this."
+              ],
+              "head": "Pid 1 is a starter unless it is the system's init."
+            },
+            {
+              "body": [
+                "`parked` is not in `OVERDUE_KINDS`. Every item this epic adds holds nothing, so `parked_by` (every holding item is the operator's) reads the same list as before. A parked delivery's non-holding lead items (a stopped publisher, say) still age and reach the hub."
+              ],
+              "head": "A parked delivery (epic 6) is not stalled."
+            },
+            {
+              "body": [
+                "`program-wait --plan PATH [--follow]` polls every `--poll` (default 60 s) with `program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)`, so it needs no hosted hub, and compares the hub's attention (decision 15's `needs` rows, and each line's `listener` and `page` marks) with what it has seen, by token `row@kind@since@level`. A token not seen is a wake: logged to `program-wakes.jsonl` in the hub's folder, one JSON line on standard output under `--follow`, and, when the wake carries an item that is new or turned operator-level, the configured notifier runs once. `program-wake --plan PATH` prin…"
+              ],
+              "head": "Program push is a program wait, like the lead's."
+            },
+            {
+              "body": [
+                "`record_facts` keeps, beside the operator's items, each item whose `overdue.level` is `operator`, worded through wait-words as \"The lead hasn't acted on this since {since}: {headline}\". Such a line reads Needs you, since only the operator can move a lead who isn't acting."
+              ],
+              "head": "The hub lists a lead item overdue at the operator's level."
+            },
+            {
+              "body": [
+                "`program.notify` in `.agents/run-delivery.json` is an argv; the program wait runs it with a `program-digest/1` document on standard input (`program`, `hub` link when hosted, `items`: `{row, key, what, since, waitingOn}`, where `waitingOn` is `lead` or `operator`), under a 30 s timeout. Its exit and last line go into the wake. A failure is said, not retried; the next wake carries the item again only if it changed level. No adapter ships here: messaging adapters are out of scope."
+              ],
+              "head": "The operator's digest goes through a command."
+            },
+            {
+              "body": [
+                "A member read from its record or archive whose hosted identity this publisher holds gets `{kind: \"page\", since, why}` when its `hosted-status.json` says `failed`, `stopped` or `final-publication-pending`, or a closed member's terminal cut isn't `final-published`; `since` is the status's `since` (V26-4233) or the receipt's `publishedAt`. It gets the same mark when its status says `current`, `pending` or `retrying` and its `hosted-owner.json` no longer matches a running process (`hosted.process_matches`, as decision 20 reads it): a watcher that died leaves its last status, `current` included. I…"
+              ],
+              "head": "The hub's `page` mark."
+            },
+            {
+              "body": [
+                "In `reconcile`, a lapse on a delivery is resumed, as a hub's is, when `render.review_state._collab().delivery_taken(directory)` is not `False` (an unshared record, or this seat holds `delivery` and has taken what was carried). Otherwise `resume_required` stands, as today: a seat that passed delivery on never takes it back. The adopt check still refuses any other owner."
+              ],
+              "head": "A delivery watcher resumes its own lapsed lease while its seat publishes the delivery."
+            },
+            {
+              "body": [
+                "The watcher writes `since` (epoch milliseconds) with `retrying`, `failed`, `stopped` and `final-publication-pending`: the moment the current stretch away from `current` began, kept across writes of the same stretch. `status()` accepts it. Older status files without it stay valid."
+              ],
+              "head": "`hosted-delivery-status/1` gains `since`."
+            },
+            {
+              "body": [
+                "A status of `current`, `pending` or `retrying` whose owner record no longer matches a running process reads `stopped` with code `owner_gone`, and `since` the newest of the owner, status and identity files' modification times, or the receipt's last confirmation when that is later. The owner file alone won't do: `watch` writes it once, when it starts, so a watcher that ran for hours and died a moment ago would read as stopped for hours. `hosted_line` prints `hosted: <state> (<code> since <time>) <url>` for any state but `current` and the finals, and for `failed`, `stopped` and `owner_gone` adds…"
+              ],
+              "head": "`hosted_info` reads the publisher's own state, and its liveness."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "`hosted-retry --archive` while the archive's watcher holds its lock prints the archive's status and starts nothing, unless `--resume` and the status is `failed` or `stopped`, when it stops that watcher by its owner record and starts one.",
+                    "In `terminal_step`, when the identity's receipt (after `reconcile`'s adopt) has the terminal cut's digest, the cut is published: the intent becomes `published` and the status `final-published`, whatever the local pending state said.",
+                    "A record digest that changed after the notice while `finished_entry` is the same `delivery.closed` entry is a re-cut, not a refusal: the intent's `recordDigest` takes the record's, its `digest` and `sourceFingerprint` are cleared and the cut is captured again. Only a changed finished entry, or a record that reopened, is `terminal_source_changed`.",
+                    "Every watcher, a delivery's too, appends one line per failed attempt (`{at, code, transient}`) to `hosted-watch.log` beside the record it watches, as a hub's watcher does to `hosted-hub.log`; `copy_latest` and `mirror_hosted` don't copy it."
+                  ]
+                }
+              ],
+              "head": "One watcher per archive, and a final the viewer holds is final."
+            },
+            {
+              "body": [
+                "When `finalize_hosted` ends `final-publication-pending`, it first stops the live record's watcher (`hosted_call(c, \"stop\", c.state, c.delivery, ...)`, which writes its last mirror into the archive), and only then starts the archive's own watcher (`hosted_call(proxy, \"retry\", archived record, resume=True)`, as `hosted_retry --archive --resume` does), so the retry outlives `lead-retire` and at most one watcher publishes the identity at a time. Without the stop, the live watcher keeps retrying the terminal cut and its `mirror_hosted` overwrites the archive's `hosted-owner.json`, identity and sta…"
+              ],
+              "head": "A pending final keeps a watcher, and is swept."
+            },
+            {
+              "body": [
+                "When `cfg()` can't tell the delivery and `--delivery` isn't given, `claim` builds its config with no delivery, claims with `delivery: None`, labelled by `--label`, and says \"no delivery: the claim is unattributed\". `--now` with no delivery records its override in the machine ledger only, since there is no journal. A delivery that can be told is used as today."
+              ],
+              "head": "`claim` with no delivery claims unattributed."
+            },
+            {
+              "body": [
+                "`public_projection.project` walks the cut after projection and before `validate`, and cuts each string value over 65,536 characters to its first 65,000, followed by \" … (N characters; the record holds them whole)\". Keys are not cut: a key over 2,048 characters still refuses the cut. A cut that was refused only for length publishes, on the same link, when its watcher runs the fixed generation: a running watcher keeps the old `public_projection` loaded until the generation changes and it restarts."
+              ],
+              "head": "The hosted cut bounds its text; the record keeps it whole."
+            },
+            {
+              "body": [
+                "`record_focused` composes `reason` from this delivery's facts: \"the base declares the focused posture on <source> at <tip>; no full run at <head>\". The declaration's own text is not copied into the skip's log entry, `fullhealth.skipped`'s `why`, the plan's `closeOut` or `closed.json`. `posture.changed` keeps the declaration's text: it reports the declaration. Before skipping, it reads the suite log: a `lead-suite` run whose `commit` is the final head, or whose tree is the head's tree, is recorded as the head's result (`{head, result, source: \"lead-suite\", commit, log}`) with no skip, whatever…"
+              ],
+              "head": "The close's skip reason is the close's own."
+            },
+            {
+              "body": [
+                "`copy_latest` mirrors the hosted sidecars into the staging copy and swaps it in while it still holds the state lock it copied under, so copies land in the order they read. The mirror's own lock is the staging folder's, so no lock is taken twice."
+              ],
+              "head": "The latest copy swaps under the state lock."
+            },
+            {
+              "body": [
+                "`_pieces` leaves out every subject the plan marks `removed`, whatever entry names it. `landed` counts `candidate.merged` subjects and stories settled with no change (a planned row at stage `settled`, or a `handoff.accepted` with `settled` true). The headline says \"Nine pieces landed, one with no change needed\", built from the narrator's own word helpers; with no no-change settle it reads as today, and every story golden stays byte-identical."
+              ],
+              "head": "Counting pieces."
+            },
+            {
+              "body": [
+                "The Markdown view lists `check.selected`'s checks and `handoff.checked`'s notes as sub-items under the beat, and the built-in page as a nested list, in full, as the line map's fold names them. Both kinds' `instruction` says the views name each note and check."
+              ],
+              "head": "The folded lists are listed."
+            },
+            {
+              "body": [
+                "`run_delivery.needs_summary` takes `item.get(\"who\") or \"lead\"`, as `render.needs_summary` does, so a null or empty `who` counts as the lead's."
+              ],
+              "head": "A missing holder is the lead's, in both copies."
+            },
+            {
+              "body": [
+                "`read_forge_block`'s checks, the Now page's \"N forge checks fail\" fact and its \"checks are still running\" stage, and their paragraph in `skills/delivery-views/SKILL.md` go. Producing it would mean two more forge reads per refresh per delivery (the request's checks and the target's) through epic 6's shared budget, in two adapters, for a fact the merge queue's own checks already give. `work-snapshot/1` and the hosted snapshot schema are not changed, so no cut or snapshot written before is refused."
+              ],
+              "head": "The forge-checks fact is dropped."
+            },
+            {
+              "body": [
+                "Its pins become: with an integration step whose stories have all landed and `across.partDone` set, the Now count says the rejoin's sentence and `#now .say-across` holds nothing until the step lands, then the own-part sentence and the rest; and the rejoin's finish post sits past the last `#line .mg-step` stop. Each is proved by a mutant of today's code: swapping the `rejoinStage` and own-part precedence, and drawing the post at a fixed x."
+              ],
+              "head": "V26-3637 is re-read against today's line map."
+            },
+            {
+              "body": [
+                "`.run-findings > li`, `.run-closures` and their summary's text column get `min-width: 0`; code spans and file references in a finding wrap with `overflow-wrap: anywhere`. Keyboard expansion and the focus ring are unchanged."
+              ],
+              "head": "The round card's grid items may shrink."
+            },
+            {
+              "body": [
+                "In `hosted-viewer.spec.ts`, after the second publish the test calls the page's own store to read at once (`window.deliveryStateStore.poll()`, which `viewer.ts` exposes), rather than waiting on the store's 5 s timer under a loaded browser, and then waits for the text under the same 25 s cap. What the test proves (the deployed assets, the signed-out page and a later publication) is unchanged."
+              ],
+              "head": "The second-publication test reads now."
+            },
+            {
+              "body": [
+                "Lane 1 owns the listener, the wait, attention and the program wait. Lane 2 owns hosted publishing, `claim` and the token's docs. Lane 3 owns the views' facts and the close's records. Two lanes edit one function only in `needs_you`, where lane 2 adds one line (see Shared resources)."
+              ],
+              "head": "Three lanes."
+            }
+          ],
+          "endorsements": [],
+          "layout": "delivery",
+          "plan": "docs/plans/workflow-hardening/push-stops.md"
+        },
+        "proofKinds": [
+          {
+            "id": "review",
+            "label": "Review",
+            "source": "record"
+          },
+          {
+            "id": "handed",
+            "label": "Handed off",
+            "source": "record"
+          },
+          {
+            "id": "merged",
+            "label": "Merged",
+            "source": "record"
+          }
+        ],
+        "requiredLenses": [],
+        "schemaVersion": "delivery-plan/1",
+        "units": [
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4206",
+            "title": "Pin lead-wait's delivery-scope check before it replaces another listener"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4189",
+            "title": "Keep a follow listener whose real starter is pid 1, and say how pid 1 is read"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4243",
+            "title": "Hear every stop: start from what the lead last saw, say when a listener ends, and name a deaf one"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4236",
+            "title": "Mark a lead item that stood too long, raise a quiet lane, and wake once for each"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4262",
+            "title": "Push a program's changed attention to its coordinating session and the operator"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4030",
+            "title": "Bound the hosted cut's text so the hosted page keeps up with the local view"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4204",
+            "title": "Republish an archive's final cut once, from its terminal state, and let claim run with no delivery"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4233",
+            "title": "Resume a lapsed lease by itself, keep a pending final's watcher past retire, and sweep pending finals"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3711",
+            "title": "Say where the publishing token is kept, export it in the recipe, and have doctor name the place"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4110",
+            "title": "Make the hosted viewer's second-publication browser test read the publication at once"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4224",
+            "title": "Say a publisher has stopped wherever the lead looks, and never call it current"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4169",
+            "title": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4231",
+            "title": "Give a focused close's skipped full run its own reason, and record a lead-suite run at the final head"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4008",
+            "title": "Count a delivery's pieces without removed stories, and count a no-change settle as landed"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3601",
+            "title": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3861",
+            "title": "Pin the Now page's repaired base and lane fold, and count a missing holder as the lead's in both copies"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3859",
+            "title": "Drop the Now page's forge-checks fact, which nothing produces"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3637",
+            "title": "Pin the Now page's integration headline against a sibling's part, and the rejoin's finish post"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4033",
+            "title": "Keep expanded and collapsed review findings inside the round card"
+          }
+        ],
+        "updated": "2026-12-21T02:37:40.392025Z"
+      }
+    }
+  },
+  "generation": {
+    "archiveSha256": "bd7a1b1968ca4b28fbddaa0264685718fefea5999588137aa7a958f209cdc878",
+    "releaseId": "linear-v4.14.0"
+  },
+  "schemaVersion": "delivery-partition/1",
+  "seat": "s-5771b023a7ae",
+  "slice": [
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "extensions",
+      "value": {}
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "finish[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "followups[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "lanes[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "leases[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "meta/baseHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "meta/checking",
+      "value": {
+        "next": [],
+        "now": null
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "meta/headline",
+      "value": "Push every stop, stall and stale page to whoever must act"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "meta/phase",
+      "value": "planning"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 2
+      },
+      "path": "meta/planFile",
+      "value": "docs/plans/workflow-hardening/push-stops.md"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "meta/releasedHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1
+      },
+      "path": "queue[]",
+      "value": true
+    }
+  ],
+  "through": 3
+}
