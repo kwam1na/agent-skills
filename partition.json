@@ -1,0 +1,1065 @@
+{
+  "carried": {
+    "inputs": {
+      "checkoutsLeft": [],
+      "closedEntry": null,
+      "logs": {},
+      "plan": {
+        "approvals": [
+          {
+            "state": "waiting",
+            "text": "The lead approves this plan under the operator's standing grant once its review aligns, and records that it did."
+          },
+          {
+            "state": "waiting",
+            "text": "The tracker edits above are made before `lead-setup`, and the delivery base is asked at setup."
+          },
+          {
+            "state": "waiting",
+            "text": "The wave's candidate, carrying this epic and epic 3, is cut, applied here, and promoted on the same commit (program decision 4)."
+          },
+          {
+            "state": "waiting",
+            "text": "The release-apply change carries V26-4162 (decision 20); its evidence (finish line 14) is posted on the ticket."
+          }
+        ],
+        "approved": {
+          "at": "2026-12-17T04:31:49Z",
+          "snapshot": {
+            "finish": [
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-1",
+                "label": "A queue fixture check that hangs past a 3s limit is `timed_out`",
+                "text": "A queue fixture check that hangs past a 3s limit is `timed_out`, its row carries `limitSeconds: 3`, `check.failed` carries `limitSeconds` and `seconds` and reads \"ran out of time at its 3s limit\", and the line map says \"timed out at its 3s limit\". A check that writes its report on `SIGTERM` has that report's `found` on its row and on `check.failed`; one that ignores `SIGTERM` is killed after the grace and its processes are gone; a check whose leader exits on `SIGTERM` while its child ignores it leaves no process behind: the child's pid is gone after the run."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-2",
+                "label": "A diff-scoped fixture check whose run takes 4s",
+                "text": "A diff-scoped fixture check whose run takes 4s, with `timeoutSeconds: 1` and `timeoutPerPath: 2`, passes with a two-path scope (5s) and times out with a one-path scope (3s), through both the queue and `run-checks`; a base re-run whose base scope holds fewer paths than the candidate's records the base's limit as its `limitSeconds`; a fractional `timeoutPerPath` rounds the limit up; the limit never passes `checkTimeoutCeiling`; `timeoutPerPath` on a fixed check is refused by both `binding_errors` and `selection_errors`."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-3",
+                "label": "Of two passed ledger costs for a check",
+                "text": "Of two passed ledger costs for a check, the slowest at 90% of its limit is announced on `check`'s stderr before it runs, and the queue's row carries `slowestSeconds`; with the slowest at 89%, neither."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-4",
+                "label": "An inline gate that times out writes `gates.json` with `timedOut`",
+                "text": "An inline gate that times out writes `gates.json` with `timedOut`, `limitSeconds`, `seconds` and a whole-output log, exits 1, and the hand-off reads it \"timed out at its Ns limit\"; its leader exits on `SIGTERM` while its child ignores it, and the child's pid is gone after the gate; with `--keep-going` the next gate runs."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-5",
+                "label": "A failed inline gate's kept log is byte-identical to the output it printed",
+                "text": "A failed inline gate's kept log is byte-identical to the output it printed, invalid UTF-8 included; a failed run-checks record names its failing ids from a declared report and, without one, from the failure pattern; a failed check with neither prints the one-line hint naming `report`."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-6",
+                "label": "`run-tests.py -p test_a.py -p test_b.py` runs both modules",
+                "text": "`run-tests.py -p test_a.py -p test_b.py` runs both modules; `--budget` with any `-p` is refused; an empty run writes no `--failures`; a run stopped by `SIGTERM` after a unit failed writes that unit's failing test id with `totals.failed` 1 and `stopped: true`, and a queue that times a run-tests check out reads that id through `check_failures.read`."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-7",
+                "label": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's…",
+                "text": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's colead-style module that builds them by hand, with why; a story changing only `lead_assign`'s body proposes a module that holds `\"lead-assign\"` and names `app` but never `lead_assign`, and not a module holding a neighbouring command's quoted name; a change to a parser entry proposes a module that runs that command by its quoted name; a module that names the definition but not its file isn't proposed; `select` and the queue's selection are unchanged."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-8",
+                "label": "After `lead-integrate merged` on a fixture where one side changes a function…",
+                "text": "After `lead-integrate merged` on a fixture where one side changes a function and the other side adds a test module that names it, in either order of sides, the printed set is exactly that module, with the `check <delivery> ...` command; `check <delivery> <id>` records under `integration/checks.jsonl`; `lead-integrate review-prepare` prints its state; the guide's integration section carries the step and a pin holds it."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-9",
+                "label": "With an integration round prepared",
+                "text": "With an integration round prepared, `mutants <delivery> <name>` writes its record under `integration/mutants/`; without one, the delivery's key is refused and nothing is written; a story key works unchanged."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-10",
+                "label": "A `check <key> <id> --tests <ids>` run is recorded with `only`",
+                "text": "A `check <key> <id> --tests <ids>` run is recorded with `only`, and fails when its report doesn't show every id ran; the hand-off, `check --proposed` and `lead-accept` show it as partial, naming what ran; the hand-off's evidence doesn't carry it; `gate` runs a guard whose only record at the tree is partial again rather than reusing it; a whole `check` run at the same tree shows as complete. The rendered lane brief carries the whole-module rule."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-11",
+                "label": "Each pin's test fails on the mutant its ticket names",
+                "text": "Each pin's test fails on the mutant its ticket names: `errors=\"replace\"` for V26-3864, a dropped claim variable for V26-3706, a pass-list cost for V26-3708, a stale \"(waiting for the machine)\" for V26-3707, a `--delivery` with no delivery for V26-3709, a dropped pending branch for V26-3868, each JUnit rule changed for V26-4201, and each runner rule for V26-4196, V26-4200, V26-4202 and V26-4203. V26-3707's and V26-3709's absence assertions first assert that what they sit beside is present, so neither passes on a missing line."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-12",
+                "label": "Every new field and kind is in the registry",
+                "text": "Every new field and kind is in the registry, the schemas and the guide, and every journal-kinds pin passes."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-13",
+                "label": "The full suite passes inside `tests/suite-budget.json`",
+                "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+              },
+              {
+                "at": "2026-12-17T04:31:49Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-14",
+                "label": "After the release is applied",
+                "text": "After the release is applied, V26-4162's binding change is on `main` with its pins, and one deliberately failing catalogue check, run with `check` in a scratch story, prints its failing ids from its report."
+              }
+            ],
+            "units": [
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4237",
+                "title": "Record a check stopped at its limit as timed out, with what it reported, and let a diff check's limit follow its scope"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4238",
+                "title": "Keep a failed gate's whole log, and name a failed check's failing tests or say why it can't"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4161",
+                "title": "Propose the test modules that name what a story changes, including callers that build its arguments"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4177",
+                "title": "Name the modules both sides of an integration merge touch, and run them under the delivery's key before the integration review"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4207",
+                "title": "Let mutants run under a prepared integration round, under the delivery's key"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4167",
+                "title": "Record a run of some of a module's tests as partial, show it so, and tell a lane to run each touched module whole"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3836",
+                "title": "Honour a repeated -p in run-tests.py, and write --failures only for what ran"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4201",
+                "title": "Pin the JUnit reader's suite-file fallback and its classname-prefix id rule"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3706",
+                "title": "Pin that lead-suite's and full-health-run's argv see their own claim, and that a failed run's cost is in the failed list"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3709",
+                "title": "Pin that a plan-review brief's claim command carries no --delivery"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3864",
+                "title": "Pin candidate_ownership's file-system-bytes read of a changed path with no lane regions"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3868",
+                "title": "Pin accept_story's refusal for a repair accepted while its row is pending"
+              }
+            ]
+          }
+        },
+        "changes": [],
+        "evidence": {},
+        "finish": [
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-1",
+            "label": "A queue fixture check that hangs past a 3s limit is `timed_out`",
+            "text": "A queue fixture check that hangs past a 3s limit is `timed_out`, its row carries `limitSeconds: 3`, `check.failed` carries `limitSeconds` and `seconds` and reads \"ran out of time at its 3s limit\", and the line map says \"timed out at its 3s limit\". A check that writes its report on `SIGTERM` has that report's `found` on its row and on `check.failed`; one that ignores `SIGTERM` is killed after the grace and its processes are gone; a check whose leader exits on `SIGTERM` while its child ignores it leaves no process behind: the child's pid is gone after the run."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-2",
+            "label": "A diff-scoped fixture check whose run takes 4s",
+            "text": "A diff-scoped fixture check whose run takes 4s, with `timeoutSeconds: 1` and `timeoutPerPath: 2`, passes with a two-path scope (5s) and times out with a one-path scope (3s), through both the queue and `run-checks`; a base re-run whose base scope holds fewer paths than the candidate's records the base's limit as its `limitSeconds`; a fractional `timeoutPerPath` rounds the limit up; the limit never passes `checkTimeoutCeiling`; `timeoutPerPath` on a fixed check is refused by both `binding_errors` and `selection_errors`."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-3",
+            "label": "Of two passed ledger costs for a check",
+            "text": "Of two passed ledger costs for a check, the slowest at 90% of its limit is announced on `check`'s stderr before it runs, and the queue's row carries `slowestSeconds`; with the slowest at 89%, neither."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-4",
+            "label": "An inline gate that times out writes `gates.json` with `timedOut`",
+            "text": "An inline gate that times out writes `gates.json` with `timedOut`, `limitSeconds`, `seconds` and a whole-output log, exits 1, and the hand-off reads it \"timed out at its Ns limit\"; its leader exits on `SIGTERM` while its child ignores it, and the child's pid is gone after the gate; with `--keep-going` the next gate runs."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-5",
+            "label": "A failed inline gate's kept log is byte-identical to the output it printed",
+            "text": "A failed inline gate's kept log is byte-identical to the output it printed, invalid UTF-8 included; a failed run-checks record names its failing ids from a declared report and, without one, from the failure pattern; a failed check with neither prints the one-line hint naming `report`."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-6",
+            "label": "`run-tests.py -p test_a.py -p test_b.py` runs both modules",
+            "text": "`run-tests.py -p test_a.py -p test_b.py` runs both modules; `--budget` with any `-p` is refused; an empty run writes no `--failures`; a run stopped by `SIGTERM` after a unit failed writes that unit's failing test id with `totals.failed` 1 and `stopped: true`, and a queue that times a run-tests check out reads that id through `check_failures.read`."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-7",
+            "label": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's…",
+            "text": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's colead-style module that builds them by hand, with why; a story changing only `lead_assign`'s body proposes a module that holds `\"lead-assign\"` and names `app` but never `lead_assign`, and not a module holding a neighbouring command's quoted name; a change to a parser entry proposes a module that runs that command by its quoted name; a module that names the definition but not its file isn't proposed; `select` and the queue's selection are unchanged."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-8",
+            "label": "After `lead-integrate merged` on a fixture where one side changes a function…",
+            "text": "After `lead-integrate merged` on a fixture where one side changes a function and the other side adds a test module that names it, in either order of sides, the printed set is exactly that module, with the `check <delivery> ...` command; `check <delivery> <id>` records under `integration/checks.jsonl`; `lead-integrate review-prepare` prints its state; the guide's integration section carries the step and a pin holds it."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-9",
+            "label": "With an integration round prepared",
+            "text": "With an integration round prepared, `mutants <delivery> <name>` writes its record under `integration/mutants/`; without one, the delivery's key is refused and nothing is written; a story key works unchanged."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-10",
+            "label": "A `check <key> <id> --tests <ids>` run is recorded with `only`",
+            "text": "A `check <key> <id> --tests <ids>` run is recorded with `only`, and fails when its report doesn't show every id ran; the hand-off, `check --proposed` and `lead-accept` show it as partial, naming what ran; the hand-off's evidence doesn't carry it; `gate` runs a guard whose only record at the tree is partial again rather than reusing it; a whole `check` run at the same tree shows as complete. The rendered lane brief carries the whole-module rule."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-11",
+            "label": "Each pin's test fails on the mutant its ticket names",
+            "text": "Each pin's test fails on the mutant its ticket names: `errors=\"replace\"` for V26-3864, a dropped claim variable for V26-3706, a pass-list cost for V26-3708, a stale \"(waiting for the machine)\" for V26-3707, a `--delivery` with no delivery for V26-3709, a dropped pending branch for V26-3868, each JUnit rule changed for V26-4201, and each runner rule for V26-4196, V26-4200, V26-4202 and V26-4203. V26-3707's and V26-3709's absence assertions first assert that what they sit beside is present, so neither passes on a missing line."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-12",
+            "label": "Every new field and kind is in the registry",
+            "text": "Every new field and kind is in the registry, the schemas and the guide, and every journal-kinds pin passes."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-13",
+            "label": "The full suite passes inside `tests/suite-budget.json`",
+            "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+          },
+          {
+            "at": "2026-12-17T04:31:49Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-14",
+            "label": "After the release is applied",
+            "text": "After the release is applied, V26-4162's binding change is on `main` with its pins, and one deliberately failing catalogue check, run with `check` in a scratch story, prints its failing ids from its report."
+          }
+        ],
+        "outOfScope": [
+          "Inferring readers for the queue's selection or carry (decision 9): declared readers stay the queue's.",
+          "Built-in parsers of runners' console output (decision 14).",
+          "Resuming a timed-out run (decision 8).",
+          "Limits that grow by anything but a diff check's scoped paths (decision 4); an inline gate's limit stays fixed.",
+          "Refusing a hand-off for a module not run whole (decision 16): it is shown, not enforced.",
+          "The forge snapshot's checks for the integration's change request: epic 3's V26-3859 (V26-3863 closes as its duplicate).",
+          "Athena's harness `gate` (`packages/cli`), where V26-4237 and V26-4238 were seen: the program puts Athena out of scope, and this epic delivers their outcome in this repository's `gate`, `check` and queue, as epic 2 did for V26-2073.",
+          "The queue's verdicts on a failed check (epic 2), and pushing stops to the lead (epic 3).",
+          "The suite budget's numbers and every load-flake (epic 1)."
+        ],
+        "outcome": {
+          "summary": "Plan preview (agent review only): Leave evidence a failed check can be judged by, and select what a change needs - Plan",
+          "text": "A failed or timed-out check leaves evidence that names what failed, and a change is checked by the tests that read it:"
+        },
+        "planReview": {
+          "lenses": [
+            "lens.outcome-correctness",
+            "lens.adversarial-testing"
+          ],
+          "rounds": [
+            {
+              "at": "2026-12-17T04:12:12.450065Z",
+              "candidateRef": "0707cf4312a208d3fed5adb46eea05035b01674b",
+              "findings": {
+                "P0": 0,
+                "P1": 8,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 5 sends `SIGKILL` only \"if the leader hasn't exited\". That weakens today's `kill_group`, which kills the whole group unconditionally. `run_bounded_group` copies `stop_group`'s weaker stop and then reads \"the output so far\" with no bound. A group member that ignores `SIG…"
+                },
+                {
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 15 says the hand-off shows a partial-only check as partial in `checks_recorded`. But `checks_recorded` reads `handoff_records`, which decision 15 says must leave `only` records out. Epic 4's V26-3928 refuses a `--checks` id with no record in the lane's records. So the p…"
+                },
+                {
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "`caller_modules`' rule that a changed handler (`lead_assign`) changes its command (`lead-assign`) has no row, so CLI-driven test modules can silently drop out of the proposal."
+                },
+                {
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 10 searches each side's callers at that parent's head, where the other side's new test module doesn't exist, so finish line 8's own scenario can't hold as the decision is written."
+                },
+                {
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "No row proves that `gate_guards` refuses to reuse a partial (`only`) record, which is half of decision 15's claim that a partial pass is never counted as the check's run."
+                },
+                {
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "A stopped `run-tests.py` run must write \"what its finished units found\", but every row asserts totals only, so a document that drops its failures stays green."
+                },
+                {
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 5 sends `SIGKILL` only when the leader hasn't exited, so a child that ignores `SIGTERM` outlives a leader that obeys it. No row has that shape, and the suite stays green on that orphan."
+                },
+                {
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "`check_limit` is said to govern four call sites and a base-scope count, but the scope-dependent limit is exercised through one unnamed path, at a boundary placed exactly on the run's duration."
+                }
+              ],
+              "round": 1,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-17T04:27:54.398019Z",
+              "candidateRef": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+              "findings": {
+                "P0": 0,
+                "P1": 1,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r2-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Revised decision 5 sends `SIGKILL` to the group as soon as the leader exits. When a check's leader is a wrapper that dies on `SIGTERM`, such as `sh -c`, the test runner it started is killed at once, while it is still writing its report in its own `SIGTERM` handler. So the grace …"
+                }
+              ],
+              "round": 2,
+              "settled": [
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 5 (docs/plans/workflow-hardening/check-evidence.md:230-241) now `SIGKILL`s the whole group whatever the leader did, keeps the leader unreaped, and drains for at most `DRAIN_SECONDS`. Decision 7 (docs/plans/workflow-hardening/check-evidence.md:261-262) has `run_bounded_group` stop as `kill_group` does, with a bounded read, and leaves `stop_group` unchanged for its other callers. Finish lines 1 and 4 (docs/plans/workflow-hardening/check-evidence.md:392-397, 405-407) and the scenarios (docs/plans/workflow-hardening/check-evidence.md:502-503, 517-519) pin the orphaned…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 15 (docs/plans/workflow-hardening/check-evidence.md:332-334) has `handoff` pass `checks_recorded` the latest partial record per check from `kept_records`, and counts a partial-only `--checks` id as recorded for epic 4's never-ran refusal, printed partial and never as passed. V26-4167's design (docs/plans/workflow-hardening/check-evidence.md:641-644) and hand-off scenario (docs/plans/workflow-hardening/check-evidence.md:658-660) pin a hand-off with `--checks tests.test_x` that is not refused. Lane ownership of `handoff`'s records is assigned to lane 2 in tier 2 (do…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Fixed. Finish line 7 and the V26-4161 scenarios now include a story that changes only `lead_assign`'s body. That story proposes a module that holds `\"lead-assign\"` and names `app` but never `lead_assign`, and doesn't propose a module that holds `\"lead-accept\"` (docs/plans/workflow-hardening/check-evidence.md:416-419). Deleting the handler-to-command mapping now fails the allow row, and attributing a change to every command fails the deny row.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Fixed. Decision 10 now says each side's `caller_modules` reads that side's changed definitions and matches them at the merged head, through `read_at` (docs/plans/workflow-hardening/check-evidence.md:282-284, 292-299). The scenarios cover both orders of sides and assert the exact set against a declared guard and a one-sided module, so reading at the parent head, including guards, or taking the union each fails a row.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Fixed. Finish line 10 and the V26-4167 scenarios add a `gate` row: a guard whose only record at the tree carries `only` is run again, and its line doesn't say \"reused the pass\" (docs/plans/workflow-hardening/check-evidence.md:426-429). Leaving the `only` filter out of `gate_guards` now fails that row.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Fixed. In the stopped run the first unit now fails one test. The document must list that id with `totals.failed` 1, and `check_failures.read` through `run_process` must return it (docs/plans/workflow-hardening/check-evidence.md:412-414, 685-688). A document that drops its failures now fails both rows.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Fixed. Decision 5 now sends `SIGKILL` to the group after the grace whatever the leader did, and leaves the leader unreaped so the group id stays reserved (docs/plans/workflow-hardening/check-evidence.md:230-241). New rows for both the queue and an inline gate have an `sh -c` leader that obeys `SIGTERM` and a child that ignores it, and assert the child's pid is gone. Killing only the leader, or killing the group only when the leader is still alive, now fails those rows.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "200ffa2df9b6cb37e91ee76ad0369ac4d293fba2",
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Fixed. The diff fixture now runs through both the queue and `run-checks` at `timeoutSeconds: 1, timeoutPerPath: 2`, so each limit sits a second off the 4s run. A base re-run row asserts `baseRerun.limitSeconds` 3, not the candidate's 5. `selection_errors` refuses `timeoutPerPath`, and a fractional case covers rounding (docs/plans/workflow-hardening/check-evidence.md:396-401, 506-514). Every mutant this finding named is now killed. The fractional value still leaves one round-half-even mutant alive; that is recorded as a P2 in the evidence and doesn't reopen this finding.",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-17T04:31:42.329962Z",
+              "candidateRef": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 3,
+              "settled": [
+                {
+                  "fixCommit": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+                  "id": "outcome-correctness-r2-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written. Decision 5 (docs/plans/workflow-hardening/check-evidence.md:230-235) now sends `SIGKILL` to the group once the leader has exited and both pipes have reached end of file, or once `STOP_GRACE_SECONDS` pass, and says a runner under an `sh -c` leader keeps the grace to write its report. The V26-4237 design restates the same trigger (docs/plans/workflow-hardening/check-evidence.md:473-476). `run_bounded_group` still stops as `kill_group` does, so it inherits the trigger. The scenarios add the wrapped-runner report row (docs/plans/workflow-hardening/check-evidence.md:505-506) an…",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
+            }
+          ],
+          "state": "aligned"
+        },
+        "preview": {
+          "approval": "agents-only",
+          "commit": "0c4d80431be38bf579a7c34c2ada66ef4f62d979",
+          "decisions": [
+            {
+              "body": [
+                "(program decision 4). This epic changes record shapes, so its wave goes out as a candidate."
+              ],
+              "head": "Candidate first"
+            },
+            {
+              "body": [
+                "(program decision 1)."
+              ],
+              "head": "The base is asked at setup"
+            },
+            {
+              "body": [
+                "(program decision 6), for this epic's own candidates as epic 2 delivers it: a named test an open flake ticket matches, in a module the candidate doesn't change."
+              ],
+              "head": "Known flakes proceed"
+            },
+            {
+              "body": [
+                "A pure helper in `merge_queue.py`: the check's `timeoutSeconds`, else `checkTimeoutSeconds`, plus `timeoutPerPath` times the number of paths in its scope file when the check is `scope: \"diff\"` and declares `timeoutPerPath`, never above `checkTimeoutCeiling`, rounded up to a whole second. The queue's run, its retry and its base re-run, and run-checks, all take their limit from it; the base re-run counts the base's scope. `timeoutPerPath` is a positive number of seconds; `binding_errors` and `selection_errors` refuse it on a check that isn't `scope: \"diff\"`. `check_definition` digests it, since…"
+              ],
+              "head": "One limit rule, `check_limit(check, binding, scope_paths)`."
+            },
+            {
+              "body": [
+                "On a timeout `kill_group` sends `SIGTERM` to the group, then `SIGKILL` to the group once the leader has exited and both pipes have reached end of file, or `STOP_GRACE_SECONDS` (5) pass, whatever the leader did, as `_stop_all` in `scripts/run-tests.py` does (the leader stays unreaped until then, so its group id stays reserved). A runner started by a wrapper leader (`sh -c`) that exits on `SIGTERM` keeps the grace to write its report, since it still holds the pipes. A child that ignores `SIGTERM` therefore never outlives a leader that obeyed it, and today's guarantee, that the children a check …"
+              ],
+              "head": "A check stops itself before it is killed, and nothing in its group outlives it."
+            },
+            {
+              "body": [
+                "Before starting a check, the queue and run-checks read the slowest passed run the machine ledger holds for it (`Ledger.estimate`, with epic 2's slowest figure). When that reaches 90% of `check_limit`, run-checks prints to stderr, before the run, \"<id>: its slowest passed run took Ns, P% of its Ls limit[; its scope holds K paths]; past the limit it is stopped and recorded as timed out\", which `check` and `gate` pass through; the queue sets the row's `slowestSeconds`. The ticket's \"at similar selections\" isn't kept: no history records a run's selection, and the slowest passed run is the cautiou…"
+              ],
+              "head": "A near limit is said before the run."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "Queue: the row gains `limitSeconds` when the check starts; a timed-out row keeps it. `check.failed` gains `limitSeconds` and `seconds`, both optional and written only when `timedOut`; its head words become \"{check} ran out of time[ at its {limitSeconds:seconds} limit]\". The line map says \"timed out at its Ns limit\" for a timed-out row with `limitSeconds`, and \"its slowest run took Ns of its Ns limit\" on a pending or running row with `slowestSeconds`. A base re-run's `baseRerun` on the row gains `limitSeconds`, the limit `check_limit` gave it from the base's scope. A report the check wrote bef…",
+                    "run-checks: a timed-out record keeps `result: failed`, so `handoff_records` and the evidence fields are unchanged, and gains `timedOut: true`, `limitSeconds`, and what decision 12 reads. `record_line` says \"timed out at its Ls limit after Ns\".",
+                    "Inline gate: `gate` runs it through a new `run_bounded_group` (beside `run_group`, which keeps raising for its other callers), which stops the group as decision 5's `kill_group` does and reads what is left of the output for at most `DRAIN_SECONDS`, and returns the code, the output so far and whether it timed out. A timed-out gate is a failed gate: its result has `exit: null`, `timedOut: true`, `limitSeconds`, `seconds`, the kept log (decision 11), and its record `result: failed`; `gates.json` is written as for any failure, and `--keep-going` goes on after it. `gates_summary` words it \"<id> ti…"
+                  ]
+                }
+              ],
+              "head": "What a timed-out run records."
+            },
+            {
+              "body": [
+                "A rerun that skipped units the timed-out run passed would need the check to say what passed, which `check-failures/1` doesn't carry, and a partial pass is no evidence of a whole run under the queue's reuse rules. The record says what ran instead; the ticket's resume bullet is removed."
+              ],
+              "head": "Resuming a timed-out run is declined."
+            },
+            {
+              "body": [
+                "The queue's `select`, `resolve_selection` and the base-move carry read only declared readers, as the 2026-11-08 note settled. A new helper in `run_delivery.py`, `caller_modules(c, base, head, root, read_at=None)`, adds to the lane's and lead's proposal only:",
+                {
+                  "items": [
+                    "For each `.py` file the diff changes outside the test folders, it parses the file at `base` and at `head` with `ast` and takes the changed definitions: each top-level function or class, and each method, whose source differs, or that was added or removed; each module-level name whose assigned value differs; and, one level up, each definition in the same file whose body names one of those (a direct caller).",
+                    "In a changed definition that builds an `argparse` parser, each changed line is attributed to the nearest earlier `add_parser` call, or a call that wraps it, whose first string argument names a sub-command; that command is changed. A changed definition whose name is a command's name with `-` for `_` (`lead_assign` for `lead-assign`) changes that command too.",
+                    "A test module at `head` reads a change when its text names the changed file (its module stem, as in `run_delivery`, or its path) and either names a changed definition as a whole word, or holds a changed command as a quoted string. `git grep` at `head` finds them without a checkout. `main` and dunder names are never matched. A `read_at` argument, `head` by default, names the commit whose test modules are read; for an integration it is the merged head, while the changed definitions come from one side (decision 10).",
+                    "Each module maps to a catalogue id as `proposed_checks` already maps a changed test file (`tests/test_x.py` to `tests.test_x`), and is proposed with why: \"names lead_assign, which the story changes in skills/run-delivery/scripts/run_delivery.py\". A name that more than 25 test modules match isn't proposed module by module; the proposal says so, naming it and the count.",
+                    "Only Python sources are read this way. Other languages keep their declared readers (Risks)."
+                  ]
+                }
+              ],
+              "head": "Callers are proposed, never selected by the queue."
+            },
+            {
+              "body": [
+                "`integration_proposal(c, merge)` computes, for each parent of the latest `integration.merged` head, its touched set from the merge base: the test modules it changes, the declared readers' checks of the paths it changes (guards left out), and `caller_modules`. Each side's `caller_modules` reads that side's changed definitions and commands (merge base to that parent) and matches them against the test modules at the merged head, never at the parent's head, so a test module the other side added that names a definition this side changed is in this side's set. The set to run is the intersection: a …"
+              ],
+              "head": "The modules both sides touch."
+            },
+            {
+              "body": [
+                "`check` accepts the delivery's key when the record has an integration step (`record_integration()`) and it runs in the lead's checkout (`require_lead_checkout`); its records go to `integration/checks.jsonl`. `mutants` accepts it only while an integration round is prepared: a `round-N.meta.json` in `integration_dir(c)` with no reduced `round-N.json`; its record goes to `integration/mutants/<name>.json`, and its copy is `<work>/mutants/<delivery>`. Otherwise the delivery's key is refused as today, writing nothing, with words that say when it is accepted. A story key works as before. The integra…"
+              ],
+              "head": "The delivery's key under an integration step."
+            },
+            {
+              "body": [
+                "`run_records` reads a declared report of a failed or timed-out run the way `run_checks` does (clear before, read after, clear after) and records `found`; it records `failures`, the ids `Runner.reported` gives (the report's, else the failure pattern's), bounded at `STOP_FAILURES` with `more`. A failed run that names none and declares no report gets `hint: \"no-report\"`. `record_line` prints the failing ids (the first five, then \"and N more\"), the report's totals when read, and for `no-report`: \"<id> names no failing test and declares no report, so a flake or a known failure can't be matched to …"
+              ],
+              "head": "What run-checks reads of a failed run."
+            },
+            {
+              "body": [
+                "`gate` captures an inline gate's merged stdout and stderr as bytes and keeps them whole, byte for byte, at `review/<key>/gate-logs/<head>-<id>.log`, for a failed or timed-out gate; the result's `log` names it, and the printed result names it after the tail. Failures are named from the binding's `checkOutput.failurePattern` when it declares one; an inline gate has no report. `tail` stays, from the decoded output."
+              ],
+              "head": "An inline gate's log."
+            },
+            {
+              "body": [
+                "V26-4238's extraction from jest, pytest or go test output is not built: each runner writes JUnit (`jest-junit`, `--junitxml`, `go-junit-report`), which `check_failures.py` already reads through a declared `report`, and console formats vary by version and reporter. The hint (decision 12) points at the declaration. The ticket is rewritten to that."
+              ],
+              "head": "Console parsers are declined."
+            },
+            {
+              "body": [
+                "`check <key> <id> --tests <ids>` runs one catalogue check's `namedTests` with the given test ids through `run-checks --tests`. run-checks refuses it for a check that doesn't declare both `namedTests` and `report`, and for more than one check. The check's prerequisites run whole first. The run passes only when its report shows each id ran and passed (`Runner.shown`). Its record gains `only: [ids]`. A record with `only`:",
+                {
+                  "items": [
+                    "never counts as the check's run: `handoff_records`, `gate_guards`' reuse and `story_proposal`'s `records` leave it out, so the queue is never handed a partial pass as evidence;",
+                    "shows as partial: `story_proposal` keeps the latest partial record per check under `partial`; `proposal_state` says \"ran only <ids> at this tree, not the whole check\"; `proposal_unrun` marks it `(partial)`, which the hand-off and `lead-accept` print; `checks_recorded` says \"<id> ran only <ids> at <head>: <result>; the rest of <id> didn't run\". Naming each class or test the run left out would need discovery, which only the runner can do; the record names what ran and that the rest didn't. `handoff` passes `checks_recorded` the latest partial record per check, from `kept_records`, beside `hando…"
+                  ]
+                }
+              ],
+              "head": "A partial run."
+            },
+            {
+              "body": [
+                "The lane brief template's focused lane profile, step 2, says to run every test module the story touches whole through `check` before hand-off, that `check <key> --proposed` names them and ends with the command that runs the rest, and that a `--tests` run is for working and shows as partial. `skills/run-delivery/SKILL.md`'s `check` and `handoff` rows say the same. Nothing refuses a hand-off for it."
+              ],
+              "head": "The whole-module rule is said where lanes read."
+            },
+            {
+              "body": [
+                "`-p` takes `action=\"append\"`; discovery runs once per pattern and the units are merged by name, each unit once, in the order discovered. With no `-p`, the default `test_*.py`. `--budget` refuses any `-p`."
+              ],
+              "head": "`run-tests.py`'s `-p` is honoured."
+            },
+            {
+              "body": [
+                "Nothing when no test ran (exit 5), as on a pass. On an interrupt (`SIGINT` or `SIGTERM`), what the units that finished found, with `totals` over those units and `\"stopped\": true`, written before the run returns 130; nothing when no unit finished. `check_failures.read` ignores the unknown key, so a stopped run's report reads as an incomplete list (its totals say what ran). `run_suite` keeps its combined result reachable on an interrupt so `_discover_and_run` can write it. The docstring says both."
+              ],
+              "head": "What `--failures` writes."
+            },
+            {
+              "body": [
+                "V26-3706 to V26-3709, V26-3864, V26-3868 and V26-4201 change no product code. Each pin is an assertion added to an existing test where one reaches the state, or a row in an existing class on its fixture; no class is added."
+              ],
+              "head": "The pins are tests."
+            },
+            {
+              "body": [
+                "The integration recipe restores the target's binding and carries back only the hosted additions, so a binding edit on this epic's base would be dropped. The ticket's own note says the same (\"do this in the change that applies the release\"). The lead makes it in the change that applies the wave-3 release here:",
+                {
+                  "items": [
+                    "each catalogue, `alwaysRun` and `fallback` entry whose argv runs `scripts/run-tests.py` adds `--failures .failures-<id>.json` to its argv, declares `report: {\"path\": \".failures-<id>.json\", \"format\": \"check-failures/1\"}` and `namedTests: [\".venv/bin/python\", \"-B\", \"scripts/run-tests.py\", \"--workers\", \"4\", \"--failures\", \".failures-<id>.json\", \"{ids}\"]`;",
+                    "`.gitignore` gains `.failures-*.json`. The reports sit at the checkout's root because `run-tests.py --failures` doesn't create folders, and a fresh run-checks checkout has no `.orchestration/`;",
+                    "`fullHealthReports` is not set. A whole-suite report would name one check for every module's failures, while epic 2's known-flake judgement reads a full run's check from the failure id's catalogue prefix only when the run names none. The failure pattern already names every failure this runner prints (`FullHealthRerunMember`);",
+                    "`tests/test_own_deliveries.py` moves its argv pins with it and pins the report paths and templates, and `FullHealthRerunMember`'s runner run adds `--failures` and reads it through `check_failures.read` with the binding's declared report, so the declaration is proved to read with no new process."
+                  ]
+                }
+              ],
+              "head": "V26-4162 is done in the release-apply change, on `main`."
+            },
+            {
+              "body": [
+                "Lane 1 owns a check's run and record: `run_process`, `kill_group`, `run_one`, `run_checks`, `run_records`, `record_rerun`, `check_limit`, the limit keys, `gate`, `run_bounded_group`, `record_line` and `gates_summary`. Lane 2 owns selection and the delivery key: `caller_modules`, `story_proposal`, `proposed_checks`, the proposal printers, `integration_proposal`, `check`, `mutants_cmd`, `lead_integrate`'s `merged` branch, `integration_review_prepare`'s print, `handoff_records`, `handoff`'s partial records, `checks_recorded`, `kept_records`' callers, and, in tier 2 after lane 1's stories merge, …"
+              ],
+              "head": "Three lanes."
+            }
+          ],
+          "endorsements": [],
+          "layout": "delivery",
+          "plan": "docs/plans/workflow-hardening/check-evidence.md"
+        },
+        "proofKinds": [
+          {
+            "id": "review",
+            "label": "Review",
+            "source": "record"
+          },
+          {
+            "id": "handed",
+            "label": "Handed off",
+            "source": "record"
+          },
+          {
+            "id": "merged",
+            "label": "Merged",
+            "source": "record"
+          }
+        ],
+        "requiredLenses": [],
+        "schemaVersion": "delivery-plan/1",
+        "units": [
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4237",
+            "title": "Record a check stopped at its limit as timed out, with what it reported, and let a diff check's limit follow its scope"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4238",
+            "title": "Keep a failed gate's whole log, and name a failed check's failing tests or say why it can't"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4161",
+            "title": "Propose the test modules that name what a story changes, including callers that build its arguments"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4177",
+            "title": "Name the modules both sides of an integration merge touch, and run them under the delivery's key before the integration review"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4207",
+            "title": "Let mutants run under a prepared integration round, under the delivery's key"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4167",
+            "title": "Record a run of some of a module's tests as partial, show it so, and tell a lane to run each touched module whole"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3836",
+            "title": "Honour a repeated -p in run-tests.py, and write --failures only for what ran"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4201",
+            "title": "Pin the JUnit reader's suite-file fallback and its classname-prefix id rule"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3706",
+            "title": "Pin that lead-suite's and full-health-run's argv see their own claim, and that a failed run's cost is in the failed list"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3709",
+            "title": "Pin that a plan-review brief's claim command carries no --delivery"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3864",
+            "title": "Pin candidate_ownership's file-system-bytes read of a changed path with no lane regions"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3868",
+            "title": "Pin accept_story's refusal for a repair accepted while its row is pending"
+          }
+        ],
+        "updated": "2026-12-21T02:37:51.274954Z"
+      }
+    }
+  },
+  "generation": {
+    "archiveSha256": "bd7a1b1968ca4b28fbddaa0264685718fefea5999588137aa7a958f209cdc878",
+    "releaseId": "linear-v4.14.0"
+  },
+  "schemaVersion": "delivery-partition/1",
+  "seat": "s-f83321b6ed37",
+  "slice": [
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "extensions",
+      "value": {}
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "finish[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "followups[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "lanes[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "leases[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "meta/baseHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "meta/checking",
+      "value": {
+        "next": [],
+        "now": null
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "meta/headline",
+      "value": "Leave evidence a failed check can be judged by, and select what a change needs"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "meta/phase",
+      "value": "planning"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 2
+      },
+      "path": "meta/planFile",
+      "value": "docs/plans/workflow-hardening/check-evidence.md"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "meta/releasedHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seq": 1
+      },
+      "path": "queue[]",
+      "value": true
+    }
+  ],
+  "through": 3
+}

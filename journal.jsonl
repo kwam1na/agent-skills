@@ -1,0 +1,3 @@
+{"at":"2026-12-21T02:37:51.154426Z","data":{"base":{"head":"c7e47fd37d278ac65870c74f65e649b68029da5f","ref":"origin/main"}},"kind":"record.started","lane":null,"origin":{"seat":"s-f83321b6ed37","seen":{},"seq":1},"subject":null}
+{"at":"2026-12-21T02:37:51.172279Z","data":{"approver":true,"label":"Kwamina","seat":"s-f83321b6ed37"},"kind":"seat.admitted","lane":null,"origin":{"seat":"s-f83321b6ed37","seen":{},"seq":2},"subject":null}
+{"at":"2026-12-21T02:37:51.512379Z","data":{"changed":[],"updated":"2026-12-21T02:37:51.274954Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-f83321b6ed37","seen":{},"seq":3},"subject":null}
