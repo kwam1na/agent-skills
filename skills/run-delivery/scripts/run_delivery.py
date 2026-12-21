@@ -384,6 +384,13 @@ def hosted_retry(args):
     owner=module.read_json(record/module.OWNER,optional=True)
     if module.process_matches(owner) and not module.locked(record/module.LOCK):
         raise Stop('hosted: owner_elsewhere; retry after the recorded watcher exits')
+    # One watcher per archive: while one runs, a retry says where it stands and starts nothing, unless --resume finds
+    # it failed or stopped, when start stops it by its owner record and starts another.
+    if module.locked(record/module.LOCK):
+        # The watcher's own state decides, since the archive's status reads a pending final over a failed watcher.
+        watcher=(module.read_json(record/module.STATUS,optional=True) or {}).get('state')
+        if not (args.resume and watcher in ('failed','stopped')):
+            print(json.dumps(module.archive_status(record)));return
     identity=module.read_json(record/module.IDENTITY)
     settings=hosted_settings(c)
     if settings is None:raise Stop('hosted: not_configured')
@@ -4282,7 +4289,9 @@ def claim(args) -> None:
     """Claim machine slots for argv, waiting while the machine is full unless --now steps off with --why, then run it
     under the claim, measure it into the machine's cost record and release the claim, whatever happens to the run.
     The claim names this delivery and the story whose checkout it runs in."""
-    c = cfg()
+    global CFG
+    # A delivery that can be told is the claim's; with none, the claim is unattributed, labelled by --label alone.
+    c = cfg() if DELIVERY_ARG or setting("RUN_DELIVERY_DELIVERY") else (CFG := Config(repo(), need_delivery=False))
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:
         raise Stop("give the command to run after --")
@@ -4296,17 +4305,21 @@ def claim(args) -> None:
     # An unlabelled run is measured by a digest of its whole command line, as machine.py measures one, so no argument,
     # a secret included, reaches the shared ledger.
     subject = args.label or f"{Path(argv[0]).name} {hashlib.sha256(shlex.join(argv).encode('utf-8')).hexdigest()[:16]}"
-    story = claim_story(c)
+    delivery = getattr(c, "delivery", None)
+    if delivery is None:
+        print("no delivery: the claim is unattributed", file=sys.stderr)
+    story = claim_story(c) if delivery else None
     try:
         held = heavy_claim("run", subject, label=label, slots=args.slots, exclusive=args.exclusive, now_why=why,
-                           wait_seconds=args.wait_seconds, repository=machine_repository(), delivery=c.delivery,
+                           wait_seconds=args.wait_seconds, repository=machine_repository(), delivery=delivery,
                            story=story)
     except machine.GaveUp as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(MACHINE_GAVE_UP) from None
     with held:
-        if why is not None and stepped_off(held):
-            journal_override(c, story or c.delivery, f"ran {label} at once, stepping off the machine's wait", why)
+        # With no delivery there is no journal: the machine ledger alone records the override.
+        if why is not None and stepped_off(held) and delivery:
+            journal_override(c, story or delivery, f"ran {label} at once, stepping off the machine's wait", why)
         measured = machine.measured_run(argv, env={**os.environ, **held.child_environment()})
         held.record_cost(measured)
     code = measured.returncode
@@ -17832,12 +17845,14 @@ class Listener:
     started with the last result's `restart`. Each result that is a wake goes into the wake log; under `follow` it is
     also one line on standard output, and an expiry with nothing to say starts the next wait silently. A failed wait
     is logged and ends it with its code. `ended` says when nobody needs it any more (its starter gone, its close
-    finished, its record gone): either form then ends at its next check."""
+    finished, its record gone): either form then ends at its next check. `why` says why, for a wake that tells the lead
+    the listener ended itself, or None when its close finished or its record went, which ends it with nothing to say."""
 
     def __init__(self, start: Callable[[list[str]], object], passed: list[str], *, output: Path, log: Path,
-                 follow: bool, after: int, ended: Callable[[], bool] = lambda: False, say=print) -> None:
+                 follow: bool, after: int, ended: Callable[[], bool] = lambda: False,
+                 why: Callable[[], str | None] = lambda: None, say=print) -> None:
         self.start, self.output, self.log, self.follow, self.after = start, output, log, follow, after
-        self.ended, self.say = ended, say
+        self.ended, self.why, self.say = ended, why, say
         self.moved: Callable[[], None] = lambda: None  # hold_lease rewrites the lease through it on each restart
         self.code: int | None = None
         self.woke = False  # a one-shot wait that ended on a wake, so its lease drops for the lead to start the next
@@ -17866,28 +17881,44 @@ class Listener:
                 if self.ended():
                     self.terminate()
                     self.code = 0
+                    self.ending()
                     break
                 raise
             result = self.result(code)
             failed = code not in (0, WAIT_EXPIRED) or not result.get("ok", False)
             if failed and self.ended():  # the record went with the close: nothing failed
                 self.code = 0
+                self.ending()
                 break
             if failed or is_wake(code, result):
-                number = log_wake(self.log, result)
+                self.tell(result)
                 self.woke = not self.follow and not failed
-                if self.follow:
-                    self.say(json.dumps({"wake": number, "woke": result.get("woke", "error"), "log": str(self.log)},
-                                        sort_keys=True), flush=True)
             restart = result.get("restart")
-            if not self.follow or failed or not isinstance(restart, list) or self.ended():
+            if not self.follow or failed or not isinstance(restart, list):
                 self.code = code if not self.follow or failed else 0
+                break
+            if self.ended():
+                self.code = 0
+                self.ending()
                 break
             with contextlib.suppress(ValueError, IndexError):
                 self.after = int(restart[restart.index("--after") + 1])
             self.proc = self.begin(restart)
             self.moved()
         return self.code
+
+    def tell(self, result: dict) -> None:
+        """Log one wake, and under `follow` print its line."""
+        number = log_wake(self.log, result)
+        if self.follow:
+            self.say(json.dumps({"wake": number, "woke": result.get("woke", "error"), "log": str(self.log)},
+                                sort_keys=True), flush=True)
+
+    def ending(self) -> None:
+        """Say why this listener ends itself, as a wake the lead reads, unless its close finished or its record went."""
+        why = self.why()
+        if why is not None:
+            self.tell({"ok": False, "code": "listener_ended", "error": why})
 
     def poll(self) -> int | None:
         return self.code
@@ -17923,6 +17954,19 @@ def last_restart(c, journal: list[dict]) -> list[str] | None:
         return None
     through = journal[-1]["id"] if journal else 0
     return restart if 0 <= after <= through else None
+
+
+def beneath(restart: list[str], passed: list[str]) -> list[str]:
+    """The last wait's `restart` with the lead's own wait arguments over it: an option the lead gives replaces every
+    one of that option the restart carries, and the restart's others stand."""
+    given = {word.split("=", 1)[0] for word in passed if word.startswith("--")}
+    kept, words = [], iter(restart)
+    for word in words:
+        name = word.split("=", 1)[0]
+        value = [] if "=" in word else [next(words, "")]
+        if name not in given:
+            kept += [word, *value]
+    return kept + passed
 
 
 def lead_wait_command(c, doc: dict) -> str:
@@ -18026,11 +18070,23 @@ def lead_wait(args) -> None:
     record_session(c, "lead")
     if quiet is not None:
         write_target_quiet(c.state, quiet)
+    # It starts where the lead last stopped listening: the last wait's restart, while it fits the journal, beneath
+    # the lead's own arguments. With none, after the journal's last entry.
+    journal = load_state()["journal"]
+    restart = last_restart(c, journal)
+    source = "as --after gave it" if parsed.after is not None else "where the last wait stopped"
+    if restart is not None:
+        passed = beneath(restart, passed)
+        parsed = _validator().wait_arguments(passed)
     after = parsed.after
     if after is None:
-        journal = load_state()["journal"]
         after = journal[-1]["id"] if journal else 0
         passed = ["--after", str(after), *passed]
+        source = "the journal's last entry"
+    # Said only to a person at a terminal: a host that captures the command merges its standard error with the wait's
+    # document, or with --follow's one line a wake, and a reader of either takes nothing else.
+    if sys.stderr.isatty():
+        print(f"lead-wait: listening after journal entry {after}, {source}", file=sys.stderr, flush=True)
     if parsed.output is None:
         wait_output(c).parent.mkdir(parents=True, exist_ok=True)
         passed.append(f"--output={wait_output(c)}")
@@ -18047,7 +18103,8 @@ def lead_wait(args) -> None:
     # pid 1 isn't an init, when pid 1 started it.
     starter = parent == 1 and pid_one_starts()
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
-                        ended=lambda: (parent == 1 and not starter) or os.getppid() != parent or listener_ended(c))
+                        ended=lambda: (parent == 1 and not starter) or os.getppid() != parent or listener_ended(c),
+                        why=lambda: None if listener_ended(c) else starter_gone(parent, starter))
     sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow, starter=starter))
 
 
@@ -18074,6 +18131,14 @@ def pid_one_starts(read: Callable[[], str | None] | None = None) -> bool:
     as an init's."""
     name = (read or pid_one_name)()
     return bool(name and name.strip()) and not init_name(name)
+
+
+def starter_gone(parent: int, starter: bool = False) -> str:
+    """Why a listener whose delivery still needs it ends itself: what started it is gone. A listener re-parented to
+    pid 1 before it read its parent started detached; one pid 1 started is told apart by `starter`."""
+    if parent == 1 and not starter:
+        return "it started detached: what started it had ended before it read its parent, and pid 1 took it in"
+    return f"the process that started it, pid {parent}, is gone"
 
 
 def check_replace(held: dict) -> None:
@@ -18131,6 +18196,8 @@ def wake_words(wake: dict, c=None) -> list[str]:
     """One wake in the lead's words: what woke it, then each event, lane, signal and claim it carries. An assignment
     the supervisor gave when its blocker merged names the message file to send its lane, among the lead's files of
     ``c``'s delivery."""
+    if not wake.get("ok", True) and wake.get("code") == "listener_ended":
+        return [f"Wake {wake['wake']}: the listener ended itself: {wake.get('error')}"]
     if not wake.get("ok", True):
         return [f"Wake {wake['wake']}: the wait failed: {wake.get('error') or wake.get('code')}"]
     lines = [f"Wake {wake['wake']} ({wake.get('woke')}), through journal entry {wake.get('through')}:"]
@@ -18898,6 +18965,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
         items.append({"holding": False, "source": f"{wake_log(c).name} beside the flow logs", **said, "kind": "listener",
                       "who": "lead", "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
                                                 "until": said["clears"]}})
+    items += attention_needs(c, doc)
     for name in flapping:
         items.append({"holding": True, "source": f"the supervisor's {name}", "clears": f"the {name} staying up",
                       "text": f"The supervisor's {name} won't stay up; its log is "
@@ -19135,6 +19203,52 @@ def lane_named(lane: str) -> str:
     return f"lane {numbered.group(1)}" if numbered else lane
 
 
+# The attention block of `.agents/run-delivery.json`: how long something may stand before it is named.
+ATTENTION_DEFAULTS = {"deafSeconds": 120}
+
+
+def attention_seconds(c, name: str) -> int:
+    """`attention.<name>`, a whole number of seconds from 0 to 86400, 0 turning its rule off; anything else reads as
+    the default. A view never refuses over it."""
+    block = c.flow_raw.get("attention")
+    value = block.get(name) if isinstance(block, dict) else None
+    if type(value) is int and 0 <= value <= 86400:
+        return value
+    return ATTENTION_DEFAULTS[name]
+
+
+def deaf_listener(c, doc: dict, lease: dict | None, now: float) -> dict | None:
+    """The `listenerDeaf` item, or None: a live listener whose wait sits behind an entry it should have woken for,
+    journalled more than `attention.deafSeconds` ago. It hears nothing, though its lease reads as listening. It clears
+    once the lease's `after` passes the entry."""
+    after = (lease or {}).get("after")
+    if type(after) is not int:
+        return None
+    limit = attention_seconds(c, "deafSeconds")
+    if not limit:
+        return None
+    entries, tool = doc["journal"], _validator(c.release)
+    for entry in entries:
+        at = stamp_seconds(entry.get("at"))
+        if entry["id"] <= after or at is None or now - at <= limit or not tool.is_wake(entry, entries):
+            continue
+        # The row's words name no command; the item's text, which the lead reads, does.
+        detail = (f"The lead's listener, pid {lease['pid']}, hasn't woken for journal entry {entry['id']} "
+                  f"({entry['kind']}), journalled {round(now - at)} seconds ago: its wait starts after entry {after}")
+        return {"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record",
+                "text": f"{detail}. Stop it by its pid and start the lead-wait lead-wake names",
+                "clears": f"the listener's wait passes entry {entry['id']}", "kind": "listenerDeaf", "who": "lead",
+                "since": entry["at"], "fields": {"entry": entry["id"], "pid": lease["pid"], "detail": detail}}
+    return None
+
+
+def attention_needs(c, doc: dict) -> list[dict]:
+    """The attention items of one pass: today, a live listener that hears nothing."""
+    lease = lead_listener(c.state)
+    deaf = deaf_listener(c, doc, lease, time.time()) if lease is not None else None
+    return [deaf] if deaf else []
+
+
 def listening_words(c, state: dict, removed: set[str] | frozenset[str] = frozenset()) -> dict:
     """The "Needs you" item's text and what clears it while no lead-wait runs, from the table of wait sentences: the
     lanes still at work, by name, leaving out a spent one (``removed`` as `listener_needed` takes it). The lead's own
@@ -19284,7 +19398,8 @@ NEED_SCOPES = {
     "stale": "queue", "suiteRunning": "queue", "parked": "delivery",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
     "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
-    "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
+    "flapping": "seat:<writer>", "listener": "seat:<writer>", "listenerDeaf": "seat:<writer>",
+    "laneUnreadable": "seat:<writer>",
     "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
@@ -20032,15 +20147,56 @@ def note_posture(c, posture: dict) -> str | None:
     return append_full_health(c, {"head": posture["baseTipSha"], "code": code, **said})
 
 
+def suite_at(entries: list[dict], head: str, tree_of: Callable[[str], str | None]) -> dict | None:
+    """The latest lead-suite run in the suite log at this head: its commit is the head, or its commit's tree is the
+    head's tree. A run with no commit, or no finished result (an `unreadable` line is a run that never started), is
+    none; a tree that can't be read matches nothing."""
+    tree: str | None = None
+    for entry in reversed(entries):
+        commit = entry.get("commit")
+        if not isinstance(commit, str) or entry.get("result") not in SUITE_FINISHED:
+            continue
+        if commit == head:
+            return entry
+        if tree is None:
+            tree = tree_of(head) or ""
+        if tree and tree_of(commit) == tree:
+            return entry
+    return None
+
+
+def record_suite_result(c, head: str, run: dict, posture: str) -> str:
+    """A lead-suite run at the head, recorded as the head's fullHealth result, once: its result, whatever it is, with
+    the run's own log, or the suite log when the run kept none, and the posture it was found under, so a later pass
+    reads no change of posture. Under focused it holds nothing."""
+    log = run.get("log") or str(flow_log("suite", c.delivery))
+    entry = {"head": head, "result": run["result"], "source": "lead-suite", "commit": run["commit"], "log": log,
+             "posture": posture, **({"flakes": run["flakes"]} if run.get("flakes") else {})}
+    latest = latest_close_out(full_health_entries(c))
+    rebuilt = ""
+    if not (latest and all(latest.get(key) == entry[key] for key in ("head", "result", "source", "commit", "log"))):
+        rebuilt = append_full_health(c, entry)
+    words = f"fullHealth {run['result']} at {head[:10]}: the lead-suite run at {run['commit'][:10]}, its log {log}"
+    return words + (f"; {rebuilt}" if "not rebuilt" in rebuilt else "")
+
+
 def record_focused(c, posture: dict) -> str:
-    """The close-out under `focused`: no run, and a skip in the log unless a real pass already stands at this head. Once
-    per head, source and reason. The first skip is journalled; each later one is the posture change's to say."""
+    """The close-out under `focused`: no run, and a skip in the log unless a real pass already stands at this head or a
+    lead-suite run covered it, which is recorded as the head's result. Once per head, source and reason. The skip's
+    reason is this delivery's own facts, never the declaration's text, which only posture.changed reports. The first
+    skip is journalled; each later one is the posture change's to say."""
     head, said = posture["baseTipSha"], posture_said(posture)
+    said = {**said, "reason": (f"the base declares the {said['posture']} posture on {said['source']} at {head[:10]}; "
+                               f"no full run at {head[:10]}")}
     with plan_lock(c):
         note_posture(c, posture)
         last, _ = full_health_results(c, head)
-        if last and last["result"] == "passed":
+        if last and last["result"] == "passed" and last.get("source") != "lead-suite":
             return f"fullHealth passed at {head[:10]}"
+        run = suite_at(read_log("suite", c.delivery), head,
+                       lambda commit: git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}", check=False) or None)
+        if run is not None:
+            return record_suite_result(c, head, run, said["posture"])
         words = (f"fullHealth skipped at {head[:10]} under the {said['posture']} posture declared on {said['source']}, and "
                  f"no run started: {said['reason']}")
         entries = full_health_entries(c)
@@ -26557,7 +26713,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
     p.set_defaults(fn=mutants_cmd, argv=[])  # the check is what follows --, which main splits off
     p = command(sub, "claim", help="claim machine slots, waiting while the machine is full, then run the command "
-                "after -- under the claim")
+                "after -- under the claim; with no delivery it can tell, the claim is unattributed")
     p.add_argument("--slots", type=int, default=1, help="the slots to claim before a measured run says (default 1)")
     p.add_argument("--label", help="what the run is, as the machine shows it and measures it (default: the command)")
     p.add_argument("--exclusive", action="store_true", help="run with nothing else admitted beside it")

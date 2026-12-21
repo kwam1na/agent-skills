@@ -17,8 +17,16 @@ waits at most 30 additional seconds, and leaves the watcher up to 10 minutes to
 finish. `final-publication-pending` survives archive and retry. Only the matching
 terminal receipt changes it to `final-published`. `hosted-retry --archive PATH`
 uses the current checkout's trusted settings and the archive's existing public
-identity, with `--resume` for an expired writer lease. `view --archive PATH`
-only reads the archived link and status and needs no credential.
+identity, with `--resume` for an expired writer lease. While the archive's
+watcher runs, it prints the archive's status and starts nothing, unless
+`--resume` finds that watcher `failed` or `stopped`, when it replaces it. A cut
+the viewer already holds is final whatever the local state says, and a record
+written after its close, with the same finished entry, is cut again rather than
+refused; only a changed finished entry, or a reopened record, refuses with
+`terminal_source_changed`. Each watcher appends one line per failed attempt,
+`{at, code, transient}`, to `hosted-watch.log` beside the record it watches.
+`view --archive PATH` only reads the archived link and status and needs no
+credential.
 Terminal notification is independent of lifecycle-lock acquisition. It carries
 no credentials, fixes one deadline per finished cut, and cannot overwrite an
 acknowledged cut. The watcher observes it even during a blocked capture/upload;
@@ -180,6 +188,10 @@ checks may need no file at all.
   "supervisor": { "passSeconds": 60 },        // optional: how long the supervisor waits between passes
   "leadWait": { "graceSeconds": 120 },        // optional: how long after a one-shot lead-wait wakes the views still
                                               // count the lead as listening, until its next lease (default 120)
+  "attention": { "deafSeconds": 120 },        // optional: how long a live lead-wait may sit behind an entry it
+                                              // should have woken for before "Needs you" names it, as its
+                                              // `listenerDeaf` item; a whole number from 0 to 86400, 0 turning it
+                                              // off, anything else read as the default 120
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2
     "autoGrant": false                        // true: the delivery holder's supervisor grants a requested
@@ -924,11 +936,16 @@ offline, the last fetched tip decides.
 | A symlink, tree or submodule at that path, or a blob over 64 KiB | `gate` | `posture_malformed` |
 | The base ref can't be resolved or read, or `git` fails or times out | `gate` | `posture_unreadable` |
 
-Under `focused` no run starts and a failed run at that head holds nothing; nothing runs instead. The skip goes in the
+Under `focused` no run starts and a failed run at that head holds nothing; nothing runs instead. Before it skips, the
+close-out reads the suite log: a `lead-suite` run whose commit is the head, or whose commit's tree is the head's tree,
+is recorded as the head's result, `{head, result, source: "lead-suite", commit, log}`, whatever its result, and no skip
+is recorded; under `focused` a failed one holds nothing. Otherwise the skip goes in the
 full-health log with no `result`. The first skip journals one `fullhealth.skipped`, and each later change of posture at close-out
 one `posture.changed`. The close-out summary, `delivery.closed`, `closed.json` on both close paths and the plan chapter's `closeOut` say
-the run was skipped, naming the source and the reason. A later `gate` starts a real run, even at the same head, and a
-result clears `closeOut`. Under `gate` nothing changes, and `posture_malformed` or `posture_unreadable` is named once in
+the run was skipped, naming the source and a reason made of this delivery's facts: "the base declares the focused
+posture on <source> at <tip>; no full run at <head>". The declaration's own `reason` is never copied into the skip, its
+`fullhealth.skipped` or `closed.json`; only `posture.changed`, which reports the declaration, carries it. A later `gate` starts a real run, even at the same head, unless a
+`lead-suite` result was recorded there, which is that head's result, and a result clears `closeOut`. Under `gate` nothing changes, and `posture_malformed` or `posture_unreadable` is named once in
 the journal and on each close-out line.
 
 ## Tracker updates
