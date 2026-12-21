@@ -2259,19 +2259,19 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 273
+        "seq": 350
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4238 review round 1"
+      "value": "V26-4238 review round 2"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 273
+        "seq": 350
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-21T10:11:37.226678Z"
+      "value": "2026-12-21T11:36:10.404943Z"
     },
     {
       "origin": {
@@ -2738,7 +2738,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 348
+        "seq": 350
       },
       "path": "meta/checking",
       "value": {
@@ -2751,8 +2751,28 @@
           "startedAt": "2026-12-21T11:35:59.412426Z",
           "steps": [
             {
-              "label": "selecting checks",
-              "state": "running"
+              "label": "tests.test_run_tests",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_linear_qualification",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-4382",
@@ -15668,10 +15688,48 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 331
+        "seq": 350
+      },
+      "path": "queue[subject=V26-4382]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "b1febee39625c68b74c6aeb3300063fdbfe12234",
+        "reason": "One test row: the suite under merge_queue.run_process with a 3s timeout, its stopped report read by check_failures (V26-3836's scenario 5, now that V26-4237's grace is on the base); passed 3 of 3 and in the runner at b1febee3."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 350
       },
       "path": "queue[subject=V26-4382]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_tests",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -16367,5 +16425,5 @@
       "removed": true
     }
   ],
-  "through": 349
+  "through": 350
 }
