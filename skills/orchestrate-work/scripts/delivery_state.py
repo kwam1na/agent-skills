@@ -7304,23 +7304,23 @@ def quiet_lanes(state: dict, limit: float, at: float) -> dict[str, dict]:
 ATTENTION_KINDS = ("listenerDeaf", "laneQuiet", "hostedStopped")
 
 
-def attention_items(directory: Path, at: float) -> dict[str, dict]:
+def attention_items(directory: Path, at: float) -> dict[str, dict] | None:
     """The attention items in the record's "Needs you", by token `kind@source@level`, level the item's overdue level or
     `new`: each item of an attention kind, and each the supervisor marked overdue. Only the running supervisor's list
-    while it is fresh: a stopped or stale list says nothing about what stands now."""
+    while it is fresh: a stopped, unreadable or stale list says nothing about what stands now, and gives None."""
     try:
         needs = json.loads((Path(directory) / "needs-you.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
+        return None
     if not isinstance(needs, dict) or needs.get("running") is not True or not isinstance(needs.get("items"), list):
-        return {}
+        return None
     try:
         stale = datetime.datetime.strptime(needs["staleAfter"], "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=datetime.timezone.utc).timestamp()
     except (KeyError, TypeError, ValueError):
-        return {}
+        return None
     if stale < at:
-        return {}
+        return None
     found = {}
     for item in needs["items"]:
         if not isinstance(item, dict):
@@ -7436,8 +7436,9 @@ def wait_for_lead(
 
         # What the supervisor says has stood too long, or newly needs the lead's attention, from its list.
         attention = attention_items(directory, wall())
-        newly_attention = sorted(set(attention) - held_attention)
-        held_attention = set(attention)
+        # A list that says nothing clears nothing: the tokens held stand until a fresh list no longer holds them.
+        newly_attention = [] if attention is None else sorted(set(attention) - held_attention)
+        held_attention = held_attention if attention is None else set(attention)
 
         remaining = deadline - clock()
         if events or newly_blocked or newly_broken or pressure or newly_long or newly_attention or remaining <= 0:

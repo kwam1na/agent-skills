@@ -455,6 +455,25 @@ class AttentionWakeTests(RecordCase):
                 code, result = self.record.wait()
                 self.assertEqual((code, result["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
 
+    def test_a_list_that_says_nothing_clears_nothing_so_a_standing_item_wakes_no_second_time(self) -> None:
+        self.needs(self.item("stopped", "entry 4", "lead"))
+        code, result = self.record.wait()
+        self.assertEqual((code, result["woke"]), (0, "attention"))
+        restart = result["restart"]
+        for running, fresh in ((False, 600), (True, -60)):
+            with self.subTest(running=running, fresh=fresh):
+                self.needs(self.item("stopped", "entry 4", "lead"), running=running, fresh=fresh)
+                code, result = self.record.wait(*restart)
+                self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+                self.assertIn("--seen-attention=stopped@entry 4@lead", result["restart"])
+                restart = result["restart"]
+        (self.record.directory / "needs-you.json").unlink()
+        code, result = self.record.wait(*restart)
+        self.assertIn("--seen-attention=stopped@entry 4@lead", result["restart"])
+        self.needs(self.item("stopped", "entry 4", "lead"))
+        code, result = self.record.wait(*result["restart"])
+        self.assertEqual((code, result["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+
     def test_only_attention_kinds_and_overdue_items_wake_once_at_each_level(self) -> None:
         self.needs(self.item("stopped", "entry 4"), self.item("healthRunning", "fullHealth"))
         code, result = self.record.wait()
@@ -1781,7 +1800,7 @@ class StandingTextTests(unittest.TestCase):
             "`attention.leadSeconds`",
             "is a `laneQuiet` item, aging from when it turned quiet",
             "A token not seen wakes the wait once, `woke: \"attention\"`",
-            "A stopped or stale list wakes nothing",
+            "A stopped or stale list wakes nothing and clears nothing",
         )
         self.assert_phrases(SKILL, "A stall is a \"Needs you\" item that stood too long",
                             "a candidate put back in the queue is a pause and wakes nothing")
@@ -2575,6 +2594,12 @@ class AttentionTests(unittest.TestCase):
         doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": 600, "operatorSeconds": 0}})
         self.assertEqual(doctor.attention(),
                          ("ok", "leadSeconds 600, operatorSeconds 0, laneQuietSeconds 3600, deafSeconds 120"))
+        doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": 1800, "operatorSeconds": 1800}})
+        self.assertEqual(doctor.attention()[0], "ok")
+        doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSecond": 1800}})
+        status, detail = doctor.attention()
+        self.assertEqual(status, "warn")
+        self.assertIn("unknown key `attention.leadSecond`", detail)
 
     def test_a_parked_delivery_stays_parked_while_its_lead_items_age(self) -> None:
         doc = {"state": {"queue": [], "lanes": []}}
@@ -2586,13 +2611,32 @@ class AttentionTests(unittest.TestCase):
         self.assertEqual(marked[1]["overdue"]["level"], "operator")
 
     def test_a_wake_says_each_attention_item_and_how_long_an_overdue_one_has_stood(self) -> None:
+        new = {"kind": "laneQuiet", "text": "lane-1 (working) hasn't moved for 61 minutes", "since": None, "level": "new"}
+        # A new item's words read no configuration, so they need no delivery.
+        self.assertEqual(flow.wake_words({"wake": 3, "ok": True, "woke": "attention", "through": 9,
+                                          "attention": [new]})[1:],
+                         ["- laneQuiet: lane-1 (working) hasn't moved for 61 minutes"])
         lines = flow.wake_words({"wake": 3, "ok": True, "woke": "attention", "through": 9, "attention": [
-            {"kind": "laneQuiet", "text": "lane-1 (working) hasn't moved for 61 minutes", "since": None, "level": "new"},
-            {"kind": "stopped", "text": "FX-2 was stopped", "since": flow.utc_stamp(time.time() - 61 * 60),
-             "level": "operator"}]})
+            new,
+            {"kind": "stopped", "text": "FX-2 was stopped", "since": flow.utc_stamp(time.time() - 31 * 60),
+             "level": "lead"},
+            {"kind": "stopped", "text": "FX-3 was stopped", "since": flow.utc_stamp(time.time() - 61 * 60),
+             "level": "operator"}]}, types.SimpleNamespace(release=ROOT))
         self.assertEqual(lines[1:], ["- laneQuiet: lane-1 (working) hasn't moved for 61 minutes",
-                                     "- stopped: FX-2 was stopped. Has stood for 61 minutes, past the lead's limit and "
+                                     "- stopped: FX-2 was stopped. Has stood for 31 minutes, past the lead's limit",
+                                     "- stopped: FX-3 was stopped. Has stood for 61 minutes, past the lead's limit and "
                                      "the operator's"])
+
+    def test_the_passs_attention_items_raise_a_quiet_lane(self) -> None:
+        state = tempfile.TemporaryDirectory()
+        self.addCleanup(state.cleanup)
+        now = time.time()
+        lanes = [{"id": lane, "title": lane, "state": "working", "focus": "on the API", "waitingOn": None,
+                  "since": flow.utc_stamp(now - unmoved), "focusAt": flow.utc_stamp(now - unmoved)}
+                 for lane, unmoved in (("lane-1", 2 * 3600), ("lane-2", 60))]
+        c = types.SimpleNamespace(release=ROOT, state=Path(state.name), flow_raw={})
+        items = flow.attention_needs(c, {"journal": [], "state": {"lanes": lanes}})
+        self.assertEqual([(item["kind"], item["lane"]) for item in items], [("laneQuiet", "lane-1")])
 
 
 class DeafListenerTests(unittest.TestCase):

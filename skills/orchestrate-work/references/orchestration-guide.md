@@ -1442,7 +1442,7 @@ The wait reads the running supervisor's `needs-you.json` each poll while it is f
 (`listenerDeaf`, `laneQuiet`, `hostedStopped`) and each overdue item is a token, its kind, source and level, `new` for
 one not overdue. A token not seen wakes the wait once, `woke: "attention"`, its `attention` list giving each item's
 kind, text, since and level, and `restart` carries `--seen-attention=<token>` for each standing one, so an item wakes
-once at each level and again only after it clears and comes back. A stopped or stale list wakes nothing.
+once at each level and again only after it clears and comes back. A stopped or stale list wakes nothing and clears nothing: an item stays seen until a fresh list no longer holds it.
 
 A live listener can still hear nothing: its lease reads as listening while its wait starts after an entry it should
 have woken for. When such an entry, one the wait wakes for, was journalled more than `attention.deafSeconds` ago (120

@@ -18218,16 +18218,17 @@ def wake_words(wake: dict, c=None) -> list[str]:
         blocked = f"; it {claim['blockedBy']}" if claim.get("blockedBy") else ""
         lines.append(f"- claim {claim.get('label')} has waited {claim.get('waitedSeconds')} seconds{blocked}")
     for item in wake.get("attention") or []:
-        tool = _validator(c.release if c is not None else None)
-        lines.append(f"- {item.get('kind')}: {item.get('text')}{attention_said(tool, item)}")
+        lines.append(f"- {item.get('kind')}: {item.get('text')}{attention_said(c, item)}")
     return lines
 
 
-def attention_said(tool, item: dict, now: float | None = None) -> str:
-    """How long an overdue attention item has stood, in the table of wait sentences' words, or nothing for a new one."""
+def attention_said(c, item: dict, now: float | None = None) -> str:
+    """How long an overdue attention item has stood, in the table of wait sentences' words, or nothing for a new one,
+    which reads no configuration."""
     since = stamp_seconds(item.get("since"))
     if item.get("level") not in ("lead", "operator") or since is None:
         return ""
+    tool = _validator(c.release if c is not None else None)
     minutes = max(0, int(((time.time() if now is None else now) - since) // 60))
     said = tool.wait_said(tool.load_wait_words(), "needsYou", "overdue",
                           {"level": item["level"], "age": f"{minutes} minutes"})
