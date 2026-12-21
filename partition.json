@@ -2286,12 +2286,22 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 99
+        "seq": 124
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T05:54:07.100689Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4201",
+          "title": "Pin the JUnit reader's suite-file fallback and its classname-prefix id rule"
+        }
       }
     },
     {
