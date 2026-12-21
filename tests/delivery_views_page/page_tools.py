@@ -16,6 +16,8 @@
         prints orchestrate-work's built-in page for the document, its story told with the registry at that path when given
     {"across": <document>}
         prints the document with what its sibling deliveries show, as the state wrapper gives it to every view
+    {"cut": {"document": ..., "config": {...}}}
+        prints the hosted snapshot a publisher would send for the document, as public_projection.project cuts it
 """
 
 import json
@@ -63,5 +65,10 @@ elif "waited" in request:
     # A record as the live server sends it: with what everything in it waits on, derived afresh.
     asked = {key: value for key, value in request["waited"].items() if key not in ("waits", "waitedOn")}
     sys.stdout.write(json.dumps(render.with_waits(asked)))
+elif "cut" in request:
+    import public_projection  # noqa: E402
+    asked = request["cut"]
+    config = views_common.validate_config(asked.get("config", {"spec": views_common.CONFIG_SPEC}))
+    sys.stdout.write(json.dumps(public_projection.project(asked["document"], {}, config, source_fingerprint="1" * 64)))
 elif "told" in request:
     sys.stdout.write(json.dumps(render.with_story({key: value for key, value in request["told"].items() if key != "story"}, None)))
