@@ -589,3 +589,27 @@ test("a suite whose only failures were known flakes reads as passed, holds no re
   const running = await shown(delivery([merged(30, M), suite(31, M, "flaky", { flakes }), started(326, M, { expectedSeconds: 1200 })]));
   expect(running.querySelector("#line .mg-suite-usual")).not.toBe(null);
 });
+
+test("with a sibling's part still open, Now says the rejoin's own sentence until the step lands, and the sibling's rest only once the delivery closes", async () => {
+  // The state wrapper's words for this repository's part done, then what the siblings still hold.
+  const across = { partDone: ["This repository's part is done.", "web still holds 2 pieces."] };
+  const withSibling = (steps) => ({ ...delivery(steps), across });
+  const acrossOf = (app) => app.querySelector("#now .say-across")?.textContent ?? null;
+  const pending = await shown(withSibling([merged(30, M)]));
+  expect([count(pending), acrossOf(pending)]).toEqual(["All 2 stories are in. The full suite runs next.", null]);
+  const rejoinedOpen = await shown(withSibling([merged(30, M), suite(31, M), round(32, M), requested(33, M), rejoined(34)]));
+  expect([count(rejoinedOpen), acrossOf(rejoinedOpen)]).toEqual(["The change request is in main. The delivery is closing.", null]);
+  // Closed, the rejoin's own delivery says more than "this part is done": the sibling's rest sits under it.
+  const closed = await shown(withSibling([merged(30, M), suite(31, M), round(32, M), requested(33, M), rejoined(34), [35, "delivery.closed", null]]));
+  expect([count(closed), acrossOf(closed)]).toEqual(["Delivered Oct 30: 2 stories into main.", "web still holds 2 pieces."]);
+});
+
+test("the rejoin's finish post stands past its last step stop, wherever the ticks end", async () => {
+  for (const steps of [[], [merged(30, M)], [merged(30, M), suite(31, M), round(32, M), requested(33, M)]]) {
+    const app = await shown(delivery(steps));
+    const post = Number(/^M([\d.]+) /.exec(app.querySelector("#line .mg-post").getAttribute("d"))[1]);
+    const ends = [...app.querySelectorAll("#line .mg-step")].map((stop) => Number(stop.getAttribute("x")) + Number(stop.getAttribute("width")));
+    expect(ends.length).toBe(4);
+    expect(post > Math.max(...ends)).toBe(true);
+  }
+});
