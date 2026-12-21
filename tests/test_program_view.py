@@ -15,6 +15,7 @@ import sys
 import tempfile
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import agent_skills
@@ -1002,6 +1003,17 @@ class ProgramWaitTests(unittest.TestCase):
         # Cleared, it is forgotten; back, it wakes again.
         code, said = self.wait([quiet, asking], follow=True)
         self.assertEqual(len(self.logged()), 2)
+
+    def test_a_wait_stopped_before_its_wake_is_logged_wakes_for_the_item_next_time(self) -> None:
+        asking = self.doc(**{"PH-2": {"needs": [self.QUESTION]}})
+
+        def stopped(*args, **kwargs):
+            raise KeyboardInterrupt
+        with unittest.mock.patch.object(flow(), "notify_digest", stopped):
+            self.assertEqual(self.wait([asking]), (None, []))
+        self.assertEqual(self.logged(), [])
+        code, said = self.wait([asking])
+        self.assertEqual((code, [item["row"] for item in json.loads(said[0])["items"]]), (0, [2]))
 
     def test_a_one_shot_wait_ends_with_its_wake_or_when_its_time_runs_out(self) -> None:
         asking = self.doc(**{"PH-2": {"needs": [self.QUESTION]}})

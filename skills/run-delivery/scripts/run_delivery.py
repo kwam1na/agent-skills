@@ -9750,8 +9750,8 @@ def program_wait(c, plan: str, *, poll: float, timeout: float, follow: bool, ref
     """Read the hub every `poll` seconds (`refresh`: program_refresh with the hub watcher's forge spacing) and wake on
     each token of its attention not seen before: log the wake to PROGRAM_WAKES beside the hub, run the notifier with
     the new items, and print it, as one JSON line a wake under `follow`, which runs until stopped, else as the one
-    document of a wait that ends with it. What it has seen is kept beside the hub, so the next wait goes on from there,
-    and a token gone from the hub is forgotten. A wait with no wake ends after `timeout` seconds, with WAIT_EXPIRED."""
+    document of a wait that ends with it. What it has seen is kept beside the hub once each wake is logged, so the next
+    wait goes on from there, and a token gone from the hub is forgotten. A wait with no wake ends after `timeout` seconds, with WAIT_EXPIRED."""
     hub = hub_folder(c, plan)
     hub.mkdir(parents=True, exist_ok=True)
     refresh = refresh or (lambda: program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)[0])
@@ -9761,11 +9761,7 @@ def program_wait(c, plan: str, *, poll: float, timeout: float, follow: bool, ref
         doc = refresh()
         tokens = attention_tokens(doc)
         new = [item for token, item in tokens.items() if token not in seen]
-        seen = set(tokens)
-        temporary = hub / f".{PROGRAM_SEEN}.{os.getpid()}"
-        temporary.write_text(json.dumps({"spec": "program-attention/1", "seen": sorted(seen)}, indent=2) + "\n",
-                             encoding="utf-8")
-        os.replace(temporary, hub / PROGRAM_SEEN)
+        wake = None
         if new:
             wake = {"spec": "program-wake/1", "at": utc_stamp(clock()), "program": doc["program"]["name"], "items": new}
             notified = notify_digest(c, doc, new, hub)
@@ -9773,6 +9769,13 @@ def program_wait(c, plan: str, *, poll: float, timeout: float, follow: bool, ref
                 wake["notify"] = notified
             with open(hub / PROGRAM_WAKES, "a", encoding="utf-8") as log:
                 log.write(json.dumps(wake, separators=(",", ":")) + "\n")
+        # Seen only once its wake is logged: a wait stopped before then wakes for it again next time.
+        seen = set(tokens)
+        temporary = hub / f".{PROGRAM_SEEN}.{os.getpid()}"
+        temporary.write_text(json.dumps({"spec": "program-attention/1", "seen": sorted(seen)}, indent=2) + "\n",
+                             encoding="utf-8")
+        os.replace(temporary, hub / PROGRAM_SEEN)
+        if wake is not None:
             say(json.dumps(wake, separators=(",", ":")) if follow else json.dumps(wake, indent=2))
             if not follow:
                 return 0
