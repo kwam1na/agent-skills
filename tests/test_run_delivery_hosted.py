@@ -347,6 +347,23 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('hosted: current '+CFG['hosted']['origin']+'/d/'+publisher.identity['publicId'],detail)
         self.assertIn('FIXTURE_PUBLISH_TOKEN is unset',detail)
         self.assertEqual({p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()},before)
+    def test_doctor_names_where_the_repositorys_own_guide_keeps_an_unset_token(self):
+        publisher=hosted.Publisher(self.state,self.views['hosted'],'APP-1',FakeAPI())
+        hosted.atomic(self.state/hosted.STATUS,{'spec':'hosted-delivery-status/1',**publisher.step(lambda:copy.deepcopy(VALID))})
+        doctor=SimpleNamespace(c=self.c)
+        def said():
+            with mock.patch.object(flow,'HOSTED_TOKENS',{}),mock.patch.dict(os.environ,{},clear=True):
+                return flow.Doctor.hosted(doctor)
+        # A repository with no guide of its own: the row says only to export it.
+        self.assertEqual(said()[0],'warn')
+        self.assertIn('FIXTURE_PUBLISH_TOKEN is unset; export it to start or retry publishing',said()[1])
+        # One whose own guide keeps it: the row names the guide and its section, and the restart, never a value.
+        (self.root/'docs').mkdir();(self.root/'docs/own-deliveries.md').write_text('## Hosted progress\n')
+        verdict,detail=said()
+        self.assertEqual(verdict,'warn')
+        self.assertIn("FIXTURE_PUBLISH_TOKEN is unset; export it from where the repository's own guide keeps it "
+                      "(`docs/own-deliveries.md`, Hosted progress), then restart the supervisor with lead-run --resume",detail)
+        self.assertNotIn(TOKEN,detail)
     def test_binding_shelf_config_is_materialized_and_only_uploader_receives_token(self):
         applied=self.root/'.agent-skills';applied.mkdir();other=self.root/'other-generation';other.mkdir()
         (applied/'current').symlink_to(other)
