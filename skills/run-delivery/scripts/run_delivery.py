@@ -7008,52 +7008,58 @@ def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = No
     read_at = read_at or head
     paths = [path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
              if path.endswith(".py") and not {"tests", "test"} & set(Path(path).parts[:-1])]
-    modules = [path for path in git("ls-tree", "-r", "--name-only", read_at, "--", "tests", cwd=root).splitlines()
-               if re.fullmatch(r"tests/test_\w+\.py", path)]
     found: dict[str, str] = {}
     over: list[tuple[str, int]] = []
+    texts: dict[str, str] | None = None
     for path in paths:
         names, commands = changed_names(git("show", f"{base}:{path}", cwd=root, check=False),
                                         git("show", f"{head}:{path}", cwd=root, check=False))
         names = [name for name in names if name != "main" and not (name.startswith("__") and name.endswith("__"))]
-        if not (names or commands) or not modules:
+        if not (names or commands):
             continue
-        stem = Path(path).stem
-        naming = set(grep_files(root, read_at, modules, ["-w", "-e", stem])) | set(
-            grep_files(root, read_at, modules, ["-e", path]))
-        readers = [module for module in modules if module in naming]
-        if not readers:
-            continue
+        if texts is None:  # every test module, read once: a fixed-string grep for many names is slow on large files
+            texts = blobs_at(root, read_at, [module for module in git("ls-tree", "-r", "--name-only", read_at, "--",
+                                                                     "tests", cwd=root).splitlines()
+                                             if re.fullmatch(r"tests/test_\w+\.py", module)])
+        stem = re.compile(rf"\b{re.escape(Path(path).stem)}\b")
+        words = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + r")\b"
+                           if names else r"(?!)")
+        quoted = re.compile("|".join(f"{q}{re.escape(cmd)}{q}" for cmd in commands for q in ('"', "'"))
+                            if commands else r"(?!)")
         held: dict[str, set[str]] = {}
-        for module, match in grep_matches(root, read_at, readers, ["-w", *[a for n in names for a in ("-e", n)]]):
-            held.setdefault(match, set()).add(module)
-        for module, match in grep_matches(root, read_at, readers,
-                                          [a for cmd in commands for q in ('"', "'") for a in ("-e", f"{q}{cmd}{q}")]):
-            held.setdefault(match[1:-1], set()).add(module)
-        for name in [*names, *commands]:
+        for module, text in texts.items():
+            if not (stem.search(text) or path in text):
+                continue
+            for match in {*words.findall(text), *(f'"{m[1:-1]}"' for m in quoted.findall(text))}:
+                held.setdefault(match, set()).add(module)  # a command by its quoted name: a name may match it
+        for name in [*names, *(f'"{cmd}"' for cmd in commands)]:
             hits = sorted(held.get(name, ()))
             if len(hits) > CALLERS_AT_MOST:
                 over.append((name, len(hits)))
                 continue
-            why = (f'holds "{name}", a command the story changes in {path}' if name in commands
+            why = (f"holds {name}, a command the story changes in {path}" if name.startswith('"')
                    else f"names {name}, which the story changes in {path}")
             for module in hits:
                 found.setdefault(f"tests.{Path(module).stem}", why)
     return found, over
 
 
-def grep_files(root: Path, ref: str, paths: list[str], pattern: list[str]) -> list[str]:
-    """The files of `paths` at `ref` that `git grep -F` with `pattern` finds."""
-    done = run(["git", "grep", "-l", "-F", *pattern, ref, "--", *paths], cwd=root, check=False)
-    return [line.split(":", 1)[1] for line in done.stdout.splitlines() if ":" in line]
-
-
-def grep_matches(root: Path, ref: str, paths: list[str], pattern: list[str]) -> list[tuple[str, str]]:
-    """Each (file, matched text) of `paths` at `ref` that `git grep -o -F` with `pattern` finds; none for no pattern."""
-    if "-e" not in pattern:
-        return []
-    done = run(["git", "grep", "-o", "-F", *pattern, ref, "--", *paths], cwd=root, check=False)
-    return [tuple(line.split(":", 2)[1:]) for line in done.stdout.splitlines() if line.count(":") >= 2]
+def blobs_at(root: Path, ref: str, paths: list[str]) -> dict[str, str]:
+    """Each of `paths` at `ref`, as text, through one `git cat-file --batch`."""
+    if not paths:
+        return {}
+    done = subprocess.run(["git", "cat-file", "--batch"], cwd=root, capture_output=True, check=True,
+                          input="".join(f"{ref}:{path}\n" for path in paths).encode())
+    out, at, texts = done.stdout, 0, {}
+    for path in paths:
+        end = out.index(b"\n", at)
+        header = out[at:end].split()
+        at = end + 1
+        if len(header) == 3 and header[1] == b"blob":
+            size = int(header[2])
+            texts[path] = out[at:at + size].decode("utf-8", "replace")
+            at += size + 1
+    return texts
 
 
 def changed_names(before: str, after: str) -> tuple[list[str], list[str]]:
