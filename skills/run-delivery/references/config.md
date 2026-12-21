@@ -171,6 +171,11 @@ checks may need no file at all.
   // A gate whose argv equals inApp.build.argv also stamps the in-app build when every gate passes.
   // A failed gate stops the run; `gate --keep-going` runs the rest still, recording each, and a hand-off may then
   // block a failed gate with `--blocked gate:<id>=<reason>`, which the lead accepts with `--accept-blocked gate:<id>`.
+  // An inline gate past its timeoutSeconds is stopped as the queue stops a check (SIGTERM, a grace of up to 5s for
+  // the gate to stop itself, then SIGKILL to its group) and recorded as a failed gate: exit null, timedOut, its
+  // limitSeconds and seconds, and what it printed; a gate or `check` run through run-checks records timedOut and
+  // limitSeconds on its failed record. A binding check that is diff-scoped may add timeoutPerPath seconds to its limit
+  // for each path its scope holds; run-checks says before a check runs when its slowest passed run reached 90% of it.
   "cleanup": {                                // optional
     "deleteRemoteBranches": false,            // lead-cleanup and lead-retire delete a merged remote branch only if true
     "archive": "~/.local/share/run-delivery/archive/{repo}/{delivery}"  // where the record is archived, and where

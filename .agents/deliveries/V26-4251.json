@@ -286,6 +286,20 @@
         "V26-4237",
         "V26-3836"
       ]
+    },
+    "V26-4383": {
+      "title": "test_merge_check's refusing-hook row writes into the check runner's shared hooks directory, so the module fails whenever the queue or run-checks runs it",
+      "lane": "lane-2",
+      "why": "Found accepting V26-4161: under the runner's core.hooksPath override the row poisons the run's shared hooks directory, so every selection with test_merge_check fails; it's this epic's check-evidence scope.",
+      "criteria": [
+        {
+          "id": "v26-4383-1",
+          "text": "The refusing-hook row installs its hooks only in its own fixture repository and still proves the finish commits past them; tests.test_merge_check passes as a whole under run_delivery.py check and the queue."
+        }
+      ],
+      "after": [
+        "V26-4161"
+      ]
     }
   },
   "finish": [
