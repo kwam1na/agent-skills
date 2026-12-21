@@ -29898,10 +29898,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 594
+        "seq": 810
       },
       "path": "queue[subject=V26-4385]/syncedHead",
-      "value": null
+      "value": "8316c0817cfeaa9da4278aff5807d74ed7612cc0"
     },
     {
       "origin": {
