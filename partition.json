@@ -4330,7 +4330,8 @@
             {
               "expectedSeconds": 10,
               "label": "tests.test_waits",
-              "state": "pending"
+              "startedAt": "2026-12-21T20:46:17.224856Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 66,
@@ -29918,7 +29919,7 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -31017,7 +31018,7 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -33685,7 +33686,7 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
