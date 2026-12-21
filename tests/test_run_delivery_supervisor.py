@@ -182,6 +182,33 @@ if said == "defer":
 sys.exit(1 if said in ("fail", "flaky") else 0)
 '''
 
+# Runs run_delivery.py's command line with the lead's patch of a row's pending landing right after accept_named: the
+# moment between a re-queue's acceptance and accept_story's read of the row it left. argv: tool, state tool, record, args.
+PENDING_AFTER_ACCEPT = r'''
+import importlib.util, json, subprocess, sys
+from pathlib import Path
+tool, state_tool, record, *argv = sys.argv[1:]
+sys.path.insert(0, str(Path(tool).parent))
+spec = importlib.util.spec_from_file_location("run_delivery", tool)
+rd = importlib.util.module_from_spec(spec)
+sys.modules["run_delivery"] = rd
+spec.loader.exec_module(rd)
+accept_named = rd.accept_named
+
+
+def accepted_then_pending(c, args):
+    accept_named(c, args)
+    print("accepted for the wrapper", flush=True)
+    version = rd.load_state()["state"]["version"]
+    subprocess.run([sys.executable, "-B", state_tool, "--dir", record, "patch", "--writer", "lead", "--version",
+                    str(version), "--element", f"queue[subject={args.requeue}]", "--set", json.dumps({"/pending": True})],
+                   check=True, capture_output=True)
+
+
+rd.accept_named = accepted_then_pending
+rd.main(argv)
+'''
+
 # Holds a lock as a supervisor would, recording what it is given.
 HOLDER = r'''
 import fcntl, sys, time
@@ -7700,6 +7727,38 @@ class SupervisorBaseRepairTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("named FX-2 the repair", out)
         self.assertEqual((row()["stage"], row()["repair"]), ("queued", named))
+
+    def test_a_requeue_with_repair_of_a_row_left_pending_is_accepted_and_names_the_later_repair_command(self) -> None:
+        """lead-accept --requeue KEY --repair whose row is pending once it is accepted names no repair: it stops, naming
+        the state tool's repair command to run once the row is queued, and the row carries no mark."""
+        fx = self.fixture()
+        hand_off(fx, "FX-2", "lane-1")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        state_tool(fx, "journal", "--kind", "base.broken", "--data", json.dumps(
+            {"source": "queue", "reason": "base_broken", "detail": "lint also fails on the base"}))
+        row = lambda: next(q for q in record(fx)["state"]["queue"] if q["subject"] == "FX-2")
+        state_tool(fx, "patch", "--writer", "runner", "--version", str(record(fx)["state"]["version"]),
+                   "--element", "queue[subject=FX-2]", "--set", json.dumps({"/stage": "stopped"}))
+        # The lead's patch lands between the re-queue's acceptance and accept_story's read of the row it left.
+        (fx.tmp / "pending_after_accept.py").write_text(PENDING_AFTER_ACCEPT)
+        done = subprocess.run([sys.executable, "-B", str(fx.tmp / "pending_after_accept.py"), str(fx.tool),
+                               str(fx.release / "skills/orchestrate-work/scripts/delivery_state.py"), str(fx.tmp / "record"),
+                               "lead-accept", "--requeue", "FX-2", "--repair"],
+                              cwd=fx.main, env=fx.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              timeout=300)
+        out = done.stdout
+        self.assertNotIn("Traceback", out)
+        # Accepted: the re-queue ran, and the row is the queue's again, but pending, so --repair names nothing yet.
+        self.assertIn("accepted for the wrapper", out)
+        self.assertEqual(done.returncode, 2, out)
+        self.assertIn("FX-2 was accepted, but it is", out)
+        self.assertIn("so it isn't named the repair; name it once it is queued:", out)
+        # The state tool's own command, on this record, to run once the row is queued.
+        self.assertIn(f"delivery_state.py --dir {fx.tmp / 'record'} repair --subject FX-2", out)
+        self.assertNotIn("named FX-2 the repair", out)
+        self.assertEqual((row()["stage"], row().get("pending")), ("queued", True))
+        self.assertNotIn("repair", row())
 
     def test_a_hand_repair_to_let_the_fix_through_is_followed_by_the_run_s_own_repair(self) -> None:
         fx = self.merged_fixture()
