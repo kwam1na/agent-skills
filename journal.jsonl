@@ -645,3 +645,4 @@
 {"at":"2026-12-21T16:33:05.959473Z","data":{"path":"tests/fixtures/delivery-views/now/07-review-fix.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":645},"subject":null}
 {"at":"2026-12-21T16:33:16.320912Z","data":{"path":"tests/fixtures/delivery-views/now/08-waits-for-merge.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":646},"subject":null}
 {"at":"2026-12-21T16:33:26.846112Z","data":{"path":"tests/fixtures/delivery-views/now/09-checks-running.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":647},"subject":null}
+{"at":"2026-12-21T16:33:37.560209Z","data":{"path":"tests/fixtures/delivery-views/now/10-target-moved.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":648},"subject":null}
