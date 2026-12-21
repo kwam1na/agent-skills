@@ -5902,10 +5902,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 87
+        "seq": 90
       },
       "path": "queue[subject=V26-4030]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
