@@ -1599,6 +1599,8 @@ class WatchLogTests(unittest.TestCase):
                 self.watch(api,collect)
                 lines=[json.loads(line) for line in (self.state/hosted.WATCH_LOG).read_text().splitlines()]
                 self.assertEqual([(line['code'],line['transient']) for line in lines],said)
+                # An attempt that names no variable carries no name.
+                self.assertEqual([set(line) for line in lines],[{'at','code','transient'}]*len(said))
                 self.assertTrue(all(isinstance(line['at'],int) for line in lines))
 
 
@@ -1662,6 +1664,18 @@ class InstalledLifecycleTests(unittest.TestCase):
             'def isolate(frame,event,arg):\n'
             f' if event=="call" and frame.f_code.co_name=={command!r} and "--resume" in sys.argv:\n'
             '  frame.f_globals["start_hosted"]=lambda *a,**kw:{"state":"failed"}\n  sys.settrace(None)\n return isolate\nsys.settrace(isolate)\n')
+    def test_real_init_says_which_configured_secret_to_fix_and_publishes_nothing(self):
+        secret='first-half second-half-0123456789'
+        (self.fx.main/'.agents/delivery-views.json').write_text(json.dumps({**CFG,'scrubEnv':['SECRET_FIXTURE']}))
+        self.commit('A configured secret the hosted publisher refuses')
+        self.fx.env.update(SECRET_FIXTURE=secret)
+        out=self.command('lead-init','--no-supervisor')
+        self.assertIn('hosted: refused secret_unbounded: fix SECRET_FIXTURE, which the hosted publisher refuses as it is',out.splitlines())
+        self.assertTrue(all(part not in out for part in secret.split()))
+        status=hosted.read_json(self.state/hosted.STATUS)
+        self.assertEqual((status['state'],status['code']),('failed','secret_unbounded'))
+        self.assertFalse(hosted.locked(self.state/hosted.LOCK))
+        self.assertFalse(any(op=='snapshots' for op,_,_ in self.observed))
     def test_real_init_resume_supervisor_stop_and_manual_close(self):
         out=self.command('lead-init','--no-supervisor')
         self.assertIn('hosted:',out)
@@ -1787,6 +1801,11 @@ class SecretIntakeTests(unittest.TestCase):
         status=hosted.read_json(self.state/hosted.STATUS)
         self.assertEqual((status['state'],status['code']),('failed','secret_unbounded'))
         self.assertNotIn('snapshots',[call[1] for call in api.calls[self.reloaded_at:]])
+        # The running watcher's refusal names its variable in the watch log, once, and never its value.
+        said=(self.state/hosted.WATCH_LOG).read_text()
+        self.assertEqual([{k:v for k,v in json.loads(line).items() if k!='at'} for line in said.splitlines()],
+                         [{'code':'secret_unbounded','transient':False,'name':'SECRET_FIXTURE'}])
+        self.assertTrue(all(part not in said for part in 'first-half second-half-0123456789'.split()))
     def test_the_gathered_secrets_hold_the_publishing_token_and_each_configured_value(self):
         config={**self.inputs.config,'scrubEnv':['SECRET_FIXTURE','UNSET_FIXTURE']}
         with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SECRET_FIXTURE':'one-run-0123456789'}):
@@ -1827,6 +1846,11 @@ class RefusalPassThroughTests(unittest.TestCase):
                 (1,json.dumps({'error':'made_up_code','name':'SECRET_FIXTURE'}),{'state':'failed','code':'publisher_unavailable'}),
                 (1,json.dumps(['not','a','dict']),{'state':'failed','code':'publisher_unavailable'}),
                 (1,'not json',{'state':'failed','code':'publisher_unavailable'}),
+                # A name past 200 characters is no variable name this carries.
+                (1,json.dumps({'error':'secret_unbounded','name':'N'*201}),{'state':'failed','code':'secret_unbounded'}),
+                (1,json.dumps({'error':'secret_unbounded','name':'N'*200}),{'state':'failed','code':'secret_unbounded','name':'N'*200}),
+                # A zero exit whose answer is no object is unavailable too.
+                (0,json.dumps(['a']),{'state':'failed','code':'publisher_unavailable'}),
                 (0,json.dumps({'state':'current'}),{'state':'current'})):
             with self.subTest(stdout=stdout):
                 said=self.call(returncode,stdout)
@@ -1835,8 +1859,22 @@ class RefusalPassThroughTests(unittest.TestCase):
     def test_the_lead_is_told_which_variable_to_fix(self):
         self.assertEqual(flow.hosted_refused_line({'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'}),
                          "hosted: refused secret_unbounded: fix SECRET_FIXTURE, which the hosted publisher refuses as it is")
-        for answer in ({'state':'failed','code':'publisher_unavailable'},{'state':'current'},None):
+        for answer in ({'state':'failed','code':'publisher_unavailable'},{'state':'current'},{'state':'current','name':'X'},None):
             with self.subTest(answer=answer):self.assertIsNone(flow.hosted_refused_line(answer))
+    def test_lead_run_resume_says_which_variable_to_fix(self):
+        (self.state/'state.json').write_text(json.dumps(render.review_state.initial_state('Refused')))
+        (self.state/'journal.jsonl').write_text('')
+        refused={'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'}
+        with mock.patch.object(flow,'cfg',return_value=self.c),mock.patch.object(flow,'require_no_base_move'), \
+             mock.patch.object(flow,'require_node'),mock.patch.object(flow,'record_session'),mock.patch.object(flow,'stop_orphans',return_value=[]), \
+             mock.patch.object(flow,'start_hosted',return_value=refused) as start,mock.patch.object(flow,'start_supervisor',return_value='http://127.0.0.1:1'), \
+             mock.patch.object(flow,'live_fallback',return_value=''),mock.patch.object(flow,'listener_words',return_value=''), \
+             mock.patch.object(flow,'load_state',return_value={'journal':[]}),mock.patch.object(flow,'kept_close',return_value=None), \
+             contextlib.redirect_stdout(io.StringIO()) as printed:
+            flow.lead_run(SimpleNamespace(resume=True,once=False))
+        start.assert_called_once_with(self.c,resume=True)
+        self.assertIn('hosted: refused secret_unbounded: fix SECRET_FIXTURE, which the hosted publisher refuses as it is',
+                      printed.getvalue().splitlines())
     def test_hosted_retry_prints_the_refusal_with_its_variable(self):
         with mock.patch.object(flow,'cfg',return_value=self.c), \
              mock.patch.object(flow,'hosted_files',return_value=(self.module,CFG['hosted'],self.root/'views.json',self.root/'binding.json')), \
