@@ -2260,6 +2260,114 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4356]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4356]/reference",
+      "value": "V26-4356"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4356]/title",
+      "value": "Hand the hosted publisher its credential on lead-sync's automatic supervisor restarts"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4333]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4333]/reference",
+      "value": "V26-4333"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4333]/title",
+      "value": "Raise a tracker or forge snapshot that keeps failing, instead of logging it in the supervisor's pass record only"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4300]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4300]/reference",
+      "value": "V26-4300"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4300]/title",
+      "value": "Journal a lane's gate and check runs as they start and finish, and show them on the live view"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4299]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4299]/reference",
+      "value": "V26-4299"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4299]/title",
+      "value": "Keep a lane's line on the live view at its story's latest journal entry"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 10
       },
       "path": "laneOwnership",
@@ -2580,6 +2688,24 @@
       },
       "path": "meta/releasedHead",
       "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "meta/sources",
+      "value": {
+        "forge": {
+          "since": "2026-12-21T02:44:08.746572Z",
+          "status": "observed"
+        },
+        "tracker": {
+          "since": "2026-12-21T02:44:08.746532Z",
+          "status": "observed"
+        }
+      }
     },
     {
       "origin": {
@@ -3816,6 +3942,100 @@
       },
       "path": "regionsSettled",
       "value": 0
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "tickets",
+      "value": {
+        "V26-3601": {
+          "summary": "Decide whether the Markdown view and the built-in page should list handoff.checked's notes and check.selected's checks under the beat, now that the registry line only counts them. Decided (push-stops plan, decision 28): list them, as the line map's fold names them, and say so in the registry.",
+          "title": "List check.selected's checks and handoff.checked's notes in the Markdown view and the built-in page"
+        },
+        "V26-3637": {
+          "summary": "The V26-3619 integration into main merged two headline changes in skills/delivery-views/assets/line-map.js: V26-3589's integration-step branches and main's sibling-delivery done() words. The merged branch for a landed integration step calls done(\"Delivered.\"), so a sibling's open part replaces \"Delivered.\" with its own sentences. No test covers that combination. The integration review's adversarial-testing lens changed the call back to add(title, \"Delivered.\"), and tests/delivery_views_page/line-map-integration.test.mjs, line-map-siblings.test.mjs and tests/test_delivery_views_page.py all stayed green. Deferred as finding adversarial-testing-r1-1 (P2).",
+          "title": "Pin the line-map's integration headline and the rejoin finish post where no test holds them"
+        },
+        "V26-3711": {
+          "summary": "Lead commands found no AGENT_SKILLS_DELIVERY_PUBLISH_TOKEN (and no GITHUB_TOKEN) although the token is in the login Keychain: docs/own-deliveries.md's \\~/.zshenv recipe exports only LINEAR_API_KEY and GITHUB_TOKEN, and the Hosted progress section says to supply the variable by hand at lead-init or lead-run. Document where the publishing token lives, export it in the recipe, and have doctor say where it is kept. (Push-stops plan; V26-3580 closed as its duplicate and its doctor step moved here.)",
+          "title": "Lead commands found no AGENT_SKILLS_DELIVERY_PUBLISH_TOKEN (and no GITHUB_TOKEN) although the token is in the login Keychain: docs/own-deliveries.md's ~/.zshenv recipe exports only LINEAR_API_KEY and GITHUB_TOKEN, and the Hosted progress section says to s"
+        },
+        "V26-3859": {
+          "summary": "V26-3819's Now page reads checks: {pending, failing: [{name, onTarget}]} from the forge snapshot, to say \"N forge checks fail, on main too.\" or that a change request's checks are still running. Nothing produces that field: work-snapshot/1 forbids checks on items (additionalProperties: false), reconcile keeps only snapshots that validate, and snapshot.py doesn't write it. So the fact and the \"checks are still running\" stage only appear in test fixtures. Both integration lenses of V26-3845 raised this (P2).",
+          "title": "Give the Now page's forge-checks fact a producer, or drop it from the docs"
+        },
+        "V26-3861": {
+          "summary": "V26-3845's adversarial integration lens found three Now-page behaviours that no test holds: A repaired base. Changing baseAwaitsRepair in line-map.js to ignore base.repaired passes every page test: no Now fixture has a base.repaired after a base.broken. With that mutant, a mended base keeps saying the queue has stopped (P2); More than three lanes. Removing the fold of extra lanes into one \"N more lanes\" mark passes every test; every fixture has three lanes (P3); A missing holder. render.needs_summary uses item.get(\"who\") or \"lead\", while run_delivery.needs_summary uses item.get(\"who\", \"lead\"), so an item whose who is null or empty is counted under different holders (P3).",
+          "title": "Pin the Now page's repaired base, its lane folding, and needs_summary's missing holder"
+        },
+        "V26-4008": {
+          "summary": "V26-3993's What happened chapter read \"Eight of ten pieces landed in 3h 31m.\" The delivery had nine stories: eight merged, and V26-3997 settled with no change needed. The operator caught it. Both numbers are wrong, for two reasons in skills/orchestrate-work/scripts/narrator.py: The total counts a removed story. pieces drops plan units marked removed, but then adds back every subject that a PIECE_KINDS journal entry names. V26-4003's story.added (entry 110) was recorded before the story moved to another epic, and lead-plan change --kind removed took it out of the plan. It still counts as a tenth piece; The landed count misses a no-change settle. landed counts only candidate.merged subjects. A story accepted as no-change (handoff.accepted on a noChange hand-off, stage settled) never merges, so it doesn't count, although the close and the finish lines treat it as done.",
+          "title": "Count a delivery's pieces without removed stories, and count a no-change settle as done"
+        },
+        "V26-4030": {
+          "summary": "During Athena V26-4010 on agent-skills linear-v4.5.0, candidate.stopped journal entry 290 included a 164,896-character sync diagnostic. The local view continued through subsequent reviews and merges. The hosted snapshot copied the diagnostic into public event and derived story text, exceeded the schema's 65,536-character per-string limit, and kept serving its older snapshot. Retrying with a renewed publishing lease repeated the failure. Workflow gap 311 retains the measured evidence in the delivery archive.",
+          "title": "Keep the hosted delivery view current with the local view after oversized diagnostics"
+        },
+        "V26-4033": {
+          "summary": "The operator marked this on V26-4010's local Line view, V26-4026, Round 2, Testing, fixed finding about architecture.md. At a 1683×1191 viewport the expanded finding, its shaded Fixed explanation and horizontal separators extend to the right of the gray round card. The sibling collapsed Correctness finding's severity and chevron also land outside the card.",
+          "title": "Keep expanded and collapsed review findings inside the round card"
+        },
+        "V26-4110": {
+          "summary": "hosted-viewer.spec.ts \"a v2 delivery keeps its signed-out page and deployed immutable assets\" timed out on the mobile project at 25s waiting for the second publication, then passed on rerun at the same head. Make the second-publication test read the publication at once rather than waiting on the store's timer under a loaded browser. (Push-stops plan, decision 33.)",
+          "title": "hosted-viewer.spec.ts a v2 delivery keeps its signed-out page and deployed immutable assets timed out on the mobile project at 25s waiting for the second publication, then passed on rerun at the same head"
+        },
+        "V26-4169": {
+          "summary": "copy_latest stages the views at .latest. and then swaps them in with os.replace, outside the state lock. A copy started before a stop's needs-you write, from a detached process such as the lead-resolve full-health rerun, can land its swap after the stopping supervisor's own copy. Then latest/needs-you.json keeps running: true while the record's needs-you.json says false, and the live view tells the lead the supervisor still runs.",
+          "title": "Keep the latest live view from going back to running after the supervisor stops"
+        },
+        "V26-4189": {
+          "summary": "lead-wait --follow ends itself at its first check when its real starter is pid 1 (a host that is a container's entrypoint), because parent == 1 is read as detached. Read pid 1 as a real starter where it is not the system's init, and say so in the orchestration guide. (Push-stops plan, decision 12.)",
+          "title": "Keep a follow listener whose real starter is pid 1, and say how pid 1 is read"
+        },
+        "V26-4204": {
+          "summary": "Two gaps the delivery commands program's close-out hit on 2026-12-11.",
+          "title": "Publish a long delivery's final hosted page, and let a release suite claim machine slots with no delivery open"
+        },
+        "V26-4206": {
+          "summary": "When V26-4173 merged main (6b1fc6ed, PR kwam1na/agent-skills#669), lead_wait in skills/run-delivery/scripts/run_delivery.py was resolved to run V26-3930's require_scope(c, \"delivery\", ...) for --target-quiet before replace_listener. A seat that doesn't hold delivery is therefore refused before it signals another session's listener. No test holds that order. Moving the check after the replacement leaves tests/test_lead_wait.py and tests/test_collab_colead_runtime.py green. The integration review deferred this on 2026-12-11.",
+          "title": "Pin lead-wait's delivery-scope check before it replaces another listener"
+        },
+        "V26-4224": {
+          "summary": "In a delivery's hosted publisher, a lease that lapses while its own owner holds it stops publishing with resume_required. Nothing tells the lead. During one delivery the hosted page stayed stale for about two hours: the publisher failed at 09:14 UTC under heavy machine load, and the local view went on changing. Over those two hours every lead-* command still printed hosted: current , Needs you listed nothing, and no wake fired. The operator noticed it from the page. hosted-retry --resume brought it back at once.",
+          "title": "Tell the lead when a delivery's hosted publisher stops on a lapsed lease, and say it isn't current"
+        },
+        "V26-4231": {
+          "summary": "The close's skipped full run gives this delivery's own reason, and records a lead-suite run at the final head instead of a skip. (Push-stops plan, decision 25.)",
+          "title": "A close's skipped fullHealth gives another delivery's reason"
+        },
+        "V26-4233": {
+          "summary": "Retry finals until published, and resume a lapsed lease. A delivery watcher resumes its own lapsed lease while its seat publishes the delivery; a close whose final cut is pending leaves the archive's watcher running; hosted-retry --pending and the hub's pass republish every archive whose final never published. (Push-stops plan, decisions 18, 19 and 22. Want 4, the hub's stale mark, moved to V26-4262; V26-4224's auto-resume item is decided here as built.)",
+          "title": "Hosted publishing: a closed or failed delivery leaves its hosted page, and the program hub, stuck on stale state"
+        },
+        "V26-4236": {
+          "summary": "Age the lead's items, and wake on them. A lead item left standing past attention.leadSeconds is overdue, past attention.operatorSeconds it is the operator's to see; a lane quiet past attention.laneQuietSeconds is an item; the wait wakes once when an attention item appears or turns overdue; a pause wakes no wait. (Push-stops plan, decisions 4 to 7 and 13. The program push, want 3 below, moved to V26-4262.)",
+          "title": "Stalls go unnoticed: deliveries and programs should raise and push attention, not wait to be asked"
+        },
+        "V26-4243": {
+          "summary": "Hear every stop. A bare lead-wait starts from the last wait's restart; a listener that ends itself logs a wake saying why; the supervisor names a live listener that hasn't woken for a stop it should have heard. (Push-stops plan, decisions 8 to 11.)",
+          "title": "lead-wait --follow missed the merge queue's first stop; plain lead-wait, restarted after each wake, heard it"
+        },
+        "V26-4262": {
+          "summary": "Push a program's attention. program-wait and program-wake for a program's coordinating session, a configured notifier for the operator's digest, the hub listing a lead item overdue at the operator's level, and a page mark for a member whose hosted page is out of date (V26-4233's want 4). Split from V26-4236 (its want 3) and V26-4233 (its want 4) by the push-stops plan (docs/plans/workflow-hardening/push-stops.md, decisions 14 to 17).",
+          "title": "Push a program's changed attention to its coordinating session and the operator"
+        },
+        "V26-4333": {
+          "summary": "When the supervisor's tracker or forge snapshot fails pass after pass, the lead and the operator hear about it. Today the failure sits only in supervisor.jsonl's reconcile line, while the live view quietly shows story cards without summaries.",
+          "title": "Raise a tracker or forge snapshot that keeps failing, instead of logging it in the supervisor's pass record only"
+        },
+        "V26-4356": {
+          "summary": "lead-sync --merge restarts the supervisor on its own after a successful base change. That restart, near run_delivery.py 13919 and 14157 on main 285bda39, uses an ordinary run(resume). The dedicated hand-off that lead-run --resume and a generation change use, which passes the hosted credential to the detached supervisor through its private pipe, is missing there. The parent has already quarantined the hosted setting, so the restarted member publisher reports credential_invalid and the service keeps serving the previous snapshot.",
+          "title": "Hand the hosted publisher its credential on lead-sync's automatic supervisor restarts"
+        }
+      }
     }
   ],
   "through": 14
