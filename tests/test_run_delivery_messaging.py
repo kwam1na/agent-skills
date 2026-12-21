@@ -403,7 +403,11 @@ class ListenerTests(Channel):
                                    ("started by pid 1", {"pid": 1, "started": messaging.process_started(1), "starter": True},
                                     True),
                                    ("started by a pid 1 that started at another time",
-                                    {"pid": 1, "started": "Thu Jan  1 00:00:00 1970", "starter": True}, False)):
+                                    {"pid": 1, "started": "Thu Jan  1 00:00:00 1970", "starter": True}, False),
+                                   ("started by pid 1, its start time not read", {"pid": 1, "started": None, "starter": True},
+                                    True),
+                                   ("a pid 1 whose starter mark isn't true",
+                                    {"pid": 1, "started": messaging.process_started(1), "starter": "yes"}, False)):
             with self.subTest(name):
                 lease = {"pid": os.getpid(), "updatedAt": stamp(at), **({"parent": parent} if parent else {})}
                 (self.state / messaging.LEAD_WAIT_LEASE).write_text(json.dumps(lease))
