@@ -2037,7 +2037,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 311
+        "seq": 313
       },
       "path": "laneRegions",
       "value": [
@@ -2130,6 +2130,14 @@
           "story": "V26-4238"
         },
         {
+          "baseHead": "5166aa4d93f490c4ca9d98fed14d43ea70b1823f",
+          "end": 966,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 950,
+          "story": "V26-4177"
+        },
+        {
           "baseHead": "3f6073fda678d6a052880e2fcd1165845b528b01",
           "end": 455,
           "lane": "lane-1",
@@ -2147,10 +2155,10 @@
         },
         {
           "baseHead": "5166aa4d93f490c4ca9d98fed14d43ea70b1823f",
-          "end": 966,
+          "end": 486,
           "lane": "lane-2",
-          "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "start": 950,
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 484,
           "story": "V26-4177"
         }
       ]
@@ -15763,5 +15771,5 @@
       "removed": true
     }
   ],
-  "through": 313
+  "through": 314
 }
