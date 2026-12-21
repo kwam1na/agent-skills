@@ -19282,7 +19282,7 @@ def quiet_lane_needs(c, doc: dict, now: float) -> list[dict]:
     """A `laneQuiet` item, holding nothing, for each lane at work whose row hasn't moved for `laneQuietSeconds`; its
     `since` is when it turned quiet, so it ages from there."""
     limit = attention_seconds(c, "laneQuietSeconds")
-    if not limit:
+    if not limit or not doc["state"].get("lanes"):
         return []
     items = []
     for lane in _validator(c.release).quiet_lanes(doc["state"], limit, now).values():
