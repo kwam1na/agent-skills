@@ -4290,7 +4290,8 @@
             {
               "expectedSeconds": 77,
               "label": "tests.test_own_deliveries",
-              "state": "pending"
+              "startedAt": "2026-12-21T19:46:37.081206Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 46,
@@ -29943,7 +29944,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hosted",
@@ -30986,7 +30987,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hosted",
@@ -33598,7 +33599,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hosted",
@@ -34722,7 +34723,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hosted",
@@ -35401,7 +35402,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hosted",
@@ -37508,7 +37509,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hosted",
