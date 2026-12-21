@@ -1916,6 +1916,249 @@
       "origin": {
         "seat": "s-60313bdcf9cd",
         "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-outcome-correctness-r1-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-outcome-correctness-r1-5]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-outcome-correctness-r1-5]/title",
+      "value": "Two plan test rows are missing for queued assignments, and the queued path never shows the lead the files-outside-the-lane warnings. Add the rows, and put the warnings in the queued assignment's messa"
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r1-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r1-5]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r1-5]/title",
+      "value": "Pin that the supervisor's `assignments_step` fetches the base itself before it reads `merge_commit`. Each supervisor row runs `git fetch` or pushes in the lead checkout before the pass."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-1]/title",
+      "value": "Pin `assignments_step`'s skip of a queued story that left the plan: once its blocker merges, the pass says it 'left the plan' and gives nothing, with no `lane.assigned`, no message file and no `Stop`."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-2]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-2]/title",
+      "value": "Pin that the message file `assignments_step` writes carries the assignment's printed warnings under 'For the lead, as lead-assign would have said:' when the story names files outside its lane."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-3]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4227-adversarial-testing-r2-3]/title",
+      "value": "Pin that `assignments_step` raises `Stop` naming the blocker and the queued story when `merge_commit` raises `RegionError`."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4193-adversarial-testing-r1-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4193-adversarial-testing-r1-5]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4193-adversarial-testing-r1-5]/title",
+      "value": "Pin the allow side of `lead-plan change --kind changed --after`: a sibling delivery's story key is accepted, and a repeated key is recorded once."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4326-adversarial-testing-r4-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4326-adversarial-testing-r4-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4326-adversarial-testing-r4-1]/title",
+      "value": "Pin that merge-check, run inside a delivery whose binding declares a regenerable listing, leaves the listing out and says so ('is a listing the regenerator writes, not checked')."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4250-gap-586]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4250-gap-586]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4250-gap-586]/title",
+      "value": "merge-check run where no delivery is found treats nothing as regenerable, so it flags a regenerated provenance lock as lost hunks, though the checkout's own binding declares the listing."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4250-gap-609]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4250-gap-609]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
+        "seq": 622
+      },
+      "path": "followups[id=V26-4250-gap-609]/title",
+      "value": "Each delivery's hosted watcher uses 35-52% of a core continuously while the delivery is idle, so two deliveries cost the machine about a core and slow every suite run beside them."
+    },
+    {
+      "origin": {
+        "seat": "s-60313bdcf9cd",
+        "seen": {},
         "seq": 558
       },
       "path": "knownFailures",
@@ -25454,5 +25697,5 @@
       "removed": true
     }
   ],
-  "through": 621
+  "through": 622
 }
