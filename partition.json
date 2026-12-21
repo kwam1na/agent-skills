@@ -3911,7 +3911,8 @@
             },
             {
               "label": "tests.test_merge_queue",
-              "state": "pending"
+              "startedAt": "2026-12-21T12:37:32.971464Z",
+              "state": "running"
             },
             {
               "label": "tests.test_orchestration_adopter",
@@ -13286,7 +13287,7 @@
         },
         {
           "id": "tests.test_merge_queue",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_orchestration_adopter",
@@ -19642,7 +19643,7 @@
         },
         {
           "id": "tests.test_merge_queue",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_orchestration_adopter",
