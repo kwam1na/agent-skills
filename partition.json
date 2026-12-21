@@ -34711,10 +34711,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1000
+        "seq": 1004
       },
       "path": "queue[subject=V26-3859]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
