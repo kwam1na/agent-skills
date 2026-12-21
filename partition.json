@@ -2819,7 +2819,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 819
+        "seq": 821
       },
       "path": "knownFailures",
       "value": [
@@ -2855,10 +2855,27 @@
         {
           "baseHead": "079c6a14900d11b7863e17fca366c885744f45ab",
           "check": "hosted.browser",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 820
+          },
           "reason": "WebKit skeleton-bar timing; re-declared after V26-4385 landed.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4277",
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
+          ]
+        },
+        {
+          "baseHead": "079c6a14900d11b7863e17fca366c885744f45ab",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 821
+          },
+          "reason": "Load-timing row; re-declared after V26-4385 landed.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
           ]
         }
       ]
@@ -35311,5 +35328,5 @@
       "removed": true
     }
   ],
-  "through": 820
+  "through": 821
 }
