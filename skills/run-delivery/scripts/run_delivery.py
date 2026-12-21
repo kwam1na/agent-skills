@@ -2349,7 +2349,8 @@ def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_b
         "kind": kind, "carry": carry, "resolutions": resolutions, "charter": charter, "later": later,
         "checkout": str(checkout), "context": context, "in_app": in_app_summary(key), "severities": STORY_SEVERITIES,
         "checks": scoped_checks(span) + readers, "flow": flow_command(), "machine": machine_command(),
-        "delivery_option": delivery_option(c), "result": str(result_path(review_dir(key), round_no, short)),
+        "delivery_option": delivery_option(c), "mutants_key": "<key>",
+        "result": str(result_path(review_dir(key), round_no, short)),
     }
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], template)
 
@@ -3696,7 +3697,7 @@ def plan_brief(c, n: int, lens: str, candidate: str, tree: str, checkout: Path, 
         "carry": carry, "resolutions": resolutions, "charter": Path(charter_file).read_text().strip(), "later": later,
         "checkout": str(checkout), "context": context, "in_app": "None: a plan review has no in-app evidence.",
         "severities": PLAN_SEVERITIES, "flow": flow_command(), "machine": machine_command(),
-        "delivery_option": delivery_option(c),
+        "delivery_option": delivery_option(c), "mutants_key": "<key>",
         "checks": ("- scoped sensor commands: none; a plan review runs no checks, since the plan is the whole subject.\n"
                    "- test files in scope for this round: none."),
         "result": str(result_path(plan_review_dir(c), n, short)),
@@ -4452,17 +4453,37 @@ def record_line(record: dict) -> str:
 CHECK_RECORDS = "checks.jsonl"
 
 
-def check_subject(c, key: str) -> tuple[str, Path]:
+def check_subject(c, key: str, prepared: bool = False) -> tuple[str, Path]:
     """The key `check` runs under and the folder that keeps its records: a story's review folder, or, for the delivery's
     own key, the integration review's folder, once the record has an integration step and only in the lead's checkout.
-    Refused, writing nothing, otherwise."""
+    With `prepared` (`mutants`), the delivery's key is taken instead while an integration round is prepared, in any
+    checkout, a lens's included. Refused, writing nothing, otherwise."""
     if key != c.delivery or key in c.stories:
         return c.require(key), review_dir(key)
+    command = "mutants" if prepared else "check"
+    when = ("while an integration review round is prepared (`lead-integrate review-prepare`) and not yet reduced"
+            if prepared else "once the record has an integration step, in the lead's checkout")
     if not record_integration():
-        raise Stop(f"{key} is the delivery's key, which check takes only once the record has an integration step, in "
-                   f"the lead's checkout: {NO_INTEGRATION_STEP}")
-    require_lead_checkout(c)
+        raise Stop(f"{key} is the delivery's key, which {command} takes only {when}: {NO_INTEGRATION_STEP}")
+    if not prepared:
+        require_lead_checkout(c)
+    elif integration_round_prepared(c) is None:
+        raise Stop(f"{key} is the delivery's key, which {command} takes only {when}: no integration round is prepared")
     return key, integration_dir(c)
+
+
+def integration_round_prepared(c) -> int | None:
+    """The integration review round in flight, from the record every checkout reads: the round of the delivery key's
+    latest `review.started`, while no `review.round` is journalled for it. A restart is the same round."""
+    journal = load_state()["journal"]
+    start = next((e for e in reversed(journal) if e.get("kind") == "review.started" and e.get("subject") == c.delivery),
+                 None)
+    if start is None:
+        return None
+    n = start["data"].get("round")
+    reduced = any(e.get("kind") == "review.round" and e.get("subject") == c.delivery and e["data"].get("round") == n
+                  for e in journal)
+    return None if reduced else n
 
 
 def check(args) -> None:
@@ -4595,9 +4616,10 @@ def mutants_counts(mutants: list[dict]) -> dict[str, int]:
 
 def mutants_cmd(args) -> None:
     """Prove a story's specs kill named mutants: each applied in a private copy of HEAD, the check run there, and the
-    copy restored before the next. The checkout it runs from is never written."""
+    copy restored before the next. The checkout it runs from is never written. Under the delivery's key, while an
+    integration round is prepared, the record goes to the integration review's folder."""
     c = cfg()
-    key = c.require(args.key)
+    key, folder = check_subject(c, args.key, prepared=True)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name):
         raise Stop("name the run with lowercase letters, digits and dashes")
     argv = list(args.argv)
@@ -4610,7 +4632,7 @@ def mutants_cmd(args) -> None:
     head = clean_head()
     tree = git("rev-parse", "HEAD^{tree}")
     root = repo()
-    out = Path(args.out).resolve() if args.out else review_dir(key) / "mutants" / f"{args.name}.json"
+    out = Path(args.out).resolve() if args.out else folder / "mutants" / f"{args.name}.json"
     binding = c.binding or {}
     declared = [list(argv_) for argv_ in (binding.get("regenerable") or {}).get("regenerators") or []]
     regenerators = [] if args.no_regenerate else declared
@@ -23582,7 +23604,7 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
         "charter": Path(charter_file).read_text().strip(), "later": later, "checkout": str(checkout),
         "context": context, "in_app": INTEGRATION_IN_APP, "severities": STORY_SEVERITIES, "checks": INTEGRATION_CHECKS,
         "flow": flow_command(), "machine": machine_command(), "delivery_option": delivery_option(c),
-        "result": str(result_path(integration_dir(c), round_no, short)),
+        "mutants_key": c.delivery, "result": str(result_path(integration_dir(c), round_no, short)),
     }
     template = (TOOL / "templates/round-brief.md").read_text()
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], template)
