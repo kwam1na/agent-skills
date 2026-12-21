@@ -12389,7 +12389,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 276
+        "seq": 278
       },
       "path": "queue[subject=V26-4243]/checks",
       "value": [
@@ -12538,6 +12538,9 @@
           "state": "passed"
         },
         {
+          "baseRerun": {
+            "log": "logs/20261221T085740Z-002-1bdf7382-tests.test_run_delivery_supervisor.base-rerun.log"
+          },
           "environment": {
             "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
             "names": [
