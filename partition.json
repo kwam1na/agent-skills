@@ -3718,22 +3718,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 483
+        "seq": 484
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-21T13:22:59.795348Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-3601",
-          "title": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page"
-        }
+        "now": null
       }
     },
     {
