@@ -104,7 +104,8 @@ class JunitReaderTests(unittest.TestCase):
             '<testsuite name="inner" file="inner.test.ts">'
             '<testcase classname="c" name="test_nested"><failure/></testcase></testsuite>'
             '<testcase classname="c" name="test_outer"><failure/></testcase>'
-            '<testcase classname="c" name="test_own" file="own.test.ts"><failure/></testcase></testsuite>'
+            '<testcase classname="c" name="test_own" file="own.test.ts"><failure/></testcase>'
+            '<testcase classname="c" name="test_empty" file=""><failure/></testcase></testsuite>'
             '<testcase classname="c" name="test_bare"><failure/></testcase>'), JUNIT)
         self.assertEqual({failure["id"]: failure.get("where") for failure in found["failures"]}, {
             # The nearest suite that names a file, not an outer one.
@@ -112,6 +113,8 @@ class JunitReaderTests(unittest.TestCase):
             "c.test_outer": {"file": "outer.test.ts"},
             # A case's own file comes first.
             "c.test_own": {"file": "own.test.ts"},
+            # An empty file is none: the suite's is taken.
+            "c.test_empty": {"file": "outer.test.ts"},
             # No suite above it names one, and its classname is no path: no file.
             "c.test_bare": None,
         })
@@ -122,6 +125,9 @@ class JunitReaderTests(unittest.TestCase):
             '<testcase classname="suite.Case" name="test_x"><failure/></testcase>'
             '<testcase classname="same" name="same"><failure/></testcase>'
             '<testcase classname="test" name="test_prefix"><failure/></testcase>'
+            '<testcase classname="x" name="test_x"><failure/></testcase>'
+            '<testcase classname="Sum" name="sum twice"><failure/></testcase>'
+            '<testcase classname="k"><failure/></testcase>'
             '<testcase name="alone"><failure/></testcase>'), JUNIT)
         self.assertEqual([failure["id"] for failure in found["failures"]], [
             "sum handles negative numbers",
@@ -129,6 +135,11 @@ class JunitReaderTests(unittest.TestCase):
             "same",
             # The rule is a plain prefix of the name, not a word of it.
             "test_prefix",
+            # Containing the classname is not starting with it, and the prefix is matched case and all.
+            "x.test_x",
+            "Sum.sum twice",
+            # A classname with no name is the id alone, never "k.".
+            "k",
             "alone",
         ])
 
