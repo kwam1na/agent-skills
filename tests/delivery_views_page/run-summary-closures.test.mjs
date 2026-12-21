@@ -3,7 +3,10 @@
 // round's sentence counts every ending. Storage starts as the page leaves it.
 import { test } from "node:test";
 
-import { block, embedded, expect, openPage, pageWithRuns } from "./support.mjs";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { ROOT, block, embedded, expect, openPage, pageWithRuns } from "./support.mjs";
 
 const A = "a".repeat(40), B = "b".repeat(40);
 const TESTING = "lens.adversarial-testing", CORRECTNESS = "lens.outcome-correctness";
@@ -176,4 +179,11 @@ test("a round and a lens that fixed nothing say no fixed count and draw no fixed
   expect(testing.querySelector(".run-closure-lens")).toBeNull();
   expect([...testing.querySelectorAll(":scope > .run-findings .run-closures")].map(row)).toEqual([
     { summary: "A note later withdrawn.", priority: "moderate", ending: "withdrawn" }]);
+});
+
+test("a round's findings may shrink inside its card, and a finding's code and file references wrap anywhere", () => {
+  // hosted/delivery-viewer/test/browser/run-summary-layout.spec.ts measures the card in a browser; these are its rules.
+  const css = readFileSync(path.join(ROOT, "skills", "delivery-views", "assets", "run-summary.css"), "utf8").replace(/\s+/g, " ");
+  expect(css).toContain(".run-findings > li, .run-closures, .run-closures > summary .run-finding-text { min-width: 0; }");
+  expect(css).toContain(".run-findings .prose-code, .run-findings .prose-ref { overflow-wrap: anywhere; white-space: normal; }");
 });
