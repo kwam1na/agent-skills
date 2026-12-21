@@ -2,7 +2,8 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-4204"
+        "V26-4204",
+        "V26-4381"
       ],
       "closedEntry": null,
       "logs": {
@@ -3196,58 +3197,37 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 380
+        "seq": 386
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4381 merged"
+      "value": "V26-4233 review round 1"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 380
+        "seq": 386
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-21T11:35:00.233988Z"
+      "value": "2026-12-21T11:36:44.712474Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 340
-      },
-      "path": "lanes[id=lane-2]/focusBy",
-      "value": "runner"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 340
-      },
-      "path": "lanes[id=lane-2]/restedFrom",
-      "value": {
-        "at": "2026-12-21T11:10:22.383243Z",
-        "state": "handed"
-      }
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 340
+        "seq": 386
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T11:10:35.494371Z"
+      "value": "2026-12-21T11:36:44.712122Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 340
+        "seq": 386
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "assigned"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -18528,6 +18508,24 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 386
+      },
+      "path": "lanes[id=lane-2]/focusBy",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 386
+      },
+      "path": "lanes[id=lane-2]/restedFrom",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 339
       },
       "path": "lanes[id=lane-2]/waitingBy",
@@ -18741,5 +18739,5 @@
       "removed": true
     }
   ],
-  "through": 385
+  "through": 386
 }
