@@ -6435,6 +6435,37 @@ class SupervisorPostureTests(unittest.TestCase):
         suite_ran(fx, same, "failed", failed=[{"check": "tests.test_one"}], log=log)
         self.assert_suite_recorded(fx, tip, same, "failed", log, then={"result": "passed"})
 
+    def recorded_suite_at_the_base(self, fx: Fixture, result: str) -> str:
+        """A lead-suite result recorded as the base head's fullHealth result, as a focused close-out records it, with
+        the base then read as gate at that same head. Returns the head."""
+        sh("git", "fetch", "-q", "origin", cwd=fx.main)
+        head = sh("git", "rev-parse", "origin/feature/FX-1", cwd=fx.main).stdout.strip()
+        with open(fx.tmp / "flow-log/FX-1.full-health.jsonl", "a") as log:
+            log.write(json.dumps({"head": head, "result": result, "source": "lead-suite", "commit": head,
+                                  "log": str(fx.tmp / "flow-log/FX-1.suite.jsonl"), "posture": "gate",
+                                  "at": "2026-01-01T00:00:00.000000Z"}) + "\n")
+        return head
+
+    def test_at_gate_an_over_budget_lead_suite_with_every_test_passed_frees_the_close_and_names_the_overrun(self) -> None:
+        fx = self.fixture()
+        head = self.recorded_suite_at_the_base(fx, "over-budget")
+        last = self.once(fx)
+        self.assertEqual(last["closeHeldBy"], [], last)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
+        said = last["closeOut"][0]
+        self.assertTrue(said.startswith(f"fullHealth over-budget at {head[:10]}"), said)
+        self.assertIn("every test passed", said)
+        self.assertIn("over its time budget", said)
+        self.assertEqual(health_runs(fx), 0, "a run started over a result standing at the head")
+        self.assertEqual([e["result"] for e in health_log(fx) if e.get("result")], ["over-budget"])
+
+    def test_at_gate_a_failed_lead_suite_at_the_base_head_still_holds_the_close(self) -> None:
+        fx = self.fixture()
+        head = self.recorded_suite_at_the_base(fx, "failed")
+        held = self.once(fx)["closeHeldBy"]
+        self.assertTrue(any(h.startswith(f"fullHealth failed at {head[:10]}") for h in held), held)
+        self.assertEqual(kinds(fx, "delivery.closed"), [])
+
     def test_gate_or_nothing_declared_runs_and_holds_as_it_always_did(self) -> None:
         for name, text in (("undeclared", None), ("gate", declaration("gate", "The gate is on."))):
             with self.subTest(declared=name):
