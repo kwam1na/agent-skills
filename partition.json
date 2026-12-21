@@ -8126,6 +8126,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 183
+      },
+      "path": "queue[subject=V26-4169]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "bad437352848b6ee311e9c4f272f80c5fcdbb31f",
+        "reason": "copy_latest swapped in under the state lock; its readers (test_run_delivery_supervisor, test_run_delivery_hosted, test_collab_colead_runtime) by grep. Hosted's two OwnedProcessTests timing rows are known failures under V26-4297."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 173
       },
       "path": "queue[subject=V26-4169]/checks",
@@ -9091,5 +9104,5 @@
       "removed": true
     }
   ],
-  "through": 182
+  "through": 183
 }
