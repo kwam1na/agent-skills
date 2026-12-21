@@ -3283,19 +3283,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 382
+        "seq": 413
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3601: gates pass at f64176e3, checks running; round 1 waits on the guide rows' grant after V26-4243 lands"
+      "value": "V26-3601: review round 1"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 382
+        "seq": 413
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T11:35:27.575231Z"
+      "value": "2026-12-21T12:54:55.694221Z"
     },
     {
       "origin": {
