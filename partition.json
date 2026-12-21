@@ -1873,6 +1873,384 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-1]/title",
+      "value": "The GitHub adapter reads gh's \"API rate limit already exceeded\" (the GraphQL wording once a limit is used up) as a rate limit: it backs off the account and exits 75, with a test row for that stderr."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-2]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-2]/title",
+      "value": "The forge budget keeps GitHub's REST core numbers apart from the gh adapter's GraphQL calls, so a review wait or merge isn't held until the reset on a count that mixes the two buckets; or the plan rec"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-3]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-outcome-correctness-r1-3]/title",
+      "value": "An operator's set budget of 1 call admits review and snapshot calls when nothing is spent (a reserve under one call keeps none), with a test row for `--calls 1`."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-1]/title",
+      "value": "Pin that a Bitbucket snapshot is admitted by the forge budget: add a row in tests/test_delivery_views_snapshots.py that fails when bitbucket_snapshot passes budget=None."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-2]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-2]/title",
+      "value": "Pin FLOW_FORGE_PRIORITY's override and validation in the Bitbucket adapter (tests/test_forge_adapters.py BitbucketBudgetTests)."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-3]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-3]/title",
+      "value": "Make the forge budget's cross-process lock observable by a deterministic test; the two-process row kills a lock-free mutant only intermittently."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-4]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-4]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-4]/title",
+      "value": "Pin forge_budget's backoff monotonicity, long set-window retention and row()'s no-file branch."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-5]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-5]/title",
+      "value": "Pin FLOW_FORGE_WAIT_SECONDS's effect, Bitbucket's report on a connection error, and the snapshot's rate-limited-403 path."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-6]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-6]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4228-adversarial-testing-r1-6]/title",
+      "value": "Pin doctor's forge-budget row for the Bitbucket adapter (host and the unset-token skip)."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-outcome-correctness-r1-1]/title",
+      "value": "Forge snapshot cache: a run must not combine a page read fresh with a later page served older from the cache (snapshot.py `Client.get`), because a pull request on the page boundary drops out of the sn"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-adversarial-testing-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-adversarial-testing-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-adversarial-testing-r1-1]/title",
+      "value": "Pin at the snapshot level that `--cache-seconds` (and its default of 60) sets the kept answer's age: a run past that age calls the forge again, and one inside it is served."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-adversarial-testing-r1-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-adversarial-testing-r1-2]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4259-adversarial-testing-r1-2]/title",
+      "value": "Pin that `--cache-seconds 600` is accepted, beside the existing refusals of 601, -1 and nan."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4235-outcome-correctness-r1-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4235-outcome-correctness-r1-3]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4235-outcome-correctness-r1-3]/title",
+      "value": "A backfilled lane.assigned should carry when the story actually started (occurredAt from its first recorded lane start), so candidate stats and the line map's Started time are not taken from the backf"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4252-gap-717]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4252-gap-717]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4252-gap-717]/title",
+      "value": "merge-check reads a line both sides edited, resolved as the union of their additions, as a lost hunk, because it compares whole lines; the lead has to --keep each one."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 704
       },
       "path": "knownFailures",
@@ -25361,5 +25739,5 @@
       "removed": true
     }
   ],
-  "through": 742
+  "through": 756
 }
