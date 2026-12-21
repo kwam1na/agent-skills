@@ -3351,49 +3351,37 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 624
+        "seq": 658
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3859: dropping the forge-checks fact"
+      "value": "V26-3859: written at 8a9a9bda; round 1 waits on the hosted.py regions after V26-4385 lands"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 624
+        "seq": 658
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T16:17:41.440781Z"
+      "value": "2026-12-21T16:36:26.140550Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 408
-      },
-      "path": "lanes[id=lane-3]/freed",
-      "value": {
-        "at": "2026-12-21T12:53:10.843914Z",
-        "by": "V26-4243"
-      }
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 624
+        "seq": 658
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T16:17:41.440109Z"
+      "value": "2026-12-21T16:36:26.138400Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 624
+        "seq": 658
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "waiting"
     },
     {
       "origin": {
@@ -3408,10 +3396,31 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 624
+        "seq": 658
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 658
+      },
+      "path": "lanes[id=lane-3]/waitingFrom",
+      "value": {
+        "at": "2026-12-21T16:36:26.140564Z",
+        "state": "working"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 658
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4385"
     },
     {
       "origin": {
@@ -29303,18 +29312,9 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 624
+        "seq": 658
       },
-      "path": "lanes[id=lane-3]/waitingBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 408
-      },
-      "path": "lanes[id=lane-3]/waitingFrom",
+      "path": "lanes[id=lane-3]/freed",
       "removed": true
     },
     {
