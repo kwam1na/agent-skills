@@ -2888,7 +2888,8 @@
             },
             {
               "label": "tests.test_delivery_views_hosted_projection",
-              "state": "pending"
+              "startedAt": "2026-12-21T04:18:51.958215Z",
+              "state": "running"
             },
             {
               "label": "tests.test_delivery_views_adopter",
@@ -4981,7 +4982,7 @@
         },
         {
           "id": "tests.test_delivery_views_hosted_projection",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_adopter",
