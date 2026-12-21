@@ -4233,7 +4233,8 @@
             {
               "expectedSeconds": 37,
               "label": "hosted.conformance",
-              "state": "pending"
+              "startedAt": "2026-12-21T17:39:40.635139Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 11,
@@ -28624,7 +28625,7 @@
         },
         {
           "id": "hosted.conformance",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -30202,7 +30203,7 @@
         },
         {
           "id": "hosted.conformance",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
