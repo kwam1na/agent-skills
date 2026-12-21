@@ -3558,7 +3558,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 986
+        "seq": 1029
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3588,7 +3588,7 @@
             "seconds": [
               4,
               4,
-              4,
+              3,
               3,
               3
             ]
@@ -3616,9 +3616,9 @@
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              3,
               4,
               3,
+              2,
               2,
               2
             ]
@@ -3656,10 +3656,10 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              9,
               10,
               8,
               7,
+              8,
               8
             ]
           },
@@ -35811,10 +35811,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1004
+        "seq": 1029
       },
       "path": "queue[subject=V26-3859]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
