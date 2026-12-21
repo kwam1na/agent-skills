@@ -2247,12 +2247,23 @@
     {
       "origin": {
         "seat": "s-f83321b6ed37",
-        "seq": 1
+        "seen": {},
+        "seq": 91
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T05:11:15.660163Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3836",
+          "title": "Honour a repeated -p in run-tests.py, and write --failures only for what ran"
+        }
       }
     },
     {
