@@ -268,6 +268,35 @@ test("focus follows a surviving recommendation but does not switch from Economy 
   assert.equal(el("save").querySelector("code").textContent, "save quality " + qualityRevision);
 });
 
+test("manual refresh clears stale savings during a retry even with focus outside the report", async t => {
+  const ui = await paired(t);
+  const {d, el} = ui;
+  el("choose").click();
+  el("refresh").focus();
+  let first, retry;
+  ui.delayed = new Promise(resolve => { first = resolve; });
+  el("refresh").click();
+  await tick();
+  assert.equal(d.activeElement, el("refresh"));
+  assert.match(el("spoken").textContent, /USD 3 less.*3\/3/);
+  assert.match(el("app").textContent, /save economy complete/);
+  ui.revision = "missing";
+  ui.delayed = new Promise(resolve => { retry = resolve; });
+  first();
+  await tick();
+  assert.equal(ui.log.filter(item => item.url === "/read").length, 3);
+  assert.equal(el("app").textContent, "");
+  assert.equal(el("spoken").textContent, "");
+  assert.equal(el("choose"), null);
+  assert.equal(d.activeElement, el("refresh"));
+  retry();
+  await tick();
+  assert.match(el("spoken").textContent, /2\/3/);
+  assert.doesNotMatch(d.body.textContent, /3\/3|USD 3 less|save economy/);
+  assert.equal(el("choose"), null);
+  assert.equal(d.activeElement, el("refresh"));
+});
+
 for (const outcome of ["surviving choice", "withdrawn choice", "focus moved", "access revoked"]) {
   test("an automatic refresh retries a changing revision with " + outcome, async t => {
     const ui = await paired(t);
