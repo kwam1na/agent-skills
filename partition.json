@@ -2718,7 +2718,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 561
+        "seq": 573
       },
       "path": "knownFailures",
       "value": [
@@ -2738,21 +2738,6 @@
         },
         {
           "baseHead": "7e972095215f0928f9513c0d05958768eb4e4d49",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 527
-          },
-          "reason": "Load-timing rows; re-declared after V26-3601 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*"
-          ]
-        },
-        {
-          "baseHead": "7e972095215f0928f9513c0d05958768eb4e4d49",
           "check": "tests.test_run_delivery_supervisor",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -2762,6 +2747,21 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4389",
           "tests": [
             ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
+          ]
+        },
+        {
+          "baseHead": "7e972095215f0928f9513c0d05958768eb4e4d49",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 573
+          },
+          "reason": "Load-timing rows; re-declared after V26-4233 landed.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*"
           ]
         }
       ]
@@ -27062,5 +27062,5 @@
       "removed": true
     }
   ],
-  "through": 572
+  "through": 573
 }
