@@ -28,6 +28,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import test_delivery_views_hosted as publisher_fixtures
+from tests import test_collab_partitions as partitions
 from tests.collab_remotes import assert_fast_forwards_only
 from tests.quiet_git import quiet_clone, quieten
 from tests.test_planning_record import B_SECTION, KEY, PlanningRecordCase, journal, record
@@ -374,6 +375,10 @@ class TwoMachinesTests(PlanningRecordCase):
         seat, at = self.merged("FX-3")
         self.assertEqual(seat, seat_a, "a's queue merges b's candidate")
         self.converged("after a's queue merged b's candidate", at)
+        # b captured FX-3's review at its hand-off; a's record holds that artifact byte for byte, carried by b's partition.
+        captured = next(entry for entry in journal(self.b) if entry["kind"] == "review.recorded" and entry["subject"] == "FX-3")
+        artifact = f"review-artifacts/{captured['data']['digest']}.json"
+        self.assertEqual((self.a / artifact).read_bytes(), (self.b / artifact).read_bytes())
         # Only the delivery holder records evidence: b's recording is refused while a holds delivery.
         out = self.run_at(b_repo, "lead-evidence", "record", "FX-3", "--after-build", self.base_build(b_repo), code=2)
         self.assertIn("scope.not_held: only the holder of delivery", out)
@@ -610,6 +615,65 @@ class TwoMachinesTests(PlanningRecordCase):
         return found
 
 
+class PrivateDecisionWriterTests(partitions.SharedFixture):
+    def test_a_revocation_while_queued_at_the_original_holder_prevents_acceptance_and_the_effect(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        self.open()
+        self.join(self.b)
+        lead = questions.private_lead(self, self.a.directory, delivery=partitions.KEY)
+        number = lead.ask(questions.private_question())
+        panel = self.enterContext(decisions.QuestionDashboard(lead, number))
+        original = lead.answer
+        before = self.a.surfaces(self.remote)
+        for revoke in (True, False):
+            code, request = panel.begin()
+            self.assertTrue(panel.authorize_answer(code))
+            result = panel.complete(code, request)
+            proof = {k: result[k] for k in ("grant", "scope", "proof")}
+            status, view = panel.request("/read", dict(proof, serial=1, edit=None))
+            self.assertEqual(status, 200)
+            body = dict(proof, serial=1, question=number, revision=view["view"]["revision"],
+                        choice="wait", confirmation=view["view"]["controls"]["wait"])
+
+            def admit(*args, **kwargs):
+                if revoke:
+                    panel.revoke()
+                return original(*args, **kwargs)
+
+            with mock.patch.object(lead, "answer", side_effect=admit) as arrived, \
+                    mock.patch.object(decisions, "persist", wraps=decisions.persist) as accepted:
+                status, response = panel.request("/answer", body)
+            arrived.assert_called_once()
+            self.assertEqual(status, 403 if revoke else 200)
+            self.assertEqual(accepted.call_count, 0 if revoke else 1)
+            self.assertEqual(sum(e["kind"] == "question.answered" for e in self.a.journal()), 0 if revoke else 1)
+            if revoke:
+                self.assertEqual(self.a.surfaces(self.remote), before)
+                self.assertEqual(lead.read(number)["status"], "open")
+
+    def test_a_disconnected_peer_and_a_former_holder_cannot_commit_even_with_the_original_revision(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        self.open()
+        second = self.join(self.b)
+        lead = questions.private_lead(self, self.a.directory, delivery=partitions.KEY)
+        number = lead.ask(questions.private_question())
+        revision = lead.read(number)["revision"]
+        self.a.push()
+        self.b.take()
+        # Neither peer can settle a decision from its copy. The original writer loses delivery between
+        # reading the operator's response and taking the state lock. No sync follows the handover.
+        partitions.collab.give_scope(self.a.directory, "delivery", second)
+        peer = decisions.Lead(self.b.directory, lambda: dict(self.authority, directory=str(self.b.directory)))
+        for machine, client in ((self.a, lead), (self.b, peer)):
+            before = machine.surfaces(self.remote)
+            with self.assertRaises(decisions.Refused):
+                client.answer(number, revision, "session", "wait")
+            self.assertEqual(machine.surfaces(self.remote), before)
+            self.assertFalse(any(row["kind"] == "question.answered" for row in machine.journal()))
+
+
 class ReachBoundTests(unittest.TestCase):
     """`TwoMachinesTests`' reach bound over two record folders a timer writes: no fixture, no supervisor."""
 
@@ -710,3 +774,105 @@ class BaseFetchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(os.name == "nt", "Needs an interactive terminal")
+class ScopedControlTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_a_pause_grant_cannot_cancel_and_a_stale_tab_cannot_change_the_successor(self):
+        from tests.test_run_delivery import StrategyDelivery, setup_delivery, sh
+        def setup(fx):
+            path = setup_delivery(fx)
+            doc = json.loads(path.read_text())
+            doc["lanes"]["lane-3"] = {"owns": ["src/three*"]}
+            path.write_text(json.dumps(doc, indent=2) + "\n")
+            return path
+        example = StrategyDelivery(self, autonomy="guided", setup=setup)
+        example.snapshot["subjects"]["FX-2"]["capacity"].remove("human")
+        example.save()
+        example.view = example.preview()
+        example.accept()
+        example.go("lead-init")
+        launch = example.dispatch("FX-2")
+        start = ["lane-start", "FX-2", "--base", "feature/FX-1"]
+        example.go(*start)
+        self.assertIn("human", example.terminal("controls.py", "critical", "--delivery", example.delivery, ok=False))
+        update = ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "First", "--note"]
+        example.go(*update, "Additional work")
+        example.dispatch("FX-2")
+        self.assertEqual(example.received()[-1]["action"], "message")
+        driver = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import controls, decisions
+decisions.terminal_identity = lambda: "test terminal"
+def pair(panel):
+    code, pending = panel.begin()
+    assert panel.authorize_answer(code)
+    auth = panel.complete(code, pending)
+    auth = {key: auth[key] for key in ("grant","scope","proof")}
+    status, result = panel.request("/read", dict(auth, serial=1, edit=None))
+    assert status == 200
+    view = result["view"]
+    key, = view["controls"]
+    return dict(auth, serial=1, question=1, choice=key, revision=view["revision"], confirmation=view["controls"][key])
+def dashboard(action):
+    return decisions.QuestionDashboard(controls.Control("FX-1", action, "FX-2"), 1)
+with dashboard("pause") as first, dashboard("cancel") as second:
+    stop, cancel = pair(first), pair(second)
+    assert first.request("/answer", dict(stop, choice="cancel"))[0] == 403
+    assert second.request("/answer", stop)[0] == 403
+    assert first.request("/answer", stop)[0] == 200
+    assert first.request("/answer", stop)[0] == 403
+    assert second.request("/answer", cancel)[0] == 409
+"""
+        done = sh(sys.executable, "-I", "-B", "-c", driver, example.scripts, cwd=example.root,
+                  env=example.fx.env, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("paused", example.go(*update, "Intercepted draft", ok=False))
+        driver = driver.split('with dashboard("pause")')[0] + """
+with dashboard("reassign") as panel:
+    request = pair(panel)
+    assert panel.request("/answer", request)[0] == 200
+    print(request["revision"])
+    assert panel.question()["receipt"]["status"] == "Waiting for evidence"
+"""
+        done = sh(sys.executable, "-I", "-B", "-c", driver, example.scripts, cwd=example.root,
+                  env=example.fx.env, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        resume = ["controls.py", "resume", "--delivery", example.delivery, "--subject", "FX-2"]
+        self.assertIn("Stop requested", example.terminal(*resume, ok=False))
+        assign = ["lead-assign", "FX-2", "--lane", "lane-3", "--title", "Lane two"]
+        self.assertIn("reconcile", example.go(*assign, ok=False))
+        proof = example.stop_proof("FX-2", launch["session"], example.received(), done.stdout.strip())
+        self.assertIn("unconfirmed", example.driver("reconcile", proof, reply="different-session", ok=False))
+        self.assertIn("reconcile", example.go(*assign, ok=False))
+        self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
+        example.paired("resume", "FX-2")
+        self.assertIn("lead-assign", example.dispatch("FX-2", ok=False))
+        self.assertIn("consent", example.go(*assign, ok=False))
+        wrong = [*assign[:3], "lane-1", *assign[4:]]
+        self.assertIn("successor", example.go(*wrong, ok=False))
+        example.terminal("admission.py", "consent", "--delivery", example.delivery, "--subject", "FX-2",
+                         "--lane", "lane-3")
+        example.go(*assign)
+        self.assertEqual(example.show()["planned"][0]["lane"], "lane-3")
+        self.assertEqual(len(example.received()), 2)
+
+        example.story["FX-2"]["lane"] = "lane-3"
+        example.dispatch("FX-2")
+        example.go(*start)
+        example.paired("restart", "FX-2")
+        example.driver("reconcile", dict(delivery=example.delivery, subject="FX-2"))
+        self.assertIn("consent", example.go(*assign, ok=False))
+        self.assertIn("successor", example.go(*wrong, ok=False))
+        example.consent("FX-2")
+        example.go(*assign)
+        example.dispatch("FX-2")
+        self.assertEqual(len(example.received()), 4)
+        self.assertEqual(len({row["operation"] for row in example.received()}), 4)
+        self.assertEqual(example.paired("cancel", "FX-2")["status"], "Waiting for evidence")
+        self.assertIn("Waiting for evidence", example.terminal("controls.py", "show", "--delivery", example.delivery,
+                                                              "--subject", "FX-2"))
+        self.assertEqual(len(example.received()), 4)

@@ -164,6 +164,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
 
   | An entry of this kind | may answer one of this kind |
   | --- | --- |
+  | `lane.assigned` | `assignment.queued` |
   | `review.round` | `review.started` |
   | `candidate.handed` | `candidate.stopped` |
   | `handoff.requeued` | `candidate.stopped` |
@@ -173,6 +174,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   | `blocker.resolved` | `deferral.breached` |
   | `lease.released` | `lease.granted` |
   | `story.unheld` | `story.held` |
+  | `assignment.withdrawn` | `assignment.queued` |
   | `seat.admitted` | `seat.requested` |
   | `partition.resumed` | `partition.held` |
   | `scope.declined` | `scope.requested` |
@@ -188,11 +190,22 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   local ids: a seat's partition carries them by origin, and the sync writer
   translates them as it ingests a peer's entry, once every entry its `seen`
   names is here. A field of an entry's data the registry types `entry`, such as
-  a `question.answered`'s `question`, travels the same way. The skill page's "Shared records" says how seats, partitions
+  a `question.answered`'s `question`, travels the same way. Beside its two
+  files a partition carries the files its entries name, as `collab.py`'s
+  `CARRIED_FILES` lists them: a `review-artifacts/` tree holding the
+  artifact each of the seat's own `review.recorded` entries names. The sync
+  writer keeps a peer's file before it appends the entry that names it, and
+  never overwrites one. The skill page's "Shared records" says how seats, partitions
   and the sync loop work.
 - **A person's decision says why.** `decision.recorded` needs `data.text` and
   `data.why`, and `blocker.recorded` needs `data.text`; none may be empty or
   only spaces. Give them with `--text` and `--why`.
+- **A lens returns once to each start of a round.** A `review.lens.returned`
+  whose subject, `round` and `lens` match one journaled since that subject's
+  latest `review.started` is refused with `lens_return_duplicate`, and nothing
+  is written. run-delivery's supervisor pass and `review-reduce` both journal a
+  lens's return, whichever sees it first, and each reads that refusal as already
+  journaled. A restart's new start takes each lens's return afresh.
 - **Every kind has an altitude.** `headline` is what a stakeholder reads: what
   landed, each setback and each decision. `story` adds each step an engineer
   follows: rounds, hand-offs, checks. `bookkeeping` is the rest, and a
@@ -210,6 +223,11 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   it offered; a question offers 2 to 6 options whose ids differ compared without
   case. A `message.received` names only a `question.asked` it replies to, and a
   `message.sent` names the `message.received` or `question.asked` it replies to.
+  The first private question reserves this delivery's questions and answers for
+  the original lead writer. A private entry carries only public progress.
+  Its options, the operator's words, identity and receipt stay beside the record
+  in the original checkout. A paired dashboard can record one permitted answer.
+  A peer can receive its progress without inheriting permission to answer.
 - **A kind is added in the registry, and nowhere else.** Give it every member a
   kind has, with words that reach each of its bracketed parts and variants, and
   add vectors for them beside the registry's own test. Kinds beginning `x.` are
@@ -240,7 +258,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `record.started` | On the epic: the delivery started, naming its base and the head it started from. | the epic | Delivery started |
 | `story.added` | On the epic: the piece the lead added to the plan, its title, and why. | the epic | Story added |
 | `story.approved` | On the ticket: the plan this story is in was approved for delivery, naming the plan and its review record; the refine moves are made with it. | the ticket | Plan approved |
-| `lane.assigned` | On the ticket: it moves to started, naming the lane and what it delivers. | the ticket | Started |
+| `lane.assigned` | On the ticket: it moves to started, naming the lane and what it delivers, and saying when it was recorded late, for a story already running. | the ticket | Started |
 | `review.round` | None: a lane posts each round on its own ticket, as its brief says, and the lead posts the integration review's rounds on the epic. | nowhere | - |
 | `review.started` | None: a lane posts each round on its own ticket once it is reduced, and the round in flight shows in the record and the views. | nowhere | - |
 | `review.lens.returned` | None: the verdict posts with the round's own update, and the reviewer's return shows in the record and the views. | nowhere | - |
@@ -315,6 +333,8 @@ the lead and the lanes make them instead, as the commands print them.
 | `lease.released` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the lease is released. | the ticket, or the epic | Lease released |
 | `story.held` | On the ticket: the lead's reason, in the lead's words. | the ticket | Waiting |
 | `story.unheld` | On the ticket: the lead has cleared its reason, and the story is free to go on. | the ticket | Waiting |
+| `assignment.queued` | On the ticket: the lane it will start on, and the story whose merge starts it. | the ticket | Waiting |
+| `assignment.withdrawn` | On the ticket: the story no longer starts by itself when its blocker merges. | the ticket | Waiting |
 | `release.started` | None: the release posts once it finishes. | nowhere | - |
 | `release.finished` | On the epic: the release shipped, its commit and targets, and who approved it. | the epic | Released |
 | `finish.met` | On the epic: the finish line and the evidence that met it. | the epic | Finish line met |
@@ -431,6 +451,23 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   waiting on it still waits. Any other write that takes a row out of `waiting` drops `waitingFrom` and a `waitingOn`
   still naming KEY. After an acceptance, the accepted lane's row is `idle`, waiting on the accepted story, until it
   lands.
+- To start a story when its blocker merges, queue its assignment:
+  `assignment.queued` with the `lane`, the lane row's `title`, the blocker as
+  `after`, and any `note` and `grants`. The supervisor's `assignments` step,
+  after `reconcile`, gives it once the blocker's `candidate.merged` is on the
+  base, through the same writes as an assignment: its `lane.assigned` answers
+  the queued entry and carries the merge commit as `base`, and the lane's
+  message is kept among the lead's files as `assignments/<KEY>.md`. A merge
+  the queue landed beside commits from outside it is found from the last of its
+  `beside`. Until then the story waits `queued`, in place of its `order` wait on
+  that blocker, so it is never free to start. The queued assignment ends at the
+  story's `lane.assigned`, given or the lead's own, or at
+  `assignment.withdrawn`, which answers it. A blocker stopped or put back in the
+  queue leaves it waiting; one that leaves the delivery's stories, settles with
+  no change, or whose
+  tracker item the snapshot reads completed or canceled with no merged row,
+  strands it, and "Needs you" lists it once, as `assignmentStranded`, until the
+  story is assigned or the assignment withdrawn.
 - For a reason only the lead knows, hold the story: `story.held` with the
   reason in `data.text`, answered by `story.unheld` when the lead clears it. A
   hold also ends when the story is assigned, and nothing more is journalled.
@@ -993,7 +1030,9 @@ or message sessions>`.
    approval is not required. One grant permits one round of one story.
    A round forced by a base merge counts against that bound: a merge forces
    one only when the story's own change reads differently after it, so that
-   round is about the story.
+   round is about the story. A regenerable listing whose digests the merge
+   recomputed reads the same: when the story adds and removes none of its
+   outputs, its lines are compared with each 64-hex digest masked.
 4. Run the repository's compounding check: `<compounding check>`.
 5. Open a draft change request: `<change request command>`, titled
    `<title pattern>`, with a body of Summary, Why, Validation, then the
@@ -1430,6 +1469,9 @@ file, and reads no CI or forge. It returns on the first thing needing the lead:
   request for a scope or request to join, which only this seat may answer, and
   `message.received` records an operator's message from the messaging channel, a
   peer's too on a shared record, for the lead to act on by recording what it decided;
+- a `lane.assigned` after `--after` that answers an `assignment.queued`: the supervisor gave a queued assignment when
+  its blocker merged, and run-delivery's `lead-wake` names the lane's message to send, kept among the lead's files as
+  `assignments/<KEY>.md`;
 - a lane in the `blocked` state. A lane in the `waiting` state waits on a story, which goes on by itself when it
   lands: it wakes no wait, is never reported quiet, isn't in "Needs you" and doesn't hold the close;
 - a standing break: a `base.broken` with no `base.repaired` after it, which this wait hasn't seen, however long before
@@ -1712,7 +1754,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `fullHealthReports` | Optional. The reports `fullHealth`'s run writes, each `{check, path, format, rerun?}` for one of its checks, with `path` relative to the run's checkout and checked as a check's `report` is. A failed run of run-delivery's `lead-suite` reads them in its checkout and names each check whose report lists a failure, with what it found, or that its report could not be read. A `"check-failures/1"` file may hold several checks' parts, `checks: {<id>: {failures, more?, totals?}}`, each read by the entry that names its check, and only that format may be named by several entries; a check's own `report` holds one check. They change what is recorded, never the run's result or exit. |
 | `fullHealthTimeoutSeconds` | Optional. The seconds one `fullHealth` run may take, a positive integer of at most 2147483; `checkTimeoutSeconds` when absent. `checkTimeoutCeiling` doesn't bound it, since it bounds the queue's checks and the post-merge tier is not one of them. |
 | `leases` | Each lease's `id`, `description` and `defaultHolder`, plus optional `materialize` and `withdraw` argv. |
-| `state` | `{directory, renderers, publishers, snapshotMaxAgeSeconds?, trackerSnapshot?, forgeSnapshot?, siblingSnapshot?, refreshSeconds?, workHints?, liveHome?}`. `liveHome` is the id of a declared argv renderer whose HTML view the live server serves at its front page, with the live store injected as at `/view/<output>`; the view must carry `<meta name="delivery-state-live">`. Without it the front page is the built-in static page. A `liveHome` that names a built-in renderer, an unknown id, or a view whose output is not an HTML file is refused. `trackerSnapshot`, `{argv, timeoutSeconds?}`, is the repository's command that prints the delivery's `work-snapshot/1` tracker snapshot; `{parent}` in its argv is the record's `meta.trackerParent`, and `{stateDirectory}` in it, or in a renderer's, a publisher's or `workHints` argv, is the resolved state directory the command runs for, so a repository that keeps several records reads the one being served rather than the one its binding names; the command owns whatever access it needs. `forgeSnapshot`, the same shape, prints the forge snapshot of the delivery's change requests; this workflow ships no forge or tracker client, so both are the repository's own, or the ready-made commands described below. `siblingSnapshot`, the same shape, prints a `sibling-snapshot/1` read of each sibling delivery the record names, as described under sibling deliveries below. `serve` runs them from the repository's checkout every `refreshSeconds`, 180 when absent and at most 86400, and 0 turns that off; it does not start on a block or interval it cannot use. Each command's stdout is read until it exits, plus a two-second drain: output that a process it leaves behind writes later is not read, and output written during the drain can spoil the snapshot. Each runs in its own process group with a per-run marker in its environment; afterwards, interrupted or not, the state tool stops what is left in that group or carries the marker, never the caller or its parents, pid 1, another user's process or one that started before the run, and stops nothing when it cannot read the process table. A child that clears its environment, or whose environment the system hides, such as some system binaries on macOS, survives. On Windows only the command itself is stopped, and only when it overran or was interrupted. `directory` is relative to the repository root unless absolute. Each renderer is `{id, builtin, output}` or `{id, argv, output}`, never both, with an optional `timeoutSeconds`; `output` is a relative path inside the state directory. Each publisher is `{id, argv}`, with an optional `timeoutSeconds`; one with a `kind` and no `argv` runs nothing, and the binding is refused, naming the fix: name the tracker publisher instead. `workHints`, `{argv, timeoutSeconds?}`, is the repository's command that prints a `work-hints/1` document of each item's files, priority and `blockers` (the subjects it comes after in the plan's order, read beside the tracker's `blockedBy`) for `next`, run the same way; run-delivery's `lead-hints` is one. `snapshotMaxAgeSeconds`, a whole number of seconds, is how old a forge or tracker snapshot may be before `reconcile` refuses it, 900 when absent. After each of its state writes the runner passes this member to the render wrapper; when it is valid and declares no renderer and no publisher, the runner starts no wrapper, and reads the record itself instead, noting a failure as the wrapper would. |
+| `state` | `{directory, renderers, publishers, snapshotMaxAgeSeconds?, trackerSnapshot?, forgeSnapshot?, siblingSnapshot?, refreshSeconds?, parkedRefreshSeconds?, workHints?, liveHome?}`. `liveHome` is the id of a declared argv renderer whose HTML view the live server serves at its front page, with the live store injected as at `/view/<output>`; the view must carry `<meta name="delivery-state-live">`. Without it the front page is the built-in static page. A `liveHome` that names a built-in renderer, an unknown id, or a view whose output is not an HTML file is refused. `trackerSnapshot`, `{argv, timeoutSeconds?}`, is the repository's command that prints the delivery's `work-snapshot/1` tracker snapshot; `{parent}` in its argv is the record's `meta.trackerParent`, and `{stateDirectory}` in it, or in a renderer's, a publisher's or `workHints` argv, is the resolved state directory the command runs for, so a repository that keeps several records reads the one being served rather than the one its binding names; the command owns whatever access it needs. `forgeSnapshot`, the same shape, prints the forge snapshot of the delivery's change requests; this workflow ships no forge or tracker client, so both are the repository's own, or the ready-made commands described below. `siblingSnapshot`, the same shape, prints a `sibling-snapshot/1` read of each sibling delivery the record names, as described under sibling deliveries below. `serve` runs them from the repository's checkout every `refreshSeconds`, 180 when absent and at most 86400, and 0 turns that off; it does not start on a block or interval it cannot use. While a supervisor has parked the delivery, writing `parked.json` beside the record because only the operator can move it, `serve` runs them every `parkedRefreshSeconds` instead, 1800 when absent and at most 86400, and 0 never parks it; a journal entry after the file's `through` other than a `snapshot.stale` or `snapshot.retaken` note ends that at once, and `serve` runs them on the loop that finds it. Each command's stdout is read until it exits, plus a two-second drain: output that a process it leaves behind writes later is not read, and output written during the drain can spoil the snapshot. Each runs in its own process group with a per-run marker in its environment; afterwards, interrupted or not, the state tool stops what is left in that group or carries the marker, never the caller or its parents, pid 1, another user's process or one that started before the run, and stops nothing when it cannot read the process table. A child that clears its environment, or whose environment the system hides, such as some system binaries on macOS, survives. On Windows only the command itself is stopped, and only when it overran or was interrupted. `directory` is relative to the repository root unless absolute. Each renderer is `{id, builtin, output}` or `{id, argv, output}`, never both, with an optional `timeoutSeconds`; `output` is a relative path inside the state directory. Each publisher is `{id, argv}`, with an optional `timeoutSeconds`; one with a `kind` and no `argv` runs nothing, and the binding is refused, naming the fix: name the tracker publisher instead. `workHints`, `{argv, timeoutSeconds?}`, is the repository's command that prints a `work-hints/1` document of each item's files, priority and `blockers` (the subjects it comes after in the plan's order, read beside the tracker's `blockedBy`) for `next`, run the same way; run-delivery's `lead-hints` is one. `snapshotMaxAgeSeconds`, a whole number of seconds, is how old a forge or tracker snapshot may be before `reconcile` refuses it, 900 when absent. After each of its state writes the runner passes this member to the render wrapper; when it is valid and declares no renderer and no publisher, the runner starts no wrapper, and reads the record itself instead, noting a failure as the wrapper would. |
 
 Ready-made views and snapshot commands ship in the separate `delivery-views`
 skill, for a profile that includes it: a live line map and a delivery history

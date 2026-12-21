@@ -755,6 +755,24 @@
         "timeoutSeconds": 3600
       },
       {
+        "id": "tests.test_forge_budget",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_forge_budget.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_forge_budget.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
         "id": "tests.test_handoff_listing",
         "argv": [
           ".venv/bin/python",
@@ -1146,6 +1164,24 @@
         "cwd": ".",
         "reasons": [
           "The tests in tests/test_measure_test_writes.py."
+        ],
+        "prerequisites": [],
+        "timeoutSeconds": 3600
+      },
+      {
+        "id": "tests.test_merge_check",
+        "argv": [
+          ".venv/bin/python",
+          "-B",
+          "scripts/run-tests.py",
+          "--workers",
+          "4",
+          "-p",
+          "test_merge_check.py"
+        ],
+        "cwd": ".",
+        "reasons": [
+          "The tests in tests/test_merge_check.py."
         ],
         "prerequisites": [],
         "timeoutSeconds": 3600
@@ -2718,6 +2754,7 @@
           "skills/orchestrate-work/scripts/delivery_state.py",
           "skills/orchestrate-work/scripts/merge_queue.py",
           "skills/run-delivery/scripts/run_delivery.py",
+          "skills/run-delivery/scripts/decisions.py",
           "skills/orchestrate-work/scripts/collab.py",
           "skills/orchestrate-work/references/journal-kinds.json"
         ],

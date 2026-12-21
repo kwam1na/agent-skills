@@ -38,8 +38,9 @@ class LeadAddLaneTests(unittest.TestCase):
         for name, value in vars(installed_release()).items():
             setattr(cls, name, value)
 
-    def lead(self, tiers: int = 1, units: bool = True) -> Fixture:
-        """The fixture delivery with a Units table in its plan, lane-2's row at tier `tiers`, started."""
+    def lead(self, tiers: int = 1, units: bool = True, init: bool = True) -> Fixture:
+        """The fixture delivery with a Units table in its plan, lane-2's row at tier `tiers`, started unless `init` is
+        false."""
         fx = Fixture(self.generation, self.receipt)
         self.addCleanup(fx.close)
         plan_delivery(fx)
@@ -48,8 +49,9 @@ class LeadAddLaneTests(unittest.TestCase):
             plan.write_text(plan.read_text() + UNITS.format(tier=tiers))
             commit(fx.main, "FX-1: the plan's units")
             sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
-        code, out = fx.flow("lead-init", cwd=fx.main)
-        self.assertEqual(code, 0, out)
+        if init:
+            code, out = fx.flow("lead-init", cwd=fx.main)
+            self.assertEqual(code, 0, out)
         return fx
 
     def record(self, fx: Fixture) -> Path:
@@ -131,7 +133,27 @@ class LeadAddLaneTests(unittest.TestCase):
                 self.assertEqual(sh("git", "status", "--porcelain", cwd=fx.main).stdout, "")
 
     def test_a_lane_the_delivery_holds_or_one_not_named_lane_n_is_refused_and_nothing_is_written(self) -> None:
-        fx = self.lead()
+        fx = self.lead(init=False)
+        # Before lead-init there is no record to add the lane to.
+        before = ((fx.main / ".agents/deliveries/FX-1.json").read_bytes(), (fx.main / "docs/plan.md").read_bytes(),
+                  sh("git", "rev-list", "--count", "HEAD", cwd=fx.main).stdout)
+        code, out = self.add(fx, "--lane", "lane-3", "--grant", "src/three*")
+        self.assertEqual(code, 2, out)
+        self.assertIn("initialize the delivery record before adding a lane", out)
+        self.assertEqual(((fx.main / ".agents/deliveries/FX-1.json").read_bytes(), (fx.main / "docs/plan.md").read_bytes(),
+                          sh("git", "rev-list", "--count", "HEAD", cwd=fx.main).stdout), before)
+        self.assertFalse(self.record(fx).exists())
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # Only the lead's checkout adds a lane: a worktree on a story branch is refused.
+        story = fx.lane("FX-2")
+        before = self.held(fx)
+        code, out = fx.flow("lead-add-lane", "--lane", "lane-3", "--grant", "src/three*", cwd=story)
+        self.assertEqual(code, 2, out)
+        self.assertIn("run this in the lead checkout", out)
+        self.assertEqual(self.held(fx), before)
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=story).stdout, "")
+        sh("git", "worktree", "remove", story, cwd=fx.main)  # it sits in the lead's checkout, which must stay clean
         cases = [(["--lane", "lane-2"], "lane-2 is already a lane of FX-1"),
                  (["--lane", "extra"], "name the lane lane-N"),
                  (["--lane", "lane-03"], "name the lane lane-N"),

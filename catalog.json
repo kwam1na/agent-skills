@@ -27,6 +27,7 @@
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
         "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
         "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision.",
+        "Assignments under an approved strategy require the original work snapshot and matching delivery scope.",
         "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals."
       ],
       "dependencies": [],
@@ -245,7 +246,10 @@
         "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
         "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
         "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access.",
-        "Private history keeps elapsed work distinct from overlapping waits. Missing or disputed receipts limit comparisons and never enter the shared view."
+        "Private history keeps elapsed work distinct from overlapping waits. Missing or disputed receipts limit comparisons and never enter the shared view.",
+        "The private comparison explains terminal approval and when the operator should keep a draft.",
+        "The paired work page shows one proposed change and distinguishes a confirmed hold from a request awaiting host evidence.",
+        "The private decision page confirms one answer in place. Closing or refreshing a tab never confirms work."
       ],
       "dependencies": [
         {
@@ -571,6 +575,7 @@
       ],
       "degradedBehavior": [
         "The lead records each question to the operator as question.asked, with its reason and recommendation, before it waits on it, and the answer as question.answered wherever it was given; message.received joins the kinds that wake the lead's wait, and question.asked, question.answered, message.sent and delivery.closed are the only kinds whose messaging property posts.",
+        "A private question records public progress through the originating writer. Its wording and personal receipt stay outside the shared record.",
         "On a shared record \"Needs you\" names a held peer partition, a peer on another release and this checkout's seat split on the machine that reads them, a seat asking to join for the delivery holder, and a scope asked for for its holder.",
         "On a shared record, \"you\" in \"Needs you\" is the seat that holds the call: each item names its owning scope and seat, and no seat reads \"you\" for another seat's call.",
         "target.settled joins the kinds that wake the lead's wait, and the integration recipe waits for the target to settle before a review round or a full-suite run.",
@@ -630,6 +635,7 @@
         "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
         "A claim behind the machine's first waiting claim starts by backfill when it isn't exclusive, fits the slots free now, has a measured cost and ends, by its slowest passed run, before the first waiter could start or within the slots it leaves spare, never once that waiter has waited 1800 seconds; machine.py status, a waiting line, the ledger's blockedBy and a lead-wait claim wake say what each waiting claim waits on.",
         "A candidate queued while the queue's turn waits for machine slots joins that turn, unless the queue is held or its base awaits repair: the turn's claim keeps its place in the line and takes the larger set's slots and label, turn.joined names the joiner, and once the claim is admitted the members are fixed and run as one batch. A candidate queued after admission waits for the next turn.",
+        "Without verified approvals and conditional forge support an enrolled delivery cannot move a lane branch, mark a draft ready or merge automatically.",
         "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access."
       ],
       "dependencies": [
@@ -813,9 +819,13 @@
         "Closed consultations retain the original outcome code without advice or host responses.",
         "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it.",
         "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
+        "Handoff and acceptance of a run-bound story verify the original files and reduction against the registered product run.",
+        "The original lead controls starts, capacity and integration. Recovery preserves claims until the host and lead provide independent evidence.",
+        "An approved strategy is private to its delivery. Assignment, launch and continued work require the current scoped authority.",
         "Rehearse a plan in the current host without starting work. The preview names any missing permissions, measurements or notification routes.",
         "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails.",
-        "A paired history tab reads one delivery. Only the original terminal can save a draft, which leaves all active settings unchanged."
+        "A paired history tab reads one delivery. Only the original terminal can save a draft, which leaves all active settings unchanged.",
+        "Private answers require the registered lead and a direct response, an eligible roster reply or a tab explicitly paired for that question. Session restrictions still apply."
       ],
       "dependencies": [
         {

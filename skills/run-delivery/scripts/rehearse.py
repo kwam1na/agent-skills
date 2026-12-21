@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read one committed plan or existing delivery. Never call a setup command, adapter or host."""
+"""Compare a committed plan. Only an explicit terminal confirmation can pin a starting strategy."""
 from __future__ import annotations
 
 import argparse
@@ -359,7 +359,7 @@ def observations(source, now):
     return {}, None
 
 
-def read_context(plan, host, *, delivery=None, risks=()):
+def read_context(plan, host, *, delivery=None, risks=(), starting=False):
     """Collect descriptive inputs once, from the root of the originating trusted checkout."""
     model.enum(host, model.HOSTS, "host")
     model.require(model.git("rev-parse", "--show-prefix").strip() == b"", "checkout", "run from the project root")
@@ -377,7 +377,16 @@ def read_context(plan, host, *, delivery=None, risks=()):
         project["problems"].append("Ask the lead to match the in-app lease to the project binding.")
     route = notification_route(own, commit)
     warnings = list(project["problems"])
-    version = live_order(project, own, binding, warnings)
+    if starting:
+        model.require(delivery, "starting", "choose a committed delivery")
+        directory = record_directory(project["setup"], own, binding)
+        model.require(not (directory / "state.json").exists() and not (directory / "journal.jsonl").exists(),
+                      "starting", "use a new delivery identity")
+        for row in project["rows"].values():
+            row["stage"] = "planned"
+        version = None
+    else:
+        version = live_order(project, own, binding, warnings)
     rows = list(project["rows"].values())
     previous = {}
     for story in rows:
@@ -400,9 +409,11 @@ def read_context(plan, host, *, delivery=None, risks=()):
                   delivery=project["delivery"], record=delivery, version=version or 1,
                   route=route.get("identity"), generation=flow.GENERATION.name)
     # An absent record and version one are different readings even when the setup commit is unchanged.
+    if starting:
+        source["starting"] = True
     source["identity"] = model.digest([str(model.store().resolve()), source, version])
     now = int(time.time())
-    if delivery and version is None:
+    if delivery and version is None and not starting:
         observed, unknown = {}, "Verify the live record before using private observations."
     else:
         observed, unknown = observations(source, now)
@@ -437,6 +448,9 @@ def arguments(argv):
     target.add_argument("--plan", help="Committed Markdown plan in this project")
     target.add_argument("--delivery", help="Existing delivery in this lead checkout")
     parser.add_argument("--host", required=True, choices=model.HOSTS)
+    parser.add_argument("--starting", action="store_true", help="Preview committed delivery setup before lead-init")
+    parser.add_argument("--accept", metavar="APPROVAL_REVISION",
+                        help="Confirm a starting preview in the original private terminal")
     parser.add_argument("--project", action="store_true", help="Use project settings, keeping all mandatory limits")
     parser.add_argument("--ambiguous", action="store_true", help="Keep an unclear request as a draft")
     parser.add_argument("--risk", action="append", default=[], metavar="STORY=RISK", help="Add a risk for this preview")
@@ -448,6 +462,9 @@ def arguments(argv):
     for axis, options in strategy.AXES.items():
         parser.add_argument("--" + axis, help=" / ".join(options))
     args = parser.parse_args(argv)
+    if args.starting and (not args.delivery or args.dashboard) or args.accept is not None and (
+            not args.starting or args.json):
+        parser.error("use --starting with --delivery and --accept only in the original terminal")
     choices = {key: getattr(args, key) for key in (*strategy.AXES, "preset", "concurrency")
                if getattr(args, key) is not None}
     edit = {"preferences": choices} if choices else {}
@@ -515,11 +532,23 @@ def main(argv):
             if args.json:
                 raise ValueError("dashboard: choose one output")
             return preview_dashboard.serve(lambda: dashboard_context(args), rehearsal, edit)
-        context = read_context(args.plan, args.host, delivery=args.delivery, risks=args.risk)
+        context = read_context(args.plan, args.host, delivery=args.delivery, risks=args.risk, starting=args.starting)
         view = rehearsal.compare(context, edit)
+        if args.starting:
+            import admission
+            view["approvalRevision"] = admission.revision(view)
+            if args.accept is not None:
+                try:
+                    admission.accept(args, edit, context, view)
+                except admission.Held as error:
+                    print(str(error))
+                    return 1
+                print("Strategy approved for this delivery. Assignment consent and integration remain separate.")
+                return 0
     except (ValueError, OSError, KeyError, TypeError, AttributeError, RecursionError, flow.Stop) as error:
         key = str(error).partition(":")[0].split(".")[0]
         reason = {
+            "starting": "Use a committed delivery before initialization in the original lead checkout.",
             "dashboard": "Open the private preview in the original trusted project terminal with a verified installation. "
                          "Use the three strategy choices or project settings. Chat rehearsal is still available.",
             "plan": "Choose a committed Markdown plan under this project root.",
@@ -532,6 +561,9 @@ def main(argv):
         print(json.dumps(dict(advisory=True, status="blocked", firstDecision=reason)) if args.json else reason)
         return 1
     print(json.dumps(view, indent=2) if args.json else rehearsal.describe(view))
+    if args.starting and not args.json:
+        print("Approval revision", view["approvalRevision"])
+        print("Review this revision in the original terminal. Keep all choices and add --accept with this revision.")
     return 0
 
 

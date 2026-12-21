@@ -24,10 +24,10 @@ CATALOGUE_MODULES = (
     "delivery_provider_rails_contract", "delivery_views", "delivery_views_adopter", "delivery_views_history",
     "delivery_views_hosted", "delivery_views_hosted_projection", "delivery_views_page", "delivery_views_plan", "delivery_views_plan_fixtures", "delivery_views_render",
     "delivery_views_review_projection", "delivery_views_snapshots", "diagnosis", "documented_install_surface",
-    "fault_injection", "fixture_repositories", "forge_adapters", "handoff_listing", "historical_qualifications", "hive_knowledge_adapter", "hooks", "host_exposure", "jira_profile", "journal_kinds", "journal_shape", "knowledge_library", "lane_changes", "lane_rows",
+    "fault_injection", "fixture_repositories", "forge_adapters", "forge_budget", "handoff_listing", "historical_qualifications", "hive_knowledge_adapter", "hooks", "host_exposure", "jira_profile", "journal_kinds", "journal_shape", "knowledge_library", "lane_changes", "lane_rows",
     "lane_ruling_corpus", "lead_assign_owns", "lead_plan_changes", "lead_add_lane", "lead_wait", "lifecycle", "linear_profile", "linear_qualification", "live_address_corpus", "machine",
     "measure_test_writes",
-    "merge_occurrence", "merge_queue", "messaging_adapters", "messaging_contract", "narrator", "needs_kinds_docs",
+    "merge_check", "merge_occurrence", "merge_queue", "messaging_adapters", "messaging_contract", "narrator", "needs_kinds_docs",
     "no_current_set_names", "orchestration_adopter", "orchestration_render",
     "orchestration_state", "own_deliveries", "ownership_lock_race", "product_descriptors", "product_launcher", "product_release",
     "plan_sync",
@@ -226,6 +226,8 @@ ATTESTED_ARCHIVES = {
     "linear-v4.12.0": "8412a12ad6a1346414f8c06f48a9a0ebb37852f6852c26a209d97b9e7ae4a95c",
     "linear-v4.13.0-rc.1": "42046abc558c6d7d2254219c10b7ce8a498741f02369434945a0393f24cfc74e",
     "linear-v4.13.0": "5ec977facacb365098b1ca2cd91520f009797ece7be81cadba27944c0b1a0ee6",
+    "linear-v4.14.0-rc.1": "69a7e092325a8b01450466d859ef6bb98903dcd2115fbc529bf48a29c44ee637",
+    "linear-v4.14.0": "bd7a1b1968ca4b28fbddaa0264685718fefea5999588137aa7a958f209cdc878",
 }
 HOOK_COMMAND = 'python3 -B "${CLAUDE_PROJECT_DIR}/.agent-skills/current/__main__.py" hook claude-code %s || exit 1'
 
@@ -657,7 +659,7 @@ class StandingBinding(unittest.TestCase):
         # One entry, fourth: after the skill-prose reader and before the test-module reader the position pins name.
         entry = readers[3]
         self.assertEqual(entry, {"paths": read, "checks": ["tests.test_journal_shape"]})
-        self.assertEqual(len(read), 5, read)
+        self.assertEqual(len(read), 6, read)
         for changed, brought in (*(([path], True) for path in read),
                                  (["README.md", "skills/run-delivery/scripts/run_delivery.py"], True),
                                  (["docs/own-deliveries.md"], False),
@@ -674,8 +676,8 @@ class StandingBinding(unittest.TestCase):
                 else:
                     self.assertNotIn("tests.test_journal_shape", [row["id"] for row in added])
         text = " ".join((ROOT / "docs/own-deliveries.md").read_text(encoding="utf-8").split())
-        self.assertIn("A change to any of the four scripts that write the journal, `delivery_state.py`, "
-                      "`merge_queue.py`, `run_delivery.py` and `collab.py`, or to "
+        self.assertIn("A change to any of the five scripts that write the journal, `delivery_state.py`, "
+                      "`merge_queue.py`, `run_delivery.py`, `decisions.py` and `collab.py`, or to "
                       "`skills/orchestrate-work/references/journal-kinds.json` brings `tests.test_journal_shape`,", text)
 
     def test_a_changed_doc_or_needs_producer_brings_the_needs_kinds_check(self) -> None:

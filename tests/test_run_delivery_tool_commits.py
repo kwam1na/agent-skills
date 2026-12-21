@@ -101,7 +101,10 @@ class ToolCommitCorpusTests(unittest.TestCase):
                        "whatever the binding's `hooks` says. Every hook is skipped, `pre-commit`, `commit-msg` and a "
                        "secret scanner's included, not only a formatter",
                        "A commit the lead makes with plain git still runs every hook",
-                       "So does a lane's, unless `format.laneHooks` is `bypass`: then `lane-start` turns on git's "
+                       "and `base-merge --finish`, which commits a lane's authorized base merge once the merge check "
+                       "passes",
+                       "So does a lane's own commit, other than `base-merge --finish`, unless `format.laneHooks` is "
+                       "`bypass`: then `lane-start` turns on git's "
                        "`extensions.worktreeConfig` and sets `core.hooksPath` to the same empty folder in the lane "
                        "worktree's own configuration"):
             with self.subTest(phrase=phrase):

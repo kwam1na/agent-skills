@@ -160,7 +160,33 @@ def unchanged_since(repo: Path, target: str, anchor: str, path: str) -> bool:
                             f"merge the base instead")
 
 
-def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
+def by_blobs(repo: Path, anchor: str, base: str, path: str, start: int, end: int) -> tuple[int, int]:
+    """The span [start, end) of ``path`` at ``anchor`` mapped to ``base`` by the diff of their blobs: both diff
+    algorithms agree, the map round-trips, no hunk slides over repeated lines into it, and its lines read the same."""
+    old_mode, old = entry(repo, anchor, path)
+    new_mode, new = entry(repo, base, path)
+    if old_mode != new_mode:
+        raise RegionError("the base changed the file mode")
+    require_text(repo, base, path)
+    if old == new:
+        return start, end
+    before, after = lines(repo, old), lines(repo, new)
+    edits = hunks(repo, old, new)
+    result = remap(start, end, edits)
+    refuse_ambiguous_shifts(before, after, start, end, edits)
+    alternate = remap(start, end, hunks(repo, old, new, "histogram"))
+    if result != alternate or remap(*result, hunks(repo, new, old)) != (start, end):
+        raise RegionError("Git produced different line mappings")
+    first, last = result
+    if after[first - 1:last - 1] != before[start - 1:end - 1]:
+        raise RegionError("the claimed lines differ on the target base")
+    return result
+
+
+def mapped(repo: Path, claim: dict, base: str, *, back: bool = False) -> tuple[int, int]:
+    """The claim's span at ``base``. A claim anchored before ``base`` maps forward. One anchored after it, on a file
+    changed between them, is refused naming the change, unless ``back``: then it maps back by the forward map's own
+    checks, and holds where its lines read the same at ``base``; where any check fails the refusal stands."""
     anchor, path = claim["baseHead"], claim["path"]
     start, end = claim["start"], claim["end"]
     try:
@@ -168,27 +194,18 @@ def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
         if anchor == base:
             return start, end
         if git(repo, "merge-base", "--is-ancestor", anchor, base, check=False).returncode:
-            if not unchanged_since(repo, base, anchor, path):
-                raise RegionError("the claim's base is outside the target base's history")
+            try:
+                if not unchanged_since(repo, base, anchor, path):
+                    raise RegionError("the claim's base is outside the target base's history")
+            except ChangedSinceError as changed:
+                if not back:
+                    raise
+                try:
+                    return by_blobs(repo, anchor, base, path, start, end)
+                except RegionError:
+                    raise changed from None
             return start, end
-        old_mode, old = entry(repo, anchor, path)
-        new_mode, new = entry(repo, base, path)
-        if old_mode != new_mode:
-            raise RegionError("the base changed the file mode")
-        require_text(repo, base, path)
-        if old == new:
-            return start, end
-        before, after = lines(repo, old), lines(repo, new)
-        edits = hunks(repo, old, new)
-        result = remap(start, end, edits)
-        refuse_ambiguous_shifts(before, after, start, end, edits)
-        alternate = remap(start, end, hunks(repo, old, new, "histogram"))
-        if result != alternate or remap(*result, hunks(repo, new, old)) != (start, end):
-            raise RegionError("Git produced different line mappings")
-        first, last = result
-        if after[first - 1:last - 1] != before[start - 1:end - 1]:
-            raise RegionError("the claimed lines differ on the target base")
-        return result
+        return by_blobs(repo, anchor, base, path, start, end)
     except ChangedSinceError as error:
         raise RegionError(f"{path} [{start}, {end}) at {anchor[:12]}: {error}") from error
     except RegionError as error:
@@ -196,11 +213,12 @@ def mapped(repo: Path, claim: dict, base: str) -> tuple[int, int]:
 
 
 def foreign_spans(repo: Path, others: list[dict], base: str) -> list[tuple[dict, tuple[int, int] | None]]:
-    """Each of the other lanes' claims with its span mapped to ``base``, or None when it doesn't map."""
+    """Each of the other lanes' claims with its span mapped to ``base``, back where its lines read the same, or None
+    when it doesn't map."""
     found = []
     for other in others:
         try:
-            found.append((other, mapped(repo, other, base)))
+            found.append((other, mapped(repo, other, base, back=True)))
         except RegionError:
             found.append((other, None))
     return found
@@ -244,7 +262,7 @@ def change_report(repo: Path, path: str, base: str, head: str, claims: list[dict
         raise RegionError("mode changes require whole-file ownership")
     require_text(repo, head, path)
     lines(repo, new)
-    spans = [mapped(repo, claim, base) for claim in claims]
+    spans = [mapped(repo, claim, base, back=True) for claim in claims]
     size = len(lines(repo, old))
     mapped_others: list = []
 
@@ -330,11 +348,21 @@ def is_strict_ancestor(repo: Path, older: str, newer: str) -> bool:
     return older != newer and not git(repo, "merge-base", "--is-ancestor", older, newer, check=False).returncode
 
 
-def merge_commit(repo: Path, base: str, synced: str) -> str | None:
+def merge_commit(repo: Path, base: str, synced: str, onto: str | None = None) -> str | None:
     """The commit on ``base``'s first-parent line that landed ``synced``: its tree, on a first parent that ``synced``
-    contains. A squash, a merge commit and a fast-forward are all found. None when ``base`` doesn't hold it yet."""
-    tree = git(repo, "rev-parse", f"{synced}^{{tree}}").stdout.decode().strip()
+    contains. A squash, a merge commit and a fast-forward are all found. A merge the queue landed beside commits from
+    outside it names the last of them as ``onto``: then the landed commit is the one whose first parent is ``onto`` and
+    whose tree is ``synced`` merged into ``onto``, as the queue accepted it. None when ``base`` doesn't hold it yet."""
     listed = git(repo, "log", "--first-parent", "--format=%H %T %P", base).stdout.decode().splitlines()
+    if onto is not None:
+        parent = git(repo, "rev-parse", "--verify", "-q", f"{onto}^{{commit}}", check=False).stdout.decode().strip()
+        written = git(repo, "merge-tree", "--write-tree", "--no-messages", parent, synced, check=False) if parent else None
+        if written is None or written.returncode != 0:
+            return None
+        tree = written.stdout.decode().split()[0]
+        return next((commit for commit, commit_tree, *parents in (line.split() for line in listed)
+                     if commit_tree == tree and parents[:1] == [parent]), None)
+    tree = git(repo, "rev-parse", f"{synced}^{{tree}}").stdout.decode().strip()
     for line in listed:
         commit, commit_tree, *parents = line.split()
         if commit_tree != tree:

@@ -848,6 +848,172 @@ QUESTION_KIND, ANSWER_KIND, MESSAGE_KIND, REPLY_KIND = "question.asked", "questi
 QUESTION_OPTIONS = (2, 6)
 
 
+PRIVATE_ANSWER = {"by": "The operator", "answer": "The lead recorded the answer privately."}
+PRIVATE_REPLY = "Private reply. Ask the lead to check the original message."
+
+
+def private_questions(entries: list[dict]) -> bool:
+    """Opt-in lasts for this record, even when its private storage is unavailable."""
+    return any(item["kind"] == QUESTION_KIND and item["data"].get("private") for item in entries)
+
+
+@functools.lru_cache(maxsize=2)
+def _private_history(directory: Path, seat: str, commit: str) -> list[dict]:
+    """Reuse the immutable partitions at the last two tips while the sync loop polls."""
+    partition, history = _collab().read_partition(directory, commit)
+    if not private_questions(history):
+        return []
+    if partition["seat"] != seat or any(item["origin"]["seat"] != seat or item["origin"]["seq"] != i
+                                        for i, item in enumerate(history, 1)):
+        raise ValueError()
+    return history
+
+
+def _restore_file(directory: Path, key: str) -> Path:
+    """A local sync intent outside the record, its archives and the partitions made from it."""
+    record = directory.resolve()
+    return record.with_name(f".{record.name}.{key}.restoring")
+
+
+def _restore_keys(directory: Path) -> set[str]:
+    """Before state exists only the directory identifies the recovery, never an incoming seed or key."""
+    record = directory.resolve()
+    keys = set()
+    # Keys contain no dots. Check each candidate at this exact sibling path, even on case-insensitive volumes.
+    try:
+        names = os.listdir(record.parent)
+    except FileNotFoundError:
+        return keys
+    for name in names:
+        if name.endswith(".restoring") and name.count(".") >= 3:
+            key = name.rsplit(".", 2)[1]
+            if key and _restore_file(record, key).exists():
+                keys.add(key)
+    return keys
+
+
+def private_recovery_pending(directory: Path, current: dict | None = None) -> bool:
+    if current is None:
+        return bool(_restore_keys(directory))
+    shared = collab_of(current)
+    return bool(shared and _restore_file(directory, shared["key"]).exists())
+
+
+def _require_installed(directory: Path, current: dict) -> None:
+    if private_recovery_pending(directory, current):
+        raise StateError("writer_not_owned", "finish recovering the original seat's private history and fields first")
+
+
+def _private_recovery(directory: Path, key: str, seat: str | None, journal: list[dict], *,
+                      begin: bool = False) -> list[dict]:
+    """An exact missing tail of the seat's own published history. A surviving tip file proves nothing."""
+    if seat is None:
+        if _restore_file(directory, key).exists():
+            raise StateError("writer_not_owned", "resume the private recovery from its original seat")
+        return []
+    transport = _collab()
+    local, fetched = transport.partition_ref(key, seat), transport.peer_ref(key, seat)
+    refs = transport._git(directory, "for-each-ref", "--format=%(refname) %(objectname)", local, fetched)
+    tips = dict(line.split() for line in refs.stdout.splitlines())
+    try:
+        # Neither a shorter local partition nor an older fetched partition can erase the other's protection.
+        marker = _restore_file(directory, key)
+        if marker.exists() and (tips.get(local) != tips.get(fetched) or tips.get(local) != marker.read_text().strip()):
+            raise ValueError()
+        histories = {tip: _private_history(directory, seat, tip) for tip in set(tips.values())}
+        if not any(histories.values()):
+            if marker.exists():
+                raise ValueError()
+            return []
+        own = [item for item in journal if item["origin"]["seat"] == seat]
+        ids = {(origin["seat"], origin["seq"]): number for number, origin in journal_origins(journal).items()}
+        fields = transport.entry_fields(kinds_registry())
+        for tip, history in histories.items():
+            for existing, original in zip(own, history):
+                if transport._localize(original, ids, existing["id"], fields) != existing:
+                    raise ValueError()
+            if len(own) < len(history):
+                if begin and not marker.exists():
+                    # Only ingest sets this, under the state lock, before it appends even the public prefix.
+                    _write_atomically(marker, tip + "\n")
+                if tips.get(local) != tips.get(fetched):
+                    raise ValueError()
+                return history[len(own):]
+        return []
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise StateError("writer_not_owned", "verify the original seat's private history before continuing") from None
+
+
+def prepare_own_ingest(directory: Path, key: str, seat: str | None) -> bool:
+    """Skip this seat only once both its journal and its fields are installed."""
+    if seat is None:
+        return False
+    with file_lock(directory / STATE_LOCK):
+        entries = _raw_journal(directory)
+        _private_recovery(directory, key, seat, entries, begin=True)
+        return seat_counts(entries).get(seat, 0) > 0 and not _restore_file(directory, key).exists()
+
+
+def _require_restored_entry(directory: Path, key: str, entries: list[dict], entry: dict) -> None:
+    """While rebuilding, even an ordinary local event must be this seat's exact next published entry."""
+    seat = entry["origin"]["seat"]
+    if seat != local_seat(directory, key):
+        return  # Peer entries still go through the ordinary admission and scope checks.
+    history = _private_history(directory, seat, _restore_file(directory, key).read_text().strip())
+    index = seat_counts(entries).get(seat, 0)
+    ids = {(o["seat"], o["seq"]): n for n, o in journal_origins(entries).items()}
+    transport = _collab()
+    if index >= len(history) or transport._localize(history[index], ids, len(entries) + 1,
+                                                    transport.entry_fields(kinds_registry())) != entry:
+        raise StateError("writer_not_owned", "restore the original entry from the published seat")
+
+
+def _restored_fields(current: dict, journal: list[dict], origins: dict, partition: dict) -> bool:
+    """Every original field is present with its clock, unless another admitted seat's slice won that path."""
+    values, references = partition_paths(current), journal_origins(journal)
+    seat = partition["seat"]
+    for item in partition["slice"]:
+        path = item["path"]
+        local = origins.get(path)
+        if local is None:
+            # Removing an element also removes its fields' origins.
+            element = origins.get(path.split("]/", 1)[0] + "]", {}) if "]/" in path else {}
+            if element.get("removed") and element["seat"] != seat:
+                continue
+            return False
+        if local["seat"] != seat:
+            continue
+        expected = {**item["origin"], **({"replaces": item["replaces"]} if "replaces" in item else {})}
+        if item.get("removed"):
+            if path in values or local != dict(expected, removed=True):
+                return False
+        elif local != expected or path not in values or carried_value(path, values[path], references) != item["value"]:
+            return False
+    return True
+
+
+def finish_private_recovery(directory: Path, current: dict, journal: list[dict], origins: dict,
+                            loaded: tuple[dict, list[dict]] | None) -> None:
+    """Release ordinary writers only after installing the validated slice from the exact published partition."""
+    key = collab_of(current)["key"]
+    marker = _restore_file(directory, key)
+    seat = local_seat(directory, key)
+    if (not loaded or loaded[0]["seat"] != seat or loaded[0]["through"] != seat_counts(journal).get(seat)
+            or _private_recovery(directory, key, seat, journal)
+            or loaded != _collab().read_partition(directory, marker.read_text().strip())
+            or not _restored_fields(current, journal, origins, loaded[0])
+            or current != read_state(directory) or origins != read_field_origins(directory)):
+        raise StateError("writer_not_owned", "finish installing the original seat's private history and fields first")
+    marker.unlink()
+
+
+def require_private_recovery_complete(directory: Path, current: dict, entries: list[dict]) -> None:
+    _require_installed(directory, current)
+    shared = collab_of(current)
+    if shared and _private_recovery(directory, shared["key"], local_seat(directory, shared["key"]), entries):
+        raise StateError("writer_not_owned", "finish recovering the original seat's private history first")
+
+
 def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
     """What the registry cannot say about a question, an answer, a message or a reply, whose facts it has checked: the
     entries they name by id, which must be earlier entries of the right kinds."""
@@ -885,6 +1051,13 @@ def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
             offered = [option["id"] for option in question["data"].get("options", [])]
             if "choice" in data and data["choice"] not in offered:
                 problems.append(f"/data/choice: question {question['id']} offers no option {data['choice']}")
+            if question["data"].get("private"):
+                if "choice" in data or any(data.get(key) != value for key, value in PRIVATE_ANSWER.items()):
+                    problems.append("/data: a private answer carries only its public status")
+                if entry.get("origin", {}).get("seat") != question.get("origin", {}).get("seat"):
+                    problems.append("/origin: only the originating lead records a private answer")
+            elif data["via"] == "dashboard":
+                problems.append("/data/via: only a private question accepts a dashboard answer")
         if data["via"] == "message" and "message" not in data:
             problems.append(f"/data/message: an answer given by message names its {MESSAGE_KIND}")
         elif data["via"] != "message" and "message" in data:
@@ -894,8 +1067,14 @@ def _question_problems(entry: dict, earlier: list[object]) -> list[str]:
     if kind == MESSAGE_KIND:
         if "text" in data and "withheld" in data:
             problems.append("/data: a message keeps its text or withholds it, not both")
-        if "question" in data and named("question", (QUESTION_KIND,)) is None:
-            problems.append(f"/data/question: entry {data['question']} is not a {QUESTION_KIND}")
+        if "question" in data:
+            question = named("question", (QUESTION_KIND,))
+            if question is None:
+                problems.append(f"/data/question: entry {data['question']} is not a {QUESTION_KIND}")
+            elif question["data"].get("private") and (
+                    data["sender"] != "The operator" or data["senderRef"] != "private"
+                    or data.get("text", PRIVATE_REPLY) != PRIVATE_REPLY or "choice" in data):
+                problems.append("/data: a reply to a private question carries only its public status")
         if "choice" in data and "question" not in data:
             problems.append("/data/choice: only a reply to a question chooses an option")
     if kind == REPLY_KIND and named("inReplyTo", (MESSAGE_KIND, QUESTION_KIND)) is None:
@@ -1178,6 +1357,7 @@ def require_seat(directory: Path, state: dict) -> str | None:
     if not (collab["seats"].get(seat) or {}).get("admitted") and getattr(_COLLAB, "requesting", None) != seat:
         raise StateError("collab.seat_not_admitted", f"seat {seat} has not been admitted to {collab['key']}: the "
                          "delivery holder admits it")
+    _require_installed(directory, state)
     return seat
 
 
@@ -1534,6 +1714,7 @@ def _store_state(directory: Path, updated: dict) -> None:
         journal = _raw_journal(directory)
         origins = read_field_origins(directory)
         if not getattr(_COLLAB, "sync", False):
+            _require_installed(directory, updated)
             seat = local_seat(directory, updated["meta"]["collab"]["key"])
             seq = seat_counts(journal).get(seat or "", 0)
             try:
@@ -1631,14 +1812,26 @@ def initial_state(headline: str) -> dict:
 
 
 def init(directory: Path, headline: str, seed: dict | None = None) -> dict:
+    return _init(directory, headline, seed)
+
+
+def _init(directory: Path, headline: str, seed: dict | None = None, *, shared_key: str | None = None) -> dict:
+    """Only ingest creates the empty shared record. A public seed cannot confer shared authority."""
     directory.mkdir(parents=True, exist_ok=True)
     with file_lock(directory / STATE_LOCK):
         if (directory / STATE_FILE).exists():
             raise StateError("state_exists", f"state already exists at {directory / STATE_FILE}")
+        pending = _restore_keys(directory)
+        if pending and pending != {shared_key}:
+            raise StateError("writer_not_owned", "finish recovering the original shared record before initializing")
         state = initial_state(headline)
         generation = writer_generation()
         if generation is not None:
             state["meta"]["writerGeneration"] = generation
+        if shared_key is not None:
+            if not getattr(_COLLAB, "sync", False) or seed is not None:
+                raise StateError("writer_not_owned", "only synchronization can initialize a fetched record")
+            state["meta"]["collab"] = {"key": shared_key, "seats": {}, "peers": {}}
         if seed is not None:
             allowed = {"meta", "planned", "finish", "lanes", "laneOwnership", "regionsSettled"}
             if not isinstance(seed, dict) or set(seed) - allowed:
@@ -1650,10 +1843,17 @@ def init(directory: Path, headline: str, seed: dict | None = None) -> dict:
                 raise StateError("state_invalid",
                                  "init seed meta may set only trackerParent, handoffsNeedAcceptance and integration")
             state = merge_patch(state, seed)
+        if seed is not None or shared_key is not None:
             errors = state_errors(state)
             if errors:
                 raise StateError("state_invalid", "; ".join(errors))
         _require_unicode(state, "state_invalid")
+        if shared_key is not None:
+            # The first state must not pin a different writer and strand the original recovery.
+            if _private_recovery(directory, shared_key, local_seat(directory, shared_key), [], begin=True):
+                commit = _restore_file(directory, shared_key).read_text().strip()
+                partition, _ = _collab().read_partition(directory, commit)
+                require_writer({"meta": {"writerGeneration": partition["generation"]}})
         _write_atomically(directory / STATE_FILE, dumps(state))
         (directory / JOURNAL_FILE).touch()
         _note_change(directory, "init", version=state["version"], journal=0)
@@ -3520,6 +3720,16 @@ def append_journal(
             if lane is None or owner != lane:
                 raise StateError("writer_not_owned", f"{subject} is not {lane}'s work")
         entries = read_journal(directory)
+        if kind == "review.lens.returned":
+            # A lens returns once to each start of a round: a second return, journaled by another reader that saw the
+            # same result, writes nothing.
+            start = next((entry["id"] for entry in reversed(entries)
+                          if entry["subject"] == subject and entry["kind"] == "review.started"), 0)
+            if any(entry["id"] > start and entry["subject"] == subject and entry["kind"] == kind
+                   and entry["data"].get("round") == data.get("round") and entry["data"].get("lens") == data.get("lens")
+                   for entry in entries):
+                raise StateError("lens_return_duplicate", f"{data.get('lens')} has already returned to round "
+                                 f"{data.get('round')} of {subject} since its latest review.started")
         if kind == AUTHORIZATION_KIND:
             if writer == "lane" and data.get("by") != "lane":
                 raise StateError("writer_not_owned", "a lane authorizes only its own base merge, with by: lane; "
@@ -3558,8 +3768,26 @@ def append_journal(
         return _append_journal_locked(directory, current, entries, entry)
 
 
-def _append_journal_locked(directory: Path, current: dict, entries: list[dict], entry: dict) -> dict:
+def _append_journal_locked(directory: Path, current: dict, entries: list[dict], entry: dict, *,
+                           private_question: bool = False) -> dict:
     """Append validated evidence while the caller holds the state lock."""
+    syncing = getattr(_COLLAB, "sync", False)
+    restoring = syncing and entry.get("origin") and private_recovery_pending(directory, current)
+    if restoring:
+        _require_restored_entry(directory, collab_of(current)["key"], entries, entry)
+    else:
+        _require_installed(directory, current)
+    if entry["kind"] in (QUESTION_KIND, ANSWER_KIND):
+        if not syncing:
+            require_private_recovery_complete(directory, current, entries)
+        if not private_question and (entry["data"].get("private") or private_questions(entries)):
+            # Origin alone grants nothing. Only the sync writer may restore the delivery holder's history.
+            origin, shared = entry.get("origin"), collab_of(current)
+            if (not syncing or not shared or not origin or not holds(entries, origin["seat"], "delivery", at=origin)
+                    or entry["kind"] == QUESTION_KIND and not entry["data"].get("private")):
+                raise StateError("writer_not_owned", "use the private lead question workflow for this delivery")
+            if not restoring and origin["seat"] == local_seat(directory, shared["key"]):
+                raise StateError("writer_not_owned", "restore the original private entry from the published seat")
     entry = _originate(directory, current, entries, [entry])[0]
     requesting = getattr(_COLLAB, "requesting", None)
     if requesting is not None and (entry["kind"] != "seat.requested" or entry["data"].get("seat") != requesting
@@ -3832,6 +4060,48 @@ def _read_review_file(path: Path, limit: int, budget: list[int] | None = None) -
     return data
 
 
+def _read_captured(directory: Path, capture: dict, budget: list[int] | None = None) -> bytes:
+    """The bytes of the artifact a ``review.recorded`` entry names. One a peer seat captured that hasn't reached this
+    record is named by its digest and that seat, from the entry's origin; this seat's own, which no partition brings
+    back, is named as missing."""
+    digest = capture["data"]["digest"]
+    path = _review_artifact_path(directory, digest)
+    if not path.exists() and not path.is_symlink():
+        seat = (capture.get("origin") or {}).get("seat")
+        collab = collab_of(read_state(directory)) if seat is not None else None
+        if seat is not None and seat != (local_seat(directory, collab["key"]) if collab else None):
+            raise StateError("review_artifact_invalid", f"review artifact {digest}, recorded by seat {seat}, hasn't reached "
+                             "this record; it arrives with that seat's next partition push")
+        raise StateError("review_artifact_invalid", f"review artifact {digest} is missing from this record")
+    return _read_review_file(path, REVIEW_ARTIFACT_LIMIT, budget)
+
+
+def store_carried_review_artifact(directory: Path, digest: str, raw: bytes) -> bool:
+    """Keep the artifact a peer's partition carries for its ``review.recorded`` entry, when this record has no file of
+    that name: whether it was written. Its bytes aren't checked against the digest here: every reader checks them, so a
+    damaged one is refused there as a local one is. A symlink is refused, and an existing file is never overwritten."""
+    path = _review_artifact_path(directory, digest)
+    if path.exists() or path.is_symlink():
+        return False
+    if len(raw) > REVIEW_ARTIFACT_LIMIT:
+        raise StateError("review_artifact_invalid", "review artifact exceeds its byte limit")
+    path.parent.mkdir(exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # A link never replaces a file another writer put there first.
+        os.link(temporary, path)
+    except FileExistsError:
+        return False
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+    return True
+
+
 @writer_operation
 def capture_review(directory: Path, *, subject: str, candidate: str, outcomes: list[Path]) -> dict:
     """Keep exact native outcome bytes and append their observational reference once."""
@@ -3856,7 +4126,7 @@ def capture_review(directory: Path, *, subject: str, candidate: str, outcomes: l
                              if entry["subject"] == subject and entry["kind"] == CAPTURE_KIND), None)
             if previous is not None:
                 old_ref = previous["data"]
-                old_raw = _read_review_file(_review_artifact_path(directory, old_ref["digest"]), REVIEW_ARTIFACT_LIMIT)
+                old_raw = _read_captured(directory, previous)
                 if hashlib.sha256(old_raw).hexdigest() != old_ref["digest"]:
                     raise StateError("review_artifact_invalid", "retained review history is damaged")
                 old = _review_json(old_raw)
@@ -3885,7 +4155,7 @@ def aligned_capture(directory: Path, journal: list[dict], subject: str, lane: st
             or latest["id"] >= capture["id"] or capture["data"]["candidateRef"] != reviewed):
         raise StateError("carry_invalid", "the handing lane needs its latest captured review at the exact reviewed head")
     reference = capture["data"]
-    data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT)
+    data = _read_captured(directory, capture)
     if hashlib.sha256(data).hexdigest() != reference["digest"]:
         raise StateError("carry_invalid", "the captured review artifact is damaged")
     outcomes = _review_outcomes(_review_json(data), subject, reviewed)
@@ -3983,7 +4253,7 @@ def carry_review(directory: Path, *, subject: str, from_head: str, to_head: str,
         queued_at = handed_item(state, journal, subject)["head"]  # type: ignore[index]
         if queued_at != to_head:
             raise StateError("carry_invalid", f"{subject} is queued at {queued_at}, not {to_head}")
-        data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT)
+        data = _read_captured(directory, capture)
         if hashlib.sha256(data).hexdigest() != reference["digest"]:
             raise StateError("carry_invalid", "the captured review artifact is damaged")
         outcomes = _review_outcomes(_review_json(data), subject, reference["candidateRef"])
@@ -4027,7 +4297,7 @@ def review_observations(directory: Path, state: dict, journal: list[dict]) -> di
                 raise StateError("review_artifact_invalid", "no review round is journaled for this capture")
             if latest is not None and latest["id"] > event["id"]:
                 raise StateError("review_artifact_invalid", "a later review has not been captured")
-            data = _read_review_file(_review_artifact_path(directory, reference["digest"]), REVIEW_ARTIFACT_LIMIT, budget)
+            data = _read_captured(directory, event, budget)
             if hashlib.sha256(data).hexdigest() != reference["digest"]:
                 raise StateError("review_artifact_invalid", "review artifact digest mismatch")
             outcomes = _review_outcomes(_review_json(data), subject, candidate)
@@ -5628,7 +5898,7 @@ def _files(hint: dict, *, queued: bool) -> tuple[list[str], str]:
 # Every sentence a wait is said in: read through WAIT_WORDS_FILE, which a test may point at a copy.
 WAIT_WORDS_FILE = Path(__file__).resolve().parent.parent / "references" / "wait-words.json"
 # The causes, in the order a story's waits are shown.
-WAIT_CAUSES = ("order", "sibling", "files", "lane", "claim", "slot", "review", "held")
+WAIT_CAUSES = ("order", "queued", "sibling", "files", "lane", "claim", "slot", "review", "held")
 
 
 def load_wait_words(path: Path | None = None) -> dict:
@@ -5664,6 +5934,20 @@ def _holds(journal: list[dict]) -> dict[str, dict]:
     return held
 
 
+def pending_assignments(document: dict) -> dict[str, dict]:
+    """The assignments the lead queued on a blocker that still wait for it, by story: each story's latest
+    ``assignment.queued`` that no later ``lane.assigned`` or ``assignment.withdrawn`` for it has ended. Reads the
+    journal alone."""
+    pending: dict[str, dict] = {}
+    for entry in document.get("journal") or []:
+        subject = entry.get("subject")
+        if entry["kind"] == "assignment.queued" and subject:
+            pending[subject] = entry
+        elif entry["kind"] in ("lane.assigned", "assignment.withdrawn") and subject in pending:
+            del pending[subject]
+    return pending
+
+
 def _round_in_flight(journal: list[dict], subject: str) -> tuple[dict, list[str]] | None:
     """The story's review round still running, as its latest ``review.started`` and the lenses back since, or None: a
     round ends at its ``review.round``, a later start, or the story's hand-off or reassignment."""
@@ -5689,7 +5973,9 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
     """Every wait the record holds, each ``{subject, on, cause, stage, frees, since?, needsSomeone, words}``.
 
     A planned story that has not started waits, in this order, for each of its
-    ``after`` keys that has not landed (``order``), or, in a record with
+    ``after`` keys that has not landed (``order``), or, for the blocker an
+    assignment the lead queued waits on, until that blocker merges
+    (``queued``), or, in a record with
     siblings, for an ``after`` key no story of its own holds (``sibling``): one a
     same-epic sibling's last kept read holds unlanded, or one no sibling lists;
     for each unlanded story of
@@ -5712,6 +5998,7 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
     rows = {row["id"]: row for row in state["lanes"]}
     ownership = state.get("laneOwnership") or {}
     held = _holds(journal)
+    pending = pending_assignments(document)
     rounds: dict[str, int] = {}
     for entry in journal:
         if entry["kind"] == "review.round" and entry.get("subject") and isinstance((entry.get("data") or {}).get("round"), int):
@@ -5779,7 +6066,18 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
         if entry["stage"] != "planned":
             continue
         subject, found = entry["subject"], []
+        queued_on = pending.get(subject)
+        if queued_on is not None:
+            # The assignment the lead queued says what the story waits on: its blocker's merge, on the lane it names.
+            data = queued_on["data"]
+            blocker_item = items.get(data["after"])
+            found.append(({"subject": subject, "on": data["after"], "cause": "queued",
+                           "stage": blocker_item["stage"] if blocker_item else "planned", "frees": "landed",
+                           "since": queued_on["at"], "needsSomeone": False},
+                          {"on": data["after"], "lane": data["lane"]}))
         for key in entry.get("after", []):
+            if queued_on is not None and key == queued_on["data"]["after"]:
+                continue
             if key in items and key not in landed:
                 other = items[key]
                 fields = {"on": key, "where": wait_said(table, "stages", "where",
@@ -5826,6 +6124,8 @@ def waits(document: dict, *, needing: frozenset[str] | set[str] = frozenset(), w
             continue
         following = next((entry for entry in planned if entry["lane"] == row["id"] and entry["stage"] == "planned"), None)
         for wait, fields in told.get(following["subject"], []) if following else []:
+            if wait["cause"] == "queued" and fields["lane"] != row["id"]:
+                continue  # it starts on the lane its queued assignment names, not this one
             said = wait_said(table, "lanes", wait["cause"], {**fields, "subject": row["id"], "next": following["subject"]})
             result.append({"subject": row["id"], "on": following["subject"], "cause": wait["cause"], "stage": "planned",
                            "frees": wait["frees"], **({"since": wait["since"]} if "since" in wait else {}),
@@ -6176,6 +6476,11 @@ CLEANUP_PASSES = 5
 # How often serve reads the declared sources when the binding does not say; 0 turns it off. At most a day.
 REFRESH_SECONDS = 180
 REFRESH_SECONDS_CEILING = 86400
+# How often serve reads them while the supervisor has parked the delivery, waiting only on the operator; 0 never parks.
+PARKED_REFRESH_SECONDS = 1800
+# What the supervisor writes beside the record while the delivery is parked, and the entries that leave it parked.
+PARKED_FILE = "parked.json"
+SNAPSHOT_NOTES = ("snapshot.stale", "snapshot.retaken")
 SNAPSHOTS_DIRECTORY = "snapshots"
 
 
@@ -6530,12 +6835,44 @@ def tracker_snapshot_config(member: dict) -> dict | None:
 
 
 def refresh_interval(member: dict) -> int:
-    """Seconds between serve's reads of the declared sources; 0 when the binding turns them off."""
-    interval = member.get("refreshSeconds", REFRESH_SECONDS)
+    """Seconds between serve's reads of the declared sources; 0 when the binding turns them off. The parked interval is
+    checked with it, so a binding either can't use is refused wherever this one is."""
+    parked_refresh_seconds(member)
+    return _whole_seconds(member, "refreshSeconds", REFRESH_SECONDS, "turns the refresh off")
+
+
+def parked_refresh_seconds(member: dict) -> int:
+    """Seconds between serve's reads of the sources while the delivery is parked; 0 when the binding never parks it."""
+    return _whole_seconds(member, "parkedRefreshSeconds", PARKED_REFRESH_SECONDS, "never parks the delivery")
+
+
+def _whole_seconds(member: dict, name: str, default: int, zero: str) -> int:
+    interval = member.get(name, default)
     if not isinstance(interval, int) or isinstance(interval, bool) or not 0 <= interval <= REFRESH_SECONDS_CEILING:
-        raise StateError("binding_invalid", "state.refreshSeconds is a whole number of seconds from 0, which turns "
-                                            f"the refresh off, to {REFRESH_SECONDS_CEILING}")
+        raise StateError("binding_invalid", f"state.{name} is a whole number of seconds from 0, which {zero}, to "
+                                            f"{REFRESH_SECONDS_CEILING}")
     return interval
+
+
+def parked_interval(directory: Path, member: dict) -> int | None:
+    """The seconds between reads of the sources while the supervisor has the delivery parked, or None when it isn't:
+    no parked.json beside the record, the binding never parks, or the journal holds an entry after the file's
+    ``through`` other than a snapshot note."""
+    interval = parked_refresh_seconds(member)
+    try:
+        parked = json.loads((Path(directory) / PARKED_FILE).read_text(encoding="utf-8"))
+        through = parked["through"]
+    except (OSError, UnicodeDecodeError, ValueError, TypeError, KeyError):
+        return None
+    if not interval or not isinstance(through, int) or isinstance(through, bool) or last_moved(directory) > through:
+        return None
+    return interval
+
+
+def last_moved(directory: Path) -> int:
+    """The id of the journal's last entry other than a snapshot note, 0 when it has none: what parks and unparks a
+    delivery is measured against it."""
+    return max((entry["id"] for entry in read_journal(directory) if entry["kind"] not in SNAPSHOT_NOTES), default=0)
 
 
 def _run_bounded(argv: list[str], timeout: int, limit: int, cwd: Path | None = None, *,
@@ -7006,6 +7343,19 @@ WAIT_KINDS = frozenset({"candidate.handed", "check.failed", "candidate.merged", 
                         "feedback.raised", "scope.requested", "seat.requested",
                         # An operator's message from the messaging channel, which only the lead acts on.
                         "message.received"})
+
+
+def is_wake(entry: dict, entries: list[dict]) -> bool:
+    """Whether an entry wakes the lead's wait: one of ``WAIT_KINDS``, or a ``lane.assigned`` that answers an
+    ``assignment.queued``, which the supervisor gave when the blocker merged and whose message the lead sends."""
+    if entry["kind"] in WAIT_KINDS:
+        return True
+    if entry["kind"] != "lane.assigned" or not entry.get("answers"):
+        return False
+    queued = {other["id"] for other in entries if other["kind"] == "assignment.queued"}
+    return bool(queued.intersection(entry["answers"]))
+
+
 # 0 is a wake and 1 an error, so a lead can tell what ended a wait left running in the background.
 WAIT_EXPIRED_EXIT = 3
 # The state tool's two repairs for a standing break, as a wait it ends names them.
@@ -7211,7 +7561,7 @@ def wait_for_lead(
             after = through
         if after > through:
             raise StateError("wait_invalid", f"--after {after} is past the journal's last entry, {through}")
-        events = [entry for entry in entries if entry["id"] > after and entry["kind"] in WAIT_KINDS]
+        events = [entry for entry in entries if entry["id"] > after and is_wake(entry, entries)]
 
         lanes = {_blocked_token(lane): lane for lane in state["lanes"] if lane["state"] == "blocked"}
         newly_blocked = sorted(set(lanes) - held_blocked)

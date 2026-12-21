@@ -157,6 +157,21 @@ class PrivateRetrospectiveProjectionTests(unittest.TestCase):
         self.assertEqual(before, shared())
 
 
+class PrivateDecisionProjectionTests(unittest.TestCase):
+    def test_a_confirmed_answer_leaves_only_progress_in_the_exact_cut_and_rendered_page(self):
+        from tests import test_run_delivery_questions as questions
+        state = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
+        sentinels = questions.progress_with_receipt(self, state)
+        doc = questions.state_tool.show(state)
+        published = public.encode(public.project(doc, {}, FORGE, source_fingerprint="1" * 64))
+        page = render.render_line_map(doc, {}, FORGE, theme_key="private", history=None).encode()
+        for cut in (public.encode(doc), published, page):
+            self.assertIn(b"Public progress for the operator", cut)
+            self.assertIn(b"question.answered", cut)
+            for marker in sentinels:
+                self.assertNotIn(marker.encode(), cut)
+
+
 class ProjectionTests(unittest.TestCase):
     def test_close_and_supervisor_needs_leave_their_machine_details_on_the_local_page(self):
         from tests.test_run_delivery import load_tool

@@ -47,6 +47,11 @@ PEER_REFS = "refs/agent-skills-peers"
 SPLIT_REFS = "refs/agent-skills-split"
 PARTITION_FILE = "partition.json"
 JOURNAL_FILE = "journal.jsonl"
+# What a partition carries beside its two files: each folder of the record, and the entry kind whose `data.digest`
+# names a `<digest>.json` in it. A seat's commit holds those of its own entries whose file its record holds; an ingest
+# keeps a peer's beside the entry, so every seat reads a captured review as the seat that captured it does.
+REVIEW_ARTIFACTS = "review-artifacts"
+CARRIED_FILES = {REVIEW_ARTIFACTS: "review.recorded"}
 # Beside the record, machine-local: the tip of this seat's chain and the digest of what it holds, so an unchanged
 # partition is never built into a commit again.
 TIP_FILE = "partition-tip.json"
@@ -320,9 +325,17 @@ def delivery_taken(directory: Path, journal: list[dict] | None = None) -> bool |
     """On a shared record: whether this seat holds delivery and has taken what the seat that passed it here carried,
     so its publishers may run; None on an unshared record."""
     tool = _state_tool()
-    collab = tool.collab_of(tool.read_state(directory))
+    try:
+        current = tool.read_state(directory)
+    except tool.StateError as error:
+        if error.code == "state_missing" and tool.private_recovery_pending(directory):
+            return False
+        raise
+    collab = tool.collab_of(current)
     if collab is None:
         return None
+    if tool.private_recovery_pending(directory, current):
+        return False
     journal = tool.read_journal(directory) if journal is None else journal
     seat = tool.local_seat(directory, collab["key"])
     if seat is None or not tool.holds(journal, seat, "delivery"):
@@ -494,6 +507,7 @@ def build_partition(directory: Path) -> tuple[dict, str]:
     with tool.file_lock(directory / tool.STATE_LOCK):
         state = tool.read_state(directory)
         journal = tool.read_journal(directory)
+        tool.require_private_recovery_complete(directory, state, journal)
         origins = tool.read_field_origins(directory)
     collab = tool.collab_of(state)
     if collab is None:
@@ -556,7 +570,9 @@ def commit_partition(directory: Path) -> tuple[str, str, str, bool]:
     key, seat = _key_of(directory), partition["seat"]
     ref = partition_ref(key, seat)
     texts = {JOURNAL_FILE: journal_text, PARTITION_FILE: tool.dumps(partition)}
-    digest = tool.value_digest(texts)
+    carried = _own_carried(directory, journal_text)
+    # The tip's digest covers the carried names, so an unchanged set commits nothing.
+    digest = tool.value_digest({**texts, **({folder: sorted(names) for folder, names in carried.items()} if carried else {})})
     parent = _revision(directory, ref)
     tip_file = directory / TIP_FILE
     with contextlib.suppress(OSError, ValueError, KeyError):
@@ -567,8 +583,14 @@ def commit_partition(directory: Path) -> tuple[str, str, str, bool]:
         for name, text in texts.items():
             (Path(folder) / name).write_text(text, encoding="utf-8")
         hashed = _git(directory, "hash-object", "-w", *(str(Path(folder) / name) for name in sorted(texts))).stdout.split()
-    tree = _git(directory, "mktree", data="".join(f"100644 blob {blob}\t{name}\n"
-                                                 for name, blob in zip(sorted(texts), hashed))).stdout.strip()
+    lines = [f"100644 blob {blob}\t{name}\n" for name, blob in zip(sorted(texts), hashed)]
+    for folder, names in sorted(carried.items()):
+        paths = [names[name] for name in sorted(names)]
+        blobs = _git(directory, "hash-object", "-w", *(str(path) for path in paths)).stdout.split()
+        subtree = _git(directory, "mktree", data="".join(f"100644 blob {blob}\t{name}\n"
+                                                         for name, blob in zip(sorted(names), blobs))).stdout.strip()
+        lines.append(f"040000 tree {subtree}\t{folder}\n")
+    tree = _git(directory, "mktree", data="".join(lines)).stdout.strip()
     if parent is not None and _git(directory, "rev-parse", f"{parent}^{{tree}}").stdout.strip() == tree:
         tool._write_atomically(tip_file, tool.dumps({"commit": parent, "digest": digest}))
         return key, seat, parent, False
@@ -577,6 +599,26 @@ def commit_partition(directory: Path) -> tuple[str, str, str, bool]:
     _git(directory, "update-ref", ref, commit, parent or ZERO)
     tool._write_atomically(tip_file, tool.dumps({"commit": commit, "digest": digest}))
     return key, seat, commit, True
+
+
+def _own_carried(directory: Path, journal_text: str) -> dict[str, dict[str, Path]]:
+    """The files this seat's partition carries, by folder: for each of its own entries of a carried kind, the file its
+    digest names, where this record holds it as a regular file."""
+    tool = _state_tool()
+    carried: dict[str, dict[str, Path]] = {}
+    for line in journal_text.splitlines():
+        entry = json.loads(line)
+        for folder, kind in CARRIED_FILES.items():
+            if entry.get("kind") != kind:
+                continue
+            digest = (entry.get("data") or {}).get("digest")
+            try:
+                path = tool._review_artifact_path(directory, digest)  # refuses a symlinked file or folder
+            except tool.StateError:
+                continue
+            if path.is_file():
+                carried.setdefault(folder, {})[path.name] = path
+    return carried
 
 
 def _ancestor(repo: Path, older: str, newer: str) -> bool:
@@ -634,8 +676,9 @@ def fetch(directory: Path, *, remote: str, key: str | None = None) -> list[str]:
     return sorted(name.rsplit("/", 1)[1] for name in listed)
 
 
-def _blobs(repo: Path, names: list[str]) -> list[str | None]:
-    """Each named blob's text, read in one git process, or None where there is no such blob."""
+def _blobs(repo: Path, names: list[str], *, binary: bool = False) -> list:
+    """Each named blob's text, or with ``binary`` its bytes, read in one git process, or None where there is no such
+    blob."""
     found = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, input="".join(f"{name}\n" for name in names).encode("utf-8"),
                            capture_output=True, timeout=GIT_TIMEOUT_SECONDS, check=False)
     data, texts = found.stdout, []
@@ -646,7 +689,7 @@ def _blobs(repo: Path, names: list[str]) -> list[str | None]:
             texts.append(None)
             continue
         size = int(parts[2])
-        texts.append(data[:size].decode("utf-8"))
+        texts.append(data[:size] if binary else data[:size].decode("utf-8"))
         data = data[size + 1:]
     return texts
 
@@ -901,15 +944,28 @@ def _journal_hold(directory: Path, current: dict, journal: list[dict], seat: str
     journal.append(tool._append_journal_locked(directory, current, journal, entry))
 
 
+def _wanted(directory: Path, entries: list[dict]) -> list[str]:
+    """The carried files a peer's entries name that this record lacks, as paths in its partition's tree."""
+    tool = _state_tool()
+    wanted = []
+    for entry in entries:
+        for folder, kind in CARRIED_FILES.items():
+            if entry.get("kind") != kind:
+                continue
+            digest = (entry.get("data") or {}).get("digest")
+            try:
+                path = tool._review_artifact_path(directory, digest)
+            except tool.StateError:
+                continue
+            if not path.exists() and not path.is_symlink():
+                wanted.append(f"{folder}/{path.name}")
+    return wanted
+
+
 def _new_record(directory: Path, key: str) -> None:
     """An empty shared record for a checkout with none, for its first ingest to fill."""
-    tool = _state_tool()
-    tool.init(directory, "")
-    with tool.file_lock(directory / tool.STATE_LOCK), _as_sync():
-        current = tool.read_state(directory)
-        shared = copy.deepcopy(current)
-        shared["meta"]["collab"] = {"key": key, "seats": {}, "peers": {}}
-        tool._with_state(directory, current, shared)
+    with _as_sync():
+        _state_tool()._init(directory, "", shared_key=key)
 
 
 def ingest(directory: Path, *, key: str | None = None) -> dict:
@@ -926,10 +982,11 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
         _new_record(directory, key)
     key = _key_of(directory)
     own = tool.local_seat(directory, key)
-    # This seat's own chain is read only by a record that holds none of it, such as one rebuilt after it was lost.
-    own_held = own is not None and tool.seat_counts(tool._raw_journal(directory)).get(own, 0) > 0
+    # Restore a lost record, including an interrupted restore of the seat's published private history.
+    own_held = tool.prepare_own_ingest(directory, key, own)
     loaded: dict[str, tuple[dict, list[dict]]] = {}
     held: dict[str, str] = {}
+    fetched: dict[str, dict[str, bytes]] = {}
     for name in _git(directory, "for-each-ref", "--format=%(refname)", f"{PEER_REFS}/{key}/").stdout.split():
         seat = name.rsplit("/", 1)[1]
         if seat == own and own_held:
@@ -940,6 +997,21 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
                 raise ValueError("it names another seat")
         except (ValueError, json.JSONDecodeError):
             held[seat] = "slice_invalid"
+            continue
+        wanted = _wanted(directory, loaded[seat][1])
+        if wanted:
+            raws = _blobs(directory, [f"{name}:{path}" for path in wanted], binary=True)
+            fetched[seat] = {path: raw for path, raw in zip(wanted, raws) if raw is not None}
+
+    def keep(seat: str, entry: dict) -> None:
+        """Keep the file a carried entry names, as its seat's partition carries it, before the entry is appended."""
+        for folder, kind in CARRIED_FILES.items():
+            digest = (entry.get("data") or {}).get("digest") if entry.get("kind") == kind else None
+            raw = fetched.get(seat, {}).get(f"{folder}/{digest}.json")
+            if raw is not None:
+                # A file this record can't keep is named as missing by the readers, and never holds the entry.
+                with contextlib.suppress(tool.StateError, OSError):
+                    tool.store_carried_review_artifact(directory, digest, raw)
     ingested: list[dict] = []
     fields = entry_fields(tool.kinds_registry())
     with tool.file_lock(directory / tool.STATE_LOCK), _as_sync():
@@ -951,6 +1023,10 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
         for seat, (partition, _) in loaded.items():
             if (partition["generation"] or {}).get("archiveSha256") != pin:
                 held[seat] = "generation_differs"
+        counts = tool.seat_counts(journal)
+        for seat in sorted(set(loaded) - set(held)):
+            for entry in loaded[seat][1][:counts.get(seat, 0)]:
+                keep(seat, entry)  # an entry ingested before its file arrived
         progress = True
         while progress:
             progress = False
@@ -970,6 +1046,7 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
                     if not request and not tool.derived_seats(journal).get(seat, {}).get("admitted") \
                             and not permitted(journal, seat):
                         break  # an unadmitted seat contributes only its request
+                    keep(seat, entry)
                     try:
                         local = _localize(entry, {(origin["seat"], origin["seq"]): local for local, origin in tool.journal_origins(journal).items()}, len(journal) + 1, fields)
                         written = tool._append_journal_locked(directory, current, journal, local)
@@ -987,6 +1064,7 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
         updated = copy.deepcopy(current)
         changed = bool(ingested)
         counts = tool.seat_counts(journal)
+        recovering = tool.private_recovery_pending(directory, current)
         for seat in sorted(set(loaded) - set(held)):
             trial, trial_origins = copy.deepcopy(updated), copy.deepcopy(origins)
             if not _apply_slice(trial, trial_origins, journal, seat, loaded[seat][0], counts.get(seat, 0)):
@@ -995,6 +1073,13 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
             if tool.state_errors(trial):
                 held[seat] = "slice_invalid"
                 continue
+            if recovering and seat == own:
+                # A restored seat may publish again. Keep the causal clock of each field it actually installed.
+                for item in loaded[seat][0]["slice"]:
+                    local = trial_origins.get(item["path"], {})
+                    if (local.get("seat") == seat and local["seq"] == item["origin"]["seq"]
+                            and "seen" in item["origin"]):
+                        local["seen"] = item["origin"]["seen"]
             updated, origins, changed = trial, trial_origins, True
         peers = updated["meta"]["collab"]["peers"]
         before = copy.deepcopy(peers)
@@ -1007,10 +1092,12 @@ def ingest(directory: Path, *, key: str | None = None) -> dict:
                 stale = time.time() - tool._parse_time(previous["fetchedAt"]).timestamp() >= FETCHED_REFRESH_SECONDS
             if changed or stale or previous.get("through") != through or previous.get("heldReason") != held.get(seat):
                 peers[seat] = {"through": through, "fetchedAt": at, "heldReason": held.get(seat)}
-        if updated != current:
+        if updated != current or recovering and origins != tool.read_field_origins(directory):
             # The origins go first: the state's write orders its elements by them.
             tool._write_atomically(directory / tool.FIELD_ORIGINS_FILE, tool.dumps(origins))
             current = tool._with_state(directory, current, updated)
+        if recovering:
+            tool.finish_private_recovery(directory, current, journal, origins, loaded.get(own) if own not in held else None)
         if own is not None and (current["meta"]["collab"]["seats"].get(own) or {}).get("admitted"):
             for seat in sorted(set(before) | set(peers)):
                 was, now = (before.get(seat) or {}).get("heldReason"), (peers.get(seat) or {}).get("heldReason")

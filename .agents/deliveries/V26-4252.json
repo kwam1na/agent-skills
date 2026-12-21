@@ -1,0 +1,453 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4252",
+  "headline": "Absorb forge and tracker limits, and never drop a refused write",
+  "outcome": {
+    "summary": "Absorb forge and tracker limits, and never drop a refused write",
+    "text": "Every delivery on one machine shares the forge's limits instead of spending them as if alone, and nothing the tracker or the forge refuses is lost without the lead being told:"
+  },
+  "baseBranch": "integrate/forge-tracker",
+  "integrationTarget": "main",
+  "plan": "docs/plans/workflow-hardening/forge-tracker.md",
+  "laneBrief": "docs/plans/workflow-hardening/forge-tracker.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/orchestrate-work/scripts/forge_budget.py",
+        "skills/run-delivery/adapters/forge_github.py",
+        "skills/run-delivery/adapters/forge_bitbucket.py",
+        "skills/run-delivery/references/adopting.md",
+        "skills/delivery-views/SKILL.md",
+        "tests/test_forge_budget.py",
+        "tests/test_forge_adapters.py",
+        "tests/test_orchestration_adopter.py",
+        "tests/test_registry.py",
+        "tests/test_release_integration.py",
+        "tests/test_own_deliveries.py",
+        ".agents/orchestration.json"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/run-delivery/scripts/tracker_publisher.py",
+        "skills/run-delivery/adapters/tracker_jira.py",
+        "skills/run-delivery/adapters/tracker_linear.py",
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_run_delivery_tracker.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_merge_queue.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_needs_kinds_docs.py",
+        "tests/test_waits.py",
+        "tests/test_orchestration_state.py"
+      ]
+    },
+    "lane-3": {
+      "owns": [
+        "skills/run-delivery/scripts/pr_review_gates.py",
+        "tests/test_run_delivery_pr_review_gates.py",
+        "tests/test_lead_add_lane.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4228": {
+      "title": "Share one forge rate budget per account across every delivery on a machine",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4228-1",
+          "text": "Every forge call the shipped adapters and the forge snapshot make goes through one budget per forge account per machine; two processes against a fixture forge allowing N calls a window stay within N."
+        },
+        {
+          "id": "v26-4228-2",
+          "text": "A rate-limit answer to one process backs off every process using that account until the forge's retry time."
+        },
+        {
+          "id": "v26-4228-3",
+          "text": "A merge-class call waiting beside a snapshot is admitted first, and a snapshot waits while the budget is low."
+        },
+        {
+          "id": "v26-4228-4",
+          "text": "pr-review --wait against a forge answering 429 then 200 completes with no retry outside the tool."
+        },
+        {
+          "id": "v26-4228-5",
+          "text": "Doctor reports the account's calls in the last hour, its limit and any active backoff."
+        }
+      ]
+    },
+    "V26-4259": {
+      "title": "Share one forge listing between the deliveries on a repository",
+      "lane": "lane-1",
+      "after": [
+        "V26-4228"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4259-1",
+          "text": "Forge snapshots of one repository on one machine within --cache-seconds share each listing page: one call serves them all, and each snapshot still holds only its own record's items."
+        },
+        {
+          "id": "v26-4259-2",
+          "text": "--cache-seconds 0 reads the forge, through the budget; the cache never serves another account's answer, and never a failed one."
+        },
+        {
+          "id": "v26-4259-3",
+          "text": "Bitbucket snapshots begun on the same UTC day share their listing."
+        }
+      ]
+    },
+    "V26-4261": {
+      "title": "Confirm a merge the forge accepted, and retry a write that is safe to repeat",
+      "lane": "lane-1",
+      "after": [
+        "V26-4259"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4261-1",
+          "text": "The shipped adapters' merge print merged only once the pull request reads merged, following a merge the forge accepted to its end, and exit 75 when it is still pending at their bound."
+        },
+        {
+          "id": "v26-4261-2",
+          "text": "A merge of a pull request already merged at --head prints merged without merging again."
+        },
+        {
+          "id": "v26-4261-3",
+          "text": "A transient ready at lead-accept and retarget at lead-sync --to-integration are retried for up to 120 seconds; a wait's find is retried within the wait. A read without --wait still refuses at once."
+        }
+      ]
+    },
+    "V26-4242": {
+      "title": "Hold a follow-up the tracker refuses to create, name the field it asked for, and check for it at setup",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4242-1",
+          "text": "A project requiring Components fails doctor --delivery with the field named, until the binding supplies one."
+        },
+        {
+          "id": "v26-4242-2",
+          "text": "With a default component in the binding, creates succeed and carry it."
+        },
+        {
+          "id": "v26-4242-3",
+          "text": "A refused create shows in Needs you naming the field, files on the next publisher run once the configuration supplies it, and tracker-retry --archive files one held at the close."
+        }
+      ]
+    },
+    "V26-4235": {
+      "title": "Make the start move for a story lead-init assigns, and for a running one that missed it",
+      "lane": "lane-2",
+      "after": [
+        "V26-4242"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4235-1",
+          "text": "A delivery whose lead-init assigns the first story to a lane: the journal has lane.assigned for that story, and tracker-published.jsonl has its start move."
+        },
+        {
+          "id": "v26-4235-2",
+          "text": "A delivery already in this state (lane activity, no start move): after the fix, one supervisor pass journals one backfilled lane.assigned and the publisher makes the start move once."
+        }
+      ]
+    },
+    "V26-4135": {
+      "title": "Pin that a closing supervisor whose final step fails doesn't say it drew the views one last time",
+      "lane": "lane-2",
+      "after": [
+        "V26-4235"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4135-1",
+          "text": "The delivery is made closable, a lead-run --once whose final render fails (the class's STOPPING shim, fail == \"render\") closes it, and its output holds \"the final render failed\" and not \"drew the views and copied the record one last time\". The row fails when the not failed condition is removed."
+        }
+      ]
+    },
+    "V26-4260": {
+      "title": "Read the forge and tracker slowly while a delivery waits only on people",
+      "lane": "lane-2",
+      "after": [
+        "V26-4135"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4260-1",
+          "text": "A delivery whose queue holds nothing to take, with no lane assigned or working, and whose only holding \"Needs you\" items are the operator's, is parked within one supervisor pass, and \"Needs you\" says so."
+        },
+        {
+          "id": "v26-4260-2",
+          "text": "While parked, serve reads the forge and tracker every state.parkedRefreshSeconds (default 1800; 0 turns parking off)."
+        },
+        {
+          "id": "v26-4260-3",
+          "text": "Any journal entry but a snapshot note unparks it at once, and the next loop reads the sources."
+        }
+      ]
+    },
+    "V26-3702": {
+      "title": "Read a duplicate Linear child as canceled, so setup goes on",
+      "lane": "lane-3",
+      "criteria": [
+        {
+          "id": "v26-3702-1",
+          "text": "A Linear snapshot whose epic holds a child in a duplicate state reads it as canceled, and lead-setup drafts every other story's criteria."
+        },
+        {
+          "id": "v26-3702-2",
+          "text": "A state type the snapshot doesn't know is still refused."
+        }
+      ]
+    },
+    "V26-4217": {
+      "title": "Let a required PR reviewer post under any one of several accounts",
+      "lane": "lane-3",
+      "after": [
+        "V26-3702"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4217-1",
+          "text": "A required reviewer can list several accounts or authors, and any one of them counts."
+        },
+        {
+          "id": "v26-4217-2",
+          "text": "Tests cover classify_reviews, the hand-off, and the merge queue gate with a review posted under each listed identity and under none."
+        },
+        {
+          "id": "v26-4217-3",
+          "text": "The release notes name the new shape."
+        }
+      ]
+    },
+    "V26-4190": {
+      "title": "Record the integration branch lead-sync --to-integration makes in the delivery's resource ledger",
+      "lane": "lane-3",
+      "after": [
+        "V26-4217"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4190-1",
+          "text": "After lead-sync --to-integration integrate/x, the delivery's ledger lists the local and the remote integrate/x with role integration."
+        },
+        {
+          "id": "v26-4190-2",
+          "text": "At close, lead-retire removes the remote integrate/x under the same rules as a base cut by lead-setup --integration, cleanup.deleteRemoteBranches included."
+        },
+        {
+          "id": "v26-4190-3",
+          "text": "A switch resumed after an interruption writes no duplicate ledger line."
+        }
+      ]
+    },
+    "V26-4188": {
+      "title": "Pin that a story with any ledger line is judged by the ledger, not by its patterns",
+      "lane": "lane-3",
+      "after": [
+        "V26-4190"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4188-1",
+          "text": "A story assigned before the ledger's first line (as FX-3 is) that then gains a ledger line of its own (lead-made records a branch for it) has its unlisted pattern branch kept and named, not deleted. The row fails when started_before_ledger's first return is removed."
+        }
+      ]
+    },
+    "V26-4187": {
+      "title": "Pin that an unlisted checkout's kept evidence journals no cleanup.done",
+      "lane": "lane-3",
+      "after": [
+        "V26-4188"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4187-1",
+          "text": "An unlisted checkout of FX-2 holding a review folder, lead-cleanup FX-2 run twice: the evidence is copied, the checkout stays, and the journal holds no cleanup.done for FX-2 after either run. The row fails when the \"kept the lane's review\" line moves out of the listed-checkout branch."
+        }
+      ]
+    },
+    "V26-3704": {
+      "title": "Pin lead-add-lane's lead-checkout and record-exists refusals",
+      "lane": "lane-3",
+      "after": [
+        "V26-4187"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3704-1",
+          "text": "The test first runs lead-add-lane before lead-init: refused, \"initialize the delivery record before adding a lane\", nothing written; then initializes and goes on as today."
+        },
+        {
+          "id": "v26-3704-2",
+          "text": "A run from a worktree on a story branch: refused, \"run this in the lead checkout\", nothing written."
+        }
+      ]
+    },
+    "V26-4354": {
+      "title": "Pin the held wording for a follow-up the tracker refuses",
+      "lane": "lane-3",
+      "why": "V26-4242 changed held_words and left the supervisor pin on \"was refused\", so the module fails at the base (decision 365).",
+      "criteria": [
+        {
+          "id": "v26-4354-1",
+          "text": "SupervisorFollowUpTests' refused-follow-up row asserts the held wording (\"wasn't filed: the tracker refused it\") and still fails when the refusal is retried or holds the close; tests.test_run_delivery_supervisor passes at the story's head."
+        }
+      ],
+      "after": [
+        "V26-3704"
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "Two processes keyed to one account against a fixture forge that allows N calls in a window, with N set as the account's budget: their combined calls stay within N in every window; a 429 to one backs both off until its `Retry-After`; with a merge-class and a snapshot-class caller both waiting, the merge is admitted first.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-2",
+      "text": "`pr-review --wait` against a fixture forge whose `find` and `reviews` each answer 429 once and then 200 completes, with no retry outside the tool.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-3",
+      "text": "`doctor` reports the account's calls in the last hour, its limit and an active backoff; `forge_budget.py status` prints the same.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-4",
+      "text": "Three snapshots of one GitHub repository within `--cache-seconds` make one listing call; a fourth with `--cache-seconds 0` makes its own.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-5",
+      "text": "A delivery whose queue is empty and whose only holding item is the operator's parks within one supervisor pass, and serve then makes at most one forge snapshot per `parkedRefreshSeconds`; a journal entry unparks it and the next loop refreshes.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-6",
+      "text": "A Bitbucket merge answered 202 is reported merged only once the forge reads it merged; one still open at the bound exits 75; a merge retried after its pull request merged at the head prints merged. A transient `ready` at lead-accept is retried and passes.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-7",
+      "text": "A Jira project requiring Components: doctor's `tracker-fields` row is `wrong` naming Components; a follow-up's create is held with Components named in \"Needs you\"; with `createFields.Task.components` set, the next publisher run files it carrying the component, and `tracker-retry --archive` files one held at the close.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-8",
+      "text": "A delivery whose `lead-init` assigns a story to a lane journals `lane.assigned` for it, and once the lane starts it, `tracker-published.jsonl` holds its start move. A record from before the fix, with lane activity and no `lane.assigned`, gets one backfilled entry and one start move on the next pass, and no second on later passes.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-9",
+      "text": "A required reviewer listing two accounts is current from a review under either, silent under neither, in `pr-review`, the hand-off, `lead-accept` and `pr-review-current`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-10",
+      "text": "A Linear snapshot whose epic holds a duplicate child succeeds, with the child canceled; an unknown state type is still refused.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-11",
+      "text": "After `lead-sync --to-integration`, the ledger lists the local and remote integration branch, once each across a resumed switch, and `lead-retire` removes them at close.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-12",
+      "text": "The pins hold: V26-4188, V26-4187, V26-4135 and V26-3704 each have their row, and each row fails on the mutant its story names.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-13",
+      "text": "Every new kind, field, outcome and key is in the registry, the schemas, `config.md` and the guide, and every journal-kinds and declared-mechanics pin passes.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    },
+    {
+      "id": "finish-14",
+      "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      }
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-17"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/forge-tracker, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "kwamina"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

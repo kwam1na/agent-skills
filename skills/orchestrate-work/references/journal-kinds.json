@@ -748,10 +748,11 @@
       }
     },
     "answerVia": {
-      "description": "Where an answer was given: in the lead's session, or by a recorded message.",
+      "description": "Where the operator answered the question.",
       "enum": [
         "session",
-        "message"
+        "message",
+        "dashboard"
       ]
     },
     "withheld": {
@@ -978,23 +979,43 @@
         "note": {
           "type": "prose",
           "optional": true
+        },
+        "base": {
+          "type": "commit",
+          "optional": true
+        },
+        "backfilled": {
+          "type": "flag",
+          "optional": true
+        },
+        "seeded": {
+          "type": "flag",
+          "optional": true
         }
       },
       "because": {
         "required": false
       },
-      "answers": [],
+      "answers": [
+        "assignment.queued"
+      ],
       "opensThread": false,
       "words": {
-        "head": "{lane:lane} picked up {subject}",
-        "line": "{title}[. {note}]"
+        "head": {
+          "by": "backfilled",
+          "cases": {
+            "true": "{lane:lane} picked up {subject}, recorded late"
+          },
+          "otherwise": "{lane:lane} picked up {subject}"
+        },
+        "line": "{title}[. {note}][. From {base:commit}, where its blocker merged]"
       },
       "explain": "The lead gave a piece to a lane, which starts work on it.",
       "tracker": {
         "posts": "ticket",
         "heading": "Started"
       },
-      "instruction": "On the ticket: it moves to started, naming the lane and what it delivers.",
+      "instruction": "On the ticket: it moves to started, naming the lane and what it delivers, and saying when it was recorded late, for a story already running.",
       "messaging": null
     },
     "review.round": {
@@ -3494,6 +3515,70 @@
       "instruction": "On the ticket: the lead has cleared its reason, and the story is free to go on.",
       "messaging": null
     },
+    "assignment.queued": {
+      "altitude": "story",
+      "tone": "decision",
+      "label": "Queued",
+      "data": {
+        "lane": {
+          "type": "name"
+        },
+        "title": {
+          "type": "prose"
+        },
+        "after": {
+          "type": "name"
+        },
+        "note": {
+          "type": "prose",
+          "optional": true
+        },
+        "grants": {
+          "type": "paths",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "The lead queued {subject} for {lane:lane}",
+        "line": "It starts when {after} merges[. {note}]"
+      },
+      "explain": "The lead assigned a planned story to start on its lane once its blocker merges; the supervisor gives the assignment then.",
+      "tracker": {
+        "posts": "ticket",
+        "heading": "Waiting"
+      },
+      "instruction": "On the ticket: the lane it will start on, and the story whose merge starts it.",
+      "messaging": null
+    },
+    "assignment.withdrawn": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Unqueued",
+      "data": {},
+      "because": {
+        "required": false
+      },
+      "answers": [
+        "assignment.queued"
+      ],
+      "opensThread": false,
+      "words": {
+        "head": "The lead withdrew {subject}'s queued assignment",
+        "line": ""
+      },
+      "explain": "The lead ended an assignment it had queued on a blocker, before that blocker merged.",
+      "tracker": {
+        "posts": "ticket",
+        "heading": "Waiting"
+      },
+      "instruction": "On the ticket: the story no longer starts by itself when its blocker merges.",
+      "messaging": null
+    },
     "release.started": {
       "altitude": "headline",
       "tone": "note",
@@ -4161,6 +4246,10 @@
           "type": "questionOptions",
           "optional": true
         },
+        "private": {
+          "type": "flag",
+          "optional": true
+        },
         "holding": {
           "type": "flag"
         }
@@ -4222,7 +4311,8 @@
         "head": {
           "by": "via",
           "cases": {
-            "message": "{by} answered question {question} in the channel"
+            "message": "{by} answered question {question} in the channel",
+            "dashboard": "{by} answered question {question} on the paired dashboard"
           },
           "otherwise": "{by} answered question {question} in the lead's session"
         },
