@@ -2037,12 +2037,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 485
+        "seq": 545
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "571104c1e5c2db2c5bc94ad2c8232ed50b80232d",
+          "baseHead": "972c98644adcb3cdd7a95bc57e10fa4b1796853f",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-f83321b6ed37",
@@ -2390,10 +2390,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 485
+        "seq": 545
       },
       "path": "meta/baseHead",
-      "value": "571104c1e5c2db2c5bc94ad2c8232ed50b80232d"
+      "value": "972c98644adcb3cdd7a95bc57e10fa4b1796853f"
     },
     {
       "origin": {
@@ -23571,5 +23571,5 @@
       "removed": true
     }
   ],
-  "through": 545
+  "through": 546
 }
