@@ -294,3 +294,4 @@
 {"at":"2026-12-21T10:42:57.974997Z","because":[{"seat":"s-f83321b6ed37","seq":250}],"data":{"batch":["V26-3706","V26-3709","V26-4383","V26-3864","V26-4161"]},"kind":"check.finished","lane":"lane-2","origin":{"seat":"s-f83321b6ed37","seen":{},"seq":294},"subject":"V26-4161"}
 {"at":"2026-12-21T10:44:00.638468Z","data":{"head":"f4ff2d01f23cb08a20957bd41065d29fef14c62d"},"kind":"candidate.merged","lane":"lane-3","origin":{"seat":"s-f83321b6ed37","seen":{},"seq":295},"subject":"V26-3706"}
 {"at":"2026-12-21T10:45:06.793437Z","data":{"head":"4ca6ff3185ea9a4d6384874273b2516f32118041"},"kind":"candidate.merged","lane":"lane-3","origin":{"seat":"s-f83321b6ed37","seen":{},"seq":296},"subject":"V26-3709"}
+{"at":"2026-12-21T10:46:14.732196Z","data":{"head":"b85c26d375453cc419bcbf3191a243e6f254ca2a"},"kind":"candidate.merged","lane":"lane-2","origin":{"seat":"s-f83321b6ed37","seen":{},"seq":297},"subject":"V26-4383"}
