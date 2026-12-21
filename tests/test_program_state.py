@@ -893,7 +893,8 @@ class ProgramChanges(unittest.TestCase):
         self.rows[1]["current"] = True
         self.policy["members"]["C"] = "C.md"
         self.rows.append(dict(self.rows[1], key="C", plan="C.md", identity="record-C"))
-        change.recover()
+        with self.assertRaises(self.pc.writer.Held):
+            change.recover()
         self.assertEqual(["initial-A"], self.effects)
         with self.assertRaises(self.pc.writer.Held):
             change.read()
@@ -936,7 +937,7 @@ class ProgramChanges(unittest.TestCase):
         pc = self.pc
         row = self.rows[0]
         data = dict(pin=dict(source=row, rows={}, limit=5), requests={}, operations={},
-                    programGrants={"work": dict(actions=["pause", "resume"], expires=10**11)})
+                    programGrants={"work": dict(actions=["pause", "resume"], expires=10**11, scope=pc.registration_scope(self.policy))})
         context = dict(state=dict(planned=[], meta=dict(headline="Delivery A")))
         with patch.object(pc.writer, "locked", lambda key: contextlib.nullcontext(data)), \
              patch.object(pc.writer, "verified", return_value=context), \
@@ -946,6 +947,14 @@ class ProgramChanges(unittest.TestCase):
             self.assertEqual("Excluded", member.inspect("other", row)[0])
             pc.controls.admission(data, "story", starting=True)
             token = member.inspect("work", row)[2]
+            permission = data["programGrants"]["work"]
+            permission["expires"] = 0
+            self.assertEqual("Excluded", member.inspect("work", row)[0])
+            permission["expires"] = 10**11 + 1
+            self.assertEqual(token, member.inspect("work", row)[2])
+            self.policy["members"]["C"] = "new.md"
+            self.assertEqual("Excluded", member.inspect("work", row)[0])
+            self.policy["members"].pop("C")
             member.apply("work", row, token, "session", self.allow)
             self.assertTrue(member.receipt(token))
             with self.assertRaises(pc.writer.Held):
@@ -970,6 +979,13 @@ class ProgramChanges(unittest.TestCase):
             self.rows[0]["current"] = False
             self.assertIsNone(self.pc.future_default("A", "A.md"))
             self.rows[0]["current"] = True
+            self.policy["owner"] = "new owner"
+            self.assertIsNone(self.pc.future_default("A", "A.md"))
+            self.assertIsNone(self.change().read()["default"])
+            self.policy.pop("owner")
+            self.policy["members"]["B"] = "new.md"
+            self.assertIsNone(self.change().read()["default"])
+            self.policy["members"]["B"] = "B.md"
             self.policy["actions"].remove("default")
             self.assertIsNone(self.pc.future_default("A", "A.md"))
 

@@ -7,6 +7,7 @@ import fcntl
 import os
 from pathlib import Path
 import re
+import secrets
 import sys
 import time
 
@@ -32,11 +33,33 @@ def authority(name):
     return authority_for_reader(name)
 
 
+def writer_id(name, *, create=False):
+    """The registered identifier belongs to one private Git store, never to its clones."""
+    directory = private_root()
+    path = directory / (digest(name) + ".identity")
+    if create:
+        require(decisions.terminal_identity() and directory.parent.parent == Path.cwd()
+                and re.fullmatch("[a-zA-Z0-9_-]{1,64}", name), DENIED)
+        with locked(name):
+            if not writer.present(path):
+                decisions.persist(path, dict(nonce=secrets.token_hex(32)))
+    require(writer.present(path), DENIED)
+    stat = directory.parent.stat()
+    return digest([name, str(directory), stat.st_dev, stat.st_ino, os.geteuid(), decisions.saved(path)["nonce"]])
+
+
+def registration_scope(grant):
+    # Renewal changes the deadline. Explicit withdrawal and re-enrollment
+    # change the owner epoch even at the very same registered commit.
+    return digest({k: v for k, v in grant.items() if k != "expires"})
+
+
 def registered(name):
     commit = writer.model.registered_commit()
     programs = writer.model.registered_document(commit, ".agents/program-controls.json", "programs", {})
     grant = programs.get(name)
-    require(commit and grant and set(grant) == {"plan", "members", "actions"}
+    require(commit and grant and set(grant) == {"plan", "members", "actions", "writerId"}
+            and grant["writerId"] == writer_id(name)
             and isinstance(grant["plan"], str) and grant["plan"]
             and isinstance(grant["members"], dict) and grant["members"]
             and isinstance(grant["actions"], list) and grant["actions"] and set(grant["actions"]) <= {*ACTIONS, "inspect"}
@@ -69,7 +92,9 @@ def enroll(name, withdraw):
             grant.unlink(missing_ok=True)
         else:
             require(owner == binding(name) and scope == registered(name), DENIED)
-            decisions.persist(grant, dict(owner, expires=int(time.time()) + 3600))
+            previous = decisions.saved(grant) if writer.present(grant) else {}
+            epoch = previous.get("epoch") if all(previous.get(k) == v for k, v in owner.items()) else None
+            decisions.persist(grant, dict(owner, epoch=epoch or secrets.token_hex(16), expires=int(time.time()) + 3600))
 
 
 def authority_for_reader(name):
@@ -77,10 +102,11 @@ def authority_for_reader(name):
     require(writer.present(path), DENIED)
     permit = decisions.saved(path)
     expiry = permit.pop("expires")
+    epoch = permit.pop("epoch")
     require(type(expiry) is int and expiry > time.time() and permit == binding(name), DENIED)
     scope = registered(name)
     require(digest(scope) == permit["scope"], DENIED)
-    return dict(scope, owner=digest(permit), expires=expiry)
+    return dict(scope, owner=digest([permit, epoch]), expires=expiry)
 
 
 def observe(plan):
@@ -148,21 +174,32 @@ class Member(controls.Control):
         self.integration = False
         return writer.verified(data, lead=False)
 
+    def describe(self, data, context):
+        # A time extension alone does not change an approved effect. Keep
+        # permission epoch, writer, roster and actions in its receipt key.
+        grants = dict(data.get("programGrants", {}))
+        if self.program in grants:
+            grants[self.program] = dict(grants[self.program], expires=None)
+        return super().describe(dict(data, programGrants=grants), context)
+
     @contextlib.contextmanager
     def committing(self, data, context):
         with writer.committing(data, context, lead=False):
             grant = data["programGrants"][self.program]
-            require(self.action in grant["actions"] and grant["expires"] > time.time())
+            require(self.action in grant["actions"] and grant["expires"] > time.time()
+                    and grant.get("scope") == registration_scope(authority(self.program)))
             yield
 
     def inspect(self, program, row, held=None):
+        self.program = program
         guard = writer.locked(self.delivery) if held is None else contextlib.nullcontext(held[self.delivery])
         with guard as data:
             require(data, writer.UNAVAILABLE)
             pin = data["pin"]
             require(pin["source"]["plan"] == row["plan"] and pin["source"]["identity"] == row["identity"])
             grant = data.get("programGrants", {}).get(program, {})
-            if self.action not in grant.get("actions", []) or grant["expires"] <= time.time():
+            if (self.action not in grant.get("actions", []) or grant["expires"] <= time.time()
+                    or grant.get("scope") != registration_scope(authority(program))):
                 return "Excluded", "Member permission required", None
             view = self.describe(data, self.context(data))
             paused = data.get("controls", {}).get("*", {}).get("paused", False)
@@ -257,7 +294,7 @@ class Change:
                         "Recover the outstanding program request with its original action and value.")
             applied = bool(batch and (state.get("pending") or batch["revision"] == self.original))
             if applied:
-                require(grant == batch["grant"], DENIED)
+                require(registration_scope(grant) == registration_scope(batch["grant"]), DENIED)
                 view = batch
             else:
                 view = self.preview(state)
@@ -278,7 +315,8 @@ class Change:
                         number=1, title=self.name, headline="Program members", text=label + "?", effect=effect,
                         current=current, control=True, continues=[], waiting=[], subject=None, restricted=bool(blocked),
                         unavailable=blocked, receipt=view.get("receipt"), status="recorded" if applied else "open",
-                        members=members, default=state.get("default"), options=[dict(id=action, label=label)])
+                        members=members, default=(state.get("default") if state.get("defaultScope") == registration_scope(grant)
+                                                 else None), options=[dict(id=action, label=label)])
 
     def answer(self, number, revision, via, choice, *, authorize=contextlib.nullcontext):
         with locked(self.name) as (path, state):
@@ -299,7 +337,7 @@ class Change:
                 state["pending"] = self.action != "default"
                 if self.action == "default":
                     state["default"] = self.value
-                    state["defaultScope"] = digest(view["grant"])
+                    state["defaultScope"] = registration_scope(view["grant"])
                     state["targets"] = {m["key"]: m["observed"]["plan"] for m in view["members"]
                                         if m["status"] == "Eligible"}
                 view["receipt"] = dict(status="Accepted" if state["pending"] else "Confirmed",
@@ -315,8 +353,9 @@ class Change:
 
     def recover(self):
         with locked(self.name) as (path, state):
-            self.permission()
+            grant = self.permission()
             batch = state["last"]
+            require(registration_scope(grant) == registration_scope(batch["grant"]), DENIED)
             require((self.action, self.value) == (batch["source"]["action"], batch["source"]["value"]))
             self.original = batch["revision"]
             if state["pending"]:
@@ -338,7 +377,7 @@ class Change:
                 rows = observe(grant["plan"]) or []
                 current = [r for r in rows if r["key"] == key]
                 row = item["observed"]
-                if (grant != batch["grant"] or current != [row]
+                if (registration_scope(grant) != registration_scope(batch["grant"]) or current != [row]
                         or not matches(row, grant["members"].get(key))
                         or self.inspect(row)[2] != token):
                     item.update(status="Held", reason="Check membership, report, permission and revision")
@@ -369,22 +408,33 @@ def member_permission(name, delivery, actions):
     with writer.locked(delivery) as data:
         require(data and Path(data["pin"]["root"]) == Path.cwd(), DENIED)
         revision = digest(data)
+        if actions:
+            program = authority_for_reader(name)
+            require(program["members"].get(delivery) == data["pin"]["source"]["plan"]
+                    and set(actions) <= set(program["actions"]), DENIED)
     writer.confirm(f"{writer.label(delivery)} · {writer.label(name)} · "
                    + ("Permit for five minutes · " + ", ".join(actions) if actions else "Withdraw member permission"))
     with writer.locked(delivery) as data:
         require(digest(data) == revision)
-        grants = data.setdefault("programGrants", {})
+        grants = data.get("programGrants", {})
+        if actions:
+            require(authority_for_reader(name) == program, DENIED)
+            previous = grants.get(name, {})
+            scope = registration_scope(program)
+            epoch = previous.get("epoch") if (previous.get("scope") == scope
+                                              and previous.get("actions") == actions) else None
+            grant = dict(actions=actions, expires=time.time() + 300, scope=scope, epoch=epoch or secrets.token_hex(16))
         if set(actions) == {"inspect"}:
             # A closed delivery has no more starts to approve. Read-only consent
             # still requires the originating lead and the original record.
             source = decisions.source(delivery)
             require(source["directory"] == data["pin"]["directory"])
-            grants[name] = dict(actions=actions, expires=time.time() + 300)
+            data.setdefault("programGrants", {})[name] = grant
             writer.save(data)
         elif actions:
             context = writer.verified(data)
             with writer.committing(data, context):
-                grants[name] = dict(actions=actions, expires=time.time() + 300)
+                data.setdefault("programGrants", {})[name] = grant
                 writer.save(data)
         else:
             grants.pop(name, None)
@@ -413,7 +463,7 @@ def future_default(delivery, plan):
                 grant = authority_for_reader(name)
             except (OSError, ValueError, TypeError, KeyError):
                 continue
-            if "default" not in grant["actions"] or state.get("defaultScope") != digest(grant):
+            if "default" not in grant["actions"] or state.get("defaultScope") != registration_scope(grant):
                 continue
             rows = observe(grant["plan"]) or []
             if not (len(rows) == len(grant["members"]) and {r["key"] for r in rows} == grant["members"].keys()
@@ -443,7 +493,7 @@ def main():
     os.environ.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("program")
-    parser.add_argument("action", choices=(*ACTIONS, "inspect", "permit", "withdraw", "enroll", "revoke"))
+    parser.add_argument("action", choices=(*ACTIONS, "identify", "inspect", "permit", "withdraw", "enroll", "revoke"))
     parser.add_argument("--member")
     parser.add_argument("--history")
     parser.add_argument("--allow", choices=MEMBER_ACTIONS, action="append")
@@ -473,10 +523,13 @@ def main():
                     print("Waiting on", writer.label(party), writer.label(keys))
                 return decisions.serve(desk, 1) if args.serve else 0
         require(not args.history)
-        if args.action in ("enroll", "revoke"):
+        if args.action in ("identify", "enroll", "revoke"):
             require(not (args.member or args.allow or args.serve or args.confirm or args.recover
                          or args.intelligence or args.slots is not None))
-            enroll(args.program, args.action == "revoke")
+            if args.action == "identify":
+                print("writerId", writer_id(args.program, create=True))
+            else:
+                enroll(args.program, args.action == "revoke")
             return 0
         if args.action in ("permit", "withdraw"):
             require(args.member and bool(args.allow) == (args.action == "permit")

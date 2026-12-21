@@ -1227,7 +1227,7 @@
         },
         {
           "path": "skills/run-delivery/references/rehearsal.md",
-          "sha256": "7826f5ec37f95e8603ed2ced6138a43bf511522b87aa6e3087c57cf0f908699d"
+          "sha256": "c4f20a5fa0fe30fe1f3bdcd22b5f1667dad1517022cc9b6ad36bb6133abd7b72"
         },
         {
           "path": "skills/run-delivery/scripts/admission.py",
@@ -1275,11 +1275,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/program_controls.py",
-          "sha256": "205b0512e9a473e6e118243dc3e3d7eee99907c871a2e480e65b53f4190adcef"
+          "sha256": "afedb3a10240a26296de4df614151f52e8f5aa1e2623ef5b91251b199686e08b"
         },
         {
           "path": "skills/run-delivery/scripts/program_desk.py",
-          "sha256": "74c25c47c807c35f4b96662f9c7ee933ed98f049bd777dc3369341ec1a5d3560"
+          "sha256": "3482b8e87cb4dc2b473ce5869213a316d79944e5d0cd2274a28d8b5c22dd9cdc"
         },
         {
           "path": "skills/run-delivery/scripts/rehearsal.py",

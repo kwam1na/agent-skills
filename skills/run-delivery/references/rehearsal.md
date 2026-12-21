@@ -353,17 +353,28 @@ The reader never creates, changes or publishes either. Use a trusted session on 
 
 ## Program changes
 
-Use one trusted main checkout for the program. Other seats must use that same writer. Do not enroll
-a second writer. Shared records without a common admission writer remain unavailable. A hosted
+Choose one trusted main checkout for the program. In its private terminal run the
+following installed command first.
+
+```sh
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/program_controls.py shop identify
+```
+
+Record the printed `writerId` in the trusted program registration. Only that checkout and
+account can enroll. A clone has a different identity even at the same commit. Other seats
+must reach the enrolled writer. Shared records without a common admission writer remain unavailable. A hosted
 report never grants access. The hub distinguishes a reviewed plan from permission to start.
 
 At the operator-registered commit, `.agents/program-controls.json` maps each program name to
-`plan` (repository-relative plan path), `members` (delivery keys mapped to their exact plan paths)
+`writerId`, `plan` (repository-relative plan path), `members` (delivery keys mapped to their exact plan paths)
 and `actions` (a list drawn from `pause`, `resume`, `limit`, `inspect` and `default`). Author the roster
 independently of discovery. Keep the account, approval, receipts and checkout location private.
 At that commit in the main checkout, run the following installed command with a program name
 and `enroll`. Read the entire roster and permitted actions before confirming. Registration lasts
-one hour. Use `revoke` there to withdraw it.
+one hour. Repeat `enroll` to renew it. Use `revoke` there to withdraw it. A new enrollment
+after withdrawal needs fresh member permissions and a new default. A different owner or
+registered roster cannot inherit the old program’s permissions, defaults or unfinished changes.
+Reconcile earlier work before changing the registration.
 
 ```sh
 python3 -I -B .agent-skills/current/skills/run-delivery/scripts/program_controls.py shop enroll
@@ -371,7 +382,9 @@ python3 -I -B .agent-skills/current/skills/run-delivery/scripts/program_controls
 
 In each approved lead checkout, replace `enroll` with `permit --member KEY --allow pause`.
 Repeat `--allow` for additional permitted delivery actions. This permission expires after five
-minutes. Use `withdraw --member KEY` to remove it sooner. Return to the main checkout and replace
+minutes. Repeat the same `permit` in the member terminal after renewing the program to
+extend the original permissions. Then run `--recover` at the original writer to check
+outstanding effects. A changed action list or withdrawal needs a new preview. Use `withdraw --member KEY` to remove it sooner. Return to the main checkout and replace
 `enroll` with the proposed action. By itself it prints a preview. Add `--serve` to pair a tab
 for the displayed action, or `--confirm` to check and approve in the original terminal.
 

@@ -935,14 +935,34 @@ class InstalledProgramWriterTests(unittest.TestCase):
         members = program.members_of(PLAN, STACKED)
         for path in members.values():
             (root / path).write_text("# Delivery")
-        rule = dict(plan=PLAN, members=members, actions=["pause", "inspect"])
+        command = ("program_controls.py", "shop")
+        identity = shop.terminal(*command, "identify").split("writerId ")[1].strip()
+        self.assertRegex(identity, "^[a-f0-9]{64}$")
+        rule = dict(plan=PLAN, members=members, actions=["pause", "inspect"], writerId=identity)
         (root / ".agents/program-controls.json").write_text(json.dumps({"shop": rule}))
         commit(root, "Register independent roster")
         head = sh("git", "rev-parse", "HEAD", cwd=root).stdout.strip()
         shop.registration.write_text(json.dumps(dict(commit=head)))
-        command = ("program_controls.py", "shop")
         self.assertIn("registered program", shop.terminal(*command, "pause", ok=False))
         shop.terminal(*command, "enroll")
+        from copy import copy as clone
+        import shutil
+        peer = clone(shop)
+        peer.root = root.parent / "peer-writer"
+        sh("git", "clone", "-q", "--no-local", root, peer.root)
+        peer.scripts = peer.root / ".agent-skills/current/skills/run-delivery/scripts"
+        (peer.root / ".git/model-selection").mkdir(mode=0o700)
+        shutil.copy2(shop.registration, peer.root / ".git/model-selection/source.json")
+        self.assertEqual(head, sh("git", "rev-parse", "HEAD", cwd=peer.root).stdout.strip())
+        other = peer.terminal(*command, "identify").split("writerId ")[1].strip()
+        self.assertNotEqual(identity, other)
+        self.assertIn("registered program", peer.terminal(*command, "enroll", ok=False))
+        grant, = (root / ".git/program-controls").glob("*.grant")
+        permit = json.loads(grant.read_bytes())
+        grant.write_text(json.dumps(dict(permit, expires=1)))
+        self.assertIn("registered program", shop.terminal(*command, "inspect", ok=False))
+        shop.terminal(*command, "enroll")
+        self.assertEqual(permit["epoch"], json.loads(grant.read_bytes())["epoch"])
         self.assertIn("0 of 3 reports available", shop.terminal(*command, "inspect"))
         preview = shop.terminal(*command, "pause")
         self.assertIn("0 selected of 3 listed", preview)
@@ -951,6 +971,9 @@ class InstalledProgramWriterTests(unittest.TestCase):
         self.assertFalse(list((root / ".git/program-controls").glob("*.json")))
         shop.terminal(*command, "revoke")
         self.assertIn("registered program", shop.terminal(*command, "pause", ok=False))
+        shop.terminal(*command, "enroll")
+        self.assertNotEqual(permit["epoch"], json.loads(grant.read_bytes())["epoch"])
+
 
 class PrivateProgramDeskTests(unittest.TestCase):
     def setUp(self):

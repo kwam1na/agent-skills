@@ -71,13 +71,15 @@ def agenda(key, journal, state, report, now, directory=None):
 
 def authorized_member(program, row):
     """A matching program is necessary but cannot confer a member read."""
+    import program_controls as pc
     key = row["key"]
     with writer.locked(key) as data:
         require(data and data.get("initialized"))
         pin = data["pin"]
         permission = data.get("programGrants", {}).get(program, {})
         require(pin["source"]["identity"] == row["identity"] and pin["source"]["plan"] == row["plan"]
-                and "inspect" in permission.get("actions", []) and permission["expires"] > time.time())
+                and "inspect" in permission.get("actions", []) and permission["expires"] > time.time()
+                and permission.get("scope") == pc.registration_scope(pc.authority(program)))
         root, directory = Path(pin["root"]), Path(pin["directory"])
         writer.checkout_git(pin, root)
         require(digest(rehearse.dashboard_installation(root)) == pin["installation"])
