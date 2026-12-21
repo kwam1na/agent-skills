@@ -38,6 +38,17 @@ class OutcomeWordsTests(unittest.TestCase):
             ["approve", "approve", "approve", "changes", "changes", "changes", "changes", "blocked", None, None])
 
 
+# Items whose holder is missing, null or empty: each is the lead's. The supervisor's copy of needs_summary, in
+# tests/test_run_delivery_supervisor.py, says the same sentence of the same items.
+NO_HOLDER = [{"holding": True, "who": None}, {"holding": False, "who": ""}, {"holding": False}, {"holding": False, "who": "lead"}]
+NO_HOLDER_SAID = "4 things need the lead, and 1 of them is holding up the finish."
+
+
+class NeedsSummaryTests(unittest.TestCase):
+    def test_an_item_with_no_holder_is_the_leads(self) -> None:
+        self.assertEqual(render.needs_summary(NO_HOLDER), NO_HOLDER_SAID)
+
+
 class RunViewSummaryTests(unittest.TestCase):
     def test_reads_rounds_verdicts_findings_waits_work_and_latest_activity_with_the_inventory_timing(self) -> None:
         self.assertEqual(render.summarize_run_view(VIEW, LISTED), {

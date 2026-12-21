@@ -114,6 +114,8 @@ TOOL_NAMES = ("run_delivery.py", "flow.py")
 # The commands each shipped forge adapter answers; an adopter's own argv adapter is taken to answer all four.
 ADAPTER_COMMANDS = {name: ("find", "open", "get", "reviews", "ready", "retarget", "merge") for name in ("bitbucket", "github")}
 DEFAULT_ARCHIVE = "~/.local/share/run-delivery/archive/{repo}/{delivery}"
+# Where a repository that delivers its own work keeps its operator's guide, the credentials' place included.
+OWN_DELIVERIES_GUIDE = "docs/own-deliveries.md"
 # Adapter arguments that would carry a sign-in value into records, logs and evidence (flag name or assignment key).
 SECRET_ARGUMENT = re.compile(r"password|passwd|token|secret|api[-_]?key|credential", re.IGNORECASE)
 SEVERITIES = ("P0", "P1", "P2", "P3")
@@ -269,8 +271,25 @@ def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5,pro
     done=run(command,cwd=c.root,check=False,timeout=timeout,env=environment,_publishing=True)
     try:answer=json.loads(done.stdout)
     except ValueError:return {'state':'failed','code':'publisher_unavailable'}
-    if done.returncode or not isinstance(answer,dict):return {'state':'failed','code':'publisher_unavailable'}
+    if done.returncode:return hosted_refusal(module,answer)
+    if not isinstance(answer,dict):return {'state':'failed','code':'publisher_unavailable'}
     return answer
+
+
+def hosted_refusal(module,answer):
+    """A publisher's refusal, as its own code when the publisher's safe set has it, with the configuration name it
+    names, never a value; any other failure is publisher_unavailable."""
+    code=answer.get('error') if isinstance(answer,dict) else None
+    if not isinstance(code,str) or code not in module.SAFE_ERRORS:return {'state':'failed','code':'publisher_unavailable'}
+    name=answer.get('name')
+    named={'name':name} if isinstance(name,str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,199}',name) else {}
+    return {'state':'failed','code':code,**named}
+
+
+def hosted_refused_line(answer):
+    """What a lead command says of a start the publisher refused naming a configuration variable, or None."""
+    if not isinstance(answer,dict) or answer.get('state')!='failed' or not answer.get('name'):return None
+    return f'hosted: refused {answer["code"]}: fix {answer["name"]}, which the hosted publisher refuses as it is'
 
 
 def start_hosted(c,*,resume=False,timeout=5):
@@ -12907,7 +12926,7 @@ def lead_init(args) -> None:
     for item in planned:
         if (outcome := refine_outcome(c, item["subject"])) is not None:
             print(f"  refine: {outcome}")
-    start_hosted(c)
+    if (refused:=hosted_refused_line(start_hosted(c))):print(refused)
     if (line:=hosted_line(c)):print(line)
     if args.no_supervisor or supervisor_off():
         register_delivery(c, None)
@@ -19856,14 +19875,15 @@ def needs_summary(c, items: list[dict], seats: dict | None = None, viewer: str |
         return delivery_state.wait_said(table, "needsYou", "summary", {"shape": "empty", "parts": [], "holding": 0})
     if seats is None:
         whom: dict[str, int] = {}
+        # A missing, null or empty holder is the lead's, as render.needs_summary counts it.
         for item in sorted(items, key=lambda item: item.get("who") != "operator"):
-            whom[item.get("who", "lead")] = whom.get(item.get("who", "lead"), 0) + 1
+            whom[item.get("who") or "lead"] = whom.get(item.get("who") or "lead", 0) + 1
         parts = [delivery_state.wait_said(table, "needsYou", "part", {
             "count": count, "whom": delivery_state.wait_said(table, "needsYou", "whom", {"who": who})})
             for who, count in whom.items()]
     else:
         # The viewer's own calls first, a person's before the lead's, then everyone else's, each in the list's order.
-        readers = [need_who(seats, item.get("who", "lead"), item.get("seat"), viewer) for item in sorted(
+        readers = [need_who(seats, item.get("who") or "lead", item.get("seat"), viewer) for item in sorted(
             items, key=lambda item: (viewer is None or item.get("seat") != viewer, item.get("who") != "operator"))]
         counted: dict[str, int] = {}
         for reader in readers:
@@ -23075,7 +23095,8 @@ def lead_run(args) -> None:
         record_session(c, "lead")
         for line in stop_orphans(c):
             print(line)
-        start_hosted(c,resume=True)
+        if (refused := hosted_refused_line(start_hosted(c, resume=True))):
+            print(refused)
         address = start_supervisor(c)
         print(f"supervisor: running; live view {address}{live_fallback(c.state)}" + listener_words(c))
         return
@@ -25312,7 +25333,14 @@ class Doctor:
             _,member=settings
             token=HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
             said=hosted_line(self.c) or 'hosted: pending'
-            if not token:return 'warn',said+'; '+member['tokenEnv']+' is unset; export it to start or retry publishing'
+            if not token:
+                # A repository whose own guide says where the token is kept is pointed there; the words name the
+                # guide, never a value.
+                where=("export it from where the repository's own guide keeps it (`"+OWN_DELIVERIES_GUIDE+"`, Hosted "
+                       "progress), then restart the supervisor with lead-run --resume"
+                       if getattr(self.c,'root',None) and (Path(self.c.root)/OWN_DELIVERIES_GUIDE).is_file()
+                       else 'export it to start or retry publishing')
+                return 'warn',said+'; '+member['tokenEnv']+' is unset; '+where
             hubs=hub_troubles(self.c)
             if hubs:return 'warn','; '.join([said,*hubs])
             return 'ok',said
