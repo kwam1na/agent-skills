@@ -20206,7 +20206,7 @@ class BlockedGateTests(unittest.TestCase):
         passing = {"check": "fine", "result": "passed", "seconds": 1, "head": "a" * 40, "where": "runner"}
         review = self.root / "review"
         review.mkdir()
-        args = types.SimpleNamespace(key="FX-2", ids=["lint,fine"], proposed=False, now=False, why=None)
+        args = types.SimpleNamespace(key="FX-2", ids=["lint,fine"], proposed=False, now=False, why=None, tests=None)
         with mock.patch.object(self.tool, "check_runs", lambda *a, **k: ([silent, passing], 3)), \
              mock.patch.object(self.tool, "clean_head", lambda cwd=None: self.HEAD), \
              mock.patch.object(self.tool, "check_median", lambda c, name: "no median yet"), \
@@ -20698,7 +20698,7 @@ class StoryProposalTests(unittest.TestCase):
 
     def test_proposed_with_ids_is_a_usage_error_and_runs_nothing(self) -> None:
         ran = mock.Mock()
-        args = types.SimpleNamespace(key="FX-2", ids=["tests.test_one"], proposed=True, now=False, why=None)
+        args = types.SimpleNamespace(key="FX-2", ids=["tests.test_one"], proposed=True, now=False, why=None, tests=None)
         c = types.SimpleNamespace(require=lambda key: key)
         with mock.patch.object(self.tool, "cfg", lambda: c), mock.patch.object(self.tool, "check_runs", ran):
             with self.assertRaises(self.tool.Stop) as stop:
