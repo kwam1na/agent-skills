@@ -13109,10 +13109,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 378
+        "seq": 388
       },
       "path": "queue[subject=V26-4243]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
