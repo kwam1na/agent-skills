@@ -973,6 +973,10 @@ Lane 2, tier 1, after V26-3711. Added mid-delivery: Found in wave 2: every lead-
 
 Lane 2, tier 1, after V26-4030. Added mid-delivery: V26-4030's bounded cut keeps no part of a whitespace-free secret; review (outcome-correctness-r3-1, P2) found a spaced or multi-line secret such as a PEM key straddling the cut would publish its leading lines.
 
+### V26-4384. Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed
+
+Lane 3, tier 1, after V26-4231. Added mid-delivery: Found in V26-4231's review (adversarial r2): at gate posture an over-budget all-passing lead suite holds the close with no run to repair.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:

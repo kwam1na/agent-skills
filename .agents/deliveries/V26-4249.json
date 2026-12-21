@@ -483,6 +483,20 @@
       "after": [
         "V26-4030"
       ]
+    },
+    "V26-4384": {
+      "title": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed",
+      "lane": "lane-3",
+      "why": "Found in V26-4231's review (adversarial r2): at gate posture an over-budget all-passing lead suite holds the close with no run to repair.",
+      "criteria": [
+        {
+          "id": "v26-4384-1",
+          "text": "At full_health_step, a recorded lead-suite result over budget with every test passed reads as passing, as exit 3 does for the suite itself; the close isn't held and the overrun stays visible."
+        }
+      ],
+      "after": [
+        "V26-4231"
+      ]
     }
   },
   "finish": [
