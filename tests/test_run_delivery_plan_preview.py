@@ -1062,8 +1062,10 @@ class ProgramViewTests(unittest.TestCase):
             2: ("PH-32", True, {"source": "plan"}, "Planning", "billing", "Money"),
             3: ("PH-33", True, {"source": "plan"}, "Planning", "payroll", None)})
         self.assertEqual((lines[1]["stops"], lines[3]["dependsOn"]), ([1, 2], [1, 2]))
+        # Its page unread for two hours and never confirmed, it is unconfirmed too.
         self.assertEqual(lines[1]["marks"], [{"kind": "stale", "since": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                                                                     time.gmtime(read))}])
+                                                                                     time.gmtime(read))},
+                                             {"kind": "page", "why": "unconfirmed"}])
         self.assertIn("program-view: warning: PH-31's hosted page couldn't be read (URLError), so its line keeps "
                       "what it last read", out)
         self.assertIn("program-view: warning: PH-33's hosted page couldn't be read (URLError), so its line stays "
@@ -1208,8 +1210,8 @@ class ProgramViewTests(unittest.TestCase):
         line = {line["row"]: line for line in doc["lines"]}[9]
         self.assertEqual((line["state"], line["marks"], line["release"]),
                          ("Closed", [], {"state": None, "branch": None, "waiting": True}))
-        self.assertIn({"rows": [9], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None},
-                      doc["program"]["attention"]["needs"])
+        self.assertIn({"rows": [9], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+                       "waitingOn": "operator"}, doc["program"]["attention"]["needs"])
 
     def test_a_member_whose_folder_is_removed_after_a_build_keeps_its_built_line(self) -> None:
         """PH-10's archive closed and PH-7's record, kept apart and running, are built; then both folders go. The next
