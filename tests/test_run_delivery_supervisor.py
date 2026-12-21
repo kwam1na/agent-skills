@@ -6468,6 +6468,24 @@ class SupervisorPostureTests(unittest.TestCase):
         self.assertTrue(any(h.startswith(f"fullHealth failed at {head[:10]}") for h in held), held)
         self.assertEqual(kinds(fx, "delivery.closed"), [])
 
+    def test_at_gate_a_failed_lead_suite_asked_again_in_a_delivery_that_merged_nothing_runs_and_never_passes(self) -> None:
+        # No merge, so no post-merge run answers the rerun: the close-out's own step must start it.
+        fx = self.fixture(closable=False)
+        with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
+            changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-2", "FX-3"],
+                                      "by": "lead", "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
+        decided(fx)
+        self.recorded_suite_at_the_base(fx, "failed")
+        self.once(fx)
+        self.assertEqual(kinds(fx, "delivery.closed"), [])
+        (fx.tmp / "health").write_text("fail")
+        code, out = fx.flow("lead-resolve", "full-health", "--why", "asked again", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        last = self.once(fx)
+        self.assertEqual(health_runs(fx), 1, last)
+        self.assertEqual(kinds(fx, "delivery.closed"), [], last)
+        self.assertNotIn("over-budget", json.dumps(last))
+
     def test_gate_or_nothing_declared_runs_and_holds_as_it_always_did(self) -> None:
         for name, text in (("undeclared", None), ("gate", declaration("gate", "The gate is on."))):
             with self.subTest(declared=name):
