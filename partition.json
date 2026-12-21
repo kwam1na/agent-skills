@@ -25695,19 +25695,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 565
+        "seq": 566
       },
       "path": "queue[subject=V26-4384]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 559
+        "seq": 566
       },
       "path": "queue[subject=V26-4384]/syncedHead",
-      "value": null
+      "value": "38a552a815f6a0dcb86485b2e7d26d6d51ad12ee"
     },
     {
       "origin": {
