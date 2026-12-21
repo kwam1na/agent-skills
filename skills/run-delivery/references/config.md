@@ -932,8 +932,8 @@ full-health log with no `result`. The first skip journals one `fullhealth.skippe
 one `posture.changed`. The close-out summary, `delivery.closed`, `closed.json` on both close paths and the plan chapter's `closeOut` say
 the run was skipped, naming the source and a reason made of this delivery's facts: "the base declares the focused
 posture on <source> at <tip>; no full run at <head>". The declaration's own `reason` is never copied into the skip, its
-`fullhealth.skipped` or `closed.json`; only `posture.changed`, which reports the declaration, carries it. A later `gate` starts a real run, even at the same head, and a
-result clears `closeOut`. Under `gate` nothing changes, and `posture_malformed` or `posture_unreadable` is named once in
+`fullhealth.skipped` or `closed.json`; only `posture.changed`, which reports the declaration, carries it. A later `gate` starts a real run, even at the same head, unless a
+`lead-suite` result was recorded there, which is that head's result, and a result clears `closeOut`. Under `gate` nothing changes, and `posture_malformed` or `posture_unreadable` is named once in
 the journal and on each close-out line.
 
 ## Tracker updates

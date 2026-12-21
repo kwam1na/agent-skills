@@ -20030,11 +20030,12 @@ def note_posture(c, posture: dict) -> str | None:
 
 def suite_at(entries: list[dict], head: str, tree_of: Callable[[str], str | None]) -> dict | None:
     """The latest lead-suite run in the suite log at this head: its commit is the head, or its commit's tree is the
-    head's tree. A run with no result or commit is none; a tree that can't be read matches nothing."""
+    head's tree. A run with no commit, or no finished result (an `unreadable` line is a run that never started), is
+    none; a tree that can't be read matches nothing."""
     tree: str | None = None
     for entry in reversed(entries):
         commit = entry.get("commit")
-        if not isinstance(commit, str) or not entry.get("result"):
+        if not isinstance(commit, str) or entry.get("result") not in SUITE_FINISHED:
             continue
         if commit == head:
             return entry

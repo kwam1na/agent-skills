@@ -6172,9 +6172,17 @@ class SuiteAtTests(unittest.TestCase):
 
     def test_a_run_elsewhere_or_with_no_result_or_commit_is_no_run_at_the_head(self) -> None:
         for entries in ([], [{"commit": "other", "result": "passed"}], [{"commit": "head"}],
-                        [{"result": "passed"}], [{"commit": "gone", "result": "passed"}]):
+                        [{"result": "passed"}], [{"commit": "gone", "result": "passed"}],
+                        [{"commit": "head", "result": "unreadable"}]):
             with self.subTest(entries=entries):
                 self.assertIsNone(self.at(*entries))
+
+    def test_a_run_that_never_started_hides_no_earlier_run_at_the_head(self) -> None:
+        ran = {"commit": "head", "result": "passed"}
+        self.assertIs(self.at(ran, {"commit": "head", "result": "unreadable"}), ran)
+        for result in ("passed", "failed", "flaky", "over-budget"):
+            with self.subTest(result=result):
+                self.assertEqual(self.at({"commit": "same", "result": result})["result"], result)
 
     def test_an_unreadable_head_tree_matches_no_other_commit(self) -> None:
         self.assertIsNone(self.at({"commit": "gone", "result": "passed"}, head="gone2"))
@@ -6278,8 +6286,9 @@ class SupervisorPostureTests(unittest.TestCase):
         self.assert_skip_recorded(fx)
         self.assertEqual(len(posture_moves(fx)), 0)
 
-    def assert_suite_recorded(self, fx: Fixture, tip: str, commit: str, result: str, log: str) -> None:
-        """A focused close that found a lead-suite run at the head: the run is the head's result, and nothing skips."""
+    def assert_suite_recorded(self, fx: Fixture, tip: str, commit: str, result: str, log: str, then: dict) -> None:
+        """A focused close that found a lead-suite run at the head: the run is the head's result, and nothing skips. A
+        later pass names the run again and records nothing new; a newer run at the head, `then`, is recorded in turn."""
         last = self.once(fx)
         self.assertEqual(last["closeHeldBy"], [], last)
         self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
@@ -6294,17 +6303,30 @@ class SupervisorPostureTests(unittest.TestCase):
         for words in (f"fullHealth {result} at {tip[:10]}", f"lead-suite run at {commit[:10]}", log):
             self.assertIn(words, said)
         self.assertEqual(health_runs(fx), 0, "a run started under focused")
-        # A later pass records it no second time, and reads no change of posture.
-        self.once(fx)
+        # A later pass records it no second time, names the run, and reads no change of posture.
+        again = self.once(fx)["closeOut"][0]
+        for words in (f"fullHealth {result} at {tip[:10]}", f"lead-suite run at {commit[:10]}", log):
+            self.assertIn(words, again)
         self.assertEqual(len([e for e in health_log(fx) if e.get("source") == "lead-suite"]), 1, health_log(fx))
         self.assertFalse([e for e in health_log(fx) if not e.get("source") == "lead-suite"], health_log(fx))
         self.assertEqual(noted(fx, "posture.changed"), [])
+        # A newer run at the head with another result is the head's result now, with what it carried.
+        suite_ran(fx, commit, then["result"], **{key: value for key, value in then.items() if key != "result"})
+        newer = self.once(fx)["closeOut"][0]
+        recorded = [e for e in health_log(fx) if e.get("source") == "lead-suite"]
+        self.assertEqual(len(recorded), 2, recorded)
+        self.assertEqual(recorded[-1]["result"], then["result"])
+        self.assertEqual(recorded[-1].get("flakes"), then.get("flakes"))
+        self.assertIn(f"fullHealth {then['result']} at {tip[:10]}", newer)
+        self.assertEqual(skips(fx) + noted(fx, "posture.changed"), [])
 
     def test_a_passed_lead_suite_run_at_the_final_head_is_its_result_and_nothing_skips(self) -> None:
         fx = self.fixture()
         tip = declare(fx, declaration())
         suite_ran(fx, tip, "passed")
-        self.assert_suite_recorded(fx, tip, tip, "passed", str(fx.tmp / "flow-log/FX-1.suite.jsonl"))
+        flakes = [{"id": "tests.test_one.OneTests.test_it", "ref": "AB-1"}]
+        self.assert_suite_recorded(fx, tip, tip, "passed", str(fx.tmp / "flow-log/FX-1.suite.jsonl"),
+                                   then={"result": "flaky", "flakes": flakes})
 
     def test_a_failed_lead_suite_run_at_the_head_s_tree_is_its_result_and_holds_nothing(self) -> None:
         fx = self.fixture()
@@ -6314,7 +6336,7 @@ class SupervisorPostureTests(unittest.TestCase):
         same = sh("git", "commit-tree", f"{tip}^{{tree}}", "-p", tip, "-m", "the same tree", cwd=fx.main).stdout.strip()
         log = str(fx.tmp / "flow-log/FX-1.suite-logs/a-failed-run.log")
         suite_ran(fx, same, "failed", failed=[{"check": "tests.test_one"}], log=log)
-        self.assert_suite_recorded(fx, tip, same, "failed", log)
+        self.assert_suite_recorded(fx, tip, same, "failed", log, then={"result": "passed"})
 
     def test_gate_or_nothing_declared_runs_and_holds_as_it_always_did(self) -> None:
         for name, text in (("undeclared", None), ("gate", declaration("gate", "The gate is on."))):
