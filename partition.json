@@ -2656,19 +2656,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 77
+        "seq": 82
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T04:08:57.686308Z"
+      "value": "2026-12-21T04:09:47.439453Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 77
+        "seq": 82
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2683,10 +2683,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 56
+        "seq": 82
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "V26-4030"
     },
     {
       "origin": {
@@ -4737,6 +4737,18 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 82
+      },
+      "path": "queue[subject=V26-4030]/acceptedRegionPaths",
+      "value": [
+        "tests/test_delivery_views_hosted.py",
+        "tests/test_delivery_views_hosted_projection.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 77
       },
       "path": "queue[subject=V26-4030]/changeRequest",
@@ -5339,15 +5351,6 @@
         "seen": {},
         "seq": 77
       },
-      "path": "queue[subject=V26-4030]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 77
-      },
       "path": "queue[subject=V26-4030]/reportedRounds",
       "value": 4
     },
@@ -5542,11 +5545,20 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 82
+      },
+      "path": "queue[subject=V26-4030]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 36
       },
       "path": "queue[subject=V26-4206]/pending",
       "removed": true
     }
   ],
-  "through": 80
+  "through": 82
 }
