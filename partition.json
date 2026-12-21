@@ -2840,10 +2840,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 43
+        "seq": 91
       },
       "path": "meta/baseHead",
-      "value": "6077ee5cbab42212387b25244679a963cdbcd10b"
+      "value": "81f8507cafe2231a7390c01719bb7dda53e7bb84"
     },
     {
       "origin": {
@@ -6112,5 +6112,5 @@
       "removed": true
     }
   ],
-  "through": 91
+  "through": 92
 }
