@@ -13923,10 +13923,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 245
+        "seq": 296
       },
       "path": "queue[subject=V26-4383]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
