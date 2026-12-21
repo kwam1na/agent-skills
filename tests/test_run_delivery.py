@@ -19998,10 +19998,12 @@ class BlockedGateTests(unittest.TestCase):
         args = types.SimpleNamespace(key="FX-2", keep_going=keep_going, skip_guards=False, why=None, now=False)
         real = self.tool.run_bounded_group
         # A gate `exits` names exits so; any other runs for real.
-        ran = lambda argv, cwd, timeout: ((exits[argv[0]], f"{argv[0]} said\n", False) if argv[0] in exits
+        ran = lambda argv, cwd, timeout: ((exits[argv[0]], f"{argv[0]} said\n".encode(), False) if argv[0] in exits
                                           else real(argv, cwd, timeout))
-        checks = lambda c, head, ids, now_why=None: ([{"check": i, "result": (records or {})[i], "seconds": 3}
-                                                     for i in ids], 0)
+        # A record `records` gives whole is printed as it is.
+        checks = lambda c, head, ids, now_why=None: ([
+            (records or {})[i] if isinstance((records or {})[i], dict) else
+            {"check": i, "result": (records or {})[i], "seconds": 3} for i in ids], 0)
         patches = [mock.patch.object(self.tool, "clean_head", lambda cwd=None: self.HEAD),
                    mock.patch.object(self.tool, "git", lambda *a, **k: "t" * 40),
                    mock.patch.object(self.tool, "run_bounded_group", ran),
@@ -20057,6 +20059,8 @@ class BlockedGateTests(unittest.TestCase):
         self.assertEqual({key: test[key] for key in ("id", "exit", "timedOut", "limitSeconds", "tail")},
                          {"id": "test", "exit": None, "timedOut": True, "limitSeconds": 1, "tail": ["started"]})
         self.assertEqual((test["record"]["timedOut"], test["record"]["limitSeconds"]), (True, 1))
+        # What it said before it stopped is kept whole, as a failed gate's is.
+        self.assertEqual(Path(test["log"]).read_bytes(), b"started\n")
         self.assertEqual((build["id"], build["exit"], record["passed"]), ("build", 0, False))
         self.assertIn("  TIMED OUT at its 1s limit after ", self.out.getvalue())
         pid = int(orphan.read_text())
@@ -20095,6 +20099,69 @@ class BlockedGateTests(unittest.TestCase):
         del record["timedOut"]
         self.assertEqual(self.tool.record_line(record), "suite failed in 4.2s at aaaaaaaaaa (runner); its output: "
                                                         "/w/runs/logs/suite.log")
+
+    def test_a_failed_inline_gate_keeps_its_whole_output_byte_for_byte_and_names_it(self) -> None:
+        # Invalid UTF-8, and far more lines than the tail keeps.
+        printing = ("import sys\nout = sys.stdout.buffer\nout.write(b'\\xff\\xfe not utf-8 \\xc3\\n')\n"
+                    "for n in range(5000):\n    out.write(b'line %d\\n' % n)\nsys.exit(1)")
+        self.c.gates = [{"id": "lint", "argv": [sys.executable, "-c", printing]}]
+        code, record = self.gate({}, keep_going=False)
+        [lint] = record["results"]
+        expected = b"\xff\xfe not utf-8 \xc3\n" + b"".join(b"line %d\n" % n for n in range(5000))
+        log = self.root / "review" / "gate-logs" / f"{self.HEAD}-lint.log"
+        self.assertEqual((code, lint["exit"], lint["log"]), (1, 1, str(log)))
+        self.assertEqual(log.read_bytes(), expected)
+        self.assertEqual(lint["tail"], [f"line {n}" for n in range(4985, 5000)])
+        out = self.out.getvalue()
+        self.assertIn(f"    line 4999\n    its whole output: {log}\n", out)
+        # A gate that passes keeps no log.
+        self.c.gates = [{"id": "lint", "argv": [sys.executable, "-c", "print('fine')"]}]
+        code, record = self.gate({}, keep_going=False)
+        self.assertEqual((code, "log" in record["results"][0]), (0, False))
+        self.assertEqual(list((self.root / "review" / "gate-logs").iterdir()), [log])
+
+    def test_a_failed_inline_gate_names_the_failure_patterns_ids(self) -> None:
+        failing = "print('FAIL: test_alpha boom'); print('other'); print('FAIL: test_beta'); raise SystemExit(1)"
+        self.c.gates = [{"id": "test", "argv": [sys.executable, "-c", failing]}]
+        guards = ({"ids": ["guard"], "records": []}, True)
+        self.c.binding = {"selection": {"guards": ["guard"]},
+                          "checkOutput": {"failurePattern": r"^FAIL: (?P<id>\S+)(?: (?P<message>.*))?$"}}
+        code, record = self.gate({}, keep_going=False, guards=guards)
+        [test] = record["results"]
+        self.assertEqual((code, test["failures"]), (1, ["test_alpha", "test_beta"]))
+        self.assertIn("    failing test_alpha, test_beta\n    its whole output: ", self.out.getvalue())
+
+    def test_a_failed_run_checks_record_names_its_failing_tests_or_says_once_why_it_cant(self) -> None:
+        many = {"check": "suite", "result": "failed", "seconds": 4.2, "head": "a" * 40, "where": "runner",
+                "failures": [f"t{n}" for n in range(10)], "more": 3, "log": "/w/suite.log",
+                "found": {"failures": [], "totals": {"ran": 20, "failed": 13, "skipped": 0}}}
+        self.assertEqual(self.tool.record_line(many), "suite failed in 4.2s at aaaaaaaaaa (runner); failing t0, t1, t2, "
+                                                      "t3, t4 and 8 more; its report: 13 of 20 failed; its output: "
+                                                      "/w/suite.log")
+        self.assertIsNone(self.tool.hint_line(many))
+        silent = {"check": "lint", "result": "failed", "seconds": 1, "head": "a" * 40, "where": "runner",
+                  "hint": "no-report"}
+        hint = ("lint names no failing test and declares no report, so a flake or a known failure can't be matched to "
+                "it; see config.md's `report`")
+        self.assertEqual(self.tool.hint_line(silent), hint)
+        # `check` prints it once, under the check's line; a passing check prints neither.
+        passing = {"check": "fine", "result": "passed", "seconds": 1, "head": "a" * 40, "where": "runner"}
+        review = self.root / "review"
+        review.mkdir()
+        args = types.SimpleNamespace(key="FX-2", ids=["lint,fine"], proposed=False, now=False, why=None)
+        with mock.patch.object(self.tool, "check_runs", lambda *a, **k: ([silent, passing], 3)), \
+             mock.patch.object(self.tool, "clean_head", lambda cwd=None: self.HEAD), \
+             mock.patch.object(self.tool, "check_median", lambda c, name: "no median yet"), \
+             mock.patch.object(self.tool, "review_dir", lambda key, root=None: review), \
+             contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
+            self.tool.check(args)
+        self.assertEqual(out.getvalue().count(hint), 1)
+        self.assertIn(f"check lint failed in 1s at aaaaaaaaaa (runner); no median yet\n  {hint}\ncheck fine passed",
+                      out.getvalue())
+        # A gate run through run-checks says the same, once.
+        self.c.gates = [{"id": "lint", "argv": ["lint"], "check": "lint"}]
+        self.gate({}, keep_going=False, records={"lint": silent}, guards=({"ids": ["guard"], "records": []}, True))
+        self.assertEqual(self.out.getvalue().count(hint), 1)
 
     def test_keep_going_runs_an_inline_gate_after_a_failed_check_id_group(self) -> None:
         self.c.gates = [{"id": "check", "argv": ["check"], "check": "check"}, {"id": "lint", "argv": ["lint"]}]

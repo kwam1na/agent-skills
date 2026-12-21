@@ -628,9 +628,9 @@ def exited(proc: subprocess.Popen) -> bool:
 
 
 def run_bounded_group(argv: list[str], cwd: Path, timeout: float,
-                      env: dict | None = None) -> tuple[int | None, str, bool]:
+                      env: dict | None = None) -> tuple[int | None, bytes, bool]:
     """Run a command in its own process group, stdout and stderr merged: (its exit, None when its limit stopped it;
-    what it printed; whether it timed out). Past `timeout` the group is stopped as the merge queue stops a check: SIGTERM,
+    what it printed, as the bytes it wrote; whether it timed out). Past `timeout` the group is stopped as the merge queue stops a check: SIGTERM,
     up to STOP_GRACE_SECONDS reading the output, with the leader left unreaped, until the leader has exited and the
     output has ended, then SIGKILL to the group whatever the leader did. What is left of the output is then read for
     at most DRAIN_SECONDS, so a descendant that left the group never holds the gate. An interruption stops the
@@ -653,8 +653,8 @@ def run_bounded_group(argv: list[str], cwd: Path, timeout: float,
                 else:
                     selector.unregister(key.fd)
 
-    def said() -> str:
-        return b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    def said() -> bytes:
+        return b"".join(chunks)
 
     try:
         deadline = time.monotonic() + timeout
@@ -4411,6 +4411,30 @@ def check_median(c, name: str) -> str:
     return f"median {median}s" if median is not None else "no median yet"
 
 
+def failure_words(record: dict) -> list[str]:
+    """What a failed run-checks record names of its failures: the first five failing ids, then how many more, and its
+    declared report's totals when it was read, or why it wasn't."""
+    ids = record.get("failures") or []
+    words = []
+    if ids:
+        rest = len(ids) - 5 + record.get("more", 0)
+        words.append("failing " + ", ".join(ids[:5]) + (f" and {rest} more" if rest > 0 else ""))
+    found = record.get("found") or {}
+    if "unread" in found:
+        words.append(f"its report unread: {found['unread']}")
+    elif "failed" in (found.get("totals") or {}) and "ran" in found["totals"]:
+        words.append(f"its report: {found['totals']['failed']} of {found['totals']['ran']} failed")
+    return words
+
+
+def hint_line(record: dict) -> str | None:
+    """For a failed record that names no failing test and declares no report, why nothing can be matched to it."""
+    if record.get("hint") != "no-report":
+        return None
+    return (f"{record['check']} names no failing test and declares no report, so a flake or a known failure can't be "
+            "matched to it; see config.md's `report`")
+
+
 def record_line(record: dict) -> str:
     if record.get("timedOut"):
         # Still a failed run: the words say it was the limit that stopped it.
@@ -4418,8 +4442,9 @@ def record_line(record: dict) -> str:
             f" after {record['seconds']}s" if "seconds" in record else "")
     else:
         said = record["result"] + (f" in {record['seconds']}s" if "seconds" in record else "")
+    named = "".join(f"; {words}" for words in failure_words(record))
     log = f"; its output: {record['log']}" if record.get("log") else ""
-    return f"{record['check']} {said} at {record['head'][:10]} ({record.get('where')}){log}"
+    return f"{record['check']} {said} at {record['head'][:10]} ({record.get('where')}){named}{log}"
 
 
 CHECK_RECORDS = "checks.jsonl"
@@ -4447,6 +4472,8 @@ def check(args) -> None:
             kept.write(json.dumps(record, sort_keys=True) + "\n")
     for record in records:
         print(f"check {record_line(record)}; {check_median(c, record['check'])}")
+        if hint_line(record):
+            print(f"  {hint_line(record)}")
     ran = sum(record.get("seconds", 0) for record in records)
     print(f"prepare and checkout: {max(0, round(seconds - ran))}s of the run's {round(seconds)}s")
     print(f"kept {len(records)} record(s) in {review_dir(key) / CHECK_RECORDS}")
@@ -4785,6 +4812,8 @@ def gate_guards(c, key: str, head: str, tree: str, now_why: str | None = None) -
         record = reused.get(name) or ran[name]
         how = f"reused the pass from {record['at']}" if name in reused else record_line(record)
         print(f"guard {name}: {how}; {check_median(c, name)}")
+        if name not in reused and hint_line(record):
+            print(f"  {hint_line(record)}")
     if run_ids:
         took = sum(record.get("seconds", 0) for record in records)
         print(f"  prepare and checkout: {max(0, round(seconds - took))}s of the run's {round(seconds)}s")
@@ -4851,7 +4880,10 @@ def gate(args) -> None:
             for g in group:
                 record = by_id[g["check"]]
                 code = 0 if record["result"] == "passed" else 1
-                tail = [f"its output: {record['log']}"] if record.get("log") else []
+                named = failure_words(record)
+                tail = [*(["; ".join(named)] if named else []),
+                        *([f"its output: {record['log']}"] if record.get("log") else []),
+                        *([hint_line(record)] if hint_line(record) else [])]
                 results.append({"id": g["id"], "argv": g["argv"], "exit": code, "seconds": round(record.get("seconds", 0)),
                                 "tail": tail, "record": record})
                 print(f"  {g['id']}: {'ok' if code == 0 else 'FAILED'} in {round(record.get('seconds', 0))}s"
@@ -4867,14 +4899,28 @@ def gate(args) -> None:
         code, out, timed_out = run_bounded_group(argv, repo() / g.get("cwd", "."), limit)
         elapsed = time.time() - started
         seconds = round(elapsed)
-        tail = out.strip().splitlines()[-15:]
+        text = out.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        tail = text.strip().splitlines()[-15:]
         # A gate its limit stopped is a failed gate, recorded with what it said before it stopped.
         stopped = {"timedOut": True, "limitSeconds": limit} if timed_out else {}
+        kept = {}
+        if code != 0:
+            # Its whole output, byte for byte, and the failing tests the binding's failure pattern names in it.
+            log = review_dir(key) / "gate-logs" / f"{head}-{g['id']}.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_bytes(out)
+            kept["log"] = str(log)
+            ids = pattern_ids(c.binding, text)
+            if ids:
+                kept["failures"] = ids[:STOP_FAILURES]
+                if len(ids) > STOP_FAILURES:
+                    kept["more"] = len(ids) - STOP_FAILURES
         record = checkout_record(c, g, head, tree, code, elapsed)
-        results.append({"id": g["id"], "argv": argv, "exit": code, "seconds": seconds, "tail": tail, **stopped,
+        results.append({"id": g["id"], "argv": argv, "exit": code, "seconds": seconds, "tail": tail, **stopped, **kept,
                         "record": {**record, **stopped}})
         verdict = "ok" if code == 0 else f"TIMED OUT at its {limit}s limit after" if timed_out else "FAILED in"
-        print(f"  {verdict}{' in' if code == 0 else ''} {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(tail)))
+        said = [*tail, *failure_words(kept), *([f"its whole output: {kept['log']}"] if kept else [])]
+        print(f"  {verdict}{' in' if code == 0 else ''} {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(said)))
         if code != 0:
             passed = False
             if args.keep_going:
@@ -4892,6 +4938,25 @@ def gate(args) -> None:
     print(f"gates {'passed' if passed else 'FAILED'} at {head[:10]}" + (" (in-app build stamped)" if passed and built else ""))
     if not passed:
         sys.exit(1)
+
+
+# The most failing tests a record or a gate's result names; the merge queue's STOP_FAILURES.
+STOP_FAILURES = 10
+
+
+def pattern_ids(binding: dict | None, text: str) -> list[str]:
+    """The failing tests the binding's checkOutput.failurePattern names in a gate's output, each once, in order, as
+    the merge queue's `failures` reads a check's: a match whose `id` is missing or empty names nothing."""
+    pattern = ((binding or {}).get("checkOutput") or {}).get("failurePattern")
+    if not pattern:
+        return []
+    found = re.compile(pattern)
+    ids: dict[str, None] = {}
+    for line in text.splitlines():
+        match = found.search(line)
+        if match is not None and match["id"]:
+            ids.setdefault(match["id"], None)
+    return list(ids)
 
 
 GATE_BLOCK = "gate:"  # a --blocked label's prefix that hands off with a failed gate: gate:<id>=<reason>

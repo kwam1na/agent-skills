@@ -387,6 +387,27 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
   default false: when true, on a shared record the `delivery` holder's supervisor grants a requested plan section
   nobody holds on its next pass. Any other value is refused by both commands, naming the setting.
 
+### A check's `report`
+
+A binding check may declare `report: {path, format, rerun?}`, the file its runner writes naming each failing test, in
+`junit` or `check-failures/1` (the orchestration guide's "A check's report"). `check`, and `gate` for a gate or guard
+named by a check id, run it through `merge_queue.py run-checks`, which clears the report before the run and, after a
+failed or timed-out one, reads it as the queue does, then clears it. The record keeps what it found as `found`, and
+its failing tests as `failures`: the report's, else those the binding's `checkOutput.failurePattern` matches in the
+output, at most 10, with `more` counting the rest. A passing run reads nothing. The printed line names the first five
+and how many more, and the report's totals when it was read (`its report: 2 of 7 failed`) or why it wasn't.
+
+A failed run that names no failing test and declares no report gets `hint: "no-report"`, and its line is followed,
+once, by `<id> names no failing test and declares no report, so a flake or a known failure can't be matched to it`:
+a declared flake with test patterns and a known failure match failing tests by id. Declare a report to fix it. A jest,
+pytest or go suite names its failures through its runner's JUnit output (`jest-junit`, `pytest --junitxml`,
+`go-junit-report`); console output isn't parsed, since its form varies by version and reporter.
+
+A failed or timed-out inline gate has no report. Its whole output, stdout and stderr merged, is kept byte for byte at
+`review/<key>/gate-logs/<head>-<id>.log`; the gate's result in `gates.json` names it as `log`, beside the last 15 lines
+in `tail`, and the printed result names it after the tail. Its failing tests are those the failure pattern matches,
+as `failures` and `more`.
+
 ## `.agents/deliveries/<key>.json`
 
 ```jsonc
