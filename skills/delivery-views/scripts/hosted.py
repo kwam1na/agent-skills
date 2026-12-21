@@ -52,6 +52,8 @@ PROGRAM_STEPS = frozenset({'previous','next','members'})
 # A member's watcher publishes its program's hub when the hub's own watcher isn't running, at most this often.
 HUB_KICK_SECONDS = 60
 HUB_LOG = 'hosted-hub.log'
+# Every watcher's failed attempts, one line each, beside the record it watches; the latest copy and the mirror leave it.
+WATCH_LOG = 'hosted-watch.log'
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
@@ -478,9 +480,8 @@ def terminal_record(directory):
             if notice is not None:
                 notice_shape(notice)
                 if notice['entry']!=entry:raise PublishError('terminal_corrupt')
+                # A sidecar for the same entry stands: a record that changed after the notice is cut again from it.
                 if value is None or value['entry']<entry:value=notice
-                elif value['entry']==entry and value['recordDigest']!=notice['recordDigest']:
-                    raise PublishError('terminal_source_changed')
     return value
 
 
@@ -495,7 +496,17 @@ def request_terminal(directory,source,approved_root,entry,document,*,timeout=Non
     root=Path(approved_root).resolve(strict=True);source=Path(source).resolve(strict=True)
     if not source.is_relative_to(root):raise PublishError('source_path')
     prior=read_terminal(directory,root);digest=record_digest(document)
-    if prior and prior['entry']==entry and prior['recordDigest']==digest:return prior
+    if prior and prior['entry']==entry:
+        if prior['recordDigest']==digest:return prior
+        # The same finished entry with a record that changed since: a re-cut, which the watcher captures afresh.
+        try:
+            with lock(directory/CONTROL,timeout=timeout):
+                current=read_terminal(directory,root)
+                if current['entry']!=entry:raise PublishError('terminal_source_changed')
+                atomic(directory/TERMINAL,recut(current,digest));return read_terminal(directory,root)
+        except PublishError as error:
+            if error.code!='owner_busy':raise
+            return prior
     at=int(time.time()*1000)
     intent={'spec':'hosted-terminal/1','entry':entry,'source':str(source.relative_to(root)),
             'recordDigest':digest,'requestedAt':at,'retryUntil':at+FINAL_RETRY_SECONDS*1000,
@@ -521,6 +532,11 @@ def request_terminal(directory,source,approved_root,entry,document,*,timeout=Non
     except PublishError as error:
         if error.code!='owner_busy':raise
     return notice
+
+
+def recut(intent,digest):
+    """`intent` cut again from a record whose digest is now `digest`: the same finished entry, captured afresh."""
+    return {**intent,'recordDigest':digest,'digest':None,'sourceFingerprint':None,'state':'capture-pending'}
 
 
 def mirror_hosted(source,destination,*,timeout=1):
@@ -597,14 +613,18 @@ def terminal_step(publisher,collect_terminal,approved_root,*,resume=False):
     directory=publisher.state;intent=read_terminal(directory,approved_root)
     if intent is None:raise PublishError('terminal_corrupt')
     source=terminal_source(intent,approved_root)
-    if (finished_entry(record_document(source))!=intent['entry']
-        or record_digest(record_document(source))!=intent['recordDigest']):raise PublishError('terminal_source_changed')
+    document=record_document(source)
+    # Only a changed finished entry, or a record that reopened, refuses: a later write beside the same close is a re-cut.
+    if finished_entry(document)!=intent['entry']:raise PublishError('terminal_source_changed')
+    if record_digest(document)!=intent['recordDigest']:
+        intent=recut(intent,record_digest(document));atomic(directory/TERMINAL,intent)
     if int(time.time()*1000)>=intent['retryUntil']:
         intent['state']='final-publication-pending';atomic(directory/TERMINAL,intent)
         result={'state':'final-publication-pending','code':'final_publication_pending'}
         atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result});mirror_hosted(directory,source)
         return result
     try:
+        frozen_before=intent['digest'] is not None
         if intent['digest'] is None:
             value=collect_terminal();public.validate(value,secret_values=publisher.secrets)
             if finished_entry(value['document'])!=intent['entry']:raise PublishError('terminal_unfinished')
@@ -613,6 +633,19 @@ def terminal_step(publisher,collect_terminal,approved_root,*,resume=False):
             atomic(directory/(TERMINAL_BODY_PREFIX+sha+'.json'),data)
             intent.update(digest=sha,sourceFingerprint=value['sourceFingerprint'],state='publication-pending')
             atomic(directory/TERMINAL,intent)
+        # A cut an earlier attempt froze that the viewer already holds is final, whatever the local pending state said:
+        # nothing is sent again. A lapsed lease still lets reconcile adopt what the viewer holds.
+        held=None
+        if frozen_before:
+            try:publisher.reconcile(resume=resume)
+            except PublishError as error:
+                if error.code!='resume_required':raise
+            held=publisher.identity['receipt']
+        if held and held['digest']==intent['digest'] and held['sourceFingerprint']==intent['sourceFingerprint']:
+            intent['state']='published';atomic(directory/TERMINAL,intent)
+            result={'state':'final-published','sourceConfirmedAt':held['sourceConfirmedAt'],'receipt':held}
+            atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result})
+            return result
         data=regular(directory/(TERMINAL_BODY_PREFIX+intent['digest']+'.json'),public.MAX_BYTES)
         if data is None or hashlib.sha256(data).hexdigest()!=intent['digest']:raise PublishError('terminal_corrupt')
         value=json.loads(data)
@@ -1297,7 +1330,11 @@ def watch(arguments,inputs):
                 except (PublishError,public.ProjectionError,views.ConfigError,render.review_state.StateError,OSError) as error:
                     code=error.code if isinstance(error,PublishError) else refused(error).code
                     transient=error.transient if isinstance(error,PublishError) else True
-                    if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'retrying' if transient else 'failed','code':code})
+                    if alive():
+                        atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'retrying' if transient else 'failed','code':code})
+                        # Why each attempt failed stays beside the record, as a hub's passes do in its own log.
+                        with open(directory/WATCH_LOG,'a',encoding='utf-8') as log:
+                            log.write(json.dumps({'at':int(time.time()*1000),'code':code,'transient':transient})+'\n')
                     if transient:retry_at=time.monotonic()+retry_delay(attempt);attempt+=1
                     else:halted=True
                 # Fixed short sleeps keep record/generation disappearance independent
@@ -1336,6 +1373,11 @@ def start(arguments,inputs):
         current_generation=hashlib.sha256(str(generation(arguments).resolve()).encode()).hexdigest()
         if locked(directory/LOCK):
             if not process_matches(owner):raise PublishError('owner_identity_mismatch')
+            # One watcher per archive: a retry while it runs leaves it, which takes the retry request itself, unless a
+            # resume finds it failed or stopped.
+            if (getattr(arguments,'operation',None)=='retry' and getattr(arguments,'archive_root',None)
+                    and not (arguments.resume and status(directory,inputs.config['hosted'],arguments.key)['state'] in ('failed','stopped'))):
+                return status(directory,inputs.config['hosted'],arguments.key)
             approved=Path(arguments.archive_root).resolve() if getattr(arguments,'archive_root',None) else directory
             if (not arguments.resume and getattr(arguments,'operation',None)!='retry'
                 and owner['scriptDigest']==current_digest and owner['generation']==current_generation

@@ -177,6 +177,62 @@ class TerminalTests(unittest.TestCase):
             result=hosted.terminal_step(self.publisher,lambda:self.payload(),self.archives)
         self.assertEqual(result['state'],'final-publication-pending');self.assertEqual(self.api.calls,[])
         self.assertIsNone(self.publisher.identity['receipt'])
+    def archived(self,journal):
+        """The archive's journal as given, its close still the finished entry."""
+        (self.archive/'journal.jsonl').write_text(''.join(json.dumps(entry)+'\n' for entry in journal))
+    def archive_publisher(self,**kw):
+        hosted.mirror_hosted(self.live,self.archive)
+        return hosted.Publisher(self.archive,self.config['hosted'],'APP-1',self.api,secret_values=[TOKEN],**kw)
+    def test_an_archive_written_after_its_close_with_the_same_finished_entry_is_cut_again_and_published(self):
+        self.request()
+        # A file beside the archive and a journal entry after delivery.closed: the close is still the finished entry.
+        (self.archive/'closed.json').write_text('{}')
+        later={'id':11,'kind':'decision.recorded','at':'2026-11-15T00:00:02Z','subject':None,'lane':None,
+               'data':{'text':'Retired','why':'lead-retire'}}
+        self.archived([self.document['journal'][0],later])
+        retry=self.archive_publisher()
+        result=hosted.terminal_step(retry,lambda:hosted.public.project(hosted.record_document(self.archive),{},self.config,
+                                                                         source_fingerprint='e'*64),self.archive)
+        self.assertEqual(result['state'],'final-published')
+        intent=hosted.read_json(self.archive/hosted.TERMINAL)
+        self.assertEqual((intent['state'],intent['recordDigest']),('published',hosted.record_digest(hosted.record_document(self.archive))))
+        sent=json.loads([call for call in self.api.calls if call[1]=='snapshots'][-1][2])
+        self.assertEqual([entry['id'] for entry in sent['document']['journal']],[10,11])
+    def test_a_replaced_or_reopened_close_refuses_and_sends_nothing(self):
+        self.request()
+        replaced=copy.deepcopy(self.document)
+        replaced['state']['meta']['closing']={'started':{'entry':12,'at':'2026-11-15T00:00:03Z'},'finished':{'entry':12,'at':'2026-11-15T00:00:04Z'}}
+        reopened=copy.deepcopy(self.document);reopened['state']['meta'].pop('closing')
+        for name,document,journal in (('replaced',replaced,[{**self.document['journal'][0],'id':12}]),
+                                      ('reopened',reopened,self.document['journal'])):
+            with self.subTest(name):
+                (self.archive/'state.json').write_text(json.dumps(document['state']));self.archived(journal)
+                calls=len(self.api.calls)
+                with self.assertRaisesRegex(hosted.PublishError,'^terminal_source_changed$'):
+                    hosted.terminal_step(self.publisher,lambda:self.payload(),self.archives)
+                self.assertEqual([call for call in self.api.calls[calls:] if call[1]=='snapshots'],[])
+    def test_a_final_cut_the_viewer_already_holds_is_final_and_nothing_is_sent_again(self):
+        self.request()
+        self.assertEqual(hosted.terminal_step(self.publisher,lambda:self.payload(),self.archives)['state'],'final-published')
+        # The local copy never learned it: the intent and status say the final is still pending.
+        intent=hosted.read_json(self.archive/hosted.TERMINAL);intent['state']='final-publication-pending'
+        hosted.atomic(self.archive/hosted.TERMINAL,intent)
+        hosted.atomic(self.archive/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'final-publication-pending','code':'final_publication_pending'})
+        retry=hosted.Publisher(self.archive,self.config['hosted'],'APP-1',self.api,secret_values=[TOKEN])
+        calls=len(self.api.calls)
+        result=hosted.terminal_step(retry,lambda:self.fail('a frozen cut is not collected again'),self.archive)
+        self.assertEqual(result['state'],'final-published')
+        self.assertEqual([call[1] for call in self.api.calls[calls:]],['status'])
+        self.assertEqual(hosted.read_json(self.archive/hosted.TERMINAL)['state'],'published')
+        self.assertEqual(hosted.archive_status(self.archive)['state'],'final-published')
+    def test_a_delivery_whose_lease_lapsed_before_its_close_publishes_its_final_cut_on_a_resumed_retry(self):
+        self.request();self.publisher.step(lambda:copy.deepcopy(VALID))
+        self.api.session_value['leaseUntil']=1
+        with self.assertRaisesRegex(hosted.PublishError,'^resume_required$'):
+            hosted.terminal_step(self.publisher,lambda:self.payload(),self.archives)
+        retry=self.archive_publisher()
+        self.assertEqual(hosted.terminal_step(retry,lambda:self.payload(),self.archive,resume=True)['state'],'final-published')
+        self.assertEqual(hosted.read_json(self.archive/hosted.TERMINAL)['state'],'published')
     def test_delayed_old_mirror_cannot_replace_acknowledged_archive(self):
         self.request();paused=threading.Event();release=threading.Event();errors=[]
         original=hosted.atomic
@@ -337,6 +393,46 @@ class LifecycleTests(unittest.TestCase):
                 flow.hosted_retry(SimpleNamespace(archive=self.archive,resume=False))
         self.assertEqual((self.archive/hosted.IDENTITY).read_bytes(),before)
         self.assertFalse((self.archive/hosted.TERMINAL).exists())
+    def test_an_archive_retry_while_its_watcher_runs_prints_the_status_and_starts_nothing(self):
+        hosted.Publisher(self.archive,self.views['hosted'],'APP-1')
+        # An archive with no finished close: a retry that gets past the watcher check stops at that.
+        (self.archive/'state.json').write_text(json.dumps(render.review_state.initial_state('Archived')))
+        (self.archive/'journal.jsonl').write_text('')
+        module=flow.hosted_module(ROOT)
+        for resume,state,starts in ((False,'retrying',False),(False,'failed',False),(True,'stopped',True),
+                                    (True,'failed',True),(True,'retrying',False)):
+            with self.subTest(resume=resume,state=state):
+                hosted.atomic(self.archive/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':state,
+                                                          **({} if state=='stopped' else {'code':'writer_fenced'})})
+                before=(self.archive/hosted.STATUS).read_bytes()
+                with mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
+                     mock.patch.object(module,'locked',return_value=True),mock.patch.object(module,'process_matches',return_value=True), \
+                     mock.patch.object(flow,'hosted_call',return_value={'state':'pending'}) as call, \
+                     contextlib.redirect_stdout(io.StringIO()) as printed:
+                    if starts:
+                        with self.assertRaisesRegex(flow.Stop,'no finished terminal cut'):
+                            flow.hosted_retry(SimpleNamespace(archive=self.archive,resume=resume))
+                    else:flow.hosted_retry(SimpleNamespace(archive=self.archive,resume=resume))
+                if not starts:
+                    call.assert_not_called()
+                    self.assertEqual(json.loads(printed.getvalue())['state'],state)
+                    self.assertEqual((self.archive/hosted.STATUS).read_bytes(),before)
+                    self.assertFalse((self.archive/hosted.TERMINAL).exists())
+    def test_start_leaves_a_running_archive_watcher_to_take_the_retry_itself(self):
+        hosted.Publisher(self.archive,self.views['hosted'],'APP-1')
+        hosted.atomic(self.archive/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'retrying','code':'writer_fenced'})
+        inputs=SimpleNamespace(state_directory=self.archive,root=self.root,config={'hosted':self.views['hosted']})
+        arguments=SimpleNamespace(operation='retry',archive_root=str(self.archive.parent.parent),resume=False,key='APP-1',
+                                  generation=str(self.root),config='views.json',binding='binding.json')
+        with mock.patch.object(hosted,'locked',return_value=True),mock.patch.object(hosted,'process_matches',return_value=True), \
+             mock.patch.object(hosted,'stop',side_effect=AssertionError('the running watcher is left')), \
+             mock.patch.object(hosted,'watcher_environment',return_value={}), \
+             mock.patch.object(hosted.subprocess,'Popen',side_effect=AssertionError('nothing starts')):
+            self.assertEqual(hosted.start(arguments,inputs)['state'],'retrying')
+            hosted.atomic(self.archive/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'failed','code':'writer_fenced'})
+            with mock.patch.object(hosted,'stop',return_value=True) as stopped,self.assertRaises(AssertionError):
+                hosted.start(SimpleNamespace(**{**vars(arguments),'resume':True}),inputs)
+            stopped.assert_called_once_with(self.archive)
     def test_private_descriptor_transfers_token_without_environment_or_disk_copy(self):
         with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
             descriptor=flow.hosted_credentials_pipe(self.c)
@@ -1414,6 +1510,37 @@ class HubTriggerTests(unittest.TestCase):
         self.assertFalse(flow.hubs_registered())
         self.registered('publishing')
         self.assertTrue(flow.hubs_registered())
+
+
+class WatchLogTests(unittest.TestCase):
+    """Every watcher says why each attempt failed in hosted-watch.log beside the record it watches."""
+    setUp=publisher_fixtures.CollectionTests.setUp
+    write_state=publisher_fixtures.CollectionTests.write_state
+    prepare_watch=publisher_fixtures.CollectionTests.prepare_watch
+    def watch(self,api,collect):
+        """Run the watcher until its status says failed, then take its record away so it exits."""
+        clock=[0.0]
+        def sleep(seconds):
+            clock[0]+=seconds
+            if hosted.status(self.state,self.config['hosted'],'APP-1')['state']=='failed':(self.state/'state.json').unlink(missing_ok=True)
+            if clock[0]>30:self.fail('the watcher never failed')
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=collect), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(self.arguments,self.inputs)
+    def test_each_failed_attempt_is_one_line_in_the_watch_log(self):
+        self.arguments=self.prepare_watch()
+        def missing(arguments,inputs):raise hosted.PublishError('source_missing')
+        fenced=FakeAPI();fenced.code='writer_fenced'
+        for code,api,collect in (('writer_fenced',fenced,lambda a,i:hosted.collect(i)),('source_missing',FakeAPI(),missing)):
+            with self.subTest(code=code):
+                for name in (hosted.WATCH_LOG,hosted.STATUS):(self.state/name).unlink(missing_ok=True)
+                self.write_state()
+                self.watch(api,collect)
+                lines=[json.loads(line) for line in (self.state/hosted.WATCH_LOG).read_text().splitlines()]
+                self.assertEqual([(line['code'],line['transient']) for line in lines],[(code,False)])
+                self.assertIsInstance(lines[0]['at'],int)
 
 
 class InstalledLifecycleTests(unittest.TestCase):
