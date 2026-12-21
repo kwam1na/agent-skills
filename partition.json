@@ -2548,7 +2548,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 140
+        "seq": 146
       },
       "path": "laneRegions",
       "value": [
@@ -2639,46 +2639,6 @@
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 17488,
           "story": "V26-4169"
-        },
-        {
-          "baseHead": "d0e042fba22f25a05292cdf19fbb9c624925d159",
-          "end": 17577,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 17575,
-          "story": "V26-4189"
-        },
-        {
-          "baseHead": "d0e042fba22f25a05292cdf19fbb9c624925d159",
-          "end": 17580,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 17579,
-          "story": "V26-4189"
-        },
-        {
-          "baseHead": "d0e042fba22f25a05292cdf19fbb9c624925d159",
-          "end": 17686,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 17682,
-          "story": "V26-4189"
-        },
-        {
-          "baseHead": "d0e042fba22f25a05292cdf19fbb9c624925d159",
-          "end": 17696,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 17692,
-          "story": "V26-4189"
-        },
-        {
-          "baseHead": "d0e042fba22f25a05292cdf19fbb9c624925d159",
-          "end": 18044,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 18040,
-          "story": "V26-4189"
         },
         {
           "baseHead": "6077ee5cbab42212387b25244679a963cdbcd10b",
@@ -8133,12 +8093,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 93
+        "seq": 146
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-5771b023a7ae",
-        "seq": 92
+        "seq": 145
       }
     },
     {
@@ -8317,5 +8277,5 @@
       "removed": true
     }
   ],
-  "through": 145
+  "through": 150
 }
