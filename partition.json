@@ -4194,7 +4194,8 @@
             {
               "expectedSeconds": 46,
               "label": "tests.test_run_delivery_hosted",
-              "state": "pending"
+              "startedAt": "2026-12-21T23:06:16.283030Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 2,
@@ -41826,7 +41827,7 @@
         },
         {
           "id": "tests.test_run_delivery_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
@@ -44529,7 +44530,7 @@
         },
         {
           "id": "tests.test_run_delivery_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
