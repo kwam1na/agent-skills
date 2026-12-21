@@ -1166,6 +1166,86 @@ class ArchiveNameTests(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class LatestCopyOrderTests(unittest.TestCase):
+    """Two copies of the record into `latest`, as a stopping supervisor and a detached run make them, forced out of
+    order: the first pauses after reading the record until the second has copied or is waiting on the state lock."""
+
+    def setUp(self) -> None:
+        self.module = loaded_run_delivery(self, "run_delivery_for_latest_order")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        (self.root / "record").mkdir()
+        (self.root / "flow-log").mkdir()
+        self.c = types.SimpleNamespace(state=self.root / "record", flow_log=self.root / "flow-log")
+        self.archive = self.root / "archive"
+
+    def record(self, running: bool) -> None:
+        (self.c.state / "needs-you.json").write_text(json.dumps({"running": running, "items": []}) + "\n")
+
+    def test_a_copy_that_read_first_cannot_replace_a_later_copy(self) -> None:
+        threads = {}
+        first_read, second_waits, second_done = threading.Event(), threading.Event(), threading.Event()
+        real_flock = fcntl.flock
+
+        def flock(fd, operation):
+            # The second copy says when the lock it wants is held, then waits for it as copy_latest does.
+            if threading.current_thread() is threads.get("second") and operation == fcntl.LOCK_EX:
+                try:
+                    return real_flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    second_waits.set()
+            return real_flock(fd, operation)
+
+        def copy_hosted(c, target):
+            if threading.current_thread() is threads.get("first"):
+                first_read.set()
+                while not (second_waits.is_set() or second_done.is_set()):
+                    time.sleep(0.01)
+
+        class Os:  # a pid a thread, so the two copies stage apart as two processes do
+            def __getattr__(self, name):
+                return getattr(os, name)
+
+            def getpid(self):
+                return 1000 + list(threads).index(threading.current_thread().name)
+
+        failures = []
+
+        def copy(name: str, done: threading.Event | None = None) -> None:
+            try:
+                self.module.copy_latest(self.c)
+            except BaseException as error:  # reported on the test's own thread
+                failures.append(f"{name}: {error!r}")
+            finally:
+                if done is not None:
+                    done.set()
+
+        patches = (mock.patch.object(self.module, "archive_root", lambda c: self.archive),
+                   mock.patch.object(self.module, "copy_hosted", copy_hosted),
+                   mock.patch.object(self.module, "fcntl", types.SimpleNamespace(
+                       flock=flock, LOCK_EX=fcntl.LOCK_EX, LOCK_UN=fcntl.LOCK_UN, LOCK_NB=fcntl.LOCK_NB)),
+                   mock.patch.object(self.module, "os", Os()))
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.record(True)
+        threads["first"] = threading.Thread(target=copy, args=("first",), name="first", daemon=True)
+        threads["first"].start()
+        self.assertTrue(first_read.wait(30), "the first copy never read the record")
+        self.record(False)  # the stopping supervisor's write, after the first copy read
+        threads["second"] = threading.Thread(target=copy, args=("second", second_done), name="second", daemon=True)
+        threads["second"].start()
+        for thread in threads.values():
+            thread.join(30)
+            self.assertFalse(thread.is_alive(), f"the {thread.name} copy never finished")
+        self.assertEqual(failures, [])
+        latest = json.loads((self.archive / "latest/record/needs-you.json").read_text())
+        self.assertFalse(latest["running"], "the copy that read first replaced the later one")
+        self.assertEqual(sorted(path.name for path in self.archive.iterdir()), ["latest"], "a staging copy was left")
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class RecordedPidGuardTests(unittest.TestCase):
     """The guard against stopping a recorded pid of -1, 0 or 1, or one that isn't an integer. Every signal call is
     patched: a real kill(-1, sig) would signal every process the user may signal, and kill(1, sig) init."""
