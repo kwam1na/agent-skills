@@ -622,7 +622,13 @@ def launch_usage(name, grant, *, receiver=None, initial=False, repair=False):
                 and permission.get("scope") == registration_scope(grant), LIMIT_HOLD)
         pins[key] = digest(pin)
         deadline = min(deadline, permission["expires"])
-        running.update((key, slot) for slot in data["sessions"])
+        # A missing session is never completion. A live session must refer
+        # back to the last receipt for this slot, including after a message.
+        for slot, session in data["sessions"].items():
+            latest = data["operations"][session["operation"]]
+            require(latest["slot"] == slot and latest["status"] == "received" and "ended" not in latest
+                    and latest["receipt"]["session"] == session["session"], LIMIT_HOLD)
+            running.add((key, slot))
         for operation, item in data["operations"].items():
             token = digest([key, operation])
             reservations[token] = reservation_digest(item)
@@ -634,6 +640,11 @@ def launch_usage(name, grant, *, receiver=None, initial=False, repair=False):
                 if not item.get("sending"):
                     fenced.add(token)
                 continue
+            if status == "ended" or "ended" in item:
+                require(item["ended"]["evidence"] and status in ("received", "ended"), LIMIT_HOLD)
+            elif status == "received":
+                session = data["sessions"].get(item["slot"])
+                require(session and session["session"] == item["receipt"]["session"], LIMIT_HOLD)
             if item["action"] == "message":
                 messages += int("receipt" in item)
             elif "receipt" in item:
@@ -666,7 +677,8 @@ def launch_usage(name, grant, *, receiver=None, initial=False, repair=False):
     if repair and record != decisions.saved(driver_path(name)):
         decisions.persist(driver_path(name), record)
     allowance = limits["launches"]
-    return dict(deadline=deadline, record=record, spent=spent, unknown=unknown, messages=messages, running=running,
+    return dict(active={key for key, row in rows.items() if row["stage"] == "running"},
+                deadline=deadline, record=record, spent=spent, unknown=unknown, messages=messages, running=running,
                 remaining=max(0, allowance - spent - unknown),
                 warnings=[n for n in (75, 90, 100) if spent * 100 >= n * allowance])
 
@@ -717,7 +729,7 @@ def admitting(data, slot, group, operation, receiver, *, message=False, sending=
         require(callable(receiver), LIMIT_HOLD)
         usage = launch_usage(name, grant, receiver=receiver)
         key = data["pin"]["delivery"]
-        require(usage["record"]["identity"]["pins"].get(key) == digest(data["pin"]), LIMIT_HOLD)
+        require(key in usage["active"] and usage["record"]["identity"]["pins"].get(key) == digest(data["pin"]), LIMIT_HOLD)
         if not sending and not message:
             needed = {(key, other) for other in [slot, *group]}
             require(usage["remaining"], "Shared launch allowance exhausted. Continue existing sessions only."
@@ -762,7 +774,17 @@ def member_permission(name, delivery, actions):
             epoch = previous.get("epoch") if (previous.get("scope") == scope
                                               and previous.get("actions") == actions) else None
             grant = dict(actions=actions, expires=time.time() + 300, scope=scope, epoch=epoch or secrets.token_hex(16))
-        if set(actions) == {"inspect"}:
+        accounting = False
+        if set(actions) == {"inspect", "budget"}:
+            import rehearse
+            directory = Path(data["pin"]["directory"])
+            with decisions.state.file_lock(directory / decisions.state.STATE_LOCK, shared=True):
+                accounting = bool(rehearse.flow.latest_close(decisions.state.read_journal(directory)))
+            if accounting:
+                rows, gaps = coverage(program)
+                require(not gaps and rows[delivery]["stage"] in ("closed", "ended"), LIMIT_HOLD)
+                original_member(data["pin"], rows[delivery])
+        if set(actions) == {"inspect"} or accounting:
             # A closed delivery has no more starts to approve. Read-only consent
             # still requires the originating lead and the original record.
             source = decisions.source(delivery)

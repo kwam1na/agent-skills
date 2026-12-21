@@ -418,7 +418,7 @@ def consult(spec, work, delivery, story, obligation, candidate, tree, data):
     return consultation(spec, work, delivery, story, obligation, candidate, tree, data)
 
 
-def consultation(spec, work, delivery, story, obligation, candidate, tree, data, *, assignment=None, authorize=None):
+def consultation(spec, work, delivery, story, obligation, candidate, tree, data, *, assignment=None, authorize=None, operations=None):
     """One locked transition per request. Only the first launch returns dispatch arguments."""
     policy.token(obligation, "obligation")
     policy.fields(data, "consult", "caller event", "question owner live repair attempt response advice")
@@ -457,7 +457,19 @@ def consultation(spec, work, delivery, story, obligation, candidate, tree, data,
     if event in endings:
         require(state["phase"] == "pending" and state["attempt"] == data.get("attempt"),
                 "wrong or missing consultation attempt")
-    if state["phase"] == "pending":
+    # A denied reservation can leave an approved consultation staged.
+    # Under both locks, only the identical owner request may complete that
+    # transition, and only before any operation has been reserved.
+    recover = replace = False
+    if operations is not None and authorize and event in ("design", "conflict", "repair-failed"):
+        request = policy.digest([candidate, tree, {k: v for k, v in data.items() if k != "attempt"}])
+        if state["phase"] == "pending" and state.get("request") == request:
+            attempt = state["attempt"]
+            prior = operations.get(attempt)
+            recover = attempt not in operations
+            replace = bool(prior and prior["status"] == "absent" and prior["ended"]["evidence"]
+                           and data.get("attempt") == attempt)
+    if state["phase"] == "pending" and not (recover or replace):
         if candidate != state["candidate"]:
             return stop("stale")
         if event not in endings:
@@ -472,7 +484,7 @@ def consultation(spec, work, delivery, story, obligation, candidate, tree, data,
     if event in excluded or event == "status":
         return result("continue")
     require(candidate, "commit the repair or design candidate before requesting advice")
-    if event == "repair-failed":
+    if event == "repair-failed" and not (recover or replace):
         policy.token(data["repair"], "repair")
         repairs = state["repairs"]
         if data["repair"] in repairs or tree in repairs.values():
@@ -488,7 +500,12 @@ def consultation(spec, work, delivery, story, obligation, candidate, tree, data,
         authorize(decision)
     if decision is None:
         return stop("no-stronger-pair")
-    state.update(phase="pending", attempt=uuid.uuid4().hex, candidate=candidate, decision=decision)
+    if recover or replace:
+        require(decision == state["decision"], "restore the original consultation decision")
+    if not recover:
+        state.update(phase="pending", attempt=uuid.uuid4().hex, candidate=candidate, decision=decision)
+        if operations is not None:
+            state["request"] = request
     prompt = (f"Read only. Advise the owner of {story} on {obligation} at {candidate}. "
               "Never edit, accept, close findings, review this work or request another consultation. "
               "Return only JSON with decision (text), evidence and checks (nonempty lists of text). "

@@ -1243,7 +1243,7 @@
         },
         {
           "path": "skills/run-delivery/references/rehearsal.md",
-          "sha256": "ed64bb3ea7b73d05fe54b890bd0c23b0280b67490d151a19adbc60080c597bd3"
+          "sha256": "75de0bafe0a940080894bf700a3311aadfc07ab4136480a0cb61a7fd395056f6"
         },
         {
           "path": "skills/run-delivery/references/retrospective.md",
@@ -1251,7 +1251,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/admission.py",
-          "sha256": "81cb4830b443f5ae5da0d97acf9c15d77f1483d702776b554ed64300eb3a3fa7"
+          "sha256": "3cace698144acf1421469a0348b9ee01e89ea371e32cf0d5b72638e2935457bb"
         },
         {
           "path": "skills/run-delivery/scripts/controls.py",
@@ -1279,7 +1279,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/model_review.py",
-          "sha256": "d7eaecafb829abefd881f4ece703edf2f96a76042de3f9952b97f14bacac7fc8"
+          "sha256": "0edd1a3449b053fc6475a6f59ecf0f4df2085b68aab090a0c3898712389df190"
         },
         {
           "path": "skills/run-delivery/scripts/plan_sync.py",
@@ -1295,7 +1295,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/program_controls.py",
-          "sha256": "4bae03eff0bf30979c54f0cef6b4f8c018686f554866c4cfc679d1debb7c41bd"
+          "sha256": "4bd03a569d87bc290e2b828800adb9859e622f7d55dd31424ba6e0281b464d19"
         },
         {
           "path": "skills/run-delivery/scripts/program_desk.py",

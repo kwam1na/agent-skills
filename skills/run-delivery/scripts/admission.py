@@ -1098,9 +1098,23 @@ def review_request(state, lens, short, live, replace, resume, receiver):
         slot = slots[lens]
         session = data["sessions"].get(slot)
         require(bool(session) == resume, "Resume the same reviewer or return to the lead for a replan.")
-        require(not replace or session and session["operation"] == replace, "Name the current review attempt.")
-        available(data, slot, group=slots.values())
         active = state["active"].get(lens)
+        fenced = False
+        if data["pin"].get("budget") and replace and active and active["status"] == "pending":
+            prior = data["operations"].get(replace)
+            if prior and prior["status"] == "absent" and prior["slot"] == slot and prior["ended"]["evidence"]:
+                # Only explicit replacement after an independent host fence
+                # retires a pending attempt. Never reuse its result identity.
+                require(not os.path.lexists(model_review.review_file(state, dict(attempt=replace))), UNCERTAIN)
+                if active["attempt"] == replace:
+                    active["status"] = "absent"
+                    fenced = True
+                elif active.get("previous") == replace:
+                    # The replacement was staged but its own reservation
+                    # failed. prepare_attempt rechecks the original decision.
+                    fenced = True
+        require(not replace or session and session["operation"] == replace or fenced, "Name the current review attempt.")
+        available(data, slot, group=slots.values())
         recover = bool(active and active["status"] == "pending")
         if recover:
             # Both writers are locked. Only absence of this exact reservation proves no call was possible.
@@ -1184,9 +1198,15 @@ def dispatch_advice(delivery, story, obligation, data, receiver=None):
                 check_candidate(str(lane), candidate, tree)
 
             outcome = model_review.consultation(context["spec"], pin["work"], delivery, story, obligation,
-                                                candidate, tree, data, assignment=row["revision"], authorize=authorize)
+                                                candidate, tree, data, assignment=row["revision"], authorize=authorize,
+                                                operations=ledger["operations"] if pin.get("budget") else None)
             if outcome["status"] != "launch":
                 if outcome["status"] == "advice":
+                    if pin.get("budget"):
+                        attempt = data["attempt"]
+                        require(ledger["sessions"][slot]["operation"] == attempt, UNCERTAIN)
+                        ledger["operations"][attempt]["ended"] = dict(
+                            status="ended", operation=attempt, at=int(time.time()), evidence=model.digest(data))
                     ledger["sessions"].pop(slot, None)
                     request = ledger.get("controls", {}).get(story, {}).get("advice")
                     if request and ledger["history"][request].get("attempt") == data["attempt"]:

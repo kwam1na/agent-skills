@@ -421,8 +421,15 @@ with `controls.settle_dispatch` to confirm receipt or prove fenced absence
 before reuse. If a member reservation persisted but the shared write failed,
 prove fenced absence for the exact operation, then repeat `enroll_driver` with
 the original receiver to reattach its evidence. Restore missing evidence from
-the original writer. Never clear a
-ledger to retry. Money and tokens remain monitoring only.
+the original writer. Never clear a ledger to retry.
+
+If the specialist was staged but never reserved, repeat the identical owner
+request after capacity returns. After a proven fenced absence, name the absent
+review attempt in `replace`, or repeat the identical specialist request with
+its absent `attempt` in `data`. The writer checks authorization again and
+issues a fresh identity. A closed member can renew only accounting and
+inspection together to keep its spend visible to active siblings. Money and
+tokens remain monitoring only.
 
 Until the installed membership reader verifies every link, record and publisher, the preview
 lists gaps and confirmation stays unavailable. Repair the roster or ask the lead to refresh the
