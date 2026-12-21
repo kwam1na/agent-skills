@@ -2611,33 +2611,6 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 266
-      },
-      "path": "followups[id=V26-4384]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 266
-      },
-      "path": "followups[id=V26-4384]/reference",
-      "value": "V26-4384"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 266
-      },
-      "path": "followups[id=V26-4384]/title",
-      "value": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
         "seq": 276
       },
       "path": "followups[id=V26-4385]",
@@ -4674,6 +4647,53 @@
       },
       "path": "planned[subject=V26-4356]/title",
       "value": "Hand the hosted publisher its credential on lead-sync --merge's automatic supervisor restarts"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 413
+      },
+      "path": "planned[subject=V26-4384]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 413
+      },
+      "path": "planned[subject=V26-4384]/after",
+      "value": [
+        "V26-4231"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 413
+      },
+      "path": "planned[subject=V26-4384]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 413
+      },
+      "path": "planned[subject=V26-4384]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 413
+      },
+      "path": "planned[subject=V26-4384]/title",
+      "value": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed"
     },
     {
       "origin": {
@@ -20583,6 +20603,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 413
+      },
+      "path": "followups[id=V26-4384]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 378
       },
       "path": "lanes[id=lane-1]/waitingBy",
@@ -20841,5 +20870,5 @@
       "removed": true
     }
   ],
-  "through": 413
+  "through": 415
 }
