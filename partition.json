@@ -2806,151 +2806,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 382
+        "seq": 383
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "014e0dbfe33f54f8615a5b4ed1a639222c3b3ec9",
-            "ref": "integrate/check-evidence"
-          },
-          "startedAt": "2026-12-21T13:53:24.812034Z",
-          "steps": [
-            {
-              "expectedSeconds": 952,
-              "finishedAt": "2026-12-21T14:39:44.993688Z",
-              "label": "tests.test_merge_queue",
-              "startedAt": "2026-12-21T14:28:18.023746Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1136,
-              "finishedAt": "2026-12-21T14:28:14.841914Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-21T14:13:54.074365Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T14:43:06.541903Z",
-              "label": "tests.test_check_failures",
-              "startedAt": "2026-12-21T14:43:01.465086Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 9,
-              "finishedAt": "2026-12-21T14:42:23.245493Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-21T14:42:12.937312Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 13,
-              "finishedAt": "2026-12-21T14:41:44.469386Z",
-              "label": "tests.test_delivery_views_plan_fixtures",
-              "startedAt": "2026-12-21T14:41:22.409097Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T14:45:37.338593Z",
-              "known": "https://linear.app/v26-technologies/issue/V26-4273",
-              "label": "tests.test_run_delivery_peers",
-              "startedAt": "2026-12-21T14:43:48.235847Z",
-              "state": "failed"
-            },
-            {
-              "expectedSeconds": 1155,
-              "finishedAt": "2026-12-21T14:13:49.790988Z",
-              "label": "tests.test_run_delivery_supervisor",
-              "startedAt": "2026-12-21T13:54:29.387378Z",
-              "state": "passed"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "0245c4dd88a9e95275ddbec8c56fa2f92d616247",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "0245c4dd88a9e95275ddbec8c56fa2f92d616247",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-21T14:42:46.889001Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-21T14:42:39.978528Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T14:43:14.313095Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-21T14:43:10.323986Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T14:43:22.185727Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-21T14:43:17.954765Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T14:43:29.588519Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-21T14:43:25.648290Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-21T14:42:56.834488Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-21T14:42:50.741176Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 8,
-              "finishedAt": "2026-12-21T14:42:35.808909Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-21T14:42:26.910263Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T14:43:37.085224Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-21T14:43:33.042946Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 48,
-              "finishedAt": "2026-12-21T14:41:16.553551Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-21T14:39:50.230393Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T14:43:44.653828Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T14:43:40.603162Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 11,
-              "finishedAt": "2026-12-21T14:42:09.094867Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T14:41:50.336174Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4238",
-          "title": "Keep a failed gate's whole log, and name a failed check's failing tests or say why it can't"
-        }
+        "now": null
       }
     },
     {
@@ -18597,5 +18458,5 @@
       "removed": true
     }
   ],
-  "through": 382
+  "through": 383
 }
