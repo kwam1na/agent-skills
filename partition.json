@@ -2958,7 +2958,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 799
+        "seq": 801
       },
       "path": "laneRegions",
       "value": [
@@ -3212,14 +3212,6 @@
         },
         {
           "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
-          "end": 1659,
-          "lane": "lane-1",
-          "path": "tests/test_waits.py",
-          "start": 1655,
-          "story": "V26-4262"
-        },
-        {
-          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
           "end": 382,
           "lane": "lane-1",
           "path": "skills/orchestrate-work/references/wait-words.json",
@@ -3440,6 +3432,22 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 19529,
+          "story": "V26-4224"
+        },
+        {
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "end": 1659,
+          "lane": "lane-1",
+          "path": "tests/test_waits.py",
+          "start": 1655,
+          "story": "V26-4262"
+        },
+        {
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "end": 890,
+          "lane": "lane-2",
+          "path": "tests/test_waits.py",
+          "start": 831,
           "story": "V26-4224"
         }
       ]
@@ -35020,5 +35028,5 @@
       "removed": true
     }
   ],
-  "through": 801
+  "through": 802
 }
