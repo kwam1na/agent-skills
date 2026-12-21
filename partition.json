@@ -3765,7 +3765,8 @@
             {
               "expectedSeconds": 1000,
               "label": "tests.test_run_delivery",
-              "state": "pending"
+              "startedAt": "2026-12-21T09:30:25.695969Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 183,
@@ -9707,7 +9708,7 @@
         },
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_region_claims",
@@ -13823,7 +13824,7 @@
         },
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_region_claims",
@@ -15036,7 +15037,7 @@
         },
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_region_claims",
