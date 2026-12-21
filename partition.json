@@ -2782,27 +2782,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 619
+        "seq": 674
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 573
-          },
-          "reason": "Load-timing rows; re-declared after V26-4233 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*"
-          ]
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -2816,7 +2801,7 @@
           ]
         },
         {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
           "check": "hosted.browser",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -2826,19 +2811,6 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4277",
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 619
-          },
-          "reason": "Load-timing row; re-declared after V26-4384 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
           ]
         }
       ]
@@ -3469,10 +3441,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 595
+        "seq": 674
       },
       "path": "meta/baseHead",
-      "value": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c"
+      "value": "98d5f16515d70eec8945da775d37673f9879983c"
     },
     {
       "origin": {
@@ -30701,5 +30673,5 @@
       "removed": true
     }
   ],
-  "through": 674
+  "through": 675
 }
