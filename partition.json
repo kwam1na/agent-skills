@@ -1,9 +1,7 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [
-        "V26-4385"
-      ],
+      "checkoutsLeft": [],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -33,6 +31,14 @@
               "blocked": {},
               "by": "s-5771b023a7ae",
               "head": "ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc",
+              "ready": true,
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T18:53:27.726173Z",
+              "blocked": {},
+              "by": "s-5771b023a7ae",
+              "head": "ca9e68ebc624094ee29a94a1866ea10c732828a5",
               "ready": true,
               "tenure": null
             }
