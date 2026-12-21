@@ -1,6 +1,7 @@
 """Exact portable workflow closure and additive routing integration sensors."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -123,6 +124,8 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "profiles/linear.json",
             "profiles/run-delivery.json",
             "skills/run-delivery/SKILL.md",
+            "skills/run-delivery/scripts/retrospective.py",
+            "skills/run-delivery/references/retrospective.md",
             "skills/run-delivery/adapters/forge_bitbucket.py",
             "skills/run-delivery/adapters/forge_github.py",
             "skills/run-delivery/adapters/messaging_discord.py",
@@ -154,6 +157,10 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/run-delivery/templates/lane-brief.md",
             "skills/run-delivery/templates/round-brief.md",
             "skills/delivery-views/SKILL.md",
+            "skills/delivery-views/assets/retrospective.css",
+            "skills/delivery-views/assets/retrospective.html",
+            "skills/delivery-views/assets/retrospective.js",
+            "skills/delivery-views/scripts/private_history.py",
             "skills/delivery-views/scripts/snapshot.py",
             "skills/delivery-views/scripts/hosted.py",
             "skills/delivery-views/scripts/public_projection.py",
@@ -296,6 +303,81 @@ class ReleaseIntegrationTests(unittest.TestCase):
             profile["members"] = [member for member in profile["members"] if member not in {"diagnose-work", "obtain-review"}]
             profile_path.write_text(canonical_json(profile), encoding="utf-8")
             self.assertFalse(any(f.rule_id == "core.boundary" for f in validate_corpus(copied).findings))
+
+    def test_installed_guide_verifies_and_restores_the_product_in_both_hosts(self):
+        from built_product import build_product
+        from tests.test_delivery_posture_vectors import CONSUMER_CONFIG
+        from tests.test_run_delivery import GUIDE_BLOCK
+
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            repo = initialize_repository(base)
+            env = {**os.environ, "AGENT_SKILLS_EXECUTION_CONTEXT": "", "GITHUB_EVENT_NAME": ""}
+            guide = Path("skills/run-delivery/references/adopting.md")
+            current = repo / ".agent-skills/current"
+
+            def run(*args):
+                result = subprocess.run([sys.executable, *args], cwd=repo, env=env, timeout=60,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                return result.stdout
+
+            def apply(version):
+                archive, metadata = build_product(base / version, "run-delivery", version)
+                run("-B", archive, "--root", ".", "--product", "apply", "--archive", archive,
+                    "--metadata", metadata, "--maintenance")
+                return hashlib.sha256(archive.read_bytes()).hexdigest()
+
+            def projected_guide():
+                for host in (".agents", ".claude"):
+                    self.assertEqual((repo / host / guide).resolve(), (current / guide).resolve())
+                self.assertEqual((current / guide).read_bytes(), (ROOT / guide).read_bytes())
+                return (current / guide).read_text()
+
+            def blocks(heading):
+                section = projected_guide().split("### " + heading + "\n", 1)[1].split("\n### ", 1)[0]
+                return [block["body"].splitlines() for block in GUIDE_BLOCK.finditer(section)]
+
+            def execute(lines):
+                # Only the three local product operations are permitted, never a shell or a guide-supplied path.
+                output = []
+                for line in lines:
+                    args = line.split()
+                    self.assertEqual(args[:5], ["python3", "-B", ".agent-skills/current", "--root", "."])
+                    self.assertIn(args[5:], [["--product", "status"], ["--product", "rollback", "--maintenance"],
+                                             ["harness", "check"]])
+                    output.append(run(*args[1:]))
+                return output
+
+            def check_status(output, digest):
+                status = json.loads(output)
+                self.assertTrue(status["productReady"])
+                self.assertEqual(status["active"]["archiveSha256"], digest)
+
+            first = apply("guide-1")
+            config = repo / "harness.config.ts"
+            self.assertFalse(config.exists())
+            verify, optional = blocks("Verify the installation in a disposable repository")
+            clean, = execute(verify)
+            check_status(clean, first)
+            config.write_text(f"export default {json.dumps(CONSUMER_CONFIG)};\n")
+
+            def check_harness():
+                report, = execute(optional)
+                self.assertIn("ok: gate " + CONSUMER_CONFIG["gateId"], report)
+                self.assertIn("(writable)", report)
+
+            check_harness()
+            second = apply("guide-2")
+            self.assertNotEqual(first, second)
+            active, = execute(verify)
+            check_status(active, second)
+            check_harness()
+            rollback, = blocks("Restore inherited behavior")
+            _, restored = execute(rollback)
+            check_status(restored, first)
+            projected_guide()
+            check_harness()
 
     def test_both_profiles_validate_install_and_rollback_outside_checkout(self) -> None:
         for profile in ("core", "linear"):
