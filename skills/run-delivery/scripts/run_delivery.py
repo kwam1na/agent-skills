@@ -53,9 +53,11 @@ if os.name == "nt":
     sys.exit(2)
 
 import argparse
+import ast
 import contextlib
 import copy
 import datetime
+import difflib
 import fcntl
 import collections
 import fnmatch
@@ -65,6 +67,8 @@ import json
 import platform
 import posixpath
 import re
+import select
+import selectors
 import shlex
 import shutil
 import signal
@@ -600,6 +604,92 @@ def run_group(argv: list[str], cwd: Path, timeout: int, capture: bool = True,
         raise Stop(f"{' '.join(argv[:3])} ... took longer than {timeout}s and was stopped")
     finally:
         stop_group(proc)
+
+
+# How long a timed-out gate's group has to stop itself after SIGTERM, and how long what is left of its output is read
+# after SIGKILL: the merge queue's STOP_GRACE_SECONDS and DRAIN_SECONDS.
+STOP_GRACE_SECONDS = 5
+DRAIN_SECONDS = 5
+
+
+def exited(proc: subprocess.Popen) -> bool:
+    """Whether a process has exited, without reaping it, so its pid keeps its group's id reserved, as the merge queue's
+    `exited` tells it: `waitid` with WNOWAIT where the system has it, a kqueue's exit filter on macOS, else never known."""
+    if hasattr(os, "waitid"):
+        try:
+            return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        except ChildProcessError:
+            return True
+    if hasattr(select, "kqueue"):
+        queue = select.kqueue()
+        try:
+            return bool(queue.control([select.kevent(proc.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
+                                                     fflags=select.KQ_NOTE_EXIT)], 1, 0))
+        except ProcessLookupError:
+            return True  # a zombie can't be watched: it has exited
+        except OSError:
+            return False
+        finally:
+            queue.close()
+    return False
+
+
+def run_bounded_group(argv: list[str], cwd: Path, timeout: float,
+                      env: dict | None = None) -> tuple[int | None, bytes, bool]:
+    """Run a command in its own process group, stdout and stderr merged: (its exit, None when its limit stopped it;
+    what it printed, as the bytes it wrote; whether it timed out). Past `timeout` the group is stopped as the merge queue stops a check: SIGTERM,
+    up to STOP_GRACE_SECONDS reading the output, with the leader left unreaped, until the leader has exited and the
+    output has ended, then SIGKILL to the group whatever the leader did. What is left of the output is then read for
+    at most DRAIN_SECONDS, so a descendant that left the group never holds the gate. An interruption stops the
+    whole group, as run_group does."""
+    proc = subprocess.Popen(argv, cwd=cwd, start_new_session=True, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    chunks: list[bytes] = []
+    selector = selectors.DefaultSelector()
+    selector.register(proc.stdout.fileno(), selectors.EVENT_READ)
+
+    def read_until(deadline: float) -> None:
+        while selector.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            for key, _ in selector.select(min(left, 0.5)):
+                chunk = os.read(key.fd, 65536)
+                if chunk:
+                    chunks.append(chunk)
+                else:
+                    selector.unregister(key.fd)
+
+    def said() -> bytes:
+        return b"".join(chunks)
+
+    try:
+        deadline = time.monotonic() + timeout
+        read_until(deadline)
+        if not selector.get_map():
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                return proc.wait(timeout=max(0.0, deadline - time.monotonic())), said(), False
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGTERM)
+        grace = time.monotonic() + STOP_GRACE_SECONDS
+        while time.monotonic() < grace:
+            if selector.get_map():
+                read_until(min(grace, time.monotonic() + 0.05))
+            else:
+                time.sleep(0.02)
+            if not selector.get_map() and exited(proc):
+                break
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        read_until(time.monotonic() + DRAIN_SECONDS)
+        return None, said(), True
+    finally:
+        selector.close()
+        with contextlib.suppress(OSError):
+            proc.stdout.close()
+        stop_group(proc)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=DRAIN_SECONDS)
 
 
 # -- configuration ------------------------------------------------------------------------
@@ -2274,7 +2364,8 @@ def brief(key: str, round_no: int, lens: str, candidate: str, tree: str, merge_b
         "kind": kind, "carry": carry, "resolutions": resolutions, "charter": charter, "later": later,
         "checkout": str(checkout), "context": context, "in_app": in_app_summary(key), "severities": STORY_SEVERITIES,
         "checks": scoped_checks(span) + readers, "flow": flow_command(), "machine": machine_command(),
-        "delivery_option": delivery_option(c), "result": str(result_path(review_dir(key), round_no, short)),
+        "delivery_option": delivery_option(c), "mutants_key": "<key>",
+        "result": str(result_path(review_dir(key), round_no, short)),
     }
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], template)
 
@@ -3652,7 +3743,7 @@ def plan_brief(c, n: int, lens: str, candidate: str, tree: str, checkout: Path, 
         "carry": carry, "resolutions": resolutions, "charter": Path(charter_file).read_text().strip(), "later": later,
         "checkout": str(checkout), "context": context, "in_app": "None: a plan review has no in-app evidence.",
         "severities": PLAN_SEVERITIES, "flow": flow_command(), "machine": machine_command(),
-        "delivery_option": delivery_option(c),
+        "delivery_option": delivery_option(c), "mutants_key": "<key>",
         "checks": ("- scoped sensor commands: none; a plan review runs no checks, since the plan is the whole subject.\n"
                    "- test files in scope for this round: none."),
         "result": str(result_path(plan_review_dir(c), n, short)),
@@ -4158,7 +4249,8 @@ def named_gate(name: str, binding: dict | None) -> dict:
             "timeoutSeconds": check.get("timeoutSeconds", (binding or {}).get("checkTimeoutSeconds", 1800))}
 
 
-def check_runs(c, head: str, ids: list[str], now_why: str | None = None) -> tuple[list[dict], float]:
+def check_runs(c, head: str, ids: list[str], now_why: str | None = None,
+               tests: list[str] | None = None) -> tuple[list[dict], float]:
     """Run checks at `head` through the release's `merge_queue.py run-checks`, the way the queue runs them, and return
     the records it prints with the run's whole time. Its refusal stops here with its own reason. Each check claims
     machine slots there and waits while the machine is full, unless `now_why` steps off that default: what run-checks
@@ -4166,7 +4258,8 @@ def check_runs(c, head: str, ids: list[str], now_why: str | None = None) -> tupl
     as one JSON document. It inherits this process's environment, so a claim this command runs under is its too."""
     argv = [sys.executable, "-B", str(c.release / "skills/orchestrate-work/scripts/merge_queue.py"), "--repo", str(repo()),
             "--remote", c.remote, "--base", c.base_branch, "run-checks", "--head", head, "--checks", ",".join(ids),
-            *(["--now", "--why", now_why] if now_why is not None else [])]
+            *(["--now", "--why", now_why] if now_why is not None else []),
+            *(["--tests", ",".join(tests)] if tests is not None else [])]
     started = time.time()
     proc = subprocess.Popen(argv, cwd=repo(), text=True, start_new_session=True, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE)
@@ -4369,24 +4462,90 @@ def check_median(c, name: str) -> str:
     return f"median {median}s" if median is not None else "no median yet"
 
 
+def failure_words(record: dict) -> list[str]:
+    """What a failed run-checks record names of its failures: the first five failing ids, then how many more, and its
+    declared report's totals when it was read, or why it wasn't."""
+    ids = record.get("failures") or []
+    words = []
+    if ids:
+        rest = len(ids) - 5 + record.get("more", 0)
+        words.append("failing " + ", ".join(ids[:5]) + (f" and {rest} more" if rest > 0 else ""))
+    found = record.get("found") or {}
+    if "unread" in found:
+        words.append(f"its report unread: {found['unread']}")
+    elif "failed" in (found.get("totals") or {}) and "ran" in found["totals"]:
+        words.append(f"its report: {found['totals']['failed']} of {found['totals']['ran']} failed")
+    return words
+
+
+def hint_line(record: dict) -> str | None:
+    """For a failed record that names no failing test and declares no report, why nothing can be matched to it."""
+    if record.get("hint") != "no-report":
+        return None
+    return (f"{record['check']} names no failing test and declares no report, so a flake or a known failure can't be "
+            "matched to it; see config.md's `report`")
+
+
 def record_line(record: dict) -> str:
-    seconds = f" in {record['seconds']}s" if "seconds" in record else ""
+    if record.get("timedOut"):
+        # Still a failed run: the words say it was the limit that stopped it.
+        said = f"timed out at its {record.get('limitSeconds')}s limit" + (
+            f" after {record['seconds']}s" if "seconds" in record else "")
+    else:
+        said = record["result"] + (f" in {record['seconds']}s" if "seconds" in record else "")
+    named = "".join(f"; {words}" for words in failure_words(record))
     log = f"; its output: {record['log']}" if record.get("log") else ""
-    return f"{record['check']} {record['result']}{seconds} at {record['head'][:10]} ({record.get('where')}){log}"
+    only = f" (ran only {', '.join(record['only'])}, not the whole check)" if record.get("only") else ""
+    return f"{record['check']} {said} at {record['head'][:10]} ({record.get('where')}){only}{named}{log}"
 
 
 CHECK_RECORDS = "checks.jsonl"
 
 
+def check_subject(c, key: str, prepared: bool = False) -> tuple[str, Path]:
+    """The key `check` runs under and the folder that keeps its records: a story's review folder, or, for the delivery's
+    own key, the integration review's folder, once the record has an integration step and only in the lead's checkout.
+    With `prepared` (`mutants`), the delivery's key is taken instead while an integration round is prepared, in any
+    checkout, a lens's included. Refused, writing nothing, otherwise."""
+    if key != c.delivery or key in c.stories:
+        return c.require(key), review_dir(key)
+    command = "mutants" if prepared else "check"
+    when = ("while an integration review round is prepared (`lead-integrate review-prepare`) and not yet reduced"
+            if prepared else "once the record has an integration step, in the lead's checkout")
+    if not record_integration():
+        raise Stop(f"{key} is the delivery's key, which {command} takes only {when}: {NO_INTEGRATION_STEP}")
+    if not prepared:
+        require_lead_checkout(c)
+    elif integration_round_prepared(c) is None:
+        raise Stop(f"{key} is the delivery's key, which {command} takes only {when}: no integration round is prepared")
+    return key, integration_dir(c)
+
+
+def integration_round_prepared(c) -> int | None:
+    """The integration review round in flight, from the record every checkout reads: the round of the delivery key's
+    latest `review.started`, while no `review.round` is journalled for it. A restart is the same round."""
+    journal = load_state()["journal"]
+    start = next((e for e in reversed(journal) if e.get("kind") == "review.started" and e.get("subject") == c.delivery),
+                 None)
+    if start is None:
+        return None
+    n = start["data"].get("round")
+    reduced = any(e.get("kind") == "review.round" and e.get("subject") == c.delivery and e["data"].get("round") == n
+                  for e in journal)
+    return None if reduced else n
+
+
 def check(args) -> None:
     """Run checks by id at HEAD the way the queue does, and keep each record in the story's review folder."""
     c = cfg()
-    key = c.require(args.key)
     ids = [name.strip() for text in args.ids for name in text.split(",") if name.strip()]
+    if args.proposed and (ids or args.now or args.why or args.tests is not None):
+        raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now, --why or "
+                   "--tests")
+    key, folder = check_subject(c, args.key)
     if args.proposed:
-        if ids or args.now or args.why:
-            raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now or --why")
-        for line in proposal_lines(story_proposal(c, key, git("rev-parse", "HEAD"))):
+        for line in (integration_proposal_lines(c) if key == c.delivery else
+                     proposal_lines(story_proposal(c, key, git("rev-parse", "HEAD")))):
             print(line)
         return
     if not ids:
@@ -4394,15 +4553,18 @@ def check(args) -> None:
                    "brings")
     why = now_and_why(args)
     head = clean_head()
-    records, seconds = check_runs(c, head, ids, now_why=why)
-    with (review_dir(key) / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
+    tests = None if args.tests is None else [name.strip() for name in args.tests.split(",") if name.strip()]
+    records, seconds = check_runs(c, head, ids, now_why=why, tests=tests)
+    with (folder / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
         for record in records:
             kept.write(json.dumps(record, sort_keys=True) + "\n")
     for record in records:
         print(f"check {record_line(record)}; {check_median(c, record['check'])}")
+        if hint_line(record):
+            print(f"  {hint_line(record)}")
     ran = sum(record.get("seconds", 0) for record in records)
     print(f"prepare and checkout: {max(0, round(seconds - ran))}s of the run's {round(seconds)}s")
-    print(f"kept {len(records)} record(s) in {review_dir(key) / CHECK_RECORDS}")
+    print(f"kept {len(records)} record(s) in {folder / CHECK_RECORDS}")
     if any(record["result"] != "passed" for record in records):
         sys.exit(1)
 
@@ -4505,9 +4667,10 @@ def mutants_counts(mutants: list[dict]) -> dict[str, int]:
 
 def mutants_cmd(args) -> None:
     """Prove a story's specs kill named mutants: each applied in a private copy of HEAD, the check run there, and the
-    copy restored before the next. The checkout it runs from is never written."""
+    copy restored before the next. The checkout it runs from is never written. Under the delivery's key, while an
+    integration round is prepared, the record goes to the integration review's folder."""
     c = cfg()
-    key = c.require(args.key)
+    key, folder = check_subject(c, args.key, prepared=True)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name):
         raise Stop("name the run with lowercase letters, digits and dashes")
     argv = list(args.argv)
@@ -4520,7 +4683,7 @@ def mutants_cmd(args) -> None:
     head = clean_head()
     tree = git("rev-parse", "HEAD^{tree}")
     root = repo()
-    out = Path(args.out).resolve() if args.out else review_dir(key) / "mutants" / f"{args.name}.json"
+    out = Path(args.out).resolve() if args.out else folder / "mutants" / f"{args.name}.json"
     binding = c.binding or {}
     declared = [list(argv_) for argv_ in (binding.get("regenerable") or {}).get("regenerators") or []]
     regenerators = [] if args.no_regenerate else declared
@@ -4626,7 +4789,8 @@ def handoff_records(key: str, head: str, also=()) -> dict[str, dict]:
     """For each check the binding defines and doesn't exclude from reuse, and each id in `also`, the latest record the
     lane keeps at `head` or its nearest ancestor, whatever its result, so a later failure replaces an earlier pass. A
     record from `check` or from a gate counts alike; one at a commit `head` doesn't hold is left out, and so is a latest
-    one that was skipped, which no evidence entry can carry. Whether a record applies is the queue's to answer."""
+    one that was skipped, which no evidence entry can carry, and a run of only some tests (`only`), which never stands
+    for the check's run. Whether a record applies is the queue's to answer."""
     c = cfg()
     records = kept_records(review_dir(key))
     excluded = {entry.get("check") for entry in ((c.binding or {}).get("reuse") or {}).get("exclude") or []
@@ -4643,7 +4807,8 @@ def handoff_records(key: str, head: str, also=()) -> dict[str, dict]:
     latest: dict[str, tuple[int, float, dict]] = {}
     for record in records:
         name = record.get("check")
-        if name not in known or not isinstance(record.get("head"), str) or behind(record["head"]) is None:
+        if (name not in known or record.get("only") or not isinstance(record.get("head"), str)
+                or behind(record["head"]) is None):
             continue
         rank = (-behind(record["head"]), recorded_at(record))
         if name not in latest or rank >= latest[name][:2]:
@@ -4726,7 +4891,7 @@ def gate_guards(c, key: str, head: str, tree: str, now_why: str | None = None) -
     with queue_reader(c) as runner:
         binding = runner.read_binding(head)
         for name in ids:
-            at_tree = [r for r in kept if r.get("check") == name and r.get("tree") == tree]
+            at_tree = [r for r in kept if r.get("check") == name and r.get("tree") == tree and not r.get("only")]
             latest = max(at_tree, key=recorded_at) if at_tree else None
             if latest is not None and not record_reasons(runner, latest, name, tree, binding):
                 reused[name] = latest
@@ -4738,6 +4903,8 @@ def gate_guards(c, key: str, head: str, tree: str, now_why: str | None = None) -
         record = reused.get(name) or ran[name]
         how = f"reused the pass from {record['at']}" if name in reused else record_line(record)
         print(f"guard {name}: {how}; {check_median(c, name)}")
+        if name not in reused and hint_line(record):
+            print(f"  {hint_line(record)}")
     if run_ids:
         took = sum(record.get("seconds", 0) for record in records)
         print(f"  prepare and checkout: {max(0, round(seconds - took))}s of the run's {round(seconds)}s")
@@ -4804,7 +4971,10 @@ def gate(args) -> None:
             for g in group:
                 record = by_id[g["check"]]
                 code = 0 if record["result"] == "passed" else 1
-                tail = [f"its output: {record['log']}"] if record.get("log") else []
+                named = failure_words(record)
+                tail = [*(["; ".join(named)] if named else []),
+                        *([f"its output: {record['log']}"] if record.get("log") else []),
+                        *([hint_line(record)] if hint_line(record) else [])]
                 results.append({"id": g["id"], "argv": g["argv"], "exit": code, "seconds": round(record.get("seconds", 0)),
                                 "tail": tail, "record": record})
                 print(f"  {g['id']}: {'ok' if code == 0 else 'FAILED'} in {round(record.get('seconds', 0))}s"
@@ -4816,13 +4986,32 @@ def gate(args) -> None:
         argv = expand_argv(g["argv"], base=c.base_ref, key=key, delivery=c.delivery)
         started = time.time()
         print(f"gate {g['id']}: {' '.join(shlex.quote(a) for a in argv)}", flush=True)
-        code, out = run_group(argv, repo() / g.get("cwd", "."), g.get("timeoutSeconds", 1800))
+        limit = g.get("timeoutSeconds", 1800)
+        code, out, timed_out = run_bounded_group(argv, repo() / g.get("cwd", "."), limit)
         elapsed = time.time() - started
         seconds = round(elapsed)
-        tail = out.strip().splitlines()[-15:]
-        results.append({"id": g["id"], "argv": argv, "exit": code, "seconds": seconds, "tail": tail,
-                        "record": checkout_record(c, g, head, tree, code, elapsed)})
-        print(f"  {'ok' if code == 0 else 'FAILED'} in {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(tail)))
+        text = out.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        tail = text.strip().splitlines()[-15:]
+        # A gate its limit stopped is a failed gate, recorded with what it said before it stopped.
+        stopped = {"timedOut": True, "limitSeconds": limit} if timed_out else {}
+        kept = {}
+        if code != 0:
+            # Its whole output, byte for byte, and the failing tests the binding's failure pattern names in it.
+            log = review_dir(key) / "gate-logs" / f"{head}-{g['id']}.log"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_bytes(out)
+            kept["log"] = str(log)
+            ids = pattern_ids(c.binding, text)
+            if ids:
+                kept["failures"] = ids[:STOP_FAILURES]
+                if len(ids) > STOP_FAILURES:
+                    kept["more"] = len(ids) - STOP_FAILURES
+        record = checkout_record(c, g, head, tree, code, elapsed)
+        results.append({"id": g["id"], "argv": argv, "exit": code, "seconds": seconds, "tail": tail, **stopped, **kept,
+                        "record": {**record, **stopped}})
+        verdict = "ok" if code == 0 else f"TIMED OUT at its {limit}s limit after" if timed_out else "FAILED in"
+        said = [*tail, *failure_words(kept), *([f"its whole output: {kept['log']}"] if kept else [])]
+        print(f"  {verdict}{' in' if code == 0 else ''} {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(said)))
         if code != 0:
             passed = False
             if args.keep_going:
@@ -4840,6 +5029,25 @@ def gate(args) -> None:
     print(f"gates {'passed' if passed else 'FAILED'} at {head[:10]}" + (" (in-app build stamped)" if passed and built else ""))
     if not passed:
         sys.exit(1)
+
+
+# The most failing tests a record or a gate's result names; the merge queue's STOP_FAILURES.
+STOP_FAILURES = 10
+
+
+def pattern_ids(binding: dict | None, text: str) -> list[str]:
+    """The failing tests the binding's checkOutput.failurePattern names in a gate's output, each once, in order, as
+    the merge queue's `failures` reads a check's: a match whose `id` is missing or empty names nothing."""
+    pattern = ((binding or {}).get("checkOutput") or {}).get("failurePattern")
+    if not pattern:
+        return []
+    found = re.compile(pattern)
+    ids: dict[str, None] = {}
+    for line in text.splitlines():
+        match = found.search(line)
+        if match is not None and match["id"]:
+            ids.setdefault(match["id"], None)
+    return list(ids)
 
 
 GATE_BLOCK = "gate:"  # a --blocked label's prefix that hands off with a failed gate: gate:<id>=<reason>
@@ -4905,7 +5113,8 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
     missing = [gid for gid in declared if gid not in results]
     problems = []
     if unnamed:
-        problems.append(f"the gate(s) {', '.join(unnamed)} failed at {head[:10]}: fix them and run the gates again, "
+        problems.append(f"the gate(s) {', '.join(stopped_words(results[gid]) for gid in unnamed)} failed at "
+                        f"{head[:10]}: fix them and run the gates again, "
                         "or hand off blocked on each, with " + " ".join(f"--blocked '{GATE_BLOCK}{gid}=<reason>'"
                                                                           for gid in unnamed))
     if missing:
@@ -4915,8 +5124,17 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
     if problems or not failed:
         return "", problems or ["the recorded gate run didn't pass every gate"]
     return "gates at " + head[:10] + ": " + ", ".join(
-        f"{gid} BLOCKED ({named[gid]})" if results[gid]["exit"] != 0 else f"{gid} ok ({results[gid]['seconds']}s)"
-        for gid in declared), []
+        f"{stopped_words(results[gid])} BLOCKED ({named[gid]})" if results[gid]["exit"] != 0
+        else f"{gid} ok ({results[gid]['seconds']}s)" for gid in declared), []
+
+
+def stopped_words(result: dict) -> str:
+    """A recorded gate's id, with how its limit stopped it when it did: "<id> timed out at its Ls limit". An inline
+    gate says so on its result, a gate run through run-checks on its record."""
+    stopped = result if result.get("timedOut") else result.get("record") or {}
+    if stopped.get("timedOut"):
+        return f"{result['id']} timed out at its {stopped.get('limitSeconds')}s limit"
+    return result["id"]
 
 
 def format_failed(c, failed: list[str]) -> bool:
@@ -7014,12 +7232,31 @@ def checks_shown(names: list[str], added: dict[str, dict]) -> str:
     return ", ".join(f"{name} (added by this story)" if name in added else name for name in names)
 
 
-def checks_recorded(names: list[str], records: dict[str, dict]) -> str:
-    """Each named check as the lane's records show it: recorded, with its head and result, or recorded with none the
-    hand-off carries (excluded from reuse, skipped, or only at commits the head doesn't hold). A hand-off refuses a
-    named check the lane has no record of at all."""
-    return "; ".join(f"{name} recorded at {records[name]['head'][:10]}: {records[name]['result']}" if name in records
-                     else f"{name} recorded, with no record the hand-off carries" for name in names)
+def checks_recorded(names: list[str], records: dict[str, dict], partial: dict[str, dict] | None = None) -> str:
+    """Each named check as the lane's records show it: recorded, with its head and result; run only in part, from its
+    latest record of some tests (`partial`), which never counts as a pass; or recorded with none the hand-off carries
+    (excluded from reuse, skipped, or only at commits the head doesn't hold). A hand-off refuses a named check the lane
+    has no record of at all."""
+    partial = partial or {}
+
+    def said(name: str) -> str:
+        if name in records:
+            return f"{name} recorded at {records[name]['head'][:10]}: {records[name]['result']}"
+        if name in partial:
+            return (f"{name} ran only {', '.join(partial[name]['only'])} at {partial[name]['head'][:10]}: "
+                    f"{partial[name]['result']}; the rest of {name} didn't run")
+        return f"{name} recorded, with no record the hand-off carries"
+    return "; ".join(said(name) for name in names)
+
+
+def partial_records(records: list[dict]) -> dict[str, dict]:
+    """The latest record of a run of only some tests (`only`) of each check, among `records`."""
+    latest: dict[str, dict] = {}
+    for record in records:
+        name = record.get("check")
+        if record.get("only") and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
+            latest[name] = record
+    return latest
 
 
 def provider_selects(c) -> bool:
@@ -7032,15 +7269,228 @@ def fallback_ids(c) -> list[str]:
     return [str(entry.get("id")) for entry in (c.binding or {}).get("fallback") or [] if isinstance(entry, dict)]
 
 
-def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, dict] | None = None) -> list[str]:
+def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, dict] | None = None,
+                    callers=()) -> list[str]:
     """What lead-accept proposes when the lead chose nothing: the catalogue ids of the test modules the diff changes,
-    then the checks the lane named at hand-off, each once, from the base's catalogue and the entries the candidate
-    adds. select adds the guards and the readers' checks."""
+    then `callers`, the modules that name what it changes (`caller_modules`), then the checks the lane named at
+    hand-off, each once, from the base's catalogue and the entries the candidate adds. select adds the guards and the
+    readers' checks."""
     known = set(catalogue_ids(c)) | set(added or {})
     ids = [f"tests.{match.group(1)}" for path in changed
            for match in [re.fullmatch(r"tests/(test_\w+)\.py", path)] if match]
-    ids += list(named)
+    ids += [*callers, *named]
     return [name for index, name in enumerate(ids) if name in known and name not in ids[:index]]
+
+
+CALLERS_AT_MOST = 25  # a name more test modules match is named with its count, not proposed module by module
+
+
+def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = None) -> tuple[dict[str, str], list]:
+    """Decision 9: the test modules that name what the diff from `base` to `head` changes in a Python source outside
+    the test folders, as catalogue ids with why, for the lane's and the lead's proposal only; the queue's select never
+    adds them. What changes: each top-level function or class and each method whose source differs, or that was added
+    or removed; each module-level name whose value differs; each definition in the same file whose body names one of
+    those (a direct caller); and the sub-commands a changed parser line or a changed handler (`lead_assign` for
+    `lead-assign`) belongs to. A test module at `read_at` (`head` by default) reads a change when it names the changed
+    file, by its module stem as a whole word (its path holds that too), and names a changed definition as a whole word
+    or holds a changed command quoted. Returns ({id: why}, [(name, count)] for each name more than CALLERS_AT_MOST
+    modules match, which proposes none)."""
+    read_at = read_at or head
+    paths = [path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
+             if path.endswith(".py") and not {"tests", "test"} & set(Path(path).parts[:-1])]
+    found: dict[str, str] = {}
+    over: list[tuple[str, int]] = []
+    texts: dict[str, str] | None = None
+    for path in paths:
+        names, commands = changed_names(git("show", f"{base}:{path}", cwd=root, check=False),
+                                        git("show", f"{head}:{path}", cwd=root, check=False))
+        names = [name for name in names if name != "main" and not (name.startswith("__") and name.endswith("__"))]
+        if not (names or commands):
+            continue
+        if texts is None:  # every test module, read once: a fixed-string grep for many names is slow on large files
+            texts = blobs_at(root, read_at, [module for module in git("ls-tree", "-r", "--name-only", read_at, "--",
+                                                                     "tests", cwd=root).splitlines()
+                                             if re.fullmatch(r"tests/test_\w+\.py", module)])
+        stem = re.compile(rf"\b{re.escape(Path(path).stem)}\b")
+        words = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + r")\b"
+                           if names else r"(?!)")
+        quoted = re.compile("|".join(f"{q}{re.escape(cmd)}{q}" for cmd in commands for q in ('"', "'"))
+                            if commands else r"(?!)")
+        held: dict[str, set[str]] = {}
+        for module, text in texts.items():
+            if not stem.search(text):  # a path names the file too, and holds its stem as a whole word
+                continue
+            for match in {*words.findall(text), *(f'"{m[1:-1]}"' for m in quoted.findall(text))}:
+                held.setdefault(match, set()).add(module)  # a command by its quoted name: a name may match it
+        for name in [*names, *(f'"{cmd}"' for cmd in commands)]:
+            hits = sorted(held.get(name, ()))
+            if len(hits) > CALLERS_AT_MOST:
+                over.append((name, len(hits)))
+                continue
+            why = (f"holds {name}, a command the story changes in {path}" if name.startswith('"')
+                   else f"names {name}, which the story changes in {path}")
+            for module in hits:
+                found.setdefault(f"tests.{Path(module).stem}", why)
+    return found, over
+
+
+def blobs_at(root: Path, ref: str, paths: list[str]) -> dict[str, str]:
+    """Each of `paths` at `ref`, as text, through one `git cat-file --batch`."""
+    if not paths:
+        return {}
+    done = subprocess.run(["git", "cat-file", "--batch"], cwd=root, capture_output=True, check=True,
+                          input="".join(f"{ref}:{path}\n" for path in paths).encode())
+    out, at, texts = done.stdout, 0, {}
+    for path in paths:
+        end = out.index(b"\n", at)
+        header = out[at:end].split()
+        at = end + 1
+        if len(header) == 3 and header[1] == b"blob":
+            size = int(header[2])
+            texts[path] = out[at:at + size].decode("utf-8", "replace")
+            at += size + 1
+    return texts
+
+
+def changed_names(before: str, after: str) -> tuple[list[str], list[str]]:
+    """What a Python source's change touches: the names of its changed definitions, module-level names and direct
+    callers, in the order they come at `after`, and the sub-commands its changed parser lines or handlers belong to.
+    A side that doesn't parse, or is missing, holds nothing."""
+    def parsed(text: str):
+        try:
+            return ast.parse(text) if text else None
+        except SyntaxError:
+            return None
+
+    old, new = parsed(before), parsed(after)
+    if new is None and old is None:
+        return [], []
+    old_defs, new_defs = definitions(old, before), definitions(new, after)
+    sources = lambda defs, key: [source for source, _ in defs.get(key, [])]
+    changed = {key for key in {*old_defs, *new_defs} if sources(old_defs, key) != sources(new_defs, key)}
+    names = {key.rpartition(".")[2].lstrip("=") for key in changed}
+    for key, held in new_defs.items():
+        if key.startswith("=") or key in changed:
+            continue
+        if any((isinstance(n, ast.Name) and n.id in names) or (isinstance(n, ast.Attribute) and n.attr in names)
+               for _, node in held for n in ast.walk(node) if n is not node):
+            changed.add(key)
+    order = {key: index for index, key in enumerate(new_defs)}
+    keys = sorted(changed, key=lambda key: (order.get(key, len(order)), key))
+    names_out = list(dict.fromkeys(key.rpartition(".")[2].lstrip("=") for key in keys))
+    here = command_points(new)
+    every = {name for _, name in here | command_points(old)}
+    commands = [name.replace("_", "-") for name in names_out if name.replace("_", "-") in every]
+    for key in keys:
+        if key.startswith("="):
+            continue
+        # Each definition of the name against the one in the same place at the base: one under each branch of an if,
+        # say, keeps its own lines and its own commands.
+        for (was, _), (source, node) in zip(old_defs.get(key, []), new_defs.get(key, [])):
+            points = sorted(point for point in here if def_start(node) <= point[0] <= node.end_lineno)
+            if not points or source == was:
+                continue
+            first = def_start(node)
+            matcher = difflib.SequenceMatcher(a=was.splitlines(), b=source.splitlines(), autojunk=False)
+            lines = []
+            for op, _, _, j1, j2 in matcher.get_opcodes():
+                if op in ("replace", "insert"):
+                    lines += range(first + j1, first + j2)
+                elif op == "delete" and j1:
+                    lines.append(first + j1 - 1)
+            for line in lines:
+                before_it = [name for at, name in points if at <= line]
+                if before_it:
+                    commands.append(before_it[-1])
+    return names_out, list(dict.fromkeys(commands))
+
+
+def def_start(node) -> int:
+    return min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
+
+
+def definitions(tree, text: str) -> dict[str, list[tuple[str, object]]]:
+    """A module's top-level functions and classes by name, its methods as `Class.method`, and its module-level names as
+    `=name` (each statement that assigns it, augmented ones included), each with the source and node of every
+    definition of it, in source order. A top-level `if` or `try` block's statements count as top-level: a name defined
+    in each branch, or assigned more than once, holds each definition apart."""
+    found: dict[str, list[tuple[str, object]]] = {}
+    if tree is None:
+        return found
+    lines = text.splitlines()
+
+    def source(node) -> str:
+        return "\n".join(lines[def_start(node) - 1:node.end_lineno])
+
+    def add(key: str, node) -> None:
+        found.setdefault(key, []).append((source(node), node))
+
+    def statements(body):
+        for node in body:
+            if isinstance(node, (ast.If, ast.Try)):
+                yield from statements([*node.body, *node.orelse, *getattr(node, "finalbody", []),
+                                       *(item for handler in getattr(node, "handlers", []) for item in handler.body)])
+            else:
+                yield node
+
+    for node in statements(tree.body):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            add(node.name, node)
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        add(f"{node.name}.{item.name}", item)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:  # by whole lines: ast.get_source_segment splits the whole text for each one
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name):
+                        add(f"={name.id}", node)
+    return found
+
+
+def command_points(tree) -> set[tuple[int, str]]:
+    """Where `tree` names a sub-command: each `add_parser` call, or a call of a name bound to a lambda or function that
+    returns one, whose first string argument names it, as (line, name). One walk, with each node's parent."""
+    if tree is None:
+        return set()
+    parent: dict = {}
+    calls = []
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parent[child] = node
+        if isinstance(node, ast.Call):
+            calls.append(node)
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    wrappers = set()
+    for call in calls:
+        if not (isinstance(call.func, ast.Attribute) and call.func.attr == "add_parser"):
+            continue
+        node = call
+        while node in parent:
+            node = parent[node]
+            if isinstance(node, ast.Lambda):
+                if isinstance(parent.get(node), ast.Assign):
+                    wrappers |= {t.id for t in parent[node].targets if isinstance(t, ast.Name)}
+                break
+            if isinstance(node, ast.Return):
+                while node in parent and not isinstance(node, functions):
+                    node = parent[node]
+                if isinstance(node, functions):
+                    wrappers.add(node.name)
+                break
+            if isinstance(node, ast.stmt):
+                break
+    points = set()
+    for call in calls:
+        func = call.func
+        if (isinstance(func, ast.Attribute) and func.attr == "add_parser") or (
+                isinstance(func, ast.Name) and func.id in wrappers):
+            name = next((arg.value for arg in call.args
+                         if isinstance(arg, ast.Constant) and isinstance(arg.value, str)), None)
+            if name:
+                points.add((call.lineno, name))
+    return points
 
 
 def selection_resolution(binding: dict, proposed: list[str], changed: list[str],
@@ -7092,12 +7542,15 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
     changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
                       if path})
     added = catalogue_additions(c, head, cwd=root)
-    named = proposed_checks(c, changed, list(added), added)
+    callers, over = caller_modules(c, base, head, root)
+    named = proposed_checks(c, changed, list(added), added, callers=list(callers))
     why: dict[str, str] = {}
     for path in changed:
         match = re.fullmatch(r"tests/(test_\w+)\.py", path)
         if match:
             why.setdefault(f"tests.{match.group(1)}", f"the story changes {path}")
+    for name, reason in callers.items():
+        why.setdefault(name, reason)
     for name in added:
         why.setdefault(name, "added by this story")
     resolved, adds, problem = selection_resolution(c.binding or {}, named, changed, added)
@@ -7111,19 +7564,39 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
         why.setdefault(entry["id"], f"a prerequisite of {needs[0]}" if needs and entry["id"] not in declared
                        else entry["why"])
     tree = git("rev-parse", f"{head}^{{tree}}", cwd=root)
-    latest: dict[str, dict] = {}
-    for record in kept_records(root / c.work / "review" / key):
-        name = record.get("check")
-        if record.get("tree") == tree and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
-            latest[name] = record
+    latest, partial = tree_records(kept_records(root / c.work / "review" / key), tree)
     checks = [check for check in resolved or [] if isinstance(check, dict)]
     return {"key": key, "base": base, "head": head, "tree": tree, "problem": problem, "catalogue": resolved is not None,
-            "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
-            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest}}
+            "overMatched": over, "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
+            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
+            "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
+
+
+def tree_records(records: list[dict], tree: str) -> tuple[dict[str, dict], dict[str, dict]]:
+    """Each check's latest whole run at `tree`, and its latest run of only some tests there, among `records`."""
+    at_tree = [record for record in records if record.get("tree") == tree]
+    latest: dict[str, dict] = {}
+    for record in at_tree:
+        name = record.get("check")
+        if not record.get("only") and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
+            latest[name] = record
+    return latest, partial_records(at_tree)
+
+
+def proposal_partial(proposal: dict, name: str) -> dict | None:
+    """The latest run of only some tests of `name` at the tree, when the check has no pass there and no whole run
+    since: what shows it as run in part."""
+    record, partial = proposal["records"].get(name), (proposal.get("partial") or {}).get(name)
+    if partial is None or (record or {}).get("result") == "passed":
+        return None
+    return partial if record is None or recorded_at(partial) >= recorded_at(record) else None
 
 
 def proposal_state(proposal: dict, name: str) -> str:
-    record = proposal["records"].get(name)
+    record, partial = proposal["records"].get(name), proposal_partial(proposal, name)
+    if partial is not None:
+        return (f"ran only {', '.join(partial['only'])} at this tree"
+                + ("" if partial.get("result") == "passed" else f" ({partial.get('result')})") + ", not the whole check")
     if record is None:
         return "not run at this tree"
     return "passed at this tree" if record.get("result") == "passed" else f"{record.get('result')} at this tree, not passed"
@@ -7160,6 +7633,9 @@ def proposal_lines(proposal: dict) -> list[str]:
     lines = [f"proposed checks at {at} (the diff from {proposal['base'][:10]}):"]
     lines += [f"  {name}: {proposal['why'][name]}; {proposal_state(proposal, name)}"
               for name in (check["id"] for check in proposal["checks"])]
+    if proposal.get("overMatched"):
+        lines.append("not proposed module by module: " + "; ".join(
+            f"{name}, which {count} test modules name" for name, count in proposal["overMatched"]))
     rest = proposal_rest(proposal)
     lines.append(f"run the rest: {flow_command()} check {proposal['key']} {','.join(rest)}" if rest
                  else "every proposed check has passed at this tree")
@@ -7167,9 +7643,11 @@ def proposal_lines(proposal: dict) -> list[str]:
 
 
 def proposal_unrun(proposal: dict) -> list[str]:
-    """The proposed checks the lane keeps no pass of at the tree, each as `<id> (not run)` or `<id> (<result>)`: a
-    record at an ancestor only is no record at the tree, and a failed one is no pass."""
-    return [f"{check['id']} ({(proposal['records'].get(check['id']) or {}).get('result') or 'not run'})"
+    """The proposed checks the lane keeps no pass of at the tree, each as `<id> (not run)`, `<id> (<result>)` or
+    `<id> (partial)`: a record at an ancestor only is no record at the tree, a failed one is no pass, and a run of only
+    some tests is no run of the check."""
+    return [f"{check['id']} (" + ("partial" if proposal_partial(proposal, check["id"]) is not None else
+                                  (proposal['records'].get(check['id']) or {}).get('result') or 'not run') + ")"
             for check in proposal["checks"]
             if (proposal["records"].get(check["id"]) or {}).get("result") != "passed"]
 
@@ -8019,7 +8497,8 @@ def handoff(args) -> None:
         f"- review lenses: {lenses_text(story_lenses, lenses_reason, requested)}",
         f"- validation: {validation}",
         *(f"- {line}" for line in guarded),
-        *([f"- checks run: {checks_shown(ran, added)}", f"- checks run, as recorded: {checks_recorded(ran, shown)}"]
+        *([f"- checks run: {checks_shown(ran, added)}",
+           f"- checks run, as recorded: {checks_recorded(ran, shown, partial_records(kept_records(folder)))}"]
           if ran else []),
         f"- check records: {records_shown(records)}",
         *([f"- {unrun_line}"] if unrun_line else []),
@@ -16096,7 +16575,8 @@ def accept_named(c, args) -> None:
     proposal = None
     if lead_selects(c) and not merged and chosen is None and not args.full_suite:
         # Under lead selection, a candidate accepted with no choice would check on the fallback: the lead says which.
-        proposal = proposed_checks(c, changed, item.get("namedChecks") or [], added)
+        proposal = proposed_checks(c, changed, item.get("namedChecks") or [], added,
+                                   callers=list(caller_modules(c, base, head, repo())[0]))
         if provider_selects(c):
             problems.append(f"choose {key}'s checks: the binding enables lead selection, and a candidate accepted with "
                             "none checks on the provider's selection, widened to the fallback "
@@ -23090,6 +23570,8 @@ def lead_integrate(args) -> None:
     stack = c.raw.get("stackedOn") or {}
     if args.fact in ("merged", "requested") and stack.get("branch") and stack.get("head"):
         said.append(stacked_line(stack, f"{remote}/{target}", target))
+    if args.fact == "merged":
+        said += integration_proposal_lines(c)
     print("\n".join([*said, *target_peer_lines(c)]))
 
 
@@ -23122,6 +23604,85 @@ def integration_dir(c) -> Path:
     path = review_dir(c.delivery) / "integration"
     path.mkdir(exist_ok=True)
     return path
+
+
+def integration_side(c, base: str, side: str, root: Path, merged: str) -> tuple[dict[str, str], list]:
+    """What one side of an integration merge touches from the merge base, ({catalogue id: why}, over-matched names):
+    each test module it changes, each check the binding's readers name for a path it changes, guards left out, and each
+    test module at the merged head that names what it changes (`caller_modules`), so a module the other side added
+    counts; a name more than CALLERS_AT_MOST modules match is returned with its count instead."""
+    changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, side, cwd=root).split("\0")
+                      if path})
+    touched: dict[str, str] = {}
+    for path in changed:
+        match = re.fullmatch(r"tests/(test_\w+)\.py", path)
+        if match:
+            touched.setdefault(f"tests.{match.group(1)}", f"changes {path}")
+    _, adds, _ = selection_resolution(c.binding or {}, [], changed)
+    guards = set(guard_ids(c.binding))
+    for entry in adds or []:
+        if entry["id"] not in guards:
+            touched.setdefault(entry["id"], entry["why"])
+    callers, over = caller_modules(c, base, side, root, read_at=merged)
+    for name, why in callers.items():  # the reason as the side's: "names X, which the story changes in F"
+        said = re.fullmatch(r"(?:names (\S+), which|holds (\S+), a command) the story changes in (.+)", why)
+        touched.setdefault(name, f"changes {said[1] or 'the command ' + said[2]} in {said[3]}, which {name} "
+                                 f"{'names' if said[1] else 'holds'}" if said else why)
+    return touched, over
+
+
+def integration_proposal(c, root: Path | None = None) -> dict | None:
+    """The checks the record's latest integration merge brings, shaped as `story_proposal`'s result: each module one
+    side of the merge changes or reads that the other side also changes or reads, with every prerequisite it needs,
+    and the latest record `check <delivery>` keeps of each at HEAD's tree. None when no merge is journalled."""
+    root = root or repo()
+    merges = [entry for entry in load_state()["journal"] if entry["kind"] == "integration.merged"]
+    if not merges:
+        return None
+    merge = merges[-1]["data"]
+    ours, theirs = git("rev-list", "--parents", "-n", "1", merge["head"], cwd=root).split()[1:3]
+    base = git("merge-base", ours, theirs, cwd=root)
+    _, _, problem = selection_resolution(c.binding or {}, [], [])
+    (ours_touch, ours_over), (theirs_touch, theirs_over) = [integration_side(c, base, side, root, merge["head"])
+                                                            for side in (ours, theirs)]
+    sides = [ours_touch, theirs_touch]
+    catalogue = {entry["id"]: entry for entry in selection_of(c).get("catalogue") or []
+                 if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    why = {name: f"{c.base_branch} {sides[0][name]}; {merge['target']} {sides[1][name]}"
+           for name in sides[0] if name in sides[1] and name in catalogue}
+
+    def need(name: str, by: str) -> None:
+        for prerequisite in catalogue[name].get("prerequisites") or []:
+            if prerequisite in catalogue and prerequisite not in why:
+                why[prerequisite] = f"a prerequisite of {by}"
+                need(prerequisite, by)
+
+    for name in list(why):
+        need(name, name)
+    head = git("rev-parse", "HEAD", cwd=root)
+    tree = git("rev-parse", "HEAD^{tree}", cwd=root)
+    latest, partial = tree_records(kept_records(review_dir(c.delivery) / "integration"), tree)
+    checks = [entry for name, entry in catalogue.items() if name in why]
+    return {"key": c.delivery, "base": base, "head": head, "tree": tree, "problem": problem,
+            "catalogue": bool(catalogue), "checks": checks,
+            "overMatched": ours_over + [item for item in theirs_over if item not in ours_over],
+            "why": {check["id"]: why[check["id"]] for check in checks},
+            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
+            "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
+
+
+def integration_proposal_lines(c) -> list[str]:
+    """The integration merge's proposal as `lead-integrate merged`, `check <delivery> --proposed` and the integration
+    review's preparation print it: the modules both sides touch, each with its state at HEAD's tree."""
+    proposal = integration_proposal(c)
+    if proposal is None:
+        return [f"proposed checks: none yet: {flow_command()} lead-integrate merged records the merge of the target, "
+                "and names the modules both sides of it touch"]
+    lines = [line.replace("(the diff from", "(both sides of the merge, from", 1) for line in proposal_lines(proposal)]
+    if proposal["overMatched"] and lines == [f"proposed checks at {proposal['head'][:10]}: none for this diff"]:
+        lines.append("not proposed module by module: " + "; ".join(
+            f"{name}, which {count} test modules name" for name, count in proposal["overMatched"]))
+    return lines
 
 
 def integration_lenses(c, folder: Path, n: int | None = None) -> list[str]:
@@ -23221,7 +23782,7 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
         "charter": Path(charter_file).read_text().strip(), "later": later, "checkout": str(checkout),
         "context": context, "in_app": INTEGRATION_IN_APP, "severities": STORY_SEVERITIES, "checks": INTEGRATION_CHECKS,
         "flow": flow_command(), "machine": machine_command(), "delivery_option": delivery_option(c),
-        "result": str(result_path(integration_dir(c), round_no, short)),
+        "mutants_key": c.delivery, "result": str(result_path(integration_dir(c), round_no, short)),
     }
     template = (TOOL / "templates/round-brief.md").read_text()
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], template)
@@ -23353,7 +23914,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     print(f"{c.delivery} integration round {n}: candidate {candidate[:10]}, tree {tree[:10]}, {target} at "
           f"{target_head[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
     print(f"start: {start} ({start_said}); {len(scope)} commit{'' if len(scope) == 1 else 's'} to review")
-    print(f"lenses: {', '.join(lenses)}\n")
+    print(f"lenses: {', '.join(lenses)}")
+    print("\n".join(integration_proposal_lines(c)) + "\n")
     observation_handoff("integration-review", c.delivery, n, candidate, delivery=c.delivery)
     if selection_handoff(meta_path, preparation):
         return
@@ -26673,6 +27235,9 @@ def main(argv: list[str] | None = None) -> None:
                    "runs the rest; runs nothing")
     p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
+    p.add_argument("--tests", help="with one check that declares namedTests and a report: run only these test ids, "
+                   "comma-separated, after its prerequisites run whole; the record shows as partial and never counts "
+                   "as the check's run")
     p.set_defaults(fn=check)
     p = command(sub, "mutants", help="apply each listed mutant in a private copy of HEAD, run the check after -- there, "
                 "restore the copy, and keep one record of what each mutant did; the checkout is never written")

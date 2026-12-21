@@ -150,6 +150,9 @@ import os, pathlib, sys, time
 verdict = pathlib.Path(os.environ["FX_HEALTH"])
 with open(str(verdict) + ".runs", "a") as runs:
     runs.write("run\n")
+# The machine claim the run's argv sees, so a case can tell it is the run's own.
+with open(str(verdict) + ".claims", "a") as claims:
+    claims.write(os.environ.get("AGENT_SKILLS_MACHINE_CLAIM", "") + "\n")
 said = verdict.read_text().strip() if verdict.exists() else ""
 if said == "slow":
     time.sleep(float(os.environ.get("FX_HEALTH_SECONDS", "30")))
@@ -177,6 +180,33 @@ if said == "defer":
     print("deferred: a slot waited on behind lane-9's suite")
     sys.exit(75)
 sys.exit(1 if said in ("fail", "flaky") else 0)
+'''
+
+# Runs run_delivery.py's command line with the lead's patch of a row's pending landing right after accept_named: the
+# moment between a re-queue's acceptance and accept_story's read of the row it left. argv: tool, state tool, record, args.
+PENDING_AFTER_ACCEPT = r'''
+import importlib.util, json, subprocess, sys
+from pathlib import Path
+tool, state_tool, record, *argv = sys.argv[1:]
+sys.path.insert(0, str(Path(tool).parent))
+spec = importlib.util.spec_from_file_location("run_delivery", tool)
+rd = importlib.util.module_from_spec(spec)
+sys.modules["run_delivery"] = rd
+spec.loader.exec_module(rd)
+accept_named = rd.accept_named
+
+
+def accepted_then_pending(c, args):
+    accept_named(c, args)
+    print("accepted for the wrapper", flush=True)
+    version = rd.load_state()["state"]["version"]
+    subprocess.run([sys.executable, "-B", state_tool, "--dir", record, "patch", "--writer", "lead", "--version",
+                    str(version), "--element", f"queue[subject={args.requeue}]", "--set", json.dumps({"/pending": True})],
+                   check=True, capture_output=True)
+
+
+rd.accept_named = accepted_then_pending
+rd.main(argv)
 '''
 
 # Holds a lock as a supervisor would, recording what it is given.
@@ -2830,6 +2860,40 @@ class HandOffNamesChecksTests(unittest.TestCase):
         self.assertIn(f"  {note}", out)
         checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
         self.assertIn(note, checked["data"]["notes"])
+
+    def test_a_check_run_only_in_part_is_named_partial_at_hand_off_and_by_the_lead_and_carried_as_no_evidence(self):
+        # tests.test_odd names its tests through a template, whose run writes a report of each id it ran.
+        named = ("import json, pathlib, sys; pathlib.Path('reports').mkdir(exist_ok=True); "
+                 "pathlib.Path('reports/odd.json').write_text(json.dumps({'version': 'check-failures/1', 'failures': [], "
+                 "'totals': {'ran': len(sys.argv) - 1, 'failed': 0, 'skipped': 0}}))")
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_odd"]}], catalogue_extra={
+            "namedTests": [sys.executable, "-B", "-c", named, "{ids}"],
+            "report": {"path": "reports/odd.json", "format": "check-failures/1"}})
+        shown = {}
+
+        def ran(wt: Path, url: str) -> None:
+            # The lane's only record of tests.test_odd is a run of one of its tests.
+            code, shown["check"] = fx.flow("check", "FX-2", "tests.test_odd", "--tests", "Odd.test_a", cwd=wt)
+            self.assertEqual(code, 0, shown["check"])
+            code, shown["refused"] = fx.flow("check", "FX-2", "--proposed", "--tests", "Odd.test_a", cwd=wt)
+            self.assertEqual(code, 2, shown["refused"])
+            shown["kept"] = [json.loads(line) for line in
+                             (wt / ".orchestration/review/FX-2/checks.jsonl").read_text().splitlines()]
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_odd", before=ran)
+        head = self.item(fx)["head"]
+        self.assertIn("(ran only Odd.test_a, not the whole check)", shown["check"])
+        self.assertIn("it takes no ids, --now, --why or --tests", shown["refused"])
+        self.assertEqual([(r["check"], r["result"], r.get("only")) for r in shown["kept"]],
+                         [("tests.test_odd", "passed", ["Odd.test_a"])])
+        self.assertIn(f"- checks run, as recorded: tests.test_odd ran only Odd.test_a at {head[:10]}: passed; the rest "
+                      "of tests.test_odd didn't run\n", out)
+        note = f"proposed checks not passed at {head[:10]}: tests.test_odd (partial)"
+        self.assertIn(f"- {note}\n", out)
+        self.assertNotIn("tests.test_odd", [entry["check"] for entry in self.item(fx).get("evidence") or []])
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_odd", "--reason", "read", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"  {note}", out)
 
     def test_a_hand_off_that_ran_every_proposed_check_names_none_and_the_lead_reads_the_lane_s_records(self) -> None:
         fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
@@ -6521,8 +6585,12 @@ class SupervisorPostureTipTests(unittest.TestCase):
 
     def test_the_base_moving_to_focused_after_a_failed_run_frees_the_close_and_is_recorded_once(self) -> None:
         fx = self.fixture()
+        ledger = case_machine(fx, 4)
         (fx.tmp / "health").write_text("fail")
         self.once(fx)
+        # The failed run's cost is in its failed list, never a pass the machine's estimate would read.
+        [cost] = [e for e in ledger.costs()["entries"] if e["kind"] == "fullHealth"]
+        self.assertEqual(([run["result"] for run in cost["failed"]], cost["passed"]), (["failed"], []))
         self.assertTrue(any(h.startswith("fullHealth failed at") for h in self.once(fx)["closeHeldBy"]))
         self.assertEqual(health_runs(fx), 1)
         declare(fx, declaration())
@@ -7880,6 +7948,38 @@ class SupervisorBaseRepairTests(unittest.TestCase):
         self.assertIn("named FX-2 the repair", out)
         self.assertEqual((row()["stage"], row()["repair"]), ("queued", named))
 
+    def test_a_requeue_with_repair_of_a_row_left_pending_is_accepted_and_names_the_later_repair_command(self) -> None:
+        """lead-accept --requeue KEY --repair whose row is pending once it is accepted names no repair: it stops, naming
+        the state tool's repair command to run once the row is queued, and the row carries no mark."""
+        fx = self.fixture()
+        hand_off(fx, "FX-2", "lane-1")
+        code, out = fx.flow("lead-accept", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        state_tool(fx, "journal", "--kind", "base.broken", "--data", json.dumps(
+            {"source": "queue", "reason": "base_broken", "detail": "lint also fails on the base"}))
+        row = lambda: next(q for q in record(fx)["state"]["queue"] if q["subject"] == "FX-2")
+        state_tool(fx, "patch", "--writer", "runner", "--version", str(record(fx)["state"]["version"]),
+                   "--element", "queue[subject=FX-2]", "--set", json.dumps({"/stage": "stopped"}))
+        # The lead's patch lands between the re-queue's acceptance and accept_story's read of the row it left.
+        (fx.tmp / "pending_after_accept.py").write_text(PENDING_AFTER_ACCEPT)
+        done = subprocess.run([sys.executable, "-B", str(fx.tmp / "pending_after_accept.py"), str(fx.tool),
+                               str(fx.release / "skills/orchestrate-work/scripts/delivery_state.py"), str(fx.tmp / "record"),
+                               "lead-accept", "--requeue", "FX-2", "--repair"],
+                              cwd=fx.main, env=fx.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              timeout=300)
+        out = done.stdout
+        self.assertNotIn("Traceback", out)
+        # Accepted: the re-queue ran, and the row is the queue's again, but pending, so --repair names nothing yet.
+        self.assertIn("accepted for the wrapper", out)
+        self.assertEqual(done.returncode, 2, out)
+        self.assertIn("FX-2 was accepted, but it is", out)
+        self.assertIn("so it isn't named the repair; name it once it is queued:", out)
+        # The state tool's own command, on this record, to run once the row is queued.
+        self.assertIn(f"delivery_state.py --dir {fx.tmp / 'record'} repair --subject FX-2", out)
+        self.assertNotIn("named FX-2 the repair", out)
+        self.assertEqual((row()["stage"], row().get("pending")), ("queued", True))
+        self.assertNotIn("repair", row())
+
     def test_a_hand_repair_to_let_the_fix_through_is_followed_by_the_run_s_own_repair(self) -> None:
         fx = self.merged_fixture()
         (fx.tmp / "health").write_text("fail")
@@ -8204,6 +8304,8 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
     def test_a_run_waits_for_the_machine_in_its_own_process_and_is_still_the_one_run(self) -> None:
         fx = self.merged_fixture()
         ledger = case_machine(fx, 1)
+        # Once admitted, the run holds until the case lets it go, so a pass can say what it does while it runs.
+        (fx.tmp / "health").write_text("gated")
         holder = ledger.acquire("run", "holder", label="a lane's suite", slots=1, delivery="FX-9")
         self.addCleanup(holder.release)
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=running(fx))
@@ -8228,6 +8330,16 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         self.assertEqual([c["kind"] for c in ledger.reading()["waiting"] + ledger.reading()["running"]].count(
             "fullHealth"), 1)
         holder.release()
+        wait_for(lambda: (fx.tmp / "health.claims").exists(), "the admitted run's argv to start", 90)
+        admitted_at = len(passes(fx))
+        # A pass after admission names the run, and no longer says it waits for the machine.
+        named = f"fullHealth running at {run['head'][:10]}"
+        after = lambda: [p["fullHealth"] for p in passes(fx)[admitted_at:] if named in (p.get("fullHealth") or "")]
+        wait_for(after, "a pass after admission to name the run", 60)
+        self.assertIn(f"(pid {run['pid']})", after()[-1])
+        wait_for(lambda: not after()[-1].endswith("(waiting for the machine)"),
+                 "a pass after admission to stop saying the run waits", 30)
+        (fx.tmp / "health.release").write_text("go")
         wait_for(lambda: self.results(fx), "the run's result once admitted", 90)
         self.assertEqual(health_runs(fx), 1)
         # The run journals its base event after it writes its result: wait for the event, not only the result.
@@ -8237,6 +8349,9 @@ class SupervisorBackgroundHealthTests(unittest.TestCase):
         self.assertEqual(ledger.reading()["running"] + ledger.reading()["waiting"], [])
         admitted = [e for e in ledger.read_history() if e.get("kind") == "fullHealth"]
         self.assertEqual([(e["event"], e["admittedBy"]) for e in admitted], [("admitted", "capacity")])
+        # The run's argv saw the claim it was admitted under, the one that waited.
+        self.assertEqual((fx.tmp / "health.claims").read_text().split(), [admitted[0]["claim"]])
+        self.assertEqual(admitted[0]["claim"], claim["id"])
         self.assertNotIn("gave-up", [e["event"] for e in ledger.read_history()])
         [cost] = [e for e in ledger.costs()["entries"] if e["kind"] == "fullHealth"]
         self.assertEqual([r["result"] for r in cost["passed"]], ["passed"])
@@ -8736,7 +8851,8 @@ one = pathlib.Path("src/one.txt")
 with open(os.environ["FX_SUITE_LOG"], "a") as log:
     log.write(json.dumps({"cwd": os.getcwd(), "args": sys.argv[1:], "pid": os.getpid(),
                           "prepared": pathlib.Path("prepared.txt").exists(),
-                          "progress": os.environ.get("RUN_DELIVERY_SUITE_PROGRESS")}) + "\n")
+                          "progress": os.environ.get("RUN_DELIVERY_SUITE_PROGRESS"),
+                          "claim": os.environ.get("AGENT_SKILLS_MACHINE_CLAIM")}) + "\n")
 if mode == "wait":
     # A worker of its own, as a real suite starts: only a stop of the run's whole group reaches it.
     import subprocess
@@ -8954,6 +9070,10 @@ class LeadSuiteTests(unittest.TestCase):
                   if e.get("subject") == "lead-suite"]
         self.assertEqual(claims, [("admitted", "suite", "lead-suite", "capacity", None),
                                   ("override", "suite", "lead-suite", "now", "the lead's own call")])
+        # Each run's argv saw the claim it was admitted under, by its id, so what it starts claims inside it.
+        admitted = [e["claim"] for e in ledger.read_history() if e.get("subject") == "lead-suite"]
+        self.assertEqual(len(set(admitted)), 2, admitted)
+        self.assertEqual([run["claim"] for run in self.runs(fx)], admitted)
         self.assertEqual(kinds(fx, "decision.recorded")[-1]["data"],
                          {"text": f"ran lead-suite at {moved[:10]} at once, stepping off the machine's wait",
                           "why": "the lead's own call"})
@@ -8967,6 +9087,7 @@ class LeadSuiteTests(unittest.TestCase):
 
     def test_extra_arguments_a_budget_exit_and_a_failure_each_exit_non_zero_with_their_line(self) -> None:
         fx = self.fixture()
+        ledger = case_machine(fx, 4)
         (fx.tmp / "suite-mode").write_text("budget")
         code, out = fx.flow("lead-suite", "--", "--budget", "tests/suite-budget.json", cwd=fx.main)
         self.assertEqual(code, 3, out)
@@ -8978,6 +9099,9 @@ class LeadSuiteTests(unittest.TestCase):
         code, out = fx.flow("lead-suite", cwd=fx.main)
         self.assertEqual(code, 1, out)
         self.assertEqual([(line["result"], line["exit"]) for line in self.lines(fx)], [("failed", 3), ("failed", 1)])
+        # Neither failed run is a pass the machine's estimate would read.
+        [cost] = [e for e in ledger.costs()["entries"] if (e["kind"], e["subject"]) == ("suite", "lead-suite")]
+        self.assertEqual(([run["result"] for run in cost["failed"]], cost["passed"]), (["failed", "failed"], []))
         self.assertEqual(self.suite_checkouts(fx), [])
         self.assertFalse(Path(self.runs(fx)[-1]["cwd"]).exists())
         # A short --at is recorded as the commit it resolves to.
