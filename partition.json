@@ -3979,7 +3979,8 @@
             {
               "expectedSeconds": 60,
               "label": "tests.test_orchestration_state",
-              "state": "pending"
+              "startedAt": "2026-12-21T16:41:14.595161Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 6,
@@ -26251,7 +26252,7 @@
         },
         {
           "id": "tests.test_orchestration_state",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_journal_shape",
@@ -30272,5 +30273,5 @@
       "removed": true
     }
   ],
-  "through": 670
+  "through": 671
 }
