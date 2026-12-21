@@ -581,7 +581,7 @@ Give two to six clear options with their consequences. In the original conversat
 tell the operator where to review the options privately. Here the question is
 entry 8 and a roster member's reply to it is entry 9. Use the actual entry numbers.
 
-```sh example
+```sh example outline
 python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-ask --private --subject SHOP-11 --text "Should review wait?" --reason ambiguous-intent --recommend "Wait because the reviewer knows the changes." --option "wait=Wait for this reviewer" --option "replan=Ask for a new review"
 python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-answer 8 --show
 # The operator chooses one path.

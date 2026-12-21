@@ -1600,18 +1600,36 @@ class StrategyDelivery:
     def show(self):
         return json.loads((self.record / "state.json").read_bytes())
 
-    def dispatch(self, key, *, waiting=False, lose=False, live=None, ok=True):
-        params = dict(delivery=self.delivery, lane=self.story[key]["lane"], subjects=[] if waiting else [key],
+    def dispatch(self, key, *, waiting=False, lose=False, live=None, ok=True, subjects=None, reply="confirmed"):
+        params = dict(delivery=self.delivery, lane=self.story[key]["lane"], subjects=[] if waiting else subjects or [key],
                       live=live or self.snapshot["subjects"][key]["live"][0], waiting=waiting)
-        return self.driver("dispatch_lane", params, lose=lose, ok=ok)
+        return self.driver("dispatch_lane", params, lose=lose, ok=ok, reply=reply)
 
-    def driver(self, action, params, *, lose=False, ok=True, cwd=None):
+    def driver(self, action, params, *, lose=False, ok=True, cwd=None, reply="confirmed"):
         driver = """
-import json, sys
+import fcntl, json, sys, subprocess
+from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import admission
 params = json.load(sys.stdin)
+if sys.argv[3] == "hold":
+    original = admission.model.assignment
+    def hold_after_selection(*args, **kwargs):
+        selected = original(*args, **kwargs)
+        subprocess.run([sys.executable, "-I", "-B", str(Path(sys.argv[1]) / "run_delivery.py"),
+                        "--delivery", params["delivery"], "lead-hold", params["subjects"][0], "--text", "Pause"],
+                       check=True, capture_output=True, timeout=15)
+        return selected
+    admission.model.assignment = hold_after_selection
 def receive(request):
+    # A synchronous receiver may call the installed status commands before acknowledging.
+    # The dispatcher must release its locks after durable reservation and before the call.
+    locks = [admission.paths(request["delivery"])[0].with_suffix(".lock")]
+    if "lens" in request or "obligation" in request:
+        locks.append(admission.model.store() / ".review.lock")
+    for lock in locks:
+        with lock.open("r+") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     with open(sys.argv[2], 'a') as log:
         print(json.dumps(request), file=log)
     if sys.argv[3] == 'lose':
@@ -1619,7 +1637,9 @@ def receive(request):
     session = request.get('session') or request.get('lens') or (
         'lane-session' if request.get('lane') == 'lane-1' else 'other-session')
     receipt = dict(operation=request['operation'], session=session, status='received')
-    if request['action'] == 'start':
+    if sys.argv[3] == 'other':
+        receipt['operation'] = 'another-operation'
+    if request['action'] == 'start' and sys.argv[3] != 'transport':
         receipt['confirmed'] = request['arguments']
     return receipt
 try:
@@ -1634,7 +1654,7 @@ except admission.Held as error:
     print(str(error))
     sys.exit(1)
 """
-        done = sh(sys.executable, "-I", "-B", "-c", driver, self.scripts, self.calls, "lose" if lose else "reply", action,
+        done = sh(sys.executable, "-I", "-B", "-c", driver, self.scripts, self.calls, "lose" if lose else reply, action,
                   cwd=cwd or self.root, env=self.fx.env, input=json.dumps(params), check=False)
         self.case.assertEqual(done.returncode, 0 if ok else 1, done)
         self.case.assertEqual(done.stderr, "")
@@ -1647,6 +1667,147 @@ except admission.Held as error:
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ApprovedAssignmentTests(CharacterizationCase):
     run_quietly = True
+
+    def test_a_new_executor_requires_the_complete_compatible_batch(self):
+        def setup(fx):
+            path = setup_delivery(fx)
+            spec = json.loads(path.read_bytes())
+            spec["stories"]["FX-3"]["lane"] = "lane-1"
+            path.write_text(json.dumps(spec, indent=2) + "\n")
+            return path
+
+        for changed in (False, True):
+            with self.subTest(incompatible=changed):
+                example = StrategyDelivery(self, intelligence="economy", autonomy="guided", setup=setup)
+                if changed:
+                    example.snapshot["subjects"]["FX-3"]["task"]["risks"] = ["financial"]
+                    example.save()
+                    example.view = example.preview()
+                example.accept()
+                example.go("lead-init")
+                self.assertEqual([row["lane"] for row in example.show()["planned"]], ["lane-1", "lane-1"])
+                self.assertIn("every outstanding", example.dispatch("FX-2", ok=False))
+                self.assertFalse(example.received())
+                response = example.dispatch("FX-2", subjects=["FX-2", "FX-3"], ok=not changed)
+                if changed:
+                    self.assertIn("Split the work", response)
+                    self.assertFalse(example.received())
+                else:
+                    example.go("lead-assign", "FX-3", "--lane", "lane-1", "--title", "First", "--note", "Update")
+                    example.dispatch("FX-3")
+                    first, second = example.received()
+                    self.assertEqual(first["subjects"], ["FX-2", "FX-3"])
+                    self.assertEqual((first["action"], second["action"], second["subjects"]),
+                                     ("start", "message", ["FX-3"]))
+
+    def test_seed_interruption_and_late_hold_do_not_duplicate_initial_work(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        probe = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+stage = sys.argv[2]
+seed, tool = flow.admission.seed, flow.state_tool
+def interrupted(*args, **kwargs):
+    value = seed(*args, **kwargs)
+    if stage == "seed":
+        raise SystemExit(15)
+    return value
+def after_write(*args, **kwargs):
+    outcome = tool(*args, **kwargs)
+    if stage == args[0] and (stage == "init" or "record.started" in args):
+        raise SystemExit(15)
+    return outcome
+flow.admission.seed = interrupted
+flow.state_tool = after_write
+flow.main(["--delivery", "FX-1", "lead-init"])
+"""
+        for phase in ("seed", "init", "journal"):
+            stopped = sh(sys.executable, "-I", "-B", "-c", probe, example.scripts, phase,
+                         cwd=example.root, env=example.fx.env, check=False)
+            self.assertEqual(stopped.returncode, 15, stopped)
+            self.assertEqual((example.record / "state.json").exists(), phase != "seed")
+        example.go("lead-init")
+        journal = [json.loads(line) for line in (example.record / "journal.jsonl").read_text().splitlines()]
+        self.assertEqual(sum(row["kind"] == "record.started" for row in journal), 1)
+        self.assertEqual([row["lane"] for row in example.show()["planned"]], ["lane-1", "lane-2"])
+        example.go("lead-init", ok=False)
+        self.assertIn("changed during selection", example.dispatch("FX-2", reply="hold", ok=False))
+        self.assertFalse(example.received())
+        example.go("lead-hold", "FX-2", "--clear")
+        example.dispatch("FX-2")
+        self.assertEqual(len(example.received()), 1)
+        self.assertIn("unconfirmed", example.dispatch("FX-3", reply="other", ok=False))
+        self.assertIn("unconfirmed", example.dispatch("FX-3", ok=False))
+        self.assertEqual(len(example.received()), 2)
+        ledger = json.loads(next((example.files / "approved").glob("*.json")).read_bytes())
+        self.assertEqual(ledger["operations"][example.received()[-1]["operation"]]["status"], "pending")
+
+    def test_remote_plan_change_blocks_a_new_launch_and_checkout_after_an_earlier_receipt(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+        example.dispatch("FX-2")
+        other = example.fx.lane("FX-3")
+        with (other / "docs/plan.md").open("a") as stream:
+            stream.write("\nA different plan.\n")
+        commit(other, "FX-3: changed plan")
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=other)
+        self.assertIn("base moved", example.scope(ok=False))
+        self.assertIn("base moved", example.dispatch("FX-3", ok=False))
+        self.assertIn("base moved", example.go("lane-start", "FX-2", ok=False))
+        self.assertFalse((example.root / "lanes/FX-2").exists())
+        self.assertEqual(len(example.received()), 1)
+
+    def test_grants_are_current_at_dispatch_and_start_and_a_refusal_with_no_write_can_be_corrected(self):
+        example = StrategyDelivery(self)
+        example.accept()
+        example.go("lead-init")
+        assign = ("lead-assign", "FX-2", "--lane", "lane-1", "--title", "First", "--grant")
+        self.assertIn("consent", example.go(*assign, "src/two.txt", ok=False))
+        example.consent("FX-2")
+        self.assertIn("granted nothing", example.go(*assign, "src/two.txt", ok=False))
+        path = "src/app.txt"
+        self.assertIn("consent", example.go(*assign, path, ok=False))
+        example.consent("FX-2")
+        example.go(*assign, path)
+        own = ("lead-own", "--lane", "lane-1")
+        example.go(*own, "--revoke", path)
+        self.assertIn("grant changed", example.dispatch("FX-2", ok=False))
+        self.assertFalse(example.received())
+        example.go(*own, "--grant", path)
+        example.dispatch("FX-2")
+        request, = example.received()
+        self.assertEqual(request["assignments"][0]["grants"], [path])
+        example.go(*own, "--revoke", path)
+        self.assertIn("grant changed", example.go("lane-start", "FX-2", ok=False))
+        self.assertFalse((example.root / "lanes/FX-2").exists())
+
+    def test_a_settled_no_change_prerequisite_releases_the_direct_assignment(self):
+        def setup(fx):
+            path = setup_delivery(fx)
+            spec = json.loads(path.read_bytes())
+            spec["stories"]["FX-2"]["criteria"] = [dict(id="one-loads", text="Thing one loads")]
+            spec["stories"]["FX-3"]["after"] = ["FX-2"]
+            path.write_text(json.dumps(spec, indent=2) + "\n")
+            return path
+
+        example = StrategyDelivery(self, autonomy="guided", setup=setup)
+        example.accept()
+        example.go("lead-init")
+        ask = ("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Second")
+        self.assertIn("prerequisites", example.go(*ask, ok=False))
+        example.dispatch("FX-2")
+        lane = example.fx.lane("FX-2")
+        code, text = example.fx.flow("handoff", "FX-2", "--no-change", "--evidence",
+                                     "one-loads: existing checks pass", cwd=lane)
+        self.assertEqual(code, 0, text)
+        self.assertIn("prerequisites", example.go(*ask, ok=False))
+        example.go("lead-accept", "FX-2")
+        example.go(*ask)
+        example.dispatch("FX-3")
+        self.assertEqual(example.received()[-1]["subjects"], ["FX-3"])
 
     def test_a_queued_instruction_blocks_a_previous_seed_at_both_boundaries(self):
         example = StrategyDelivery(self, autonomy="guided")
@@ -1673,9 +1834,15 @@ class ApprovedAssignmentTests(CharacterizationCase):
 
     def test_an_unassigned_launch_waits_for_independent_confirmation_of_a_free_slot(self):
         example = StrategyDelivery(self, host="claude-code", intelligence="economy")
-        example.args += ["--concurrency", "1"]
+        example.args += ["--concurrency", "2"]
         example.view = example.preview()
-        example.accept()
+        refused = example.accept(ok=False)
+        self.assertIn("limit is 2", refused)
+        self.assertIn("--concurrency 3", refused)
+        self.assertFalse((example.files / "approved").exists())
+        example.args[-1] = "3"
+        example.view = example.preview()
+        self.assertIn("2 reserved for independent review", example.accept())
         example.go("lead-init")
         example.consent("FX-2", waiting=True)
         first = example.dispatch("FX-2", waiting=True)
@@ -1791,7 +1958,9 @@ class ApprovedAssignmentTests(CharacterizationCase):
         for word in ("FX-1", "FX-2", "lane-1", "sample-strong", "maximum", "Measured 2 USD", "Revision "):
             self.assertIn(word, accepted)
         self.assertNotIn("\\n", accepted)
-        example.go("lead-init")
+        started = example.go("lead-init")
+        self.assertIn("admission.dispatch_lane", started)
+        self.assertNotIn("model_policy.py assignment WORK DIGEST", started)
         self.assertEqual([row["lane"] for row in example.show()["planned"]], [None, None])
         self.assertEqual({row["state"] for row in example.show()["lanes"]}, {"idle"})
         private = example.files.parent / "model-selection"
@@ -1810,8 +1979,11 @@ class ApprovedAssignmentTests(CharacterizationCase):
         example.dispatch("FX-2", ok=False)
         example.dispatch("FX-2", waiting=True, ok=False)
         self.assertEqual(example.received(), [])
+        self.assertIn("Start a new session", example.consent("FX-2"))
         self.assertIn("empty waiting lane", example.consent("FX-2", waiting=True))
         example.dispatch("FX-2", waiting=True)
+        self.assertIn("consent", example.go(*assign, ok=False))
+        self.assertEqual(len(example.received()), 1)
         self.assertIn("Approval withheld", example.consent("FX-2", ok=False, answer="no"))
         self.assertIn("consent", example.go(*assign, ok=False))
         approved = example.consent("FX-2")
@@ -1819,7 +1991,9 @@ class ApprovedAssignmentTests(CharacterizationCase):
         self.assertIn("sample-strong", approved)
         self.assertIn("Revision ", approved)
         self.assertNotIn("{", approved)
-        example.go(*assign)
+        assigned = example.go(*assign)
+        self.assertIn("admission.dispatch_lane", assigned)
+        self.assertNotIn("model_policy.py assignment WORK DIGEST", assigned)
         self.assertEqual(example.show()["planned"][0]["lane"], "lane-1")
         start = ["lane-start", "FX-2", "--base", "feature/FX-1"]
         self.assertIn("confirm this exact assignment", example.go(*start, ok=False))
@@ -1838,6 +2012,8 @@ class ApprovedAssignmentTests(CharacterizationCase):
         self.assertFalse((example.root / "lanes/FX-2").exists())
         example.go("lead-hold", "FX-2", "--clear")
         example.go(*assign, "--note", "Updated", ok=False)
+        self.assertIn("cancellation", example.go("lead-assign", "FX-2", "--lane", "lane-2",
+                                                 "--title", "Lane 2", ok=False))
         example.consent("FX-2")
         example.go(*assign, "--note", "Updated")
         self.assertIn("confirm this exact assignment", example.go(*start, ok=False))
@@ -1922,13 +2098,48 @@ class ReleaseInstallTests(CharacterizationCase):
         refer("reducer", "reduction", folder / "round-1.json")
         emit("review.round.closed", "close", outcome="aligned", findings={f"P{n}": 0 for n in range(4)},
              cost=dict(coverage="unreported", reportedBy="fixture"))
-        command(*handoff, cwd=lane)
+        # Exercise the real reader at both boundaries. Change just one field in memory
+        # after the product has verified the export. Retain the original journal and attachments.
+        def checked(*args, cwd):
+            probe = """
+import copy, sys
+sys.path.insert(0, sys.argv[1])
+import run_delivery as flow
+reader = flow.linked_review
+check = reader.check_reports
+def check_openings(events, rounds):
+    check(events, rounds)
+    for field, value in (("bound", None), ("grace", True), ("reopensRoundId", "round-one"),
+                         ("reopensRoundId", "absent")):
+        altered = copy.deepcopy(events)
+        opening, = [e["payload"] for e in altered if e["kind"] == "review.round.opened"]
+        if value is None:
+            del opening[field]
+        else:
+            opening[field] = value
+        try:
+            check(altered, rounds)
+        except reader.Invalid:
+            continue
+        raise AssertionError((field, value))
+    print("Checked opening variants")
+reader.check_reports = check_openings
+flow.main(sys.argv[2:])
+"""
+            out = sh(sys.executable, "-I", "-B", "-c", probe, fx.tool.parent, *args, cwd=cwd, env=fx.env).stdout
+            self.assertIn("Checked opening variants", out)
+            return out
+
+        summary = checked(*handoff, cwd=lane)
+        self.assertIn("- run: " + run_id, summary)
+        self.assertIn("original review verified", summary)
+        self.assertNotIn("- run: none", summary)
         data = result.read_bytes()
         result.write_bytes(data + b"\n")
         self.assertIn("review", command("lead-accept", subject, ok=False))
         self.assertTrue(self.shown(record)["state"]["queue"][0]["pending"])
         result.write_bytes(data)
-        command("lead-accept", subject)
+        checked("lead-accept", subject, cwd=root)
         after = self.shown(record)
         item, = after["state"]["queue"]
         self.assertEqual((item["runId"], item["head"]), (run_id, meta["candidate"]))
@@ -20967,6 +21178,7 @@ class StoryLensSelectionTests(unittest.TestCase):
         code, out = fx.flow(*handoff, cwd=wt)
         self.assertEqual(code, 0, out)
         self.assertIn("- review lenses: lens.outcome-correctness, lens.adversarial-testing, lens.x; reason: R one", out)
+        self.assertIn("- run: none", out)
 
     def test_lenses_are_refused_with_the_declared_story_lenses_and_a_restart_may_change_them(self) -> None:
         fx, wt, node = self.lensed()

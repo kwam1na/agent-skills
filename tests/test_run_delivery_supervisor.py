@@ -4010,6 +4010,14 @@ class SupervisorPassTests(unittest.TestCase):
         sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=wt)
         state_tool(fx, "journal", "--kind", "candidate.merged", "--subject", "FX-2",
                    "--data", json.dumps({"head": landed}))
+        # The incoming branch alone cannot authorize this new scope. Reconcile the queue's
+        # base and the lead checkout, then renew the affected grants against the landing.
+        self.assertIn("base moved", self.once(fx)["assignments"])
+        self.assertEqual(self.given(fx), [])
+        state_tool(fx, "patch", "--writer", "runner", "--version", str(example.show()["version"]),
+                   "--patch", json.dumps({"meta": {"baseHead": landed}}))
+        sh("git", "merge", "--ff-only", landed, cwd=fx.main)
+        example.refresh_grants(example.scope())
         self.assertIn("paused", self.once(fx)["assignments"])
         self.assertEqual(self.given(fx), [])
         self.assertIn("FX-3", delivery_state.pending_assignments(record(fx)))

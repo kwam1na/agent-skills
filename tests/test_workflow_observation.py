@@ -557,6 +557,7 @@ class ApprovedPolicyTests(unittest.TestCase):
         code, out = fx.flow("lead-init", "--delivery", "FZ-1", cwd=fx.main)
         self.assertEqual(code, 0, out)
         self.assertNotIn("private delivery dispatcher", out)
+        self.assertIn("model_policy.py assignment WORK DIGEST", out)
         self.assertEqual(len(list((economy.files / "approved").glob("*.json"))), 2)
         fresh = json.loads(sh(sys.executable, "-B", policy, "pin", "third", cwd=fx.main).stdout)
         self.assertEqual(fresh, baseline)

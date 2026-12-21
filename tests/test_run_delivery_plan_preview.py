@@ -1986,6 +1986,29 @@ class DeliveryRehearsalTests(unittest.TestCase):
         example.accept(ok=False)
         example.snapshot["meter"]["value"] = 2
         example.save()
+        # Approval cannot promise a single autonomy if the program supplies conflicting defaults.
+        args = example.args
+        example.args = args[:-2]
+        for row, autonomy in zip(example.snapshot["subjects"].values(), ("supervised", "autonomous")):
+            row["program"] = dict(defaults=dict(autonomy=autonomy))
+        example.save()
+        example.view = example.preview()
+        self.assertIn("--autonomy", example.accept(ok=False))
+        self.assertFalse((example.files / "approved").exists())
+        example.args = args
+        for row in example.snapshot["subjects"].values():
+            row.pop("program")
+        original = example.snapshot["subjects"]["FX-2"]["live"]
+        example.snapshot["subjects"]["FX-2"]["live"] = original[:1]
+        example.save()
+        example.view = example.preview()
+        missing = example.accept(ok=False)
+        self.assertIn("reviewer", missing)
+        self.assertIn("adversarial", missing)
+        self.assertFalse((example.files / "approved").exists())
+        example.snapshot["subjects"]["FX-2"]["live"] = original
+        example.save()
+        example.view = example.preview()
         example.accept()
         example.snapshot["meter"]["value"] = 3
         example.save()
@@ -1997,8 +2020,14 @@ class DeliveryRehearsalTests(unittest.TestCase):
         example.go("lead-init")
         self.assertEqual([row["lane"] for row in example.show()["planned"]], [None, "lane-2"])
         example.dispatch("FX-2", ok=False)
+        example.snapshot["meter"]["value"] = 3
+        example.save()
+        self.assertIn("preview", example.dispatch("FX-3", ok=False))
         self.assertEqual(example.received(), [])
+        example.snapshot["meter"]["value"] = 2
+        example.save()
         example.dispatch("FX-3")
+        self.assertEqual(len(example.received()), 1)
         self.assertEqual(example.received()[0]["subjects"], ["FX-3"])
         self.assertEqual(example.received()[0]["arguments"], {"model": "sample-strong", "effort": "maximum"})
 

@@ -95,15 +95,18 @@ def check_reports(events, rounds):
         kind, data = event["kind"], event["payload"]
         if kind == "review.round.opened":
             number = data["round"]
+            # Native restarts replace an unconsumed preparation. They never reopen a product round.
             require(current is None and number == closed + 1 and number <= len(rounds)
-                    and data["roundId"] not in openings, "ambiguous or stale round opening")
+                    and data["roundId"] not in openings and "reopensRoundId" not in data,
+                    "ambiguous, reopened or stale round opening")
             current = rounds[number - 1]
             openings.add(data["roundId"])
             binding = {k: data[k] for k in ("round", "roundId", "candidateTreeSha")}
             require(binding["candidateTreeSha"] == current["tree"]
                     and sorted(data["lenses"]) == sorted(current["verdicts"])
-                    and data.get("bound", current["bound"]) == current["bound"],
-                    "round candidate, bound or reviewers differ")
+                    and data.get("bound") == current["bound"]
+                    and data.get("grace", False) is (number == current["bound"] + 1),
+                    "round candidate, bound, grace or reviewers differ")
         elif kind == "review.round.closed":
             require(current and all(data[k] == v for k, v in binding.items())
                     and data["outcome"] == current["outcome"] and data["findings"] == current["findings"],
@@ -186,6 +189,11 @@ def verified_files(flow, c, key, lane, head, lenses, folder, doc, binding):
         prepared = [e for e in prepares if e["round"] == n]
         begun = [e for e in starts if e["data"]["round"] == n]
         record = records[n - 1]
+        if n > c.bound + 1:
+            previous = prior[-1]["entries"][0]["binding"]["candidateRef"]
+            require(any(e["kind"] == flow.GRANT_KIND and e["data"]["round"] == n
+                        and e["data"]["from"] == previous and records[n - 2]["id"] < e["id"] < begun[0]["id"]
+                        for e in journal), "no matching lead grant for the additional round")
         require(len(prepared) == len(begun) == 1 + len(meta.get("restarts", []))
                 and all(p["candidate"] == b["data"]["head"] and p["restart"] == b["data"]["restart"]
                         for p, b in zip(prepared, begun))
@@ -243,7 +251,7 @@ def verify(flow, c, key, lane, head, lenses, folder, doc):
         binding, events = export(flow, c, key, run_id)
         rounds = verified_files(flow, c, key, lane, head, lenses, folder, doc, binding)
         check_reports(events, rounds)
-        return True
+        return run_id
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError,
             subprocess.TimeoutExpired, flow._validator().StateError) as error:
         raise flow.Stop(f"linked review refused: {reason(error)}") from error

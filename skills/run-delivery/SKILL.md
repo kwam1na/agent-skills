@@ -609,7 +609,10 @@ Each lane runs as **its own session, linked to the lead's**, by default, never a
 as the lead working in its own session. The operator can then open, watch and steer each lane, and stop it on its
 own.
 
-With registered policy follow the kernel's model-policy guide and run
+With an approved strategy, the private driver enforces the session limit and
+the prepared assignments. Send every outstanding story together on the first
+launch. Keep held lanes idle until their assignment or empty start is approved.
+For other deliveries with registered policy follow the kernel's model-policy guide and run
 `model_policy.py assignment WORK DIGEST` before starting or resuming work.
 Check the lead and each lane before launch and before every later assignment or return.
 Use all preassigned stories at launch, including blocked work. Recheck the
@@ -625,6 +628,8 @@ way with role explorer and stage explore.
 
 - One session per lane, started fresh. Its prompt is exactly what `lead-assign` prints, plus anything the lead decides
   for that lane (an order, a wait). The brief and the record carry everything else.
+- The following startup schedule assumes the delivery permits all lane launches.
+  Apply approved holds, consent and reserved review capacity before each launch.
 - Every lane starts up front. In the same turn that starts the delivery, the lead starts one session for every lane of
   the delivery file, including a lane whose first story is blocked, which it tells to wait. A blocked lane stays idle
   until the lead messages it its story, and every later story reaches a lane as a message to that lane's session, never

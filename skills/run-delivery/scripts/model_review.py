@@ -70,6 +70,9 @@ def write(state):
 def publish(path, meta, state, *, on_publish=None):
     """Keep the exact meta recoverable while exposing its corresponding trusted state."""
     if state is not None:
+        if state.get("approval"):
+            state["briefs"] = {lens: sha(read_bytes(path.parent / f"brief-r{meta['round']}-{short}.md"))
+                               for lens, short in state["shorts"].items()}
         state["pending"] = meta
         write(state)
     finish_publication(path, meta, state, on_publish)
@@ -202,10 +205,8 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def dispatch(state, lens, short, live, replace, resume, *, receiver=None):
-    if state.get("approval"):
-        import admission
-        return admission.review_request(state, lens, short, live, replace, resume, receiver)
+def dispatch(state, lens, short, live, replace, resume):
+    require(not state.get("approval"), "Use admission.dispatch_review in the trusted host driver.")
     return prepare_attempt(state, lens, short, live, replace, resume)
 
 
@@ -223,8 +224,12 @@ def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=Non
     if lens in state["floors"]:
         live["floor"] = max(state["floors"][lens], live.get("floor", "fast"), key=policy.CLASSES.index)
     if resume:
-        require(lens in state["reviewers"], "no previous reviewer to resume")
-        live["resume"] = state["reviewers"][lens]
+        if state.get("approval") and previous and previous["status"] == "invalid":
+            # The driver checks the exact session and its pairing. Its invalid result never qualifies.
+            live["resume"] = previous["decision"]["selected"]["bindingDigest"]
+        else:
+            require(lens in state["reviewers"], "no previous reviewer to resume")
+            live["resume"] = state["reviewers"][lens]
     elif lens in state["continuations"]:
         raise Refusal("resume the same reviewer or hand off")
     if previous and previous["status"] == "refused":
@@ -249,7 +254,10 @@ def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=Non
     result = review_file(state, active)
     brief = folder / f"brief-r{n}-{short}.md"
     selected = folder / f"brief-{active['attempt']}.md"
-    text = brief.read_text()
+    raw = read_bytes(brief)
+    if state.get("approval"):
+        require(sha(raw) == state["briefs"][lens], "Restore the original prepared review brief.")
+    text = raw.decode()
     # Only the result destination in the generated instructions changes. Preserve the charter.
     legacy = str(folder / f"result-r{n}-{short}.json")
     selected.write_text(str(result).join(text.rsplit(legacy, 1)))
@@ -258,7 +266,8 @@ def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=Non
         prompt += "Your final message is only the JSON it asks for."
     else:
         prompt += f"As your last step, write your final JSON to {result}, then reply with only that same JSON."
-    write(state)
+    if not state.get("approval"):
+        write(state)
     return dict(decision, attempt=active["attempt"], previous=active["previous"], result=str(result), prompt=prompt)
 
 

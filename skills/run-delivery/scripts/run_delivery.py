@@ -6148,7 +6148,7 @@ def lane_start(args) -> None:
         raise Stop(f"lane.unassigned: the record doesn't show {key} assigned to {lane} ({why}), so lane-start made and "
                    f"recorded nothing. The lead assigns it with: {assign_command(c, key, state)}")
     try:
-        admission.starting(c, key, lane, base)
+        approved_base = admission.starting(c, key, lane, base)
     except admission.Held as error:
         raise Stop(str(error)) from error
     # On every run, as soon as the assignment holds and before anything can fail after it: a start that stops at
@@ -6164,14 +6164,18 @@ def lane_start(args) -> None:
         if recorded and recorded != base:
             raise Stop(f"{path} was started on {recorded}, not {base}: finish it on {recorded}, or move it aside")
     else:
-        git("fetch", "-q", c.remote, base, cwd=c.main)
+        if not approved_base:
+            git("fetch", "-q", c.remote, base, cwd=c.main)
         if run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], cwd=c.main, check=False).returncode == 0:
+            if approved_base and not is_ancestor(approved_base, branch):
+                raise Stop(f"the branch {branch} does not contain the approved base {approved_base}")
             if run(["git", "merge-base", branch, f"{c.remote}/{base}"], cwd=c.main, check=False).returncode != 0:
                 raise Stop(f"the branch {branch} shares no history with {c.remote}/{base}: delete it, or start it by hand")
             git("worktree", "add", "-q", str(path), branch, cwd=c.main)
             did.append(f"made {path} on the existing branch {branch}")
         else:
-            git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), f"{c.remote}/{base}", cwd=c.main)
+            git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), approved_base or f"{c.remote}/{base}",
+                cwd=c.main)
             made_here(c, "branch", branch, "lane-start", role="story", story=key)
             did.append(f"made {path} on {branch} from {c.remote}/{base}")
         made_here(c, "checkout", str(path), "lane-start", role="lane", story=key)
@@ -7900,7 +7904,8 @@ def handoff(args) -> None:
     if problems:
         raise Stop("the hand-off isn't complete:\n  " + "\n  ".join(problems))
     (folder / "blocked.json").write_text(json.dumps({"head": head, "blocked": blocked}, indent=2))
-    if not linked_review.verify(review_context(), c, key, lane, head, story_lenses, folder, load_state()):
+    linked_run = linked_review.verify(review_context(), c, key, lane, head, story_lenses, folder, load_state())
+    if not linked_run:
         state_tool("capture-review", "--subject", key, "--candidate", reviewed,
                    *[x for p in rounds for x in ("--outcome", str(p))])
     conf = tracker_conf(c)
@@ -7931,7 +7936,8 @@ def handoff(args) -> None:
           if base_merge else []),
         *([f"- lines granted at a merged-in base, after the merge and not reviewed: {granted_shown}"]
           if base_merge and base_merge.get("grantedPaths") else []),
-        "- review rounds: " + "; ".join(f"r{o['round']} {o['outcome']}" for o in outcomes) + " (review evidence captured)"
+        "- review rounds: " + "; ".join(f"r{o['round']} {o['outcome']}" for o in outcomes)
+        + (" (original review verified)" if linked_run else " (review evidence captured)")
         + (f"; history: {'; '.join(histories)}" if histories else ""),
         f"- review lenses: {lenses_text(story_lenses, lenses_reason, requested)}",
         f"- validation: {validation}",
@@ -7942,7 +7948,7 @@ def handoff(args) -> None:
         *([f"- {unrun_line}"] if unrun_line else []),
         *([f"- PR review: {pr_line}"] if pr_line else []),
         "- in-app checks: " + ("; ".join(lines) or "none required"),
-        "- run: none",
+        f"- run: {linked_run or 'none'}",
         "- lead inputs: none",
         f"- expensive non-blocking findings: {args.findings or 'none'}",
     ]))
@@ -12549,7 +12555,11 @@ def lead_carry_review(args) -> None:
     print(f"carried: {tracker_publisher.said(answer['entry'])}" if isinstance(answer.get("entry"), dict) else "carried")
 
 
-def print_assignment_check() -> None:
+def print_assignment_check(approved=False) -> None:
+    if approved:
+        print("Approved strategy. Use the private delivery dispatcher admission.dispatch_lane for every launch "
+              "and message. If the trusted host driver is unavailable, keep the assignment on hold.")
+        return
     print("Lead only. With registered policy run model_policy.py assignment WORK DIGEST "
           "before launch and before every later assignment or return. Include all assigned tasks at launch, even for a waiting lane. "
           "On continuation check the original binding. Pause selected work on handoff before sending it.")
@@ -12588,7 +12598,11 @@ def lead_init(args) -> None:
         check_plan(build_plan(c, [snapshot_entry(c, late=False)]), c)
     problems = setup_problems(c)
     stale = None if args.replace or planning is not None else stale_record(c)
-    if stale:
+    try:
+        recovering = bool(stale and admission.recovering_seed(c))
+    except admission.Held as error:
+        raise Stop(str(error)) from error
+    if stale and not recovering:
         problems.insert(0, stale)
     if problems:
         raise Stop(f"lead-init refuses until each of these is fixed (doctor --delivery {c.delivery} reports them too):"
@@ -12605,7 +12619,7 @@ def lead_init(args) -> None:
     target = c.raw.get("integrationTarget")
     integration = {"integration": {"base": c.base_branch, "target": target, "remote": c.remote}} if target else {}
     try:
-        admission.seed(c, planned)
+        seed_intent = admission.seed(c, planned, recovering=recovering)
     except admission.Held as error:
         raise Stop(str(error)) from error
     seed = {"meta": {"trackerParent": c.delivery, "handoffsNeedAcceptance": True, **integration}, "planned": planned,
@@ -12621,9 +12635,20 @@ def lead_init(args) -> None:
                    "--patch", json.dumps({**seed, "meta": {**seed["meta"], "phase": "delivery",
                                                            "headline": c.raw.get("headline", c.delivery)}}))
     else:
-        state_tool("init", "--headline", c.raw.get("headline", c.delivery), "--seed", json.dumps(seed))
-        state_tool("journal", "--kind", "record.started",
-                   "--data", json.dumps({"base": {"ref": c.base_ref, "head": git("rev-parse", c.base_ref)}}))
+        if not recovering:
+            state_tool("init", "--headline", c.raw.get("headline", c.delivery), "--seed", json.dumps(seed))
+        try:
+            started = recovering and admission.finish_seed(c, seed_intent, seed, recovering=True)
+        except admission.Held as error:
+            raise Stop(str(error)) from error
+        if not started:
+            state_tool("journal", "--kind", "record.started",
+                       "--data", json.dumps({"base": {"ref": c.base_ref, "head": git("rev-parse", c.base_ref)}}))
+    if seed_intent:
+        try:
+            admission.finish_seed(c, seed_intent, seed)
+        except admission.Held as error:
+            raise Stop(str(error)) from error
     for line in journal_held_decisions(c):
         print(line)
     for item in planned:  # in plan order: the plan's approval refines each story, when the tracker refines
@@ -12636,7 +12661,7 @@ def lead_init(args) -> None:
             rebuild_plan(c)
     print(f"initialized {c.state} with {len(planned)} planned stories across {len(c.lanes)} lanes"
           + (f"; wrote {c.state / PLAN_FILE}" if (c.state / PLAN_FILE).exists() else ""))
-    print_assignment_check()
+    print_assignment_check(seed_intent)
     if (apart := c.record_apart_note()):
         print(apart)
     record_session(c, "lead")
@@ -14512,6 +14537,14 @@ def ownership_lock(c):
         yield
 
 
+def assignment_lock(c):
+    """A scoped assignment must not clear an intervening hold or a newer queued instruction."""
+    try:
+        return ownership_lock(c) if admission.enrolled(c.delivery) else contextlib.nullcontext()
+    except admission.Held as error:
+        raise Stop(str(error)) from error
+
+
 def lead_own(args) -> None:
     c = cfg()
     require_lead_checkout(c)
@@ -15215,8 +15248,9 @@ def lead_assign(args) -> None:
             raise Stop(f"{', '.join(missing)} has no queued assignment to withdraw; nothing was withdrawn")
         for key in keys:
             data = pending[key]["data"]
-            state_tool("journal", "--kind", "assignment.withdrawn", "--lane", data["lane"], "--subject", key,
-                       "--data", "{}", "--answers", str(pending[key]["id"]))
+            with assignment_lock(c):
+                state_tool("journal", "--kind", "assignment.withdrawn", "--lane", data["lane"], "--subject", key,
+                           "--data", "{}", "--answers", str(pending[key]["id"]))
             print(f"withdrew {key}'s queued assignment: it was to start on {data['lane']} when {data['after']} merged")
         return
     if not args.lane or not args.title:
@@ -15251,8 +15285,9 @@ def lead_assign(args) -> None:
         for key in keys:
             data = {"lane": args.lane, "title": args.title, "after": args.after,
                     **({"note": args.note} if args.note else {}), **({"grants": grants} if grants else {})}
-            state_tool("journal", "--kind", "assignment.queued", "--lane", args.lane, "--subject", key,
-                       "--data", json.dumps(data))
+            with assignment_lock(c):
+                state_tool("journal", "--kind", "assignment.queued", "--lane", args.lane, "--subject", key,
+                           "--data", json.dumps(data))
         print(f"queued {', '.join(keys)} for {args.lane}: the supervisor assigns {'them' if len(keys) > 1 else 'it'} "
               f"when {args.after} merges, from its merge commit, and lead-wait wakes with the lane's message. "
               f"Withdraw with {flow_command()} lead-assign {' '.join(keys)} --withdraw")
@@ -15286,11 +15321,12 @@ def queued_assignments(c, doc: dict | None = None) -> dict[str, dict]:
 
 def assign_stories(c, keys: list[str], lane: str, title: str, note: str | None, grants: list[str], force: bool, *,
                    answers: dict[str, int] | None = None, base: str | None = None, plan_root: Path | None = None) -> str:
-    with admission.assigning(c, keys, lane, note, grants, answers, base, plan_root):
-        return write_assignment(c, keys, lane, title, note, grants, force, answers=answers, base=base, plan_root=plan_root)
+    with admission.assigning(c, keys, lane, note, grants, answers, base, plan_root, review_context()) as approved:
+        return write_assignment(c, keys, lane, title, note, grants, force, answers=answers, base=base,
+                                plan_root=plan_root, approved=approved)
 
 
-def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base, plan_root):
+def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base, plan_root, approved):
     """What lead-assign does once its checks pass, in the same order: the grants, the lanes, planned and queue rows,
     the plan, the warnings it prints, one `lane.assigned` per story, answering the `assignment.queued` ``answers``
     names for it and naming the ``base`` it starts from when given. Returns the lane's assignment message. A queued
@@ -15298,7 +15334,7 @@ def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base
     answers = answers or {}
     # Each named path, a story's solution note say, is the lane's before the story is assigned to it.
     if grants:
-        with ownership_lock(c):
+        with contextlib.nullcontext() if approved else ownership_lock(c):
             grant_named(c, lane, grants)
     register_stories(c)
     row = {"id": lane, "title": title, "focus": f"assigned {', '.join(keys)}", "state": "assigned",
@@ -15359,11 +15395,12 @@ def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base
                 if path in regional_paths:
                     print(f"{key} names a region-owned file {path} ({owner_words(c, path)}). "
                           f"{lane} may change only its mapped spans.")
-    print("Lead only, outside the lane message. Use the kernel's private model observation in this checkout. "
-          "Run start before sending each actual lane assignment and receipt on return. Include delivery, lane "
-          "and known story, using session or subagent for launch and existing for later stories. "
-          "Keep inherited arguments and continue unchanged on failure.")
-    print_assignment_check()
+    if not approved:
+        print("Lead only, outside the lane message. Use the kernel's private model observation in this checkout. "
+              "Run start before sending each actual lane assignment and receipt on return. Include delivery, lane "
+              "and known story, using session or subagent for launch and existing for later stories. "
+              "Keep inherited arguments and continue unchanged on failure.")
+    print_assignment_check(approved)
     co_changes = [line for key in keys if (line := co_change_warning(c, key, tracked))]
     warnings = [*(named_outside(c, key, outside) for key in keys if (outside := outside_lane(c, key, tracked))),
                 *co_changes]
@@ -23566,8 +23603,9 @@ def lead_hold(args) -> None:
     if args.clear:
         if standing is None:
             raise Stop(f"the lead holds no hold on {args.key}: there is nothing to clear")
-        done = state_tool("journal", "--kind", "story.unheld", "--subject", args.key, "--data", "{}",
-                          "--answers", str(standing["id"]))
+        with assignment_lock(c):
+            done = state_tool("journal", "--kind", "story.unheld", "--subject", args.key, "--data", "{}",
+                              "--answers", str(standing["id"]))
         print(f"cleared the hold on {args.key} (journal entry {journal_id(done)})")
         return
     if planned is None or planned["stage"] != "planned":
@@ -23575,7 +23613,8 @@ def lead_hold(args) -> None:
         raise Stop(f"{args.key} has started: there is nothing to hold back")
     text = worded(args.text, "--text")
     data = {"text": text, **({"on": party} if party is not None else {})}
-    done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps(data))
+    with assignment_lock(c):
+        done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps(data))
     print(f"recorded the hold on {args.key} (journal entry {journal_id(done)}); it ends when {args.key} is assigned, "
           f"or with {flow_command()} lead-hold {args.key} --clear")
 

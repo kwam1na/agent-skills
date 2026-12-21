@@ -54,6 +54,13 @@ custom record locations, unverified pairings and higher assurance advisory.
 These controls need one private writer and currently enforce Standard assurance.
 Off and observe keep their existing behavior.
 
+Verify the executor and both independent reviewer pairings for each story.
+Choose one autonomy setting across the delivery. The session limit includes
+waiting lanes and reviewers. A limit of three leaves one execution slot and
+reserves two for the required pair. Additional required lenses need additional
+slots. A separate specialist can start only with spare capacity. When two
+reviews compete, the first reserves its whole set until those sessions end.
+
 ```sh example
 # Use the host in your actual session. Run one of these comparisons.
 python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --delivery SHOP-10 --starting --host codex --intelligence quality --autonomy supervised
@@ -73,6 +80,12 @@ python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --de
    `lead-assign` or let the supervisor release its queued assignment. Guided
    still stops for exceptions. Autonomous needs a current explicit delegation.
    Keep all mandatory checkpoints and integration decisions.
+
+If initialization stops before the first record is complete, repeat `lead-init`
+in the original checkout. It verifies the original seed and any initial write.
+Keep an existing or changed record intact for reconciliation. If a waiting lane
+starts after you approve a new launch, repeat consent for the actual session
+before sending a message.
 
 ```sh example
 python3 -I -B .agent-skills/current/skills/run-delivery/scripts/admission.py consent --delivery SHOP-10 --lane lane-1 --subject SHOP-12
@@ -106,7 +119,8 @@ or confirmation on a particular surface.
 # On Codex use the verified Codex receiver and live["host"] == "codex".
 # On Claude Code use the verified Claude Code receiver and live["host"] == "claude-code".
 # The driver supplies current host facts and its own trusted receiver.
-receipt = admission.dispatch_lane(delivery, lane, [story], live, receiver)
+# Include every outstanding assignment to this lane on its first launch.
+receipt = admission.dispatch_lane(delivery, lane, ["SHOP-12", "SHOP-13"], live, receiver)
 # An already running lane gets one message in its original session.
 # For a separately authorized empty lane pass [] and waiting=True.
 ```
@@ -137,6 +151,9 @@ receipt = admission.dispatch_lane(delivery, lane, [story], live, receiver)
   reviewer. Give that reviewer the returned request's `prompt` verbatim.
   Keep the unique `attempt` and `result` path. Qualify the final native response
   with the printed `review-model qualify` command after checking the exact file.
+  For a completed response without a valid result, qualify with `--invalid-result`.
+  Resume the same confirmed reviewer with `resume=True, replace=attempt` for
+  a fresh result path. Keep the previous bytes and leave pending attempts alone.
 - From the owning story checkout use
   `dispatch_advice(delivery, story, obligation, data, receiver)` with the
   consultation fields in the skill guide. The approved specialist must be
