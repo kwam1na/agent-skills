@@ -4452,15 +4452,29 @@ def record_line(record: dict) -> str:
 CHECK_RECORDS = "checks.jsonl"
 
 
+def check_subject(c, key: str) -> tuple[str, Path]:
+    """The key `check` runs under and the folder that keeps its records: a story's review folder, or, for the delivery's
+    own key, the integration review's folder, once the record has an integration step and only in the lead's checkout.
+    Refused, writing nothing, otherwise."""
+    if key != c.delivery or key in c.stories:
+        return c.require(key), review_dir(key)
+    if not record_integration():
+        raise Stop(f"{key} is the delivery's key, which check takes only once the record has an integration step, in "
+                   f"the lead's checkout: {NO_INTEGRATION_STEP}")
+    require_lead_checkout(c)
+    return key, integration_dir(c)
+
+
 def check(args) -> None:
     """Run checks by id at HEAD the way the queue does, and keep each record in the story's review folder."""
     c = cfg()
-    key = c.require(args.key)
     ids = [name.strip() for text in args.ids for name in text.split(",") if name.strip()]
+    if args.proposed and (ids or args.now or args.why):
+        raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now or --why")
+    key, folder = check_subject(c, args.key)
     if args.proposed:
-        if ids or args.now or args.why:
-            raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now or --why")
-        for line in proposal_lines(story_proposal(c, key, git("rev-parse", "HEAD"))):
+        for line in (integration_proposal_lines(c) if key == c.delivery else
+                     proposal_lines(story_proposal(c, key, git("rev-parse", "HEAD")))):
             print(line)
         return
     if not ids:
@@ -4469,7 +4483,7 @@ def check(args) -> None:
     why = now_and_why(args)
     head = clean_head()
     records, seconds = check_runs(c, head, ids, now_why=why)
-    with (review_dir(key) / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
+    with (folder / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
         for record in records:
             kept.write(json.dumps(record, sort_keys=True) + "\n")
     for record in records:
@@ -4478,7 +4492,7 @@ def check(args) -> None:
             print(f"  {hint_line(record)}")
     ran = sum(record.get("seconds", 0) for record in records)
     print(f"prepare and checkout: {max(0, round(seconds - ran))}s of the run's {round(seconds)}s")
-    print(f"kept {len(records)} record(s) in {review_dir(key) / CHECK_RECORDS}")
+    print(f"kept {len(records)} record(s) in {folder / CHECK_RECORDS}")
     if any(record["result"] != "passed" for record in records):
         sys.exit(1)
 
@@ -23353,6 +23367,8 @@ def lead_integrate(args) -> None:
     stack = c.raw.get("stackedOn") or {}
     if args.fact in ("merged", "requested") and stack.get("branch") and stack.get("head"):
         said.append(stacked_line(stack, f"{remote}/{target}", target))
+    if args.fact == "merged":
+        said += integration_proposal_lines(c)
     print("\n".join([*said, *target_peer_lines(c)]))
 
 
@@ -23385,6 +23401,88 @@ def integration_dir(c) -> Path:
     path = review_dir(c.delivery) / "integration"
     path.mkdir(exist_ok=True)
     return path
+
+
+def integration_side(c, base: str, side: str, root: Path, merged: str) -> tuple[dict[str, str], list]:
+    """What one side of an integration merge touches from the merge base, ({catalogue id: why}, over-matched names):
+    each test module it changes, each check the binding's readers name for a path it changes, guards left out, and each
+    test module at the merged head that names what it changes (`caller_modules`), so a module the other side added
+    counts; a name more than CALLERS_AT_MOST modules match is returned with its count instead."""
+    changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, side, cwd=root).split("\0")
+                      if path})
+    touched: dict[str, str] = {}
+    for path in changed:
+        match = re.fullmatch(r"tests/(test_\w+)\.py", path)
+        if match:
+            touched.setdefault(f"tests.{match.group(1)}", f"changes {path}")
+    _, adds, _ = selection_resolution(c.binding or {}, [], changed)
+    guards = set(guard_ids(c.binding))
+    for entry in adds or []:
+        if entry["id"] not in guards:
+            touched.setdefault(entry["id"], entry["why"])
+    callers, over = caller_modules(c, base, side, root, read_at=merged)
+    for name, why in callers.items():  # the reason as the side's: "names X, which the story changes in F"
+        said = re.fullmatch(r"(?:names (\S+), which|holds (\S+), a command) the story changes in (.+)", why)
+        touched.setdefault(name, f"changes {said[1] or 'the command ' + said[2]} in {said[3]}, which {name} "
+                                 f"{'names' if said[1] else 'holds'}" if said else why)
+    return touched, over
+
+
+def integration_proposal(c, root: Path | None = None) -> dict | None:
+    """The checks the record's latest integration merge brings, shaped as `story_proposal`'s result: each module one
+    side of the merge changes or reads that the other side also changes or reads, with every prerequisite it needs,
+    and the latest record `check <delivery>` keeps of each at HEAD's tree. None when no merge is journalled."""
+    root = root or repo()
+    merges = [entry for entry in load_state()["journal"] if entry["kind"] == "integration.merged"]
+    if not merges:
+        return None
+    merge = merges[-1]["data"]
+    ours, theirs = git("rev-list", "--parents", "-n", "1", merge["head"], cwd=root).split()[1:3]
+    base = git("merge-base", ours, theirs, cwd=root)
+    _, _, problem = selection_resolution(c.binding or {}, [], [])
+    (ours_touch, ours_over), (theirs_touch, theirs_over) = [integration_side(c, base, side, root, merge["head"])
+                                                            for side in (ours, theirs)]
+    sides = [ours_touch, theirs_touch]
+    catalogue = {entry["id"]: entry for entry in selection_of(c).get("catalogue") or []
+                 if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    why = {name: f"{c.base_branch} {sides[0][name]}; {merge['target']} {sides[1][name]}"
+           for name in sides[0] if name in sides[1] and name in catalogue}
+
+    def need(name: str, by: str) -> None:
+        for prerequisite in catalogue[name].get("prerequisites") or []:
+            if prerequisite in catalogue and prerequisite not in why:
+                why[prerequisite] = f"a prerequisite of {by}"
+                need(prerequisite, by)
+
+    for name in list(why):
+        need(name, name)
+    head = git("rev-parse", "HEAD", cwd=root)
+    tree = git("rev-parse", "HEAD^{tree}", cwd=root)
+    latest: dict[str, dict] = {}
+    for record in kept_records(review_dir(c.delivery) / "integration"):
+        name = record.get("check")
+        if record.get("tree") == tree and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
+            latest[name] = record
+    checks = [entry for name, entry in catalogue.items() if name in why]
+    return {"key": c.delivery, "base": base, "head": head, "tree": tree, "problem": problem,
+            "catalogue": bool(catalogue), "checks": checks,
+            "overMatched": ours_over + [item for item in theirs_over if item not in ours_over],
+            "why": {check["id"]: why[check["id"]] for check in checks},
+            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest}}
+
+
+def integration_proposal_lines(c) -> list[str]:
+    """The integration merge's proposal as `lead-integrate merged`, `check <delivery> --proposed` and the integration
+    review's preparation print it: the modules both sides touch, each with its state at HEAD's tree."""
+    proposal = integration_proposal(c)
+    if proposal is None:
+        return [f"proposed checks: none yet: {flow_command()} lead-integrate merged records the merge of the target, "
+                "and names the modules both sides of it touch"]
+    lines = [line.replace("(the diff from", "(both sides of the merge, from", 1) for line in proposal_lines(proposal)]
+    if proposal["overMatched"] and lines == [f"proposed checks at {proposal['head'][:10]}: none for this diff"]:
+        lines.append("not proposed module by module: " + "; ".join(
+            f"{name}, which {count} test modules name" for name, count in proposal["overMatched"]))
+    return lines
 
 
 def integration_lenses(c, folder: Path, n: int | None = None) -> list[str]:
@@ -23615,7 +23713,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     print(f"{c.delivery} integration round {n}: candidate {candidate[:10]}, tree {tree[:10]}, {target} at "
           f"{target_head[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
     print(f"start: {start} ({start_said}); {len(scope)} commit{'' if len(scope) == 1 else 's'} to review")
-    print(f"lenses: {', '.join(lenses)}\n")
+    print(f"lenses: {', '.join(lenses)}")
+    print("\n".join(integration_proposal_lines(c)) + "\n")
     observation_handoff("integration-review", c.delivery, n, candidate, delivery=c.delivery)
     if selection_handoff(meta_path, preparation):
         return

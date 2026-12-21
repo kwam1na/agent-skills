@@ -948,6 +948,10 @@ notes. The configuration's integration branch and target document where the
 delivery ran. Keep local records, logs and temporary fixtures in the delivery
 archive.
 
+Run every test module both sides of the merge touch, whole, at the merged head:
+`lead-integrate merged` and `check <delivery> --proposed` name them and print
+the `check <delivery> <ids>` command that runs them.
+
 Before integration review, compare the target-owned paths against the fetched
 target. Confirm the standing binding and the target's exact archive digest in
 the receipt. Run the repository's integration gates in that restored tree.
