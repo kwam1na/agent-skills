@@ -2797,7 +2797,8 @@
             {
               "expectedSeconds": 6,
               "label": "hosted.typecheck",
-              "state": "pending"
+              "startedAt": "2026-12-21T09:33:47.667089Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 5,
@@ -5303,7 +5304,7 @@
         },
         {
           "id": "hosted.typecheck",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.build",
