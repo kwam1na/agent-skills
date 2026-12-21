@@ -3523,7 +3523,8 @@
             {
               "expectedSeconds": 7,
               "label": "tests.test_journal_shape",
-              "state": "pending"
+              "startedAt": "2026-12-21T07:28:13.111925Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -9772,7 +9773,7 @@
         },
         {
           "id": "tests.test_journal_shape",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_needs_kinds_docs",
