@@ -53,9 +53,11 @@ if os.name == "nt":
     sys.exit(2)
 
 import argparse
+import ast
 import contextlib
 import copy
 import datetime
+import difflib
 import fcntl
 import collections
 import fnmatch
@@ -6978,15 +6980,207 @@ def fallback_ids(c) -> list[str]:
     return [str(entry.get("id")) for entry in (c.binding or {}).get("fallback") or [] if isinstance(entry, dict)]
 
 
-def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, dict] | None = None) -> list[str]:
+def proposed_checks(c, changed: list[str], named: list[str], added: dict[str, dict] | None = None,
+                    callers=()) -> list[str]:
     """What lead-accept proposes when the lead chose nothing: the catalogue ids of the test modules the diff changes,
-    then the checks the lane named at hand-off, each once, from the base's catalogue and the entries the candidate
-    adds. select adds the guards and the readers' checks."""
+    then `callers`, the modules that name what it changes (`caller_modules`), then the checks the lane named at
+    hand-off, each once, from the base's catalogue and the entries the candidate adds. select adds the guards and the
+    readers' checks."""
     known = set(catalogue_ids(c)) | set(added or {})
     ids = [f"tests.{match.group(1)}" for path in changed
            for match in [re.fullmatch(r"tests/(test_\w+)\.py", path)] if match]
-    ids += list(named)
+    ids += [*callers, *named]
     return [name for index, name in enumerate(ids) if name in known and name not in ids[:index]]
+
+
+CALLERS_AT_MOST = 25  # a name more test modules match is named with its count, not proposed module by module
+
+
+def caller_modules(c, base: str, head: str, root: Path, read_at: str | None = None) -> tuple[dict[str, str], list]:
+    """Decision 9: the test modules that name what the diff from `base` to `head` changes in a Python source outside
+    the test folders, as catalogue ids with why, for the lane's and the lead's proposal only; the queue's select never
+    adds them. What changes: each top-level function or class and each method whose source differs, or that was added
+    or removed; each module-level name whose value differs; each definition in the same file whose body names one of
+    those (a direct caller); and the sub-commands a changed parser line or a changed handler (`lead_assign` for
+    `lead-assign`) belongs to. A test module at `read_at` (`head` by default) reads a change when it names the changed
+    file, by module stem or path, and names a changed definition as a whole word or holds a changed command quoted.
+    Returns ({id: why}, [(name, count)] for each name more than CALLERS_AT_MOST modules match, which proposes none)."""
+    read_at = read_at or head
+    paths = [path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
+             if path.endswith(".py") and not {"tests", "test"} & set(Path(path).parts[:-1])]
+    modules = [path for path in git("ls-tree", "-r", "--name-only", read_at, "--", "tests", cwd=root).splitlines()
+               if re.fullmatch(r"tests/test_\w+\.py", path)]
+    found: dict[str, str] = {}
+    over: list[tuple[str, int]] = []
+    for path in paths:
+        names, commands = changed_names(git("show", f"{base}:{path}", cwd=root, check=False),
+                                        git("show", f"{head}:{path}", cwd=root, check=False))
+        names = [name for name in names if name != "main" and not (name.startswith("__") and name.endswith("__"))]
+        if not (names or commands) or not modules:
+            continue
+        stem = Path(path).stem
+        naming = set(grep_files(root, read_at, modules, ["-w", "-e", stem])) | set(
+            grep_files(root, read_at, modules, ["-e", path]))
+        readers = [module for module in modules if module in naming]
+        if not readers:
+            continue
+        held: dict[str, set[str]] = {}
+        for module, match in grep_matches(root, read_at, readers, ["-w", *[a for n in names for a in ("-e", n)]]):
+            held.setdefault(match, set()).add(module)
+        for module, match in grep_matches(root, read_at, readers,
+                                          [a for cmd in commands for q in ('"', "'") for a in ("-e", f"{q}{cmd}{q}")]):
+            held.setdefault(match[1:-1], set()).add(module)
+        for name in [*names, *commands]:
+            hits = sorted(held.get(name, ()))
+            if len(hits) > CALLERS_AT_MOST:
+                over.append((name, len(hits)))
+                continue
+            why = (f'holds "{name}", a command the story changes in {path}' if name in commands
+                   else f"names {name}, which the story changes in {path}")
+            for module in hits:
+                found.setdefault(f"tests.{Path(module).stem}", why)
+    return found, over
+
+
+def grep_files(root: Path, ref: str, paths: list[str], pattern: list[str]) -> list[str]:
+    """The files of `paths` at `ref` that `git grep -F` with `pattern` finds."""
+    done = run(["git", "grep", "-l", "-F", *pattern, ref, "--", *paths], cwd=root, check=False)
+    return [line.split(":", 1)[1] for line in done.stdout.splitlines() if ":" in line]
+
+
+def grep_matches(root: Path, ref: str, paths: list[str], pattern: list[str]) -> list[tuple[str, str]]:
+    """Each (file, matched text) of `paths` at `ref` that `git grep -o -F` with `pattern` finds; none for no pattern."""
+    if "-e" not in pattern:
+        return []
+    done = run(["git", "grep", "-o", "-F", *pattern, ref, "--", *paths], cwd=root, check=False)
+    return [tuple(line.split(":", 2)[1:]) for line in done.stdout.splitlines() if line.count(":") >= 2]
+
+
+def changed_names(before: str, after: str) -> tuple[list[str], list[str]]:
+    """What a Python source's change touches: the names of its changed definitions, module-level names and direct
+    callers, in the order they come at `after`, and the sub-commands its changed parser lines or handlers belong to.
+    A side that doesn't parse, or is missing, holds nothing."""
+    def parsed(text: str):
+        try:
+            return ast.parse(text) if text else None
+        except SyntaxError:
+            return None
+
+    old, new = parsed(before), parsed(after)
+    if new is None and old is None:
+        return [], []
+    old_defs, new_defs = definitions(old, before), definitions(new, after)
+    changed = {key for key in {*old_defs, *new_defs}
+               if (old_defs.get(key) or (None,))[0] != (new_defs.get(key) or (None,))[0]}
+    names = {key.rpartition(".")[2].lstrip("=") for key in changed}
+    for key, (_, node) in new_defs.items():
+        if key.startswith("=") or key in changed:
+            continue
+        if any((isinstance(n, ast.Name) and n.id in names) or (isinstance(n, ast.Attribute) and n.attr in names)
+               for n in ast.walk(node) if n is not node):
+            changed.add(key)
+    order = {key: index for index, key in enumerate(new_defs)}
+    keys = sorted(changed, key=lambda key: (order.get(key, len(order)), key))
+    names_out = list(dict.fromkeys(key.rpartition(".")[2].lstrip("=") for key in keys))
+    here = command_points(new)
+    every = {name for _, name in here | command_points(old)}
+    commands = [name.replace("_", "-") for name in names_out if name.replace("_", "-") in every]
+    for key in keys:
+        if key.startswith("=") or key not in new_defs or key not in old_defs:
+            continue
+        source, node = new_defs[key]
+        points = sorted(point for point in here if def_start(node) <= point[0] <= node.end_lineno)
+        if not points or source == old_defs[key][0]:
+            continue
+        first = def_start(node)
+        matcher = difflib.SequenceMatcher(a=old_defs[key][0].splitlines(), b=source.splitlines(), autojunk=False)
+        lines = []
+        for op, _, _, j1, j2 in matcher.get_opcodes():
+            if op in ("replace", "insert"):
+                lines += range(first + j1, first + j2)
+            elif op == "delete" and j1:
+                lines.append(first + j1 - 1)
+        for line in lines:
+            before_it = [name for at, name in points if at <= line]
+            if before_it:
+                commands.append(before_it[-1])
+    return names_out, list(dict.fromkeys(commands))
+
+
+def def_start(node) -> int:
+    return min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
+
+
+def definitions(tree, text: str) -> dict[str, tuple[str, object]]:
+    """A module's top-level functions and classes by name, its methods as `Class.method`, and its module-level names as
+    `=name` (the source of the statement that assigns it), each with its source and node, in source order."""
+    found: dict[str, tuple[str, object]] = {}
+    if tree is None:
+        return found
+    lines = text.splitlines()
+
+    def source(node) -> str:
+        return "\n".join(lines[def_start(node) - 1:node.end_lineno])
+
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            found[node.name] = (source(node), node)
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        found[f"{node.name}.{item.name}"] = (source(item), item)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            value = source(node)  # by whole lines: ast.get_source_segment splits the whole text for each one
+            for target in targets:
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name):
+                        found[f"={name.id}"] = (value, node)
+    return found
+
+
+def command_points(tree) -> set[tuple[int, str]]:
+    """Where `tree` names a sub-command: each `add_parser` call, or a call of a name bound to a lambda or function that
+    returns one, whose first string argument names it, as (line, name). One walk, with each node's parent."""
+    if tree is None:
+        return set()
+    parent: dict = {}
+    calls = []
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parent[child] = node
+        if isinstance(node, ast.Call):
+            calls.append(node)
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    wrappers = set()
+    for call in calls:
+        if not (isinstance(call.func, ast.Attribute) and call.func.attr == "add_parser"):
+            continue
+        node = call
+        while node in parent:
+            node = parent[node]
+            if isinstance(node, ast.Lambda):
+                if isinstance(parent.get(node), ast.Assign):
+                    wrappers |= {t.id for t in parent[node].targets if isinstance(t, ast.Name)}
+                break
+            if isinstance(node, ast.Return):
+                while node in parent and not isinstance(node, functions):
+                    node = parent[node]
+                if isinstance(node, functions):
+                    wrappers.add(node.name)
+                break
+            if isinstance(node, ast.stmt):
+                break
+    points = set()
+    for call in calls:
+        func = call.func
+        if (isinstance(func, ast.Attribute) and func.attr == "add_parser") or (
+                isinstance(func, ast.Name) and func.id in wrappers):
+            name = next((arg.value for arg in call.args
+                         if isinstance(arg, ast.Constant) and isinstance(arg.value, str)), None)
+            if name:
+                points.add((call.lineno, name))
+    return points
 
 
 def selection_resolution(binding: dict, proposed: list[str], changed: list[str],
@@ -7038,12 +7232,15 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
     changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=root).split("\0")
                       if path})
     added = catalogue_additions(c, head, cwd=root)
-    named = proposed_checks(c, changed, list(added), added)
+    callers, over = caller_modules(c, base, head, root)
+    named = proposed_checks(c, changed, list(added), added, callers=list(callers))
     why: dict[str, str] = {}
     for path in changed:
         match = re.fullmatch(r"tests/(test_\w+)\.py", path)
         if match:
             why.setdefault(f"tests.{match.group(1)}", f"the story changes {path}")
+    for name, reason in callers.items():
+        why.setdefault(name, reason)
     for name in added:
         why.setdefault(name, "added by this story")
     resolved, adds, problem = selection_resolution(c.binding or {}, named, changed, added)
@@ -7064,7 +7261,7 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
             latest[name] = record
     checks = [check for check in resolved or [] if isinstance(check, dict)]
     return {"key": key, "base": base, "head": head, "tree": tree, "problem": problem, "catalogue": resolved is not None,
-            "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
+            "overMatched": over, "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
             "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest}}
 
 
@@ -7106,6 +7303,9 @@ def proposal_lines(proposal: dict) -> list[str]:
     lines = [f"proposed checks at {at} (the diff from {proposal['base'][:10]}):"]
     lines += [f"  {name}: {proposal['why'][name]}; {proposal_state(proposal, name)}"
               for name in (check["id"] for check in proposal["checks"])]
+    if proposal.get("overMatched"):
+        lines.append("not proposed module by module: " + "; ".join(
+            f"{name}, which {count} test modules name" for name, count in proposal["overMatched"]))
     rest = proposal_rest(proposal)
     lines.append(f"run the rest: {flow_command()} check {proposal['key']} {','.join(rest)}" if rest
                  else "every proposed check has passed at this tree")
@@ -15986,7 +16186,8 @@ def accept_named(c, args) -> None:
     proposal = None
     if lead_selects(c) and not merged and chosen is None and not args.full_suite:
         # Under lead selection, a candidate accepted with no choice would check on the fallback: the lead says which.
-        proposal = proposed_checks(c, changed, item.get("namedChecks") or [], added)
+        proposal = proposed_checks(c, changed, item.get("namedChecks") or [], added,
+                                   callers=list(caller_modules(c, base, head, repo())[0]))
         if provider_selects(c):
             problems.append(f"choose {key}'s checks: the binding enables lead selection, and a candidate accepted with "
                             "none checks on the provider's selection, widened to the fallback "

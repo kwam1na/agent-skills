@@ -20456,6 +20456,128 @@ class StoryProposalTests(unittest.TestCase):
         self.assertIn("--proposed prints the checks the diff brings and runs nothing: it takes no ids", str(stop.exception))
         ran.assert_not_called()
 
+    APP = ("import argparse\n\nLIMIT = 3\n\n\ndef assign_one(key):\n    return key.upper()\n\n\n"
+           "def lead_assign(args):\n    return [assign_one(key) for key in args.keys]\n\n\n"
+           "def lead_accept(args):\n    return args.key\n\n\n"
+           "def main(argv=None):\n    parser = argparse.ArgumentParser()\n"
+           "    sub = parser.add_subparsers(dest=\"command\")\n"
+           "    command = lambda name, **kw: sub.add_parser(name, **kw)\n"
+           "    p = command(\"lead-assign\")\n    p.add_argument(\"keys\", nargs=\"+\")\n"
+           "    p.set_defaults(fn=lead_assign)\n"
+           "    p = command(\"lead-accept\")\n    p.add_argument(\"key\")\n    p.set_defaults(fn=lead_accept)\n"
+           "    args = parser.parse_args(argv)\n    return args.fn(args)\n")
+    READERS = {"test_both": "from tools import app\n\napp.lead_assign(None)\n",
+               "test_name_only": "# lead_assign, as another tool has it\n",
+               "test_app_only": "from tools import app\n\napp.main([])\n",
+               "test_command": "from tools import app\n\napp.main([\"lead-assign\", \"FX-1\"])\n",
+               "test_neighbour": "from tools import app\n\napp.main([\"lead-accept\", \"FX-1\"])\n",
+               "test_constant": "from tools import app\n\nassert app.LIMIT == 3\n"}
+
+    def callers_base(self, readers: dict[str, str] | None = None) -> None:
+        """A base holding tools/app.py, a parser and its handlers, and test modules that read it or don't, each in the
+        catalogue; the story branch starts from it."""
+        readers = readers or self.READERS
+        self.binding["selection"]["catalogue"] += [self.entry(f"tests.{name}") for name in readers]
+        self.c.binding = copy.deepcopy(self.binding)
+        sh("git", "checkout", "-q", "main", cwd=self.repo)
+        self.write_binding(self.binding)
+        (self.repo / "tools").mkdir(exist_ok=True)
+        (self.repo / "tools/app.py").write_text(self.APP)
+        (self.repo / "tests").mkdir(exist_ok=True)
+        for name, text in readers.items():
+            (self.repo / f"tests/{name}.py").write_text(text)
+        commit(self.repo, "the app and its tests")
+        sh("git", "checkout", "-q", "story", cwd=self.repo)
+        sh("git", "merge", "-q", "--ff-only", "main", cwd=self.repo)
+
+    def app_change(self, old: str, new: str) -> str:
+        text = (self.repo / "tools/app.py").read_text()
+        self.assertEqual(text.count(old), 1, old)
+        return self.change("tools/app.py", text.replace(old, new))
+
+    def callers(self, head: str) -> tuple[dict, list]:
+        base = sh("git", "merge-base", "main", head, cwd=self.repo).stdout.strip()
+        return self.tool.caller_modules(self.c, base, head, self.repo)
+
+    def test_a_changed_handler_brings_the_modules_naming_it_and_its_file_with_why(self) -> None:
+        self.callers_base()
+        head = self.app_change("    return [assign_one(key) for key in args.keys]",
+                               "    return [assign_one(key) for key in sorted(args.keys)]")
+        found, over = self.callers(head)
+        self.assertEqual(found["tests.test_both"], "names lead_assign, which the story changes in tools/app.py")
+        self.assertNotIn("tests.test_name_only", found, "it names lead_assign but not the file that defines it")
+        self.assertNotIn("tests.test_app_only", found, "it names the file but nothing the story changes")
+        self.assertEqual(over, [])
+        lines = self.lines(head)
+        self.assertIn("  tests.test_both: names lead_assign, which the story changes in tools/app.py; not run at this "
+                      "tree", lines)
+        self.assertNotIn("test_name_only", "\n".join(lines))
+        self.assertNotIn("test_app_only", "\n".join(lines))
+
+    def test_a_changed_handler_brings_the_modules_holding_its_command_and_not_a_neighbour_s(self) -> None:
+        self.callers_base()
+        head = self.app_change("    return [assign_one(key) for key in args.keys]",
+                               "    return [assign_one(key) for key in sorted(args.keys)]")
+        found, _ = self.callers(head)
+        self.assertEqual(found["tests.test_command"],
+                         'holds "lead-assign", a command the story changes in tools/app.py')
+        self.assertNotIn("tests.test_neighbour", found, "lead-accept is not changed")
+
+    def test_a_changed_callee_brings_the_readers_of_its_direct_caller(self) -> None:
+        self.callers_base()
+        head = self.app_change("    return key.upper()", "    return key.strip().upper()")
+        found, _ = self.callers(head)
+        self.assertEqual(found["tests.test_both"], "names lead_assign, which the story changes in tools/app.py")
+        self.assertIn("tests.test_command", found, "the caller is lead-assign's handler")
+        self.assertNotIn("tests.test_neighbour", found)
+
+    def test_a_changed_parser_line_brings_the_modules_holding_its_command(self) -> None:
+        self.callers_base()
+        head = self.app_change('    p.add_argument("keys", nargs="+")', '    p.add_argument("keys", nargs="*")')
+        found, _ = self.callers(head)
+        self.assertEqual(found["tests.test_command"],
+                         'holds "lead-assign", a command the story changes in tools/app.py')
+        self.assertNotIn("tests.test_neighbour", found, "the line is lead-assign's, not lead-accept's")
+        self.assertNotIn("tests.test_both", found, "no handler changed, and main is never matched")
+
+    def test_a_changed_module_level_name_brings_the_modules_naming_it(self) -> None:
+        self.callers_base()
+        head = self.app_change("LIMIT = 3", "LIMIT = 4")
+        found, _ = self.callers(head)
+        self.assertEqual(found, {"tests.test_constant": "names LIMIT, which the story changes in tools/app.py"})
+
+    def test_a_name_too_many_modules_match_is_named_with_its_count_instead(self) -> None:
+        many = {f"test_many_{n:02}": "from tools import app\n\napp.assign_one('x')\n" for n in range(26)}
+        self.callers_base({**self.READERS, **many})
+        head = self.app_change("    return key.upper()", "    return key.strip().upper()")
+        found, over = self.callers(head)
+        self.assertEqual(over, [("assign_one", 26)])
+        self.assertFalse([name for name in found if name.startswith("tests.test_many_")], found)
+        self.assertIn("tests.test_both", found, "its caller, which fewer modules name, is still proposed")
+        self.assertIn("not proposed module by module: assign_one, which 26 test modules name", self.lines(head))
+
+    def test_a_change_to_a_file_that_is_not_python_brings_no_callers(self) -> None:
+        self.callers_base()
+        head = self.change("src/other.txt", "lead_assign\n")
+        self.assertEqual(self.callers(head), ({}, []))
+
+    def test_select_s_resolution_for_the_same_diff_takes_no_callers(self) -> None:
+        self.callers_base()
+        head = self.app_change("    return [assign_one(key) for key in args.keys]",
+                               "    return [assign_one(key) for key in sorted(args.keys)]")
+        resolved, adds, problem = self.tool.selection_resolution(self.c.binding, [], ["tools/app.py"])
+        self.assertIsNone(problem)
+        self.assertEqual([check["id"] for check in resolved], ["tests.test_guard"], "the queue selects no caller")
+        self.assertIn("tests.test_both", [check["id"] for check in self.proposal(head)["checks"]])
+
+    def test_lead_accept_s_proposal_carries_the_caller_ids_after_the_changed_modules(self) -> None:
+        self.callers_base()
+        self.assertEqual(self.tool.proposed_checks(self.c, ["tests/test_one.py", "tools/app.py"], ["tests.test_guard"],
+                                                   callers=["tests.test_both", "tests.test_nowhere"]),
+                         ["tests.test_one", "tests.test_both", "tests.test_guard"],
+                         "callers come after the changed modules and before the named checks; an id the catalogue "
+                         "lacks is left out")
+
 
 class FactReaderTests(unittest.TestCase):
     """Each reader of a journal entry reads its facts, the same whatever its prose says; an entry with only a
