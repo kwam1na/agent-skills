@@ -2628,7 +2628,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 217
+        "seq": 220
       },
       "path": "laneRegions",
       "value": [
@@ -2639,30 +2639,6 @@
           "path": "tests/test_run_delivery.py",
           "start": 11588,
           "story": "V26-4204"
-        },
-        {
-          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
-          "end": 191,
-          "lane": "lane-1",
-          "path": "skills/orchestrate-work/references/wait-words.json",
-          "start": 190,
-          "story": "V26-4243"
-        },
-        {
-          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
-          "end": 239,
-          "lane": "lane-1",
-          "path": "skills/orchestrate-work/references/wait-words.json",
-          "start": 238,
-          "story": "V26-4243"
-        },
-        {
-          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
-          "end": 287,
-          "lane": "lane-1",
-          "path": "skills/orchestrate-work/references/wait-words.json",
-          "start": 286,
-          "story": "V26-4243"
         },
         {
           "baseHead": "6077ee5cbab42212387b25244679a963cdbcd10b",
@@ -2951,6 +2927,38 @@
           "path": "skills/delivery-views/SKILL.md",
           "start": 1503,
           "story": "V26-4381"
+        },
+        {
+          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
+          "end": 191,
+          "lane": "lane-1",
+          "path": "skills/orchestrate-work/references/wait-words.json",
+          "start": 190,
+          "story": "V26-4243"
+        },
+        {
+          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
+          "end": 239,
+          "lane": "lane-1",
+          "path": "skills/orchestrate-work/references/wait-words.json",
+          "start": 238,
+          "story": "V26-4243"
+        },
+        {
+          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
+          "end": 287,
+          "lane": "lane-1",
+          "path": "skills/orchestrate-work/references/wait-words.json",
+          "start": 286,
+          "story": "V26-4243"
+        },
+        {
+          "baseHead": "130f2c75fa0e7076dce54e12849a40bbffe1936c",
+          "end": 292,
+          "lane": "lane-1",
+          "path": "skills/orchestrate-work/references/wait-words.json",
+          "start": 290,
+          "story": "V26-4236"
         }
       ]
     },
@@ -12147,5 +12155,5 @@
       "removed": true
     }
   ],
-  "through": 220
+  "through": 221
 }
