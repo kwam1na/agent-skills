@@ -3764,7 +3764,8 @@
             {
               "expectedSeconds": 64,
               "label": "tests.test_orchestration_render",
-              "state": "pending"
+              "startedAt": "2026-12-21T10:52:02.962374Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 88,
@@ -9774,7 +9775,7 @@
         },
         {
           "id": "tests.test_orchestration_render",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -12739,7 +12740,7 @@
         },
         {
           "id": "tests.test_orchestration_render",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
