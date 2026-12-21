@@ -20121,15 +20121,19 @@ class BlockedGateTests(unittest.TestCase):
         self.assertEqual(list((self.root / "review" / "gate-logs").iterdir()), [log])
 
     def test_a_failed_inline_gate_names_the_failure_patterns_ids(self) -> None:
-        failing = "print('FAIL: test_alpha boom'); print('other'); print('FAIL: test_beta'); raise SystemExit(1)"
+        failing = ("print('FAIL: test_alpha boom'); print('other'); print('FAIL: test_beta')\n"
+                   "for n in range(10):\n    print(f'FAIL: test_{n:02d}')\nraise SystemExit(1)")
         self.c.gates = [{"id": "test", "argv": [sys.executable, "-c", failing]}]
         guards = ({"ids": ["guard"], "records": []}, True)
         self.c.binding = {"selection": {"guards": ["guard"]},
                           "checkOutput": {"failurePattern": r"^FAIL: (?P<id>\S+)(?: (?P<message>.*))?$"}}
         code, record = self.gate({}, keep_going=False, guards=guards)
         [test] = record["results"]
-        self.assertEqual((code, test["failures"]), (1, ["test_alpha", "test_beta"]))
-        self.assertIn("    failing test_alpha, test_beta\n    its whole output: ", self.out.getvalue())
+        # At most ten, and how many more.
+        self.assertEqual((code, test["failures"], test["more"]),
+                         (1, ["test_alpha", "test_beta", *[f"test_{n:02d}" for n in range(8)]], 2))
+        self.assertIn("    failing test_alpha, test_beta, test_00, test_01, test_02 and 7 more\n    its whole output: ",
+                      self.out.getvalue())
 
     def test_a_failed_run_checks_record_names_its_failing_tests_or_says_once_why_it_cant(self) -> None:
         many = {"check": "suite", "result": "failed", "seconds": 4.2, "head": "a" * 40, "where": "runner",
@@ -20139,6 +20143,8 @@ class BlockedGateTests(unittest.TestCase):
                                                       "t3, t4 and 8 more; its report: 13 of 20 failed; its output: "
                                                       "/w/suite.log")
         self.assertIsNone(self.tool.hint_line(many))
+        unread = {**many, "failures": [], "more": 0, "found": {"failures": [], "unread": "the check wrote no a.xml"}}
+        self.assertIn("(runner); its report unread: the check wrote no a.xml; its output", self.tool.record_line(unread))
         silent = {"check": "lint", "result": "failed", "seconds": 1, "head": "a" * 40, "where": "runner",
                   "hint": "no-report"}
         hint = ("lint names no failing test and declares no report, so a flake or a known failure can't be matched to "
@@ -20162,6 +20168,24 @@ class BlockedGateTests(unittest.TestCase):
         self.c.gates = [{"id": "lint", "argv": ["lint"], "check": "lint"}]
         self.gate({}, keep_going=False, records={"lint": silent}, guards=({"ids": ["guard"], "records": []}, True))
         self.assertEqual(self.out.getvalue().count(hint), 1)
+        # An id gate keeps and prints its failing tests and its report's totals.
+        self.c.gates = [{"id": "suite", "argv": ["suite"], "check": "suite"}]
+        _, record = self.gate({}, keep_going=False, records={"suite": many},
+                              guards=({"ids": ["guard"], "records": []}, True))
+        words = "failing t0, t1, t2, t3, t4 and 8 more; its report: 13 of 20 failed"
+        self.assertEqual(record["results"][0]["tail"][0], words)
+        self.assertIn(f"    {words}\n", self.out.getvalue())
+        # A guard run-checks ran says it once too.
+        self.c.binding = {"selection": {"guards": ["lint"]}}
+        with mock.patch.object(self.tool, "check_runs", lambda *a, **k: ([silent], 1)), \
+             mock.patch.object(self.tool, "kept_records", lambda folder: []), \
+             mock.patch.object(self.tool, "check_median", lambda c, name: "no median yet"), \
+             mock.patch.object(self.tool, "queue_reader", lambda c: contextlib.nullcontext(
+                 mock.Mock(read_binding=lambda head: {}))), \
+             mock.patch.object(self.tool, "review_dir", lambda key, root=None: review), \
+             contextlib.redirect_stdout(io.StringIO()) as said:
+            self.tool.gate_guards(self.c, "FX-2", self.HEAD, "t" * 40)
+        self.assertEqual(said.getvalue().count(hint), 1)
 
     def test_keep_going_runs_an_inline_gate_after_a_failed_check_id_group(self) -> None:
         self.c.gates = [{"id": "check", "argv": ["check"], "check": "check"}, {"id": "lint", "argv": ["lint"]}]

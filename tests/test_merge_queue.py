@@ -5766,16 +5766,18 @@ time.sleep(4)
         many = [f"test_{n:02d}" for n in range(12)]
         adopter = self.visible_adopter([
             check_entry("suite", "--junit", "reports/suite.xml", "xml", "test_alpha", "test_beta", report=self.REPORT),
-            check_entry("named", "--fail-with", *many), check_entry("silent", "--always-fail"), check_entry("fine")])
+            check_entry("named", "--fail-with", *many), check_entry("silent", "--always-fail"), check_entry("fine"),
+            check_entry("unwritten", "--junit", "reports/unwritten.xml", "none",
+                        report={"path": "reports/unwritten.xml", "format": "junit"})])
         # The head carries a report from some earlier run: run-checks clears it before the check runs.
         head = adopter.lane_commit("feature", {"src/app.txt": "app two\n", "reports/suite.xml": "<testsuite/>\n"})
         done = subprocess.run([PY, "-B", str(SCRIPTS / "merge_queue.py"), "--repo", str(adopter.lane), "--remote",
                                "origin", "--base", "main", "run-checks", "--head", head, "--checks",
-                               "suite,named,silent,fine"], capture_output=True, text=True, check=False)
+                               "suite,named,silent,fine,unwritten"], capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         records = json.loads(done.stdout)
-        suite, named, silent, fine = records
-        self.assertEqual(self.seen(adopter), ["suite 1 False"])
+        suite, named, silent, fine, unwritten = records
+        self.assertEqual(self.seen(adopter), ["suite 1 False", "unwritten 1 False"])
         # The report's ids, never the pattern's, with what it found.
         self.assertEqual((suite["result"], suite["failures"], suite["found"]["totals"]),
                          ("failed", ["suite.test_alpha", "suite.test_beta"], {"ran": 3, "failed": 2, "skipped": 0}))
@@ -5791,6 +5793,9 @@ time.sleep(4)
         # A passing check reads no report and names nothing.
         self.assertEqual(fine["result"], "passed")
         self.assertFalse({"failures", "found", "more", "hint"} & set(fine))
+        # A declared report it never wrote names nothing, yet it declares one: unread, and no hint.
+        self.assertEqual((unwritten["result"], set(unwritten["found"])), ("failed", {"failures", "unread"}))
+        self.assertFalse({"failures", "hint"} & set(unwritten))
 
     def test_a_run_checks_record_counts_a_reports_own_more(self) -> None:
         # A report that bounds its own list: three listed and five more, which the record counts though it lists
