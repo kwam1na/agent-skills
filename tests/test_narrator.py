@@ -547,8 +547,9 @@ class CountingTests(unittest.TestCase):
         if closed:
             journal.add(211, "delivery.closed", lane=None)
         stage = "settled" if settle == "planned" else "accepted"
+        # The record keeps a row for the removed story too: no row, entry or unit makes it a piece.
         state = {"queue": [{"subject": subject, "stage": "merged"} for subject in self.MERGED],
-                 "planned": [{"subject": "S-9", "stage": stage}]}
+                 "planned": [{"subject": "S-9", "stage": stage}, {"subject": "S-10", "stage": "assigned"}]}
         plan = {"units": [*({"subject": subject} for subject in [*self.MERGED, "S-9"]), {"subject": "S-10", "removed": True}]}
         return journal, state, plan
 
@@ -585,15 +586,33 @@ class CountingTests(unittest.TestCase):
         self.assertEqual((story["digest"]["pieces"], story["digest"]["landed"]), (10, 10))
         self.assertEqual(story["digest"]["words"]["head"], "Ten pieces landed, two with no change needed, in 3h 31m.")
 
+    def test_a_removed_story_settled_with_no_change_is_neither_a_piece_nor_a_settle(self) -> None:
+        journal, state, plan = self.delivery()
+        journal.add(31, "handoff.accepted", {"settled": True}, lane=None, subject="S-10")
+        story = journal.told(state=state, plan=plan)
+        self.assertEqual((story["digest"]["pieces"], story["digest"]["landed"]), (9, 9))
+        self.assertEqual(story["digest"]["words"]["head"], "Nine pieces landed, one with no change needed, in 3h 31m.")
+
     def test_a_removed_story_named_by_no_other_entry_is_not_counted(self) -> None:
         journal = Journal()
         journal.started()
         journal.add(1, "lane.assigned", {"title": "Story A"}, subject="A")
         journal.add(2, "story.added", {"title": "Story B", "why": "Found while planning."}, lane=None, subject="B")
         journal.add(10, "candidate.merged", {"head": "c" * 40}, subject="A")
-        story = journal.told(plan={"units": [{"subject": "A"}, {"subject": "B", "removed": True}]})
+        plan = {"units": [{"subject": "A"}, {"subject": "B", "removed": True}]}
+        story = journal.told(plan=plan)
         self.assertEqual((story["digest"]["pieces"], story["digest"]["landed"]), (1, 1))
         self.assertEqual(story["digest"]["words"]["head"], "One piece landed so far.")
+        # Named by the record's own rows alone, in its queue or its planned rows, it is still no piece.
+        for key in ("queue", "planned"):
+            with self.subTest(row=key):
+                journal = Journal()
+                journal.started()
+                journal.add(1, "lane.assigned", {"title": "Story A"}, subject="A")
+                journal.add(10, "candidate.merged", {"head": "c" * 40}, subject="A")
+                story = journal.told(state={key: [{"subject": "B", "stage": "assigned"}]}, plan=plan)
+                self.assertEqual((story["digest"]["pieces"], story["digest"]["landed"]), (1, 1))
+                self.assertEqual(story["digest"]["words"]["head"], "One piece landed so far.")
 
 
 def rows_by(story: dict) -> dict:
