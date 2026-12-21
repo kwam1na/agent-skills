@@ -269,8 +269,25 @@ def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5,pro
     done=run(command,cwd=c.root,check=False,timeout=timeout,env=environment,_publishing=True)
     try:answer=json.loads(done.stdout)
     except ValueError:return {'state':'failed','code':'publisher_unavailable'}
-    if done.returncode or not isinstance(answer,dict):return {'state':'failed','code':'publisher_unavailable'}
+    if done.returncode:return hosted_refusal(module,answer)
+    if not isinstance(answer,dict):return {'state':'failed','code':'publisher_unavailable'}
     return answer
+
+
+def hosted_refusal(module,answer):
+    """A publisher's refusal, as its own code when the publisher's safe set has it, with the configuration name it
+    names, never a value; any other failure is publisher_unavailable."""
+    code=answer.get('error') if isinstance(answer,dict) else None
+    if not isinstance(code,str) or code not in module.SAFE_ERRORS:return {'state':'failed','code':'publisher_unavailable'}
+    name=answer.get('name')
+    named={'name':name} if isinstance(name,str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,199}',name) else {}
+    return {'state':'failed','code':code,**named}
+
+
+def hosted_refused_line(answer):
+    """What a lead command says of a start the publisher refused naming a configuration variable, or None."""
+    if not isinstance(answer,dict) or answer.get('state')!='failed' or not answer.get('name'):return None
+    return f'hosted: refused {answer["code"]}: fix {answer["name"]}, which the hosted publisher refuses as it is'
 
 
 def start_hosted(c,*,resume=False,timeout=5):
@@ -12740,7 +12757,7 @@ def lead_init(args) -> None:
     for item in planned:
         if (outcome := refine_outcome(c, item["subject"])) is not None:
             print(f"  refine: {outcome}")
-    start_hosted(c)
+    if (refused:=hosted_refused_line(start_hosted(c))):print(refused)
     if (line:=hosted_line(c)):print(line)
     if args.no_supervisor or supervisor_off():
         register_delivery(c, None)
@@ -18275,7 +18292,22 @@ def wake_words(wake: dict, c=None) -> list[str]:
     for claim in wake.get("claimWaits") or []:
         blocked = f"; it {claim['blockedBy']}" if claim.get("blockedBy") else ""
         lines.append(f"- claim {claim.get('label')} has waited {claim.get('waitedSeconds')} seconds{blocked}")
+    for item in wake.get("attention") or []:
+        lines.append(f"- {item.get('kind')}: {item.get('text')}{attention_said(c, item)}")
     return lines
+
+
+def attention_said(c, item: dict, now: float | None = None) -> str:
+    """How long an overdue attention item has stood, in the table of wait sentences' words, or nothing for a new one,
+    which reads no configuration."""
+    since = stamp_seconds(item.get("since"))
+    if item.get("level") not in ("lead", "operator") or since is None:
+        return ""
+    tool = _validator(c.release if c is not None else None)
+    minutes = max(0, int(((time.time() if now is None else now) - since) // 60))
+    said = tool.wait_said(tool.load_wait_words(), "needsYou", "overdue",
+                          {"level": item["level"], "age": f"{minutes} minutes"})
+    return f". {said[:1].upper()}{said[1:]}"
 
 
 def lead_wake(args) -> None:
@@ -19047,7 +19079,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                       "kind": "compounding", "who": "lead", "fields": {"stub": str(stub)}})
     items += lane_change_needs(c, doc["state"])
     items += format_needs(c, doc, record_needs(doc, items))
-    return say_needs(c, doc, items + waits_needing(c, doc, items))
+    return mark_overdue(say_needs(c, doc, items + waits_needing(c, doc, items)), time.time(), attention_limits(c))
 
 
 # A queue row at one of these stages, or a lane in one of these states, can move without a person.
@@ -19262,17 +19294,81 @@ def lane_named(lane: str) -> str:
 
 
 # The attention block of `.agents/run-delivery.json`: how long something may stand before it is named.
-ATTENTION_DEFAULTS = {"deafSeconds": 120}
+ATTENTION_DEFAULTS = {"leadSeconds": 1800, "operatorSeconds": 3600, "laneQuietSeconds": 3600, "deafSeconds": 120}
+# The kinds of a lead's item that stall when they stand too long. Progress and holds the lead chose never age, nor does
+# an item with no `since`.
+OVERDUE_KINDS = frozenset({"stopped", "baseBroken", "baseHealth", "blocker", "runnerHold", "unaccepted", "laneBlocked",
+                           "laneAsks", "healthFailed", "readyToStart", "assignmentStranded", "laneQuiet", "listenerDeaf",
+                           "hostedStopped"})
 
 
 def attention_seconds(c, name: str) -> int:
     """`attention.<name>`, a whole number of seconds from 0 to 86400, 0 turning its rule off; anything else reads as
     the default. A view never refuses over it."""
-    block = c.flow_raw.get("attention")
+    block = (getattr(c, "flow_raw", None) or {}).get("attention")
     value = block.get(name) if isinstance(block, dict) else None
     if type(value) is int and 0 <= value <= 86400:
         return value
     return ATTENTION_DEFAULTS[name]
+
+
+def attention_limits(c) -> dict[str, int]:
+    """Every `attention` limit, as `attention_seconds` reads each."""
+    return {name: attention_seconds(c, name) for name in ATTENTION_DEFAULTS}
+
+
+def attention_problems(raw: dict) -> list[str]:
+    """What is wrong with the configuration's `attention` block, which the views read as the defaults instead."""
+    block = raw.get("attention")
+    if block is None:
+        return []
+    if not isinstance(block, dict):
+        return ["`attention` is not an object"]
+    problems = [f"`attention.{name}` is {json.dumps(value)}, not a whole number of seconds from 0 to 86400"
+                for name, value in block.items() if name in ATTENTION_DEFAULTS
+                and not (type(value) is int and 0 <= value <= 86400)]
+    problems += [f"unknown key `attention.{name}`" for name in block if name not in ATTENTION_DEFAULTS]
+    limits = attention_limits(types.SimpleNamespace(flow_raw=raw))
+    lead, operator = limits["leadSeconds"], limits["operatorSeconds"]
+    if lead and operator and operator < lead:
+        problems.append(f"`attention.operatorSeconds` {operator} is below `attention.leadSeconds` {lead}: an item would "
+                        "reach the operator before the lead's limit")
+    return problems
+
+
+def mark_overdue(items: list[dict], now: float, limits: dict[str, int]) -> list[dict]:
+    """Each lead's item of an `OVERDUE_KINDS` kind whose `since` is older than `leadSeconds` gains `overdue`, `{level,
+    seconds, limit}`: `operator` past `operatorSeconds`, else `lead`. A limit of 0 turns its level off. It changes no
+    item's `holding`, `who` or `text`."""
+    marked = []
+    for item in items:
+        since = stamp_seconds(item.get("since"))
+        if item.get("who") != "lead" or item.get("kind") not in OVERDUE_KINDS or since is None:
+            marked.append(item)
+            continue
+        age = now - since
+        level = next((name for name, key in (("operator", "operatorSeconds"), ("lead", "leadSeconds"))
+                      if limits[key] and age > limits[key]), None)
+        marked.append({**item, "overdue": {"level": level, "seconds": int(age), "limit": limits[f"{level}Seconds"]}}
+                      if level else item)
+    return marked
+
+
+def quiet_lane_needs(c, doc: dict, now: float) -> list[dict]:
+    """A `laneQuiet` item, holding nothing, for each lane at work whose row hasn't moved for `laneQuietSeconds`; its
+    `since` is when it turned quiet, so it ages from there."""
+    limit = attention_seconds(c, "laneQuietSeconds")
+    if not limit or not doc["state"].get("lanes"):
+        return []
+    items = []
+    for lane in _validator(c.release).quiet_lanes(doc["state"], limit, now).values():
+        minutes = lane["quietSeconds"] // 60
+        detail = f"{lane['id']} ({lane['state']}) hasn't moved for {minutes} minutes: {lane['focus'] or 'no focus said'}"
+        items.append({"holding": False, "source": f"{lane['id']}'s row in the record", "text": detail,
+                      "clears": f"{lane['id']}'s row moves", "kind": "laneQuiet", "who": "lead", "lane": lane["id"],
+                      "since": utc_stamp(now - lane["quietSeconds"] + limit),
+                      "fields": {"focus": lane["focus"], "minutes": minutes}})
+    return items
 
 
 def deaf_listener(c, doc: dict, lease: dict | None, now: float) -> dict | None:
@@ -19301,10 +19397,11 @@ def deaf_listener(c, doc: dict, lease: dict | None, now: float) -> dict | None:
 
 
 def attention_needs(c, doc: dict) -> list[dict]:
-    """The attention items of one pass: today, a live listener that hears nothing."""
+    """The attention items of one pass: a live listener that hears nothing, and each lane gone quiet."""
+    now = time.time()
     lease = lead_listener(c.state)
-    deaf = deaf_listener(c, doc, lease, time.time()) if lease is not None else None
-    return [deaf] if deaf else []
+    deaf = deaf_listener(c, doc, lease, now) if lease is not None else None
+    return ([deaf] if deaf else []) + quiet_lane_needs(c, doc, now)
 
 
 def listening_words(c, state: dict, removed: set[str] | frozenset[str] = frozenset()) -> dict:
@@ -19455,6 +19552,7 @@ NEED_SCOPES = {
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
     "stale": "queue", "suiteRunning": "queue", "parked": "delivery",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
+    "laneQuiet": "lane:<lane>",
     "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
     "flapping": "seat:<writer>", "listener": "seat:<writer>", "listenerDeaf": "seat:<writer>",
     "laneUnreadable": "seat:<writer>",
@@ -20632,6 +20730,11 @@ def full_health_step(c, wait: bool = False) -> tuple[bool, str]:
     # A flaky run is the head's result, which holds nothing at the close by itself.
     if last and last["result"] in ("passed", "flaky"):
         return True, f"fullHealth {last['result']} at {head[:10]}{named}"
+    # A lead-suite run over its budget passed every test, as the suite's own exit 3 says: it holds nothing, and the
+    # close says it ran over.
+    if last and last["result"] == "over-budget":
+        return True, (f"fullHealth over-budget at {head[:10]}{named}: every test passed, and the run went over its time "
+                      "budget")
     if last and not rerun:
         return False, f"fullHealth failed at {head[:10]}{named}; it runs again at a later head, or on lead-resolve full-health"
     found = shared_seat(c)
@@ -22823,7 +22926,8 @@ def lead_run(args) -> None:
         record_session(c, "lead")
         for line in stop_orphans(c):
             print(line)
-        start_hosted(c,resume=True)
+        if (refused := hosted_refused_line(start_hosted(c, resume=True))):
+            print(refused)
         address = start_supervisor(c)
         print(f"supervisor: running; live view {address}{live_fallback(c.state)}" + listener_words(c))
         return
@@ -24494,6 +24598,7 @@ class Doctor:
             ("lenses", "review lenses", ("config",), self.review_lenses),
             ("generation", "release generation", ("platform",), self.generation),
             ("hooks", "host hooks", ("config",), self.hooks),
+            ("attention", "attention limits", ("config",), self.attention),
             ("committed", "release on the delivery base", ("config", "binding", "generation"), self.committed),
             ("gates", "gates", ("config", "binding"), self.gates),
             ("lanes", "lane checkouts ignored", ("config",), self.lanes),
@@ -24637,6 +24742,15 @@ class Doctor:
             return "wrong", (f"the running generation {running} is the receipt's previous one, not its current "
                              f"{receipt.get('generation')}; fix: run the tool as {TOOL_PATH}")
         return "ok", f"{running[:12]} is the current generation in {path.name} ({receipt['release']['releaseId']})"
+
+    def attention(self):
+        """The `attention` limits. A bad one is reported, never refused: the views read it as its default."""
+        raw = self.c.flow_raw if self.c else {}
+        problems = attention_problems(raw)
+        limits = ", ".join(f"{name} {value}" for name, value in attention_limits(types.SimpleNamespace(flow_raw=raw)).items())
+        if problems:
+            return "warn", f"{'; '.join(problems)}; read as {limits}; fix: in {CONFIG}, set each to a whole number of seconds from 0 to 86400, operatorSeconds not below leadSeconds"
+        return "ok", limits
 
     def hooks(self):
         """The configuration's hook modes, refused when one names an unknown hook or mode. Reported, never refused:
