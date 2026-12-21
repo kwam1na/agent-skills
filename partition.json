@@ -2672,7 +2672,8 @@
             },
             {
               "label": "hosted.node-test",
-              "state": "pending"
+              "startedAt": "2026-12-21T08:30:55.842212Z",
+              "state": "running"
             },
             {
               "label": "hosted.conformance-node",
@@ -5614,7 +5615,7 @@
         },
         {
           "id": "hosted.node-test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.conformance-node",
@@ -10330,7 +10331,7 @@
         },
         {
           "id": "hosted.node-test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.conformance-node",
