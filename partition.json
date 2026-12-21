@@ -2957,7 +2957,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 790
+        "seq": 791
       },
       "path": "laneRegions",
       "value": [
@@ -3032,14 +3032,6 @@
           "path": "skills/delivery-views/scripts/hosted.py",
           "start": 830,
           "story": "V26-3859"
-        },
-        {
-          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
-          "end": 213,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 211,
-          "story": "V26-4262"
         },
         {
           "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
@@ -3399,6 +3391,22 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/SKILL.md",
           "start": 340,
+          "story": "V26-4224"
+        },
+        {
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "end": 213,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/references/config.md",
+          "start": 211,
+          "story": "V26-4262"
+        },
+        {
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "end": 46,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/references/config.md",
+          "start": 13,
           "story": "V26-4224"
         }
       ]
@@ -34069,5 +34077,5 @@
       "removed": true
     }
   ],
-  "through": 791
+  "through": 792
 }
