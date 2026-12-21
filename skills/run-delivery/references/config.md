@@ -188,6 +188,10 @@ checks may need no file at all.
   "supervisor": { "passSeconds": 60 },        // optional: how long the supervisor waits between passes
   "leadWait": { "graceSeconds": 120 },        // optional: how long after a one-shot lead-wait wakes the views still
                                               // count the lead as listening, until its next lease (default 120)
+  "attention": { "deafSeconds": 120 },        // optional: how long a live lead-wait may sit behind an entry it
+                                              // should have woken for before "Needs you" names it, as its
+                                              // `listenerDeaf` item; a whole number from 0 to 86400, 0 turning it
+                                              // off, anything else read as the default 120
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2
     "autoGrant": false                        // true: the delivery holder's supervisor grants a requested
