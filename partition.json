@@ -2725,7 +2725,8 @@
             },
             {
               "label": "tests.test_merge_check",
-              "state": "pending"
+              "startedAt": "2026-12-21T10:35:38.846197Z",
+              "state": "running"
             },
             {
               "label": "tests.test_lane_changes",
@@ -7929,7 +7930,7 @@
         },
         {
           "id": "tests.test_merge_check",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lane_changes",
@@ -10356,7 +10357,7 @@
         },
         {
           "id": "tests.test_merge_check",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lane_changes",
@@ -11378,7 +11379,7 @@
         },
         {
           "id": "tests.test_merge_check",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lane_changes",
@@ -12411,7 +12412,7 @@
         },
         {
           "id": "tests.test_merge_check",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lane_changes",
@@ -13589,7 +13590,7 @@
         },
         {
           "id": "tests.test_merge_check",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_lane_changes",
