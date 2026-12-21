@@ -664,11 +664,11 @@ class ABlockedLaneToday(WaitingRecord):
         self.assertEqual((result["woke"], [lane["id"] for lane in result["blockedLanes"]]), ("event", ["lane-3"]))
         self.assertEqual([item["source"] for item in run_delivery.lane_needs(self.state())], ["lane-3's state"])
         self.assertIn("lane-3", run_delivery.busy_lanes(self.state()))
-        self.assertNotIn("lane-3", [lane["id"] for lane in tool._quiet_lanes(self.state(), 0, 10 ** 12).values()])
+        self.assertNotIn("lane-3", [lane["id"] for lane in tool.quiet_lanes(self.state(), 0, 10 ** 12).values()])
 
     def test_an_unmoved_working_lane_is_counted_quiet(self) -> None:
         self.focus("lane-3", "building", state="working")
-        self.assertIn("lane-3", [lane["id"] for lane in tool._quiet_lanes(self.state(), 0, 10 ** 12).values()])
+        self.assertIn("lane-3", [lane["id"] for lane in tool.quiet_lanes(self.state(), 0, 10 ** 12).values()])
 
 
 class SettingWaiting(WaitingRecord):
@@ -701,7 +701,7 @@ class SettingWaiting(WaitingRecord):
         result = self.wakes()
         self.assertEqual((result["woke"], result["blockedLanes"]), ("expired", []))
         self.assertNotIn("lane-3", [lane["id"] for lane in result["quietLanes"]])
-        self.assertNotIn("lane-3", [lane["id"] for lane in tool._quiet_lanes(self.state(), 0, 10 ** 12).values()])
+        self.assertNotIn("lane-3", [lane["id"] for lane in tool.quiet_lanes(self.state(), 0, 10 ** 12).values()])
         self.assertEqual(run_delivery.lane_needs(self.state()), [])
         self.assertNotIn("lane-3", run_delivery.busy_lanes(self.state()))
 

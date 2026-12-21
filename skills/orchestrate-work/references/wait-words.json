@@ -193,6 +193,7 @@
           "drafts": "{subjects:list:ticket} wait to be marked ready",
           "laneBlocked": "{lane:lane} is blocked[ on {subject:ticket}]",
           "laneAsks": "{lane:lane} waits on {whom}[ about {subject:ticket}]",
+          "laneQuiet": "{lane:lane} has gone quiet",
           "regrant": "{lane:lane}'s lines in {path} need a regrant",
           "laneOutside": "{lane:lane} changed {path} outside what it holds",
           "laneUnreadable": "{lane:lane}'s branch {branch} can't be read",
@@ -242,6 +243,7 @@
           "drafts": "The merge step refuses drafts, and the lead may not mark them ready.",
           "laneBlocked": "[{focus}]",
           "laneAsks": "[{focus}]",
+          "laneQuiet": "[{focus}]",
           "regrant": "[{detail}]",
           "laneOutside": "{detail}",
           "laneUnreadable": "[{detail}]",
@@ -291,6 +293,7 @@
           "drafts": "Clears when each is marked ready; the lead puts back any that stopped.",
           "laneBlocked": "Clears when {lane:lane}'s state changes.",
           "laneAsks": "Clears when {lane:lane} no longer waits on {whom}.",
+          "laneQuiet": "Clears when {lane:lane}'s row moves.",
           "regrant": "Clears when the lead regrants the lines or revokes the claim.",
           "laneOutside": "Clears when the branch no longer changes it, or the lead grants it.",
           "laneUnreadable": "Clears with a pass that reads the branch.",
@@ -367,6 +370,15 @@
       "heading": "Waiting on someone",
       "holding": "Holding up the finish",
       "age": "for {age}",
+      "overdue": {
+        "by": "level",
+        "cases": {
+          "lead": "has stood for {age}, past the lead's limit",
+          "operator": "has stood for {age}, past the lead's limit and the operator's"
+        },
+        "otherwise": "has stood for {age}"
+      },
+      "leadOverdue": "The lead hasn't acted on this since {since}: {headline}",
       "leftOpen": "Left open at close"
     }
   },

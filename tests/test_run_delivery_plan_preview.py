@@ -715,9 +715,10 @@ class HostedMemberTests(unittest.TestCase):
                  "needs": {"spec": "delivery-needs-you/1", "running": True, "items": [{"text": "Approve"}]}, **change}
         return json.dumps(value).encode()
 
-    def answers(self, body: bytes, digest: str | None = None) -> dict[str, bytes]:
+    def answers(self, body: bytes, digest: str | None = None, confirmed: int | None = None) -> dict[str, bytes]:
         digest = digest or hashlib.sha256(body).hexdigest()
-        return {f"{self.PAGE}/current": json.dumps({"digest": digest}).encode(),
+        current = {"digest": digest, **({"sourceConfirmedAt": confirmed} if confirmed is not None else {})}
+        return {f"{self.PAGE}/current": json.dumps(current).encode(),
                 f"{self.PAGE}/snapshots/{digest}": body}
 
     def test_a_page_s_cut_becomes_a_copy_beside_the_hub_read_as_a_record_s_folder(self) -> None:
@@ -733,10 +734,14 @@ class HostedMemberTests(unittest.TestCase):
             self.assertEqual([json.loads(line) for line in (folder / "journal.jsonl").read_text().splitlines()],
                              [{"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"}])
             self.assertEqual(json.loads((folder / "needs-you.json").read_text())["items"], [{"text": "Approve"}])
+            # When the page's viewer last confirmed the cut is kept beside it, null when it didn't say.
+            self.assertEqual(json.loads((folder / "hosted-current.json").read_text()), {"sourceConfirmedAt": None})
             # A later cut without a Needs you list takes the old one away.
-            self.serve(self.answers(self.cut(needs=None)))
+            self.serve(self.answers(self.cut(needs=None), confirmed=1_796_000_000_000))
             self.flow.program_hosted(hub, "PH-9", self.PAGE)
             self.assertFalse((folder / "needs-you.json").exists())
+            self.assertEqual(json.loads((folder / "hosted-current.json").read_text()),
+                             {"sourceConfirmedAt": 1_796_000_000_000})
 
     def test_a_cut_it_cannot_trust_keeps_the_last_copy_or_leaves_the_member_plan_side(self) -> None:
         body = self.cut()
@@ -948,6 +953,24 @@ class ProgramViewTests(unittest.TestCase):
         # It publishes nothing itself, and writes no hub registry: the watcher it serves does the publishing.
         self.assertFalse(any((self.fx.main / ".git/agent-skills/programs").glob("*.json")))
 
+    def test_program_wait_wakes_on_the_hubs_new_item_once_and_program_wake_reads_it(self) -> None:
+        hub = self.fx.main.resolve() / ".orchestration/program/hub"
+        for name in ("program-attention.json", "program-wakes.jsonl", "program-wakes.read"):
+            self.addCleanup((hub / name).unlink, missing_ok=True)
+        done, out = self.fx.flow("program-wait", "--plan", self.PLAN, "--timeout", "0", cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        wake = json.loads(out[out.index("{"):])
+        self.assertIn({"row": 8, "key": "PH-8", "what": "Answer PH-8's question.", "since": None,
+                       "waitingOn": "operator", "token": "8@question@@operator"}, wake["items"])
+        # The same item at the next wait wakes nothing: it ends when its time runs out.
+        done, out = self.fx.flow("program-wait", "--plan", self.PLAN, "--timeout", "0", cwd=self.fx.main)
+        self.assertEqual(done, 3, out)
+        done, out = self.fx.flow("program-wake", "--plan", self.PLAN, cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        self.assertIn("- line 8 (PH-8): Answer PH-8's question; waiting on the operator", out)
+        done, out = self.fx.flow("program-wake", "--plan", self.PLAN, cwd=self.fx.main)
+        self.assertIn("program-wake: no unread wake", out)
+
     def test_each_member_is_found_where_its_delivery_is_first(self) -> None:
         out = self.program_view()
         doc = self.document()
@@ -963,7 +986,8 @@ class ProgramViewTests(unittest.TestCase):
             "repository": REPOSITORY_NAME, "state": "Needs you",
             "headline": "Line 8 needs you: Answer PH-8's question.",
             "note": "Line 7 is out of date: nothing new from it for over an hour.", "closed": [1, 8],
-            "attention": {"needs": [{"rows": [8], "text": "Answer PH-8's question.", "kind": "question", "since": None}],
+            "attention": {"needs": [{"rows": [8], "text": "Answer PH-8's question.", "kind": "question", "since": None,
+                                     "waitingOn": "operator"}],
                           "waiting": []}})
         self.assertIn("program-view: Needs you: Line 8 needs you: Answer PH-8's question.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}
@@ -1038,8 +1062,10 @@ class ProgramViewTests(unittest.TestCase):
             2: ("PH-32", True, {"source": "plan"}, "Planning", "billing", "Money"),
             3: ("PH-33", True, {"source": "plan"}, "Planning", "payroll", None)})
         self.assertEqual((lines[1]["stops"], lines[3]["dependsOn"]), ([1, 2], [1, 2]))
+        # Its page unread for two hours and never confirmed, it is unconfirmed too.
         self.assertEqual(lines[1]["marks"], [{"kind": "stale", "since": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                                                                     time.gmtime(read))}])
+                                                                                     time.gmtime(read))},
+                                             {"kind": "page", "why": "unconfirmed"}])
         self.assertIn("program-view: warning: PH-31's hosted page couldn't be read (URLError), so its line keeps "
                       "what it last read", out)
         self.assertIn("program-view: warning: PH-33's hosted page couldn't be read (URLError), so its line stays "
@@ -1184,8 +1210,8 @@ class ProgramViewTests(unittest.TestCase):
         line = {line["row"]: line for line in doc["lines"]}[9]
         self.assertEqual((line["state"], line["marks"], line["release"]),
                          ("Closed", [], {"state": None, "branch": None, "waiting": True}))
-        self.assertIn({"rows": [9], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None},
-                      doc["program"]["attention"]["needs"])
+        self.assertIn({"rows": [9], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+                       "waitingOn": "operator"}, doc["program"]["attention"]["needs"])
 
     def test_a_member_whose_folder_is_removed_after_a_build_keeps_its_built_line(self) -> None:
         """PH-10's archive closed and PH-7's record, kept apart and running, are built; then both folders go. The next

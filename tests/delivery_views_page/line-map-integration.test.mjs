@@ -590,3 +590,42 @@ test("a suite whose only failures were known flakes reads as passed, holds no re
   const running = await shown(delivery([merged(30, M), suite(31, M, "flaky", { flakes }), started(326, M, { expectedSeconds: 1200 })]));
   expect(running.querySelector("#line .mg-suite-usual")).not.toBe(null);
 });
+
+test("with a sibling's part still open, Now says the rejoin's own sentence until the step lands, and the sibling's rest only once the delivery closes", async () => {
+  // The state wrapper's words for this repository's part done, then what the siblings still hold.
+  const across = { partDone: ["This repository's part is done.", "web still holds 2 pieces."] };
+  const withSibling = (steps) => ({ ...delivery(steps), across });
+  const acrossOf = (app) => app.querySelector("#now .say-across")?.textContent ?? null;
+  const pending = await shown(withSibling([merged(30, M)]));
+  expect([count(pending), acrossOf(pending)]).toEqual(["All 2 stories are in. The full suite runs next.", null]);
+  const rejoinedOpen = await shown(withSibling([merged(30, M), suite(31, M), round(32, M), requested(33, M), rejoined(34)]));
+  expect([count(rejoinedOpen), acrossOf(rejoinedOpen)]).toEqual(["The change request is in main. The delivery is closing.", null]);
+  // Closed, the rejoin's own delivery says more than "this part is done": the sibling's rest sits under it.
+  const closed = await shown(withSibling([merged(30, M), suite(31, M), round(32, M), requested(33, M), rejoined(34), [35, "delivery.closed", null]]));
+  expect([count(closed), acrossOf(closed)]).toEqual(["Delivered Oct 30: 2 stories into main.", "web still holds 2 pieces."]);
+});
+
+/** A delivery of `count` landed stories rejoining its target: enough stories move the ticks, and the bar after them. */
+function many(count, steps) {
+  const subjects = Array.from({ length: count }, (_, index) => `S${index + 1}`);
+  const entries = journal([...subjects.flatMap((subject, index) => landed(subject, 10 + index * 3)), ...steps]);
+  entries.forEach((entry) => { if (entry.subject === KEY) entry.lane = null; });
+  return record({ queue: subjects.map((subject) => item(subject, "merged")), journal: entries,
+    meta: { trackerParent: KEY, baseHead: headOf("base"), integration: INTEGRATION } });
+}
+
+test("the rejoin's finish post stands just past its last step stop, wherever the ticks end", async () => {
+  const later = (at) => [merged(at, M), suite(at + 1, M), round(at + 2, M), requested(at + 3, M)];
+  const gaps = [];
+  for (const document of [delivery([]), delivery([merged(30, M)]), delivery(later(30)), many(30, [merged(200, M)]), many(30, later(200))]) {
+    const app = await shown(document);
+    const post = Number(/^M([\d.]+) /.exec(app.querySelector("#line .mg-post").getAttribute("d"))[1]);
+    const ends = [...app.querySelectorAll("#line .mg-step")].map((stop) => Number(stop.getAttribute("x")) + Number(stop.getAttribute("width")));
+    expect(ends.length).toBe(4);
+    expect(post > Math.max(...ends)).toBe(true);
+    gaps.push(post - Math.max(...ends));
+  }
+  // The post follows the bar: the same short gap after the last stop, however far the longer delivery's ticks run.
+  expect(new Set(gaps).size).toBe(1);
+  expect(gaps[0] < 100).toBe(true);
+});

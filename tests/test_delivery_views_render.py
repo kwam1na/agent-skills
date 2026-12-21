@@ -38,6 +38,17 @@ class OutcomeWordsTests(unittest.TestCase):
             ["approve", "approve", "approve", "changes", "changes", "changes", "changes", "blocked", None, None])
 
 
+# Items whose holder is missing, null or empty: each is the lead's. The supervisor's copy of needs_summary, in
+# tests/test_run_delivery_supervisor.py, says the same sentence of the same items.
+NO_HOLDER = [{"holding": True, "who": None}, {"holding": False, "who": ""}, {"holding": False}, {"holding": False, "who": "lead"}]
+NO_HOLDER_SAID = "4 things need the lead, and 1 of them is holding up the finish."
+
+
+class NeedsSummaryTests(unittest.TestCase):
+    def test_an_item_with_no_holder_is_the_leads(self) -> None:
+        self.assertEqual(render.needs_summary(NO_HOLDER), NO_HOLDER_SAID)
+
+
 class RunViewSummaryTests(unittest.TestCase):
     def test_reads_rounds_verdicts_findings_waits_work_and_latest_activity_with_the_inventory_timing(self) -> None:
         self.assertEqual(render.summarize_run_view(VIEW, LISTED), {
@@ -2063,9 +2074,10 @@ class ProgramHubRedrawTests(unittest.TestCase):
                              needs={"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]})
         with (folder / "journal.jsonl").open("a", encoding="utf-8") as journal:
             journal.write("not json\n")
-        self.assertEqual(sheet.folder_facts(folder, live=True), sheet.record_facts(
+        # With no hosted publisher beside it, it has no page mark.
+        self.assertEqual(sheet.folder_facts(folder, live=True), {**sheet.record_facts(
             json.loads((folder / "state.json").read_text()), [{"kind": "lane.assigned", "at": "2026-12-03T11:00:00Z"}],
-            {"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]}, live=True))
+            {"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]}, live=True), "page": None})
         # A hosted copy was read when its state.json was last written; a record or an archive says no read.
         os.utime(folder / "state.json", (1_764_763_200, 1_764_763_200))
         self.assertEqual(sheet.folder_facts(folder, live=False, copied=True)["readAt"], "2025-12-03T12:00:00Z")
@@ -2093,7 +2105,7 @@ class ProgramHubRedrawTests(unittest.TestCase):
             ("Needs you", [], [1, 2], None), ("Closed", [], [1, 1], 1), ("Ready", [], None, None)])
         self.assertFalse({"flags", "asks"} & {name for line in doc["lines"] for name in line})
         self.assertEqual(doc["program"]["attention"]["needs"], [
-            {"rows": [1], "text": "Approve the base merge", "kind": "question", "since": None}])
+            {"rows": [1], "text": "Approve the base merge", "kind": "question", "since": None, "waitingOn": "operator"}])
         self.assertEqual((doc["program"]["state"], doc["program"]["headline"]),
                          ("Needs you", "Line 1 needs you: Approve the base merge."))
         self.assertEqual(block(done.stdout, "program-lines")["1"]["stories"][0]["subject"], "PH-11")
@@ -2127,8 +2139,10 @@ class ProgramHubRedrawTests(unittest.TestCase):
                                hosted=page, reviewAligned=False)
         target.write_text(json.dumps(doc), encoding="utf-8")
         drawn = block(self.draw("p").stdout, "delivery-program")
+        # A copy that never said when its page confirmed it is unconfirmed too.
         self.assertEqual((drawn["lines"][0]["state"], drawn["lines"][0]["marks"]),
-                         ("Building", [{"kind": "stale", "since": "2026-12-03T10:30:00Z"}]))
+                         ("Building", [{"kind": "stale", "since": "2026-12-03T10:30:00Z"},
+                                       {"kind": "page", "why": "unconfirmed"}]))
         self.assertEqual(drawn["program"]["attention"]["waiting"], [])
         held({"id": "lane-1", "state": "waiting", "waitingOn": "Finance", "since": "2026-12-03T09:00:00Z"})
         drawn = block(self.draw("p").stdout, "delivery-program")
@@ -2350,7 +2364,8 @@ class ProgramHubRedrawTests(unittest.TestCase):
             ("Closed", [], {"state": None, "branch": None, "waiting": True}),
             ("On main", [], {"state": "On main", "branch": None, "waiting": False})])
         self.assertEqual(doc["program"]["attention"], {"needs": [
-            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}],
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+             "waitingOn": "operator"}],
             "waiting": []})
         self.assertEqual(doc["program"]["closed"], [2, 2])
         self.assertEqual(doc["program"]["headline"], "2 lines closed; 0 in QA.")

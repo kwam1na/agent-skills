@@ -854,6 +854,7 @@ class NeedsYouRowTests(unittest.TestCase):
             "drafts": ({"subjects": ["APP-1", "APP-2"]}, {}, "APP-1 and APP-2 wait to be marked ready"),
             "laneBlocked": ({"focus": "which API"}, {"lane": "lane-2", "subject": "APP-1"}, "Lane 2 is blocked on APP-1"),
             "laneAsks": ({"focus": "which API"}, {"lane": "lane-2"}, "Lane 2 waits on the lead"),
+            "laneQuiet": ({"focus": "on the API", "minutes": 61}, {"lane": "lane-2"}, "Lane 2 has gone quiet"),
             "regrant": ({"path": "src/a.py", "detail": "a landed hunk crosses the span's edge"}, {"lane": "lane-2"},
                         "Lane 2's lines in src/a.py need a regrant"),
             "laneOutside": ({"path": "src/a.py", "detail": "It changed lines 5-7, outside its span."}, {"lane": "lane-2"},
@@ -952,9 +953,12 @@ def item(kind: str, who: str = "lead", **facts) -> dict:
 UNSHARED_KEYS = {
     "paused": {"holding", "source", "text", "clears", "kind", "who", "since", "said"},
     "drafts": {"holding", "source", "text", "clears", "kind", "who", "said"},
-    "laneAsks": {"holding", "source", "text", "clears", "kind", "who", "lane", "since", "subject", "state", "said"},
+    # The fixture's lead items stood since November: each one that ages carries how long it is overdue.
+    "laneAsks": {"holding", "source", "text", "clears", "kind", "who", "lane", "since", "subject", "state", "said",
+                 "overdue"},
     "flapping": {"holding", "source", "text", "clears", "kind", "who", "said"},
-    "blocker": {"holding", "source", "text", "clears", "kind", "who", "since", "subject", "lane", "state", "said"},
+    "blocker": {"holding", "source", "text", "clears", "kind", "who", "since", "subject", "lane", "state", "said",
+                "overdue"},
     "stopped": {"holding", "source", "text", "clears", "kind", "who", "subject", "lane", "state", "said"},
 }
 
@@ -1027,6 +1031,7 @@ class SeatStampTests(unittest.TestCase):
             "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
             "stale": "queue", "suiteRunning": "queue", "parked": "delivery",
             "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
+            "laneQuiet": "lane:<lane>",
             "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
             "flapping": "seat:<writer>", "listener": "seat:<writer>", "listenerDeaf": "seat:<writer>",
             "laneUnreadable": "seat:<writer>", "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
@@ -1649,7 +1654,10 @@ class TableTests(unittest.TestCase):
                                                              "waiting"})
         self.assertEqual(set(table["needsYou"]["templates"]), {"count", "free", "stopped", "headline", "why", "clears", "who",
                                                                "whom", "part", "more", "shared", "summary", "heading",
-                                                               "holding", "age", "leftOpen"})
+                                                               "holding", "age", "overdue", "leadOverdue", "leftOpen"})
+        self.assertEqual(state_tool.wait_said(table, "needsYou", "leadOverdue",
+                                              {"since": "2026-12-03T08:00:00Z", "headline": "FX-2 was stopped"}),
+                         "The lead hasn't acted on this since 2026-12-03T08:00:00Z: FX-2 was stopped")
         self.assertEqual(state_tool.wait_said(table, "needsYou", "count", {"count": 1}), "1 piece waits on it.")
         self.assertEqual(state_tool.wait_said(table, "needsYou", "count", {"count": 3}), "3 pieces wait on it.")
 
