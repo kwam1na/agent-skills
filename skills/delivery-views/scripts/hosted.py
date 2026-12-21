@@ -1357,8 +1357,11 @@ def start(arguments,inputs):
                 and owner.get('archiveRoot')==hashlib.sha256(str(approved).encode()).hexdigest()):
                 return status(directory,inputs.config['hosted'],arguments.key)
             stop(directory)
-        # A secret the bounded cut could keep in part is refused here, by name, before any watcher starts.
-        configured_secrets(inputs.config)
+        # A secret the bounded cut could keep in part is refused here, by name, before any watcher starts; the status
+        # says so, for every view that reads it.
+        try:configured_secrets(inputs.config)
+        except PublishError as error:
+            atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code});raise
         command=[sys.executable,'-B',str(Path(__file__).resolve()),'watch','--config',arguments.config,'--binding',arguments.binding,
                  '--state-dir',str(directory),'--key',arguments.key,'--generation',str(generation(arguments))]
         if arguments.resume:command.append('--resume')

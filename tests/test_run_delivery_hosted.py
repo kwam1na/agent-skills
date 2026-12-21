@@ -1544,24 +1544,31 @@ class SecretIntakeTests(unittest.TestCase):
     setUp=publisher_fixtures.CollectionTests.setUp
     write_state=publisher_fixtures.CollectionTests.write_state
     prepare_watch=publisher_fixtures.CollectionTests.prepare_watch
-    def watch(self,secret):
-        """Run the watcher with SECRET_FIXTURE configured and set to `secret`, until it fails or publishes once."""
-        self.inputs.config['scrubEnv']=['SECRET_FIXTURE']
-        api=FakeAPI();clock=[0.0]
+    def watch(self,secret,reloaded=None):
+        """Run the watcher with SECRET_FIXTURE configured and set to `secret`, until it fails or publishes once; with
+        `reloaded`, a config it reads again after its first publish."""
+        self.inputs.config['scrubEnv']=['SECRET_FIXTURE'] if reloaded is None else []
+        api=FakeAPI();clock=[0.0];inputs=[self.inputs]
         def sleep(seconds):
             clock[0]+=seconds
+            if reloaded is not None and any(call[1]=='snapshots' for call in api.calls) and inputs[0] is self.inputs:
+                inputs[0]=SimpleNamespace(**{**vars(self.inputs),'config':reloaded});calls[0]=len(api.calls)
+                return
             if (hosted.status(self.state,self.config['hosted'],'APP-1')['state'] in ('failed','current')
                     or any(call[1]=='snapshots' for call in api.calls)):(self.state/'state.json').unlink(missing_ok=True)
             if clock[0]>30:self.fail('the watcher neither failed nor published')
-        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+        calls=[None]
+        with mock.patch.object(hosted,'load_inputs',side_effect=lambda arguments:inputs[0]),mock.patch.object(hosted,'Transport'), \
              mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
              mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
              mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SECRET_FIXTURE':secret}):
             if not hasattr(self,'arguments'):self.arguments=self.prepare_watch()
             hosted.watch(self.arguments,self.inputs)
+        self.reloaded_at=calls[0]
         return api
     def test_a_secret_holding_whitespace_halts_the_watcher_before_anything_publishes(self):
-        for name,secret in (('a space','first-half second-half-0123456789'),('a newline','-----BEGIN KEY-----\nAAAA0123456789')):
+        for name,secret in (('a space','first-half second-half-0123456789'),('a newline','-----BEGIN KEY-----\nAAAA0123456789'),
+                            ('a tab','first\tsecond-0123456789'),('a carriage return','first\r\nsecond-0123456789')):
             with self.subTest(name):
                 for sidecar in ('state.json',hosted.STATUS):(self.state/sidecar).unlink(missing_ok=True)
                 self.write_state()
@@ -1580,11 +1587,25 @@ class SecretIntakeTests(unittest.TestCase):
             code=hosted.main(['start','--config','views.json','--binding','binding.json','--state-dir',str(self.state),
                               '--key','APP-1','--generation',str(self.root)])
         self.assertEqual((code,json.loads(printed.getvalue())),(1,{'error':'secret_unbounded','name':'SECRET_FIXTURE'}))
+        # Every view that reads the status sees the refusal too.
+        status=hosted.read_json(self.state/hosted.STATUS)
+        self.assertEqual((status['state'],status['code']),('failed','secret_unbounded'))
         self.assertTrue(all(part not in printed.getvalue() for part in secret.split()))
         with mock.patch.dict(os.environ,{'SECRET_FIXTURE':secret}):
             with self.assertRaises(hosted.PublishError) as refused:hosted.configured_secrets(self.inputs.config)
         self.assertEqual((refused.exception.code,refused.exception.name,str(refused.exception)),
                          ('secret_unbounded','SECRET_FIXTURE','secret_unbounded'))
+    def test_a_running_watcher_whose_reloaded_config_names_a_secret_holding_whitespace_halts(self):
+        reloaded={**self.inputs.config,'scrubEnv':['SECRET_FIXTURE']}
+        api=self.watch('first-half second-half-0123456789',reloaded=reloaded)
+        status=hosted.read_json(self.state/hosted.STATUS)
+        self.assertEqual((status['state'],status['code']),('failed','secret_unbounded'))
+        self.assertNotIn('snapshots',[call[1] for call in api.calls[self.reloaded_at:]])
+    def test_the_gathered_secrets_hold_the_publishing_token_and_each_configured_value(self):
+        config={**self.inputs.config,'scrubEnv':['SECRET_FIXTURE','UNSET_FIXTURE']}
+        with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SECRET_FIXTURE':'one-run-0123456789'}):
+            os.environ.pop('UNSET_FIXTURE',None)
+            self.assertEqual(sorted(hosted.configured_secrets(config)),sorted([TOKEN,'one-run-0123456789']))
     def test_a_secret_with_no_whitespace_publishes_as_before(self):
         api=self.watch('one-run-of-0123456789-with-no-space')
         self.assertTrue(any(call[1]=='snapshots' for call in api.calls))
