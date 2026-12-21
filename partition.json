@@ -917,7 +917,7 @@
           "state": "aligned"
         },
         "preview": {
-          "approval": "agents-only",
+          "approval": "endorsed",
           "commit": "28611111f9a38d86cb39556cf49c48b2adfbef7d",
           "decisions": [
             {
@@ -1139,7 +1139,13 @@
               "head": "Three lanes."
             }
           ],
-          "endorsements": [],
+          "endorsements": [
+            {
+              "commit": "28611111f9a38d86cb39556cf49c48b2adfbef7d",
+              "label": "Kwamina",
+              "seat": "s-5771b023a7ae"
+            }
+          ],
           "layout": "delivery",
           "plan": "docs/plans/workflow-hardening/push-stops.md"
         },
@@ -1354,7 +1360,7 @@
             "title": "Keep expanded and collapsed review findings inside the round card"
           }
         ],
-        "updated": "2026-12-21T02:37:40.392025Z"
+        "updated": "2026-12-21T02:39:58.691144Z"
       }
     }
   },
