@@ -368,6 +368,7 @@ if args[:1] == ["--needs-build"]:
 if args[:1] == ["--escape"]:
     # A grandchild that leaves the group but keeps the output pipes open.
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    print("escaped a grandchild", flush=True)
     time.sleep(60)
 if args[:1] == ["--dirty"]:
     pathlib.Path("stray-output.txt").write_text("left behind\\n")
@@ -3195,6 +3196,8 @@ class HardeningTests(MergeQueueTestCase):
         self.assertEqual(check["state"], "timed_out")
         # Without the bounded drain the runner waits out the grandchild's 30 seconds.
         self.assertLess(check["seconds"], 15)
+        # What it printed before the stop is kept, though the grandchild still held the pipes.
+        self.assertIn("escaped a grandchild", (adopter.state / check["log"]).read_text())
 
     def test_a_refusal_raised_mid_step_leaves_no_stage_in_progress(self) -> None:
         # {ref} has no value while syncing, so the lead input is refused after the stage moved.

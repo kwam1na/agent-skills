@@ -193,7 +193,10 @@ test("a check its limit stopped names the limit, and a running check whose slowe
     "slow timed out at its 3s limit", "lint timed out: pattern-one", "plain failed: tests.a.B.test_snake_case"]);
   const near = { id: "suite", state: "running", limitSeconds: 1200, slowestSeconds: 1100 };
   const steps = [{ label: "suite", state: "running", startedAt: minute(1) }];
-  const checking = record({ queue: [item("A", "checking", { checks: [near, { id: "lint", state: "pending", limitSeconds: 60 }] })],
+  // A check that already finished says nothing of its slowest run, near its limit or not.
+  const finished = { id: "unit", state: "passed", limitSeconds: 60, slowestSeconds: 58 };
+  const checking = record({ queue: [item("A", "checking", { checks: [near, { id: "lint", state: "pending", limitSeconds: 60 },
+    finished] })],
     journal: journal([[0, "candidate.handed", "A"]]),
     meta: { checking: { now: { subject: "A", title: "Work A", startedAt: minute(1), steps } } } });
   const [, card] = await open(checking, [{ click: ':is(.stop-btn, .mg-tick)[data-subject="A"]' }]);

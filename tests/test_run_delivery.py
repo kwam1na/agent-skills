@@ -20040,10 +20040,19 @@ class BlockedGateTests(unittest.TestCase):
         child = (f"import os, pathlib, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
                  f"pathlib.Path({str(orphan)!r}).write_text(str(os.getpid())); time.sleep(60)")
         script = f"echo started; {shlex.quote(sys.executable)} -c {shlex.quote(child)} >/dev/null 2>&1 & wait"
+        # A gate that says why it stops when SIGTERM asks it to, in its grace, and then exits.
+        stopping = ("import signal, sys, time\n"
+                    "def stop(*_):\n    print('stopping: wrote what it had', flush=True)\n    sys.exit(1)\n"
+                    "signal.signal(signal.SIGTERM, stop)\ntime.sleep(60)")
         self.c.gates = [{"id": "test", "argv": ["sh", "-c", script], "timeoutSeconds": 1},
+                        {"id": "lint", "argv": [sys.executable, "-c", stopping], "timeoutSeconds": 1},
                         {"id": "build", "argv": ["build"]}]
-        code, record = self.gate({"build": 0}, keep_going=True)
-        test, build = record["results"]
+        with mock.patch.object(self.tool, "STOP_GRACE_SECONDS", 3):
+            code, record = self.gate({"build": 0}, keep_going=True)
+        test, lint, build = record["results"]
+        # SIGTERM asked it to stop, it said so in its grace, and it ended then, well before the grace ran out.
+        self.assertEqual((lint["exit"], lint["timedOut"], lint["tail"]), (None, True, ["stopping: wrote what it had"]))
+        self.assertLess(lint["seconds"], 1 + 3)
         self.assertEqual(code, 1)
         self.assertEqual({key: test[key] for key in ("id", "exit", "timedOut", "limitSeconds", "tail")},
                          {"id": "test", "exit": None, "timedOut": True, "limitSeconds": 1, "tail": ["started"]})
@@ -20062,6 +20071,7 @@ class BlockedGateTests(unittest.TestCase):
             os.kill(pid, 0)
         # The hand-off names it timed out, blocked or refused.
         self.c.gates = [{"id": "test", "argv": ["t"]}, {"id": "build", "argv": ["build"]}]
+        record["results"].remove(lint)
         self.write(record)
         self.assertEqual(self.summary({"gate:test": "the suite outgrew its limit"}),
                          (f"gates at aaaaaaaaaa: test timed out at its 1s limit BLOCKED (the suite outgrew its limit), "
@@ -20070,6 +20080,12 @@ class BlockedGateTests(unittest.TestCase):
         self.assertEqual(line, "")
         self.assertTrue(problems[0].startswith("the gate(s) test timed out at its 1s limit failed at aaaaaaaaaa: "),
                         problems)
+        # A gate run through run-checks says it on its record, and is named the same way.
+        self.write({"passed": False, "results": [
+            {"id": "test", "exit": 1, "seconds": 4, "record": {"result": "failed", "timedOut": True, "limitSeconds": 3}},
+            {"id": "build", "exit": 0, "seconds": 2}]})
+        self.assertEqual(self.summary({"gate:test": "slow"}),
+                         ("gates at aaaaaaaaaa: test timed out at its 3s limit BLOCKED (slow), build ok (2s)", []))
 
     def test_a_run_checks_record_its_limit_stopped_says_so(self) -> None:
         record = {"check": "suite", "result": "failed", "seconds": 4.2, "head": "a" * 40, "where": "runner",

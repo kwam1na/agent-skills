@@ -4973,9 +4973,11 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
 
 
 def stopped_words(result: dict) -> str:
-    """A recorded gate's id, with how its limit stopped it when it did: "<id> timed out at its Ls limit"."""
-    if result.get("timedOut"):
-        return f"{result['id']} timed out at its {result.get('limitSeconds')}s limit"
+    """A recorded gate's id, with how its limit stopped it when it did: "<id> timed out at its Ls limit". An inline
+    gate says so on its result, a gate run through run-checks on its record."""
+    stopped = result if result.get("timedOut") else result.get("record") or {}
+    if stopped.get("timedOut"):
+        return f"{result['id']} timed out at its {stopped.get('limitSeconds')}s limit"
     return result["id"]
 
 
