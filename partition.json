@@ -33562,10 +33562,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 661
+        "seq": 946
       },
       "path": "queue[subject=V26-3711]/syncedHead",
-      "value": null
+      "value": "173d366fccaeb7929812781545bdcb4d5a33bc9e"
     },
     {
       "origin": {
