@@ -2288,7 +2288,7 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
             continue
         live = found["source"] == "record"
         copied = found["source"] == "hosted"
-        facts = sheet.folder_facts(Path(found["path"]), live=live, copied=copied)
+        facts = sheet.folder_facts(Path(found["path"]), live=live, copied=copied, now=now)
         if facts is None:  # its folder can't be read now: the line stays as program-view built it
             kept, drawn = model.kept_line(line, doc["program"].get("attention"), doc["updated"], row=line["row"])
             lines.append({**line, **kept})
