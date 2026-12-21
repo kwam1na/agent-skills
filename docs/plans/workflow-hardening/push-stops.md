@@ -965,6 +965,10 @@ inline code and long file references, expanded, beside a collapsed sibling: at 1
 finding, its divider, its resolution panel, and the sibling's severity and chevron each lie inside the round card's
 box; the summary still expands with Enter and shows its focus ring. A jsdom row asserts the three rules are present.
 
+### V26-4356. Hand the hosted publisher its credential on lead-sync --merge's automatic supervisor restarts
+
+Lane 2, tier 1, after V26-3711. Added mid-delivery: Found in wave 2: every lead-sync --merge restart left the hosted page stale until a manual lead-run --resume; it is this epic's push-stops scope (a stopped publisher no one is told about).
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
