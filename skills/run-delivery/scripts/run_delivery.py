@@ -471,11 +471,15 @@ def keep_pending_final(c,record,*,deadline=None):
     """A close that ends with its final cut pending: stop the live record's watcher, whose stop writes its last mirror
     into the archive, and only then start the archive's own, resumed, so the retry outlives lead-retire and one
     watcher at a time publishes the identity. A live watcher that couldn't be stopped in time is left to retry, and no
-    second starts. Both steps run within `deadline`, the close's own."""
+    second starts. Both steps run within `deadline`, the close's own, and the live watcher is stopped only while enough
+    of it is left to start the archive's too. The archive's watcher runs from the main checkout's generation, which
+    lead-retire leaves, not the lead checkout's, which it removes."""
     left=lambda:5 if deadline is None else max(0,deadline-time.monotonic())
     with contextlib.suppress(OSError,ValueError,RuntimeError,ImportError,Stop,subprocess.TimeoutExpired):
-        if left()>0 and hosted_call(c,'stop',c.state,c.delivery,timeout=left()).get('state') in ('stopped','not_running'):
-            if left()>0:retry_archive(c,record,True,timeout=left())
+        if left()<2:return
+        main=Config(c.main,need_delivery=False,pick=False)
+        if hosted_call(c,'stop',c.state,c.delivery,timeout=left()/2).get('state') in ('stopped','not_running'):
+            if left()>0:retry_archive(main,record,True,timeout=left())
 
 
 def hosted_credentials_pipe(c):
