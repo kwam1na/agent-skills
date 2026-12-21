@@ -4380,7 +4380,8 @@
             {
               "expectedSeconds": 46,
               "label": "tests.test_run_delivery_hosted",
-              "state": "pending"
+              "startedAt": "2026-12-21T22:18:26.970282Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1,
@@ -30023,7 +30024,7 @@
         },
         {
           "id": "tests.test_run_delivery_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_program_view",
@@ -31130,7 +31131,7 @@
         },
         {
           "id": "tests.test_run_delivery_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_program_view",
@@ -33806,7 +33807,7 @@
         },
         {
           "id": "tests.test_run_delivery_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_program_view",
@@ -34994,7 +34995,7 @@
         },
         {
           "id": "tests.test_run_delivery_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_program_view",
@@ -35737,7 +35738,7 @@
         },
         {
           "id": "tests.test_run_delivery_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_program_view",
