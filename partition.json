@@ -2782,7 +2782,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 678
+        "seq": 680
       },
       "path": "knownFailures",
       "value": [
@@ -2826,6 +2826,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4277",
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
+          ]
+        },
+        {
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 680
+          },
+          "reason": "Load-timing row; re-declared after V26-4236 landed.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
           ]
         }
       ]
@@ -28745,10 +28758,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 594
+        "seq": 679
       },
       "path": "queue[subject=V26-4385]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -29483,10 +29496,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 616
+        "seq": 680
       },
       "path": "queue[subject=V26-3861]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -30688,5 +30701,5 @@
       "removed": true
     }
   ],
-  "through": 679
+  "through": 680
 }
