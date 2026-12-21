@@ -36,3 +36,4 @@
 {"at":"2026-12-21T02:59:46.288868Z","because":[{"seat":"s-5771b023a7ae","seq":35}],"data":{"settled":false},"kind":"handoff.accepted","lane":null,"origin":{"seat":"s-5771b023a7ae","seen":{},"seq":36},"subject":"V26-4206"}
 {"at":"2026-12-21T03:00:03.175916Z","data":{"head":"2cf651acbd982bc8221fa25761e89f1d908c58e6","lenses":["lens.outcome-correctness","lens.adversarial-testing"],"moved":1,"restart":false,"round":2},"kind":"review.started","lane":"lane-2","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":37},"subject":"V26-4030"}
 {"at":"2026-12-21T03:01:04.518879Z","data":{},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":38},"subject":"V26-4206"}
+{"at":"2026-12-21T03:01:30.247093Z","data":{"backfilled":true,"title":"Keep a follow listener whose real starter is pid 1, and say how pid 1 is read"},"kind":"lane.assigned","lane":"lane-1","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":39},"subject":"V26-4189"}
