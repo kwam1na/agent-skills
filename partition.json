@@ -2699,146 +2699,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 544
+        "seq": 545
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "571104c1e5c2db2c5bc94ad2c8232ed50b80232d",
-            "ref": "integrate/check-evidence"
-          },
-          "startedAt": "2026-12-21T20:58:08.477665Z",
-          "steps": [
-            {
-              "label": "tests.test_merge_queue",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery_supervisor",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_orchestration_state",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery_format",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_declared_mechanics_corpus",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_lane_ruling_corpus",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_live_address_corpus",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_review_bound_corpus",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_round_brief_template_corpus",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_event_emission_corpus",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_journal_shape",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_needs_kinds_docs",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "finishedAt": "2026-12-21T21:01:46.535934Z",
-              "label": "tests.test_handoff_listing",
-              "startedAt": "2026-12-21T21:00:43.963092Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T21:01:53.924173Z",
-              "label": "tests.test_review_and_compounding",
-              "startedAt": "2026-12-21T21:01:49.934273Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T21:02:05.050249Z",
-              "label": "tests.test_core_boundary",
-              "startedAt": "2026-12-21T21:01:57.269647Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T21:02:39.639234Z",
-              "label": "tests.test_run_delivery_gaps",
-              "startedAt": "2026-12-21T21:02:08.506284Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T21:02:48.965860Z",
-              "label": "tests.test_runless_reviews",
-              "startedAt": "2026-12-21T21:02:43.237109Z",
-              "state": "passed"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "5cc2d1604d6fc4902daab39d14e2b44f3dfeaf6c",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T21:00:33.074312Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T21:00:28.906534Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 13,
-              "finishedAt": "2026-12-21T20:59:28.317282Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T20:59:16.238173Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4167",
-          "title": "Record a run of some of a module's tests as partial, show it so, and tell a lane to run each touched module whole"
-        }
+        "now": null
       }
     },
     {
@@ -23693,5 +23559,5 @@
       "removed": true
     }
   ],
-  "through": 544
+  "through": 545
 }
