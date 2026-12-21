@@ -2,9 +2,7 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3637",
-        "V26-3861",
-        "V26-4033"
+        "V26-3859"
       ],
       "closedEntry": null,
       "logs": {
@@ -2927,12 +2925,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 989
+        "seq": 1030
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "ce1d2f4a9f74899f3c0981befa382ebbcc8d6926",
+          "baseHead": "d3ecfb2a8598058a940a4d00c08c90845366c3e4",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -3029,138 +3027,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 998
+        "seq": 1031
       },
       "path": "laneRegions",
       "value": [
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 12,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/public_projection.py",
-          "start": 1,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 610,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/public_projection.py",
-          "start": 607,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 631,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/public_projection.py",
-          "start": 629,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 713,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/hosted.py",
-          "start": 710,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 834,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/hosted.py",
-          "start": 830,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 199,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/SKILL.md",
-          "start": 198,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 230,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/SKILL.md",
-          "start": 224,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1488,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/SKILL.md",
-          "start": 1487,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1495,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/SKILL.md",
-          "start": 1494,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1773,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/render.py",
-          "start": 1729,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1841,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/render.py",
-          "start": 1838,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1893,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/render.py",
-          "start": 1890,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1900,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/render.py",
-          "start": 1896,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1905,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/render.py",
-          "start": 1903,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1944,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/render.py",
-          "start": 1908,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 2027,
-          "lane": "lane-3",
-          "path": "skills/delivery-views/scripts/render.py",
-          "start": 2015,
-          "story": "V26-3859"
-        },
         {
           "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
           "end": 219,
@@ -3208,22 +3078,6 @@
           "path": "tests/test_waits.py",
           "start": 1025,
           "story": "V26-4224"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 709,
-          "lane": "lane-3",
-          "path": "tests/test_delivery_views_render.py",
-          "start": 708,
-          "story": "V26-3859"
-        },
-        {
-          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
-          "end": 1491,
-          "lane": "lane-3",
-          "path": "tests/test_delivery_views_render.py",
-          "start": 1429,
-          "story": "V26-3859"
         },
         {
           "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
@@ -3472,10 +3326,40 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1000
+        "seq": 1030
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": ""
+      "value": "V26-3859 merged"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1030
+      },
+      "path": "lanes[id=lane-3]/focusAt",
+      "value": "2026-12-21T23:47:11.686040Z"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1030
+      },
+      "path": "lanes[id=lane-3]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1030
+      },
+      "path": "lanes[id=lane-3]/restedFrom",
+      "value": {
+        "at": "2026-12-21T23:40:07.929989Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -3508,10 +3392,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1004
+        "seq": 1030
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-3859"
+      "value": null
     },
     {
       "origin": {
@@ -3525,10 +3409,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 989
+        "seq": 1030
       },
       "path": "meta/baseHead",
-      "value": "ce1d2f4a9f74899f3c0981befa382ebbcc8d6926"
+      "value": "d3ecfb2a8598058a940a4d00c08c90845366c3e4"
     },
     {
       "origin": {
@@ -35158,6 +35042,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 1030
+      },
+      "path": "queue[subject=V26-3859]/landedSha",
+      "value": "d3ecfb2a8598058a940a4d00c08c90845366c3e4"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 775
       },
       "path": "queue[subject=V26-3859]/lane",
@@ -35664,7 +35557,7 @@
         "seq": 1030
       },
       "path": "queue[subject=V26-3859]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -48001,12 +47894,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 991
+        "seq": 1031
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-5771b023a7ae",
-        "seq": 990
+        "seq": 1031
       }
     },
     {
@@ -48170,36 +48063,9 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1000
-      },
-      "path": "lanes[id=lane-3]/focusAt",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 1000
-      },
-      "path": "lanes[id=lane-3]/focusBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
         "seq": 658
       },
       "path": "lanes[id=lane-3]/freed",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 1000
-      },
-      "path": "lanes[id=lane-3]/restedFrom",
       "removed": true
     },
     {
@@ -48671,5 +48537,5 @@
       "removed": true
     }
   ],
-  "through": 1030
+  "through": 1050
 }
