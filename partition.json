@@ -1986,7 +1986,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 377
+        "seq": 378
       },
       "path": "knownFailures",
       "value": [
@@ -2006,6 +2006,10 @@
         {
           "baseHead": "014e0dbfe33f54f8615a5b4ed1a639222c3b3ec9",
           "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-f83321b6ed37",
+            "seq": 378
+          },
           "reason": "Live-view port race under load (V26-4238's adversarial lens saw it fail twice; the class passes alone 6 of 6); V26-4267 tracks waiting for the supervisor log's fallback line.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4267",
           "tests": [
