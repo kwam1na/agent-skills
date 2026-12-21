@@ -1539,4 +1539,55 @@ class InstalledLifecycleTests(unittest.TestCase):
         self.wait_archive_published(archived)
         self.assertEqual(hosted.archive_status(archived)['state'],'final-published')
 
+class SecretIntakeTests(unittest.TestCase):
+    """A configured secret holding whitespace can't be kept whole by the bounded cut, so the watcher refuses it."""
+    setUp=publisher_fixtures.CollectionTests.setUp
+    write_state=publisher_fixtures.CollectionTests.write_state
+    prepare_watch=publisher_fixtures.CollectionTests.prepare_watch
+    def watch(self,secret):
+        """Run the watcher with SECRET_FIXTURE configured and set to `secret`, until it fails or publishes once."""
+        self.inputs.config['scrubEnv']=['SECRET_FIXTURE']
+        api=FakeAPI();clock=[0.0]
+        def sleep(seconds):
+            clock[0]+=seconds
+            if (hosted.status(self.state,self.config['hosted'],'APP-1')['state'] in ('failed','current')
+                    or any(call[1]=='snapshots' for call in api.calls)):(self.state/'state.json').unlink(missing_ok=True)
+            if clock[0]>30:self.fail('the watcher neither failed nor published')
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SECRET_FIXTURE':secret}):
+            if not hasattr(self,'arguments'):self.arguments=self.prepare_watch()
+            hosted.watch(self.arguments,self.inputs)
+        return api
+    def test_a_secret_holding_whitespace_halts_the_watcher_before_anything_publishes(self):
+        for name,secret in (('a space','first-half second-half-0123456789'),('a newline','-----BEGIN KEY-----\nAAAA0123456789')):
+            with self.subTest(name):
+                for sidecar in ('state.json',hosted.STATUS):(self.state/sidecar).unlink(missing_ok=True)
+                self.write_state()
+                api=self.watch(secret)
+                self.assertEqual(api.calls,[],'nothing reaches the transport')
+                status=(self.state/hosted.STATUS).read_text()
+                self.assertEqual((json.loads(status)['state'],json.loads(status)['code']),('failed','secret_unbounded'))
+                self.assertTrue(all(part not in status for part in secret.split()))
+    def test_start_refuses_a_secret_holding_whitespace_by_its_name_and_never_its_value(self):
+        self.inputs.config['scrubEnv']=['SECRET_FIXTURE']
+        secret='first-half second-half-0123456789'
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs), \
+             mock.patch.object(hosted.subprocess,'Popen',side_effect=AssertionError('no watcher starts')), \
+             mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SECRET_FIXTURE':secret}), \
+             contextlib.redirect_stdout(io.StringIO()) as printed:
+            code=hosted.main(['start','--config','views.json','--binding','binding.json','--state-dir',str(self.state),
+                              '--key','APP-1','--generation',str(self.root)])
+        self.assertEqual((code,json.loads(printed.getvalue())),(1,{'error':'secret_unbounded','name':'SECRET_FIXTURE'}))
+        self.assertTrue(all(part not in printed.getvalue() for part in secret.split()))
+        with mock.patch.dict(os.environ,{'SECRET_FIXTURE':secret}):
+            with self.assertRaises(hosted.PublishError) as refused:hosted.configured_secrets(self.inputs.config)
+        self.assertEqual((refused.exception.code,refused.exception.name,str(refused.exception)),
+                         ('secret_unbounded','SECRET_FIXTURE','secret_unbounded'))
+    def test_a_secret_with_no_whitespace_publishes_as_before(self):
+        api=self.watch('one-run-of-0123456789-with-no-space')
+        self.assertTrue(any(call[1]=='snapshots' for call in api.calls))
+        self.assertEqual(hosted.read_json(self.state/hosted.STATUS)['state'],'current')
+
 if __name__=='__main__':unittest.main()
