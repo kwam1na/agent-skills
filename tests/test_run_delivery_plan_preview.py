@@ -961,7 +961,7 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual(done, 0, out)
         wake = json.loads(out[out.index("{"):])
         self.assertIn({"row": 8, "key": "PH-8", "what": "Answer PH-8's question.", "since": None,
-                       "waitingOn": "operator"}, wake["items"])
+                       "waitingOn": "operator", "token": "8@question@@operator"}, wake["items"])
         # The same item at the next wait wakes nothing: it ends when its time runs out.
         done, out = self.fx.flow("program-wait", "--plan", self.PLAN, "--timeout", "0", cwd=self.fx.main)
         self.assertEqual(done, 3, out)

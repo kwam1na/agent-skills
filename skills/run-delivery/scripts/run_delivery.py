@@ -9691,7 +9691,7 @@ MARK_WORDS = {"listener": "The lead isn't listening", "page": "Its hosted page i
 
 
 def attention_tokens(doc: dict) -> dict[str, dict]:
-    """The hub's attention by token `row@kind@since@level`, each {row, key, what, since, waitingOn}: every need of its
+    """The hub's attention by token `row@kind@since@level`, each {row, key, what, since, waitingOn, token}: every need of its
     attention list, once for each row it names, at the level of whom it waits on (`lead` for a lead's item overdue at
     the operator's level, else `operator`), and each line's `listener` and `page` marks, at `mark`, which wait on the
     lead. Pure."""
@@ -9701,17 +9701,17 @@ def attention_tokens(doc: dict) -> dict[str, dict]:
     for need in (attention or {}).get("needs") or []:
         waiting = "lead" if need.get("waitingOn") == "lead" else "operator"
         for row in need.get("rows") or []:
-            found.setdefault(f"{row}@{need.get('kind') or ''}@{need.get('since') or ''}@{waiting}", {
-                "row": row, "key": keys.get(row), "what": need.get("text"), "since": need.get("since"),
-                "waitingOn": waiting})
+            token = f"{row}@{need.get('kind') or ''}@{need.get('since') or ''}@{waiting}"
+            found.setdefault(token, {"row": row, "key": keys.get(row), "what": need.get("text"),
+                                     "since": need.get("since"), "waitingOn": waiting, "token": token})
     for line in doc.get("lines") or []:
         for mark in line.get("marks") or [] if isinstance(line, dict) else []:
             if not isinstance(mark, dict) or mark.get("kind") not in MARK_WORDS:
                 continue
             why = f" ({mark['why']})" if isinstance(mark.get("why"), str) else ""
-            found.setdefault(f"{line['row']}@{mark['kind']}@{mark.get('since') or ''}@mark", {
-                "row": line["row"], "key": line.get("key"), "what": MARK_WORDS[mark["kind"]] + why,
-                "since": mark.get("since"), "waitingOn": "lead"})
+            token = f"{line['row']}@{mark['kind']}@{mark.get('since') or ''}@mark"
+            found.setdefault(token, {"row": line["row"], "key": line.get("key"), "what": MARK_WORDS[mark["kind"]] + why,
+                                     "since": mark.get("since"), "waitingOn": "lead", "token": token})
     return found
 
 
@@ -9732,7 +9732,8 @@ def notify_digest(c, doc: dict, items: list[dict], hub: Path) -> dict | None:
     if not (isinstance(argv, list) and argv and all(isinstance(word, str) and word for word in argv)):
         return None
     digest = {"spec": "program-digest/1", "program": doc["program"]["name"], "hub": hub_hosted_page(hub),
-              "items": [{name: item[name] for name in ("row", "key", "what", "since", "waitingOn")} for item in items]}
+              "items": [{name: item[name] for name in ("row", "key", "what", "since", "waitingOn", "token")}
+                        for item in items]}
     try:
         done = subprocess.run(argv, input=json.dumps(digest), capture_output=True, text=True, timeout=NOTIFY_SECONDS,
                               cwd=getattr(c, "main", None))

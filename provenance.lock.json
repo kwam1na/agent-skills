@@ -1207,7 +1207,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "6fdbae019fae6394fad35e1c8811cad30579199033f44c4b60682946876f1ed0"
+          "sha256": "08eca30e879b67d84f96f7e5b806f2a8814e54262382bad6046100a0db0bbeb4"
         },
         {
           "path": "skills/run-delivery/references/lead-coordination.md",
@@ -1255,7 +1255,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "a97fd6fb7579aaee311ba3101d33a21f71df3cca963ce85c5c6b5c71daf7dea9"
+          "sha256": "a8b1b8c266d145ac067c6f5578db72182821f62323f7f504cd73c9e6c313e724"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

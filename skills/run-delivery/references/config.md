@@ -213,7 +213,8 @@ checks may need no file at all.
     "notify": ["./scripts/notify-operator"]   // an argv run once a wake that holds new items, from the main checkout,
                                               // with a `program-digest/1` document on standard input, under 30 s:
                                               // {spec, program, hub (the hosted hub's link, or null), items: [{row,
-                                              // key, what, since, waitingOn}]}, waitingOn `lead` or `operator`. Its
+                                              // key, what, since, waitingOn, token}]}, waitingOn `lead` or `operator`,
+                                              // token the item's `row@kind@since@level`, as program-wait compares. Its
                                               // exit and last line of output go into the wake; a failure is said,
                                               // never retried, and the item comes again only if its level changes.
                                               // Without it nothing runs; no messaging adapter ships with run-delivery

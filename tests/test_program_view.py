@@ -986,7 +986,7 @@ class ProgramWaitTests(unittest.TestCase):
             "1@listener@@mark", f"1@page@{AT}@mark"]))
         self.assertEqual(tokens["3@stopped@2026-12-03T08:00:00Z@lead"],
                          {"row": 3, "key": "PH-3", "what": self.ESCALATED["text"], "since": "2026-12-03T08:00:00Z",
-                          "waitingOn": "lead"})
+                          "waitingOn": "lead", "token": "3@stopped@2026-12-03T08:00:00Z@lead"})
         self.assertEqual(tokens[f"1@page@{AT}@mark"]["waitingOn"], "lead")
 
     def test_a_new_item_wakes_once_logged_and_printed_under_follow(self) -> None:
@@ -997,7 +997,7 @@ class ProgramWaitTests(unittest.TestCase):
         self.assertEqual([json.loads(line) for line in said], [wake])
         self.assertEqual((wake["spec"], wake["items"]), ("program-wake/1", [{
             "row": 2, "key": "PH-2", "what": "Approve the base merge", "since": "2026-12-03T09:00:00Z",
-            "waitingOn": "operator"}]))
+            "waitingOn": "operator", "token": "2@question@2026-12-03T09:00:00Z@operator"}]))
         self.assertNotIn("notify", wake)
         # Cleared, it is forgotten; back, it wakes again.
         code, said = self.wait([quiet, asking], follow=True)
@@ -1039,7 +1039,10 @@ class ProgramWaitTests(unittest.TestCase):
         self.assertEqual((digest["spec"], digest["program"], digest["hub"]), ("program-digest/1", "Data layer: one way to load server data", None))
         self.assertEqual([(item["row"], item["key"], item["waitingOn"]) for item in digest["items"]],
                          [(2, "PH-2", "operator"), (3, "PH-3", "lead")])
-        self.assertEqual(set(digest["items"][1]), {"row", "key", "what", "since", "waitingOn"})
+        self.assertEqual(set(digest["items"][1]), {"row", "key", "what", "since", "waitingOn", "token"})
+        # Each row carries the token the wait compares, so a notice matches its item across wakes.
+        self.assertEqual([item["token"] for item in digest["items"]],
+                         ["2@question@2026-12-03T09:00:00Z@operator", "3@stopped@2026-12-03T08:00:00Z@lead"])
         self.assertEqual(self.logged()[0]["notify"], {"exit": 0, "said": "sent to the operator"})
 
     def test_a_notifier_that_fails_is_said_in_the_wake_and_none_runs_without_one(self) -> None:
