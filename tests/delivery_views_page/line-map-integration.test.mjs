@@ -613,13 +613,18 @@ function many(count, steps) {
     meta: { trackerParent: KEY, baseHead: headOf("base"), integration: INTEGRATION } });
 }
 
-test("the rejoin's finish post stands past its last step stop, wherever the ticks end", async () => {
+test("the rejoin's finish post stands just past its last step stop, wherever the ticks end", async () => {
   const later = (at) => [merged(at, M), suite(at + 1, M), round(at + 2, M), requested(at + 3, M)];
+  const gaps = [];
   for (const document of [delivery([]), delivery([merged(30, M)]), delivery(later(30)), many(30, [merged(200, M)]), many(30, later(200))]) {
     const app = await shown(document);
     const post = Number(/^M([\d.]+) /.exec(app.querySelector("#line .mg-post").getAttribute("d"))[1]);
     const ends = [...app.querySelectorAll("#line .mg-step")].map((stop) => Number(stop.getAttribute("x")) + Number(stop.getAttribute("width")));
     expect(ends.length).toBe(4);
     expect(post > Math.max(...ends)).toBe(true);
+    gaps.push(post - Math.max(...ends));
   }
+  // The post follows the bar: the same short gap after the last stop, however far the longer delivery's ticks run.
+  expect(new Set(gaps).size).toBe(1);
+  expect(gaps[0] < 100).toBe(true);
 });
