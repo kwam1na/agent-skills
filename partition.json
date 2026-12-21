@@ -3823,7 +3823,8 @@
             {
               "expectedSeconds": 5,
               "label": "hosted.install",
-              "state": "pending"
+              "startedAt": "2026-12-21T10:07:38.673517Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 5,
@@ -10092,7 +10093,7 @@
         },
         {
           "id": "hosted.install",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
@@ -17861,5 +17862,5 @@
       "removed": true
     }
   ],
-  "through": 317
+  "through": 318
 }
