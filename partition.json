@@ -2130,37 +2130,37 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 72
+        "seq": 85
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3836 review round 3"
+      "value": "V26-3836: rest is reviewed; row 5 ready, waiting for V26-4237 to land on the base"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 72
+        "seq": 85
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T04:44:36.751649Z"
+      "value": "2026-12-21T05:07:42.653601Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 83
+        "seq": 85
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T05:05:23.230005Z"
+      "value": "2026-12-21T05:07:42.635099Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 83
+        "seq": 85
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "waiting"
     },
     {
       "origin": {
@@ -2175,10 +2175,31 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 10
+        "seq": 85
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 85
+      },
+      "path": "lanes[id=lane-3]/waitingFrom",
+      "value": {
+        "at": "2026-12-21T05:07:42.653660Z",
+        "state": "handed"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 85
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4237"
     },
     {
       "origin": {
