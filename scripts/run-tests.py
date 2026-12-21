@@ -43,7 +43,10 @@ group is stopped: a child a test moved into a session of its own is not.
 With ``--budget``, the run is checked against a ``suite-budget/1`` file: how
 long the whole run, the units that run alone and the slowest unit may take, at
 the worker count the file names. What each took is printed beside its limit.
-A budget is for the whole suite, so it is refused with ``-p``.
+A budget is for the whole suite, so it is refused with any ``-p``.
+
+``-p`` may be given more than once: each pattern's modules run, and a module
+two patterns match runs once. Without it, the pattern is ``test_*.py``.
 
 The exit code is 0 when every test passed, 1 when any failed, errored, passed
 unexpectedly, timed out or its unit crashed, 2 on a usage error, 3 when every
@@ -59,7 +62,10 @@ also writes what failed as ``check-failures/1``, the shape the merge queue
 reads from a check's declared report: each failing test by its dotted id, with
 the first line of its message, where it failed, its failed subtests as cases
 and a command that runs it again, and the run's totals. It writes nothing on a
-pass, and a path it cannot write fails the option, never the run's verdict.
+pass, nor when no test ran (exit 5), and a path it cannot write fails the
+option, never the run's verdict. An interrupted run writes what the units that
+finished found, its totals over those units, and ``"stopped": true``, before it
+exits 130; when no unit finished, it writes nothing.
 
 Test ids after the options run only those tests, each a test, class or module
 id as unittest names it, with the same verdict and exit codes as a whole run:
@@ -102,6 +108,8 @@ import time
 import unittest
 from pathlib import Path
 
+# The modules discovered without -p.
+DEFAULT_PATTERN = "test_*.py"
 SERIAL_MODULE = "RUN_SERIALLY"
 SERIAL_CLASS = "run_serially"
 QUIET_MODULE = "RUN_QUIETLY"
@@ -150,23 +158,32 @@ def _named(test_id: str, named: list[str]) -> bool:
     return any(test_id == name or test_id.startswith(name + ".") for name in named)
 
 
-def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK,
+def discover_units(start: str, top: str, patterns: str | list[str], chunk: int = CHUNK,
                    named: list[str] | None = None) -> tuple[list[dict], list[str]]:
     """The units to run, in discovery order: ``{name, names, serial, quiet, split, tests}``, and the named ids that
     name no discovered test.
 
+    Each pattern, one or a list, is discovered in turn, and a test two patterns find is taken once, from the first.
     With ``named``, only the tests those ids name run, each loaded by its own id, in the units they would run in. A
     split unit's name, as a crashed or timed-out unit is reported, names its whole class.
     """
     if named is not None:
         named = [UNIT_PART.sub("", name) for name in named]
     sys.path.insert(0, os.path.abspath(top))
-    suite = unittest.defaultTestLoader.discover(start, pattern=pattern, top_level_dir=top)
+    if isinstance(patterns, str):
+        patterns = [patterns]
+    found: list[tuple[unittest.TestCase, str]] = []
+    seen: set[str] = set()
+    for pattern in patterns:
+        for test in _flatten(unittest.defaultTestLoader.discover(start, pattern=pattern, top_level_dir=top)):
+            if test.id() not in seen:
+                seen.add(test.id())
+                found.append((test, pattern))
     groups: dict[str, dict] = {}
     discovered: list[str] = []
     # Modules that failed to import or skipped themselves: an id inside one is theirs to say.
     unloaded: list[str] = []
-    for test in _flatten(suite):
+    for test, pattern in found:
         if type(test).__name__ in ("_FailedTest", "ModuleSkipped"):
             # A module that failed to import, or skipped itself as it was: its worker imports it again.
             name = test.id().rsplit(f"{type(test).__name__}.", 1)[-1]
@@ -174,7 +191,7 @@ def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK,
             if named is not None and not any(name == wanted or wanted.startswith(name + ".") for wanted in named):
                 continue
             groups.setdefault(name, {"name": name, "whole": True, "serial": False, "quiet": False,
-                                     "ids": []})["ids"].append(name)
+                                     "ids": [], "pattern": pattern})["ids"].append(name)
             continue
         discovered.append(test.id())
         if named is not None and not _named(test.id(), named):
@@ -187,7 +204,7 @@ def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK,
         name = cls.__module__ if module_whole else f"{cls.__module__}.{cls.__qualname__}"
         group = groups.setdefault(name, {"name": name, "whole": module_whole or _own(cls, "setUpClass")
                                          or _own(cls, "tearDownClass"), "serial": False, "quiet": False,
-                                         "ids": []})
+                                         "ids": [], "pattern": pattern})
         group["serial"] = group["serial"] or bool(getattr(module, SERIAL_MODULE, False)
                                                   or getattr(cls, SERIAL_CLASS, False))
         group["quiet"] = group["quiet"] or bool(getattr(module, QUIET_MODULE, False)
@@ -203,13 +220,13 @@ def discover_units(start: str, top: str, pattern: str, chunk: int = CHUNK,
             names = [group["name"]] if group["whole"] and named is None else group["ids"]
             units.append({"name": group["name"], "names": names, "serial": group["serial"],
                           "quiet": group["quiet"], "split": False, "tests": len(group["ids"]), "ids": group["ids"],
-                          "pattern": pattern})
+                          "pattern": group["pattern"]})
             continue
         parts = [group["ids"][index:index + chunk] for index in range(0, len(group["ids"]), chunk)]
         for number, part in enumerate(parts, start=1):
             units.append({"name": f"{group['name']}[{number}/{len(parts)}]", "names": part,
                           "serial": group["serial"], "quiet": group["quiet"], "split": True, "tests": len(part),
-                          "ids": part, "pattern": pattern})
+                          "ids": part, "pattern": group["pattern"]})
     unknown = [] if named is None else [
         name for name in named
         if not any(_named(found, [name]) for found in discovered)
@@ -363,10 +380,14 @@ def failures_document(combined: dict, top: str) -> dict:
     return document
 
 
-def write_failures(path: Path, combined: dict, top: str) -> None:
-    """Write a run's check-failures/1 to ``path``; a path that can't be written is said, and changes nothing."""
+def write_failures(path: Path, combined: dict, top: str, stopped: bool = False) -> None:
+    """Write a run's check-failures/1 to ``path``, marked ``stopped`` for an interrupted run; a path that can't be
+    written is said, and changes nothing."""
     try:
-        text = json.dumps(failures_document(combined, top), indent=2, ensure_ascii=False) + "\n"
+        document = failures_document(combined, top)
+        if stopped:
+            document["stopped"] = True
+        text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
         path.write_text(text, encoding="utf-8")
     except OSError as error:
         print(f"--failures: could not write {path}: {error.strerror or error}", file=sys.stderr, flush=True)
@@ -575,6 +596,17 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
 
     def finish(name: str) -> None:
+        # Held across the bookkeeping: an interrupt must never find a unit counted done without what it found.
+        held = hasattr(signal, "pthread_sigmask")
+        if held:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+        try:
+            record(name)
+        finally:
+            if held:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
+
+    def record(name: str) -> None:
         process, result_path, log_path, started, _unit = running.pop(name)
         combined["units"][name] = round(time.perf_counter() - started, 3)
         try:
@@ -602,23 +634,24 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
         # Out of the running set first: an interrupt then never signals a worker that is already reaped.
         expired = {name: running.pop(name) for name in names}
         # Stopped together, as an interrupt stops them: asked, one shared grace, then killed with their groups.
-        # An interrupt meanwhile is held, not lost, and is handled as soon as they are stopped. Where
+        # An interrupt meanwhile is held, not lost, and is handled as soon as they are stopped and recorded. Where
         # signals cannot be held it is ignored instead, so these workers are never left unstopped.
         held = hasattr(signal, "pthread_sigmask")
         if held:
             signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
         try:
             _stop_all([process for process, *_rest in expired.values()], ignore_interrupts=not held)
+            # Still held, so a stopped run never counts one of these done without its timeout.
+            for name, (_process, _result, log_path, started, unit) in expired.items():
+                combined["units"][name] = round(time.perf_counter() - started, 3)
+                tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                combined["timedOut"].append({"unit": name, "seconds": unit_timeout, "tests": unit["ids"], "log": tail})
+                print(f"TIMED OUT {name} (after {unit_timeout:g}s)", file=out, flush=True)
+                if progress is not None:
+                    progress.unit(combined, name, log_path, [name])
         finally:
             if held:
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
-        for name, (_process, _result, log_path, started, unit) in expired.items():
-            combined["units"][name] = round(time.perf_counter() - started, 3)
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
-            combined["timedOut"].append({"unit": name, "seconds": unit_timeout, "tests": unit["ids"], "log": tail})
-            print(f"TIMED OUT {name} (after {unit_timeout:g}s)", file=out, flush=True)
-            if progress is not None:
-                progress.unit(combined, name, log_path, [name])
 
     def room() -> int:
         # A quiet unit still running holds every unit beside it to its own bound.
@@ -650,8 +683,10 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
             # Alone: nothing else is running while it does.
             start(unit)
             drain(1)
-    except BaseException:
+    except BaseException as error:
         _stop_all([process for process, *_rest in running.values()])
+        # What the units that finished found, for the caller to write as a stopped run's.
+        error.combined = combined
         raise
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -706,8 +741,10 @@ def report(combined: dict, seconds: float, out=sys.stdout) -> bool:
 
 
 def ran_anything(combined: dict) -> bool:
-    """Whether the run has anything to say: a test ran, a unit crashed or timed out, or a named id named nothing."""
-    return bool(combined["testsRun"] or combined["crashed"] or combined["timedOut"] or combined.get("unknown"))
+    """Whether the run has anything to say: a test ran, a class or module fixture failed, a unit crashed or timed out,
+    or a named id named nothing."""
+    return bool(combined["testsRun"] or combined["errors"] or combined["crashed"] or combined["timedOut"]
+                or combined.get("unknown"))
 
 
 def read_budget(path: Path) -> dict:
@@ -765,7 +802,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("-s", "--start-directory", default="tests")
     parser.add_argument("-t", "--top-level-dir", default=".")
-    parser.add_argument("-p", "--pattern", default="test_*.py")
+    parser.add_argument("-p", "--pattern", action="append", dest="patterns",
+                        help="the modules to discover; repeat it for several; test_*.py when absent")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2),
                         help="how many units run at once; cores / 2 when absent")
     parser.add_argument("--quiet-workers", type=int,
@@ -810,7 +848,7 @@ def main(argv: list[str] | None = None) -> int:
             args.limits = read_budget(args.budget)
         except ValueError as error:
             parser.error(str(error))
-        if args.pattern != parser.get_default("pattern"):
+        if args.patterns is not None:
             parser.error("--budget is for the whole suite: it cannot be checked with -p")
         if args.workers != args.limits["workers"]:
             parser.error(f"--budget {args.budget} is measured with --workers {args.limits['workers']:g}")
@@ -823,7 +861,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _discover_and_run(args: argparse.Namespace) -> int:
-    units, unknown = discover_units(os.path.abspath(args.start_directory), args.top_level_dir, args.pattern,
+    # Each pattern once, in the order given.
+    patterns = list(dict.fromkeys(args.patterns or [DEFAULT_PATTERN]))
+    units, unknown = discover_units(os.path.abspath(args.start_directory), args.top_level_dir, patterns,
                                     args.chunk, args.tests or None)
     # The test loader takes an interrupt raised while it imports a module for that module's import failure,
     # and carries on, so the handler's flag is what says one arrived.
@@ -881,9 +921,13 @@ def _discover_and_run(args: argparse.Namespace) -> int:
     try:
         combined = run_suite(units, workers=args.workers, top=args.top_level_dir, unit_timeout=unit_timeout,
                              quiet_workers=args.quiet_workers, progress=progress)
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as interrupt:
         if progress is not None:
             progress.write(progress.last, final=True, stopped=True)
+        found = getattr(interrupt, "combined", None)
+        # What the finished units found, so a caller that stopped the run still reads its failures; none, nothing.
+        if args.failures is not None and found is not None and found["units"]:
+            write_failures(args.failures, found, args.top_level_dir, stopped=True)
         print("interrupted: every worker was stopped", file=sys.stderr)
         return 130
     seconds = time.perf_counter() - started
@@ -892,7 +936,7 @@ def _discover_and_run(args: argparse.Namespace) -> int:
         progress.write(combined, final=True)
     passed = report(combined, seconds)
     # A named run says its totals on a pass too, so its caller can tell that every id ran.
-    if args.failures is not None and (not passed or (args.tests and ran_anything(combined))):
+    if args.failures is not None and ran_anything(combined) and (not passed or args.tests):
         write_failures(args.failures, combined, args.top_level_dir)
     over = False
     if args.limits is not None:
