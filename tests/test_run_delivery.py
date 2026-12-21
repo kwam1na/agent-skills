@@ -19996,12 +19996,16 @@ class BlockedGateTests(unittest.TestCase):
         review = self.root / "review"
         review.mkdir(exist_ok=True)
         args = types.SimpleNamespace(key="FX-2", keep_going=keep_going, skip_guards=False, why=None, now=False)
-        ran = lambda argv, cwd, timeout: (exits[argv[0]], f"{argv[0]} said\n")
+        real = self.tool.run_bounded_group
+        # A gate `exits` names exits so; any other runs for real.
+        ran = lambda argv, cwd, timeout: ((exits[argv[0]], f"{argv[0]} said\n", False) if argv[0] in exits
+                                          else real(argv, cwd, timeout))
         checks = lambda c, head, ids, now_why=None: ([{"check": i, "result": (records or {})[i], "seconds": 3}
                                                      for i in ids], 0)
         patches = [mock.patch.object(self.tool, "clean_head", lambda cwd=None: self.HEAD),
                    mock.patch.object(self.tool, "git", lambda *a, **k: "t" * 40),
-                   mock.patch.object(self.tool, "run_group", ran),
+                   mock.patch.object(self.tool, "run_bounded_group", ran),
+                   mock.patch.object(self.tool, "repo", lambda: self.root),
                    mock.patch.object(self.tool, "check_runs", checks),
                    mock.patch.object(self.tool, "checkout_record", lambda *a: {"where": "checkout"}),
                    mock.patch.object(self.tool, "review_dir", lambda key, root=None: review)]
@@ -20028,6 +20032,53 @@ class BlockedGateTests(unittest.TestCase):
                          (1, False, [("lint", 1), ("test", 0), ("build", 1)]))
         code, record = self.gate({"lint": 0, "test": 0, "build": 0}, keep_going=True)
         self.assertEqual((code, record["passed"], len(record["results"])), (0, True, 3))
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX")
+    def test_an_inline_gate_past_its_limit_is_recorded_timed_out_and_its_group_goes(self) -> None:
+        orphan = self.root / "orphan.pid"
+        # A leader that obeys SIGTERM, and a child that ignores it, out of the pipes.
+        child = (f"import os, pathlib, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                 f"pathlib.Path({str(orphan)!r}).write_text(str(os.getpid())); time.sleep(60)")
+        script = f"echo started; {shlex.quote(sys.executable)} -c {shlex.quote(child)} >/dev/null 2>&1 & wait"
+        self.c.gates = [{"id": "test", "argv": ["sh", "-c", script], "timeoutSeconds": 1},
+                        {"id": "build", "argv": ["build"]}]
+        code, record = self.gate({"build": 0}, keep_going=True)
+        test, build = record["results"]
+        self.assertEqual(code, 1)
+        self.assertEqual({key: test[key] for key in ("id", "exit", "timedOut", "limitSeconds", "tail")},
+                         {"id": "test", "exit": None, "timedOut": True, "limitSeconds": 1, "tail": ["started"]})
+        self.assertEqual((test["record"]["timedOut"], test["record"]["limitSeconds"]), (True, 1))
+        self.assertEqual((build["id"], build["exit"], record["passed"]), ("build", 0, False))
+        self.assertIn("  TIMED OUT at its 1s limit after ", self.out.getvalue())
+        pid = int(orphan.read_text())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+        # The hand-off names it timed out, blocked or refused.
+        self.c.gates = [{"id": "test", "argv": ["t"]}, {"id": "build", "argv": ["build"]}]
+        self.write(record)
+        self.assertEqual(self.summary({"gate:test": "the suite outgrew its limit"}),
+                         (f"gates at aaaaaaaaaa: test timed out at its 1s limit BLOCKED (the suite outgrew its limit), "
+                          f"build ok ({build['seconds']}s)", []))
+        line, problems = self.summary()
+        self.assertEqual(line, "")
+        self.assertTrue(problems[0].startswith("the gate(s) test timed out at its 1s limit failed at aaaaaaaaaa: "),
+                        problems)
+
+    def test_a_run_checks_record_its_limit_stopped_says_so(self) -> None:
+        record = {"check": "suite", "result": "failed", "seconds": 4.2, "head": "a" * 40, "where": "runner",
+                  "timedOut": True, "limitSeconds": 3, "log": "/w/runs/logs/suite.log"}
+        self.assertEqual(self.tool.record_line(record), "suite timed out at its 3s limit after 4.2s at aaaaaaaaaa "
+                                                        "(runner); its output: /w/runs/logs/suite.log")
+        del record["timedOut"]
+        self.assertEqual(self.tool.record_line(record), "suite failed in 4.2s at aaaaaaaaaa (runner); its output: "
+                                                        "/w/runs/logs/suite.log")
 
     def test_keep_going_runs_an_inline_gate_after_a_failed_check_id_group(self) -> None:
         self.c.gates = [{"id": "check", "argv": ["check"], "check": "check"}, {"id": "lint", "argv": ["lint"]}]

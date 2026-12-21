@@ -1732,7 +1732,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `alwaysRun` | Checks in the affected-check entry shape, run for every candidate. |
 | `fallback` | Checks in the affected-check entry shape, added when impact is unknown. |
 | `checkTimeoutSeconds` | The default check timeout. |
-| `checkTimeoutCeiling` | The maximum any check may ask for. |
+| `checkTimeoutCeiling` | The maximum any check may ask for, its `timeoutPerPath` allowance included. |
 | `forgeRetrySeconds` | Optional. How long the queue tries a forge step again while it exits 75: the candidate step, `ready`, `reviewGate` and `merge`. A whole number of seconds from 1 to 3600, 300 when absent. See "A forge that answers 75". |
 | `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
 | `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. Only a declaration with `tests` makes a failure a known flake; one without earns the check a retry. See "Known flakes" and "Flakes and retries". |
@@ -2555,12 +2555,19 @@ candidate. Such a check declares `"scope": "diff"` in the binding and takes its
 scope through a whole `{scopeFile}` element: the path of a file outside the
 checkout that lists the paths to check, sorted and each ended by NUL, as
 `git diff -z --name-only` prints them. A file, not arguments, since a scope can
-outgrow an argv. On the candidate's run the scope is the paths the candidate
+outgrow an argv. A diff check may also declare `timeoutPerPath`, a positive number of
+seconds its limit grows by for each path its scope file holds: its limit is
+its `timeoutSeconds`, else `checkTimeoutSeconds`, plus that allowance times the
+paths, never above `checkTimeoutCeiling`, rounded up to a whole second. The
+base re-run counts the base's scope, so its limit can differ from the
+candidate's. A check that selects its own tests from one widely read file still
+needs a larger `timeoutSeconds`: a scoped path is the only unit counted before
+a run. On the candidate's run the scope is the paths the candidate
 changes against the base head, old and new, that its synced tree has; on the
 base re-run, the same paths the base has. `run-checks` writes its own scope,
 from what the head changes since it forked from `--base`. A check without
-`scope`, or with `"fixed"`, runs as before. The runner refuses `{scopeFile}` or
-`preExisting` on a check that isn't diff-scoped. A diff check without
+`scope`, or with `"fixed"`, runs as before. The runner refuses `{scopeFile}`,
+`preExisting` or `timeoutPerPath` on a check that isn't diff-scoped. A diff check without
 `{scopeFile}` can't take a scope: it runs and is re-run as a fixed check, and
 `doctor` names it.
 
@@ -2581,7 +2588,24 @@ share nothing, so the candidate stops as before. A diff check never breaks the
 base: by its own measure the base's diff covers nothing, so a base run that
 fails it journals no `base.broken`. Its result depends on the base, so no
 recorded run of it is reused or carried across a base move, and its `scope` and
-`preExisting` are part of its definition.
+`preExisting` are part of its definition, as is its `timeoutPerPath`.
+
+### A check stopped at its limit
+
+A check that runs past its limit is stopped, not lost. The runner sends its
+process group `SIGTERM`, then reads its output for up to five seconds without
+reaping it, until it has exited and its output has ended, and then sends the
+whole group `SIGKILL`, whatever it did, so a child that ignored `SIGTERM` never
+outlives a leader that obeyed it. A runner that writes its report as it stops,
+in that grace, has it read. The run is `timed_out`, its time runs to the end of
+the grace, and its output and what its report found are kept as for a failure.
+The queue row's check carries `limitSeconds` from the moment it starts, and a
+base re-run's `baseRerun` the limit it ran under; `check.failed` adds
+`limitSeconds` and `seconds`, and reads "ran out of time at its N limit".
+Before a check starts, when the slowest passed run the machine ledger holds for
+it reaches 90% of its limit, its row carries `slowestSeconds`, and the line map
+says the slowest run against the limit. A timed-out run's list of failures is
+never complete, so it is never matched to a flake or a known failure.
 
 In a batch, a first culprit whose failures were all pre-existing lands alone,
 from its own prefix run, and the rest go back to queued for the next round. A
