@@ -2789,58 +2789,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 40
+        "seq": 41
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "d0e042fba22f25a05292cdf19fbb9c624925d159",
-            "ref": "integrate/push-stops"
-          },
-          "startedAt": "2026-12-21T03:01:01.140995Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-21T03:04:55.035925Z",
-              "label": "tests.test_collab_colead_runtime",
-              "startedAt": "2026-12-21T03:03:27.643177Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T03:02:31.264010Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-21T03:01:22.038742Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T03:03:24.192897Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-21T03:02:35.155580Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T03:06:08.064171Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-21T03:04:59.035729Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T03:06:17.850039Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T03:06:12.574136Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T03:06:36.570045Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T03:06:21.639867Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4206",
-          "title": "Pin lead-wait's delivery-scope check before it replaces another listener"
-        }
+        "now": null
       }
     },
     {
@@ -4919,5 +4873,5 @@
       "removed": true
     }
   ],
-  "through": 40
+  "through": 41
 }
