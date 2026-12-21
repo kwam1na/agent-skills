@@ -2688,7 +2688,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 42
+        "seq": 381
       },
       "path": "laneOwnership",
       "value": {
@@ -2727,7 +2727,8 @@
           "tests/test_orchestration_render.py",
           "tests/test_journal_kinds.py",
           "tests/test_delivery_views_render.py",
-          "tests/test_delivery_views_page.py"
+          "tests/test_delivery_views_page.py",
+          "tests/delivery_views_page/builtin-page.test.mjs"
         ]
       }
     },
@@ -3252,37 +3253,37 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 371
+        "seq": 382
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3601: started"
+      "value": "V26-3601: gates pass at f64176e3, checks running; round 1 waits on the guide rows' grant after V26-4243 lands"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 371
+        "seq": 382
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T11:25:30.366978Z"
+      "value": "2026-12-21T11:35:27.575231Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 371
+        "seq": 382
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T11:25:30.366568Z"
+      "value": "2026-12-21T11:35:27.566172Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 371
+        "seq": 382
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "waiting"
     },
     {
       "origin": {
@@ -3297,10 +3298,31 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 371
+        "seq": 382
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 382
+      },
+      "path": "lanes[id=lane-3]/waitingFrom",
+      "value": {
+        "at": "2026-12-21T11:35:27.575258Z",
+        "state": "working"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 382
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4243"
     },
     {
       "origin": {
@@ -18692,5 +18714,5 @@
       "removed": true
     }
   ],
-  "through": 381
+  "through": 382
 }
