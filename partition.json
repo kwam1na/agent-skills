@@ -3272,10 +3272,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 412
+        "seq": 484
       },
       "path": "meta/baseHead",
-      "value": "a40a8bf2f1b19a7a50cce18f2f13170aeff4a47e"
+      "value": "5a80c3fce43ddda43c1b7a36ab766cea52c29c98"
     },
     {
       "origin": {
@@ -21637,16 +21637,16 @@
         "seq": 483
       },
       "path": "queue[subject=V26-3601]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 478
+        "seq": 483
       },
       "path": "queue[subject=V26-3601]/syncedHead",
-      "value": null
+      "value": "6ce45d827b97421c4f9d46a662227f06d7509517"
     },
     {
       "origin": {
@@ -22070,5 +22070,5 @@
       "removed": true
     }
   ],
-  "through": 483
+  "through": 484
 }
