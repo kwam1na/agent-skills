@@ -1860,7 +1860,7 @@ except admission.Held as error:
 class ApprovedAssignmentTests(CharacterizationCase):
     run_quietly = True
 
-    def test_pending_stop_wins_both_idle_reads_and_keeps_the_other_lane_free(self):
+    def pending_stop_during_idle_inspection(self):
         example = StrategyDelivery(self, autonomy="guided")
         example.accept()
         example.go("lead-init")
@@ -1875,12 +1875,37 @@ class ApprovedAssignmentTests(CharacterizationCase):
             self.assertIn("Reconcile the existing session", refusal)
         self.assertIn("Stop requested", example.terminal("controls.py", "show", "--delivery", example.delivery,
                                                         "--subject", "FX-2"))
+        return example, launch
+
+    def test_pending_stop_wins_both_idle_reads_and_keeps_the_other_lane_free(self):
+        example, launch = self.pending_stop_during_idle_inspection()
         other = example.dispatch("FX-3")
         self.assertNotEqual(other["session"], launch["session"])
         proof = dict(delivery=example.delivery, subject="FX-2")
         self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
         self.assertEqual(example.dispatch("FX-3"), other)
         self.assertEqual(len(example.received()), 2)
+
+    def test_pending_stop_blocks_consented_work_on_the_same_lane_until_fresh_consent(self):
+        example, launch = self.pending_stop_during_idle_inspection()
+        assign = ["lead-assign", "FX-3", "--lane", "lane-1", "--title", "First"]
+        example.story["FX-3"]["lane"] = "lane-1"
+        self.assertIn("consent", example.go(*assign, ok=False))
+        self.assertIn("Continue the existing session by message", example.consent("FX-3"))
+        self.assertIn("Reconcile the existing session", example.go(*assign, ok=False))
+        example.dispatch("FX-3", ok=False)
+        self.assertEqual([call["operation"] for call in example.received()], [launch["operation"]])
+
+        proof = dict(delivery=example.delivery, subject="FX-2")
+        self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
+        self.assertIn("consent", example.go(*assign, ok=False))
+        self.assertIn("Start a new session", example.consent("FX-3"))
+        example.go(*assign)
+        fresh = example.dispatch("FX-3", reply="fresh-session")
+        self.assertNotEqual(fresh["session"], launch["session"])
+        self.assertEqual(example.dispatch("FX-3"), fresh)
+        self.assertEqual([(call["action"], call["subjects"]) for call in example.received()],
+                         [("start", ["FX-2"]), ("start", ["FX-3"])])
 
     def test_idle_session_closes_launch_and_messages_before_lane_reuse(self):
         example = StrategyDelivery(self, autonomy="guided")
