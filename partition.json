@@ -3737,12 +3737,22 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 348
+        "seq": 362
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T11:15:12.414294Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4381",
+          "title": "Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one"
+        }
       }
     },
     {
@@ -16674,10 +16684,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 339
+        "seq": 362
       },
       "path": "queue[subject=V26-4381]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
