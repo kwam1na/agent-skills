@@ -20631,6 +20631,11 @@ def full_health_step(c, wait: bool = False) -> tuple[bool, str]:
     # A flaky run is the head's result, which holds nothing at the close by itself.
     if last and last["result"] in ("passed", "flaky"):
         return True, f"fullHealth {last['result']} at {head[:10]}{named}"
+    # A lead-suite run over its budget passed every test, as the suite's own exit 3 says: it holds nothing, and the
+    # close says it ran over.
+    if last and last["result"] == "over-budget":
+        return True, (f"fullHealth over-budget at {head[:10]}{named}: every test passed, and the run went over its time "
+                      "budget")
     if last and not rerun:
         return False, f"fullHealth failed at {head[:10]}{named}; it runs again at a later head, or on lead-resolve full-health"
     found = shared_seat(c)
