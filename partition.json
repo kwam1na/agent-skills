@@ -3135,19 +3135,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 401
+        "seq": 483
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4233 review round 3"
+      "value": "V26-4233 review round 4"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 401
+        "seq": 483
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-21T12:42:17.333211Z"
+      "value": "2026-12-21T13:22:54.665362Z"
     },
     {
       "origin": {
@@ -3718,12 +3718,22 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 413
+        "seq": 483
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T13:22:59.795348Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3601",
+          "title": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page"
+        }
       }
     },
     {
@@ -21624,10 +21634,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 478
+        "seq": 483
       },
       "path": "queue[subject=V26-3601]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
@@ -22060,5 +22070,5 @@
       "removed": true
     }
   ],
-  "through": 482
+  "through": 483
 }
