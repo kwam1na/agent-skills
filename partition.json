@@ -2526,7 +2526,8 @@
             },
             {
               "label": "tests.test_orchestration_state",
-              "state": "pending"
+              "startedAt": "2026-12-21T08:15:53.194253Z",
+              "state": "running"
             },
             {
               "label": "tests.test_journal_kinds",
@@ -4925,7 +4926,7 @@
         },
         {
           "id": "tests.test_orchestration_state",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_journal_kinds",
@@ -9071,7 +9072,7 @@
         },
         {
           "id": "tests.test_orchestration_state",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_journal_kinds",
