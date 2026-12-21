@@ -2198,19 +2198,19 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 118
+        "seq": 122
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T05:51:24.471725Z"
+      "value": "2026-12-21T05:51:58.902708Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 118
+        "seq": 122
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2225,10 +2225,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 90
+        "seq": 122
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4201"
     },
     {
       "origin": {
@@ -4167,6 +4167,89 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 119
+      },
+      "path": "queue[subject=V26-4201]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_check_failures.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_check_failures",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_check_failures.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "bed530e00cf2b3d2ac09cf0b3d3bba7ed885377c",
+        "reason": "Test-only pins in tests/test_check_failures.py; its own module and the guards passed at bed530e0 after 2 review rounds.",
+        "recordedAt": "2026-12-21T05:51:56.554371Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 118
       },
       "path": "queue[subject=V26-4201]/namedChecks",
@@ -4185,15 +4268,6 @@
       },
       "path": "queue[subject=V26-4201]/order",
       "value": 2
-    },
-    {
-      "origin": {
-        "seat": "s-f83321b6ed37",
-        "seen": {},
-        "seq": 118
-      },
-      "path": "queue[subject=V26-4201]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -4367,7 +4441,16 @@
       },
       "path": "queue[subject=V26-3836]/pending",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 122
+      },
+      "path": "queue[subject=V26-4201]/pending",
+      "removed": true
     }
   ],
-  "through": 119
+  "through": 122
 }
