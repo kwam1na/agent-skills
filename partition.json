@@ -2516,7 +2516,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 352
+        "seq": 382
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2587,16 +2587,17 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              11,
               13,
               10,
               10,
-              11
+              11,
+              13
             ]
           },
           "tests.test_check_failures": {
             "flakes": 0,
             "seconds": [
+              1,
               1
             ]
           },
@@ -2605,14 +2606,16 @@
             "seconds": [
               3,
               3,
-              2
+              2,
+              3
             ]
           },
           "tests.test_delivery_views_plan_fixtures": {
             "flakes": 0,
             "seconds": [
               14,
-              13
+              13,
+              15
             ]
           },
           "tests.test_journal_kinds": {
@@ -2627,6 +2630,7 @@
             "seconds": [
               11,
               9,
+              6,
               6
             ]
           },
@@ -2639,6 +2643,7 @@
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1,
               1
@@ -2659,6 +2664,7 @@
             "seconds": [
               0,
               0,
+              0,
               0
             ]
           },
@@ -2672,7 +2678,8 @@
             "flakes": 0,
             "seconds": [
               1030,
-              875
+              875,
+              683
             ]
           },
           "tests.test_needs_kinds_docs": {
@@ -2680,6 +2687,7 @@
             "seconds": [
               0,
               1,
+              0,
               0
             ]
           },
@@ -2693,11 +2701,11 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              65,
               44,
               48,
               41,
-              58
+              58,
+              81
             ]
           },
           "tests.test_region_claims": {
@@ -2721,6 +2729,7 @@
             "seconds": [
               0,
               0,
+              0,
               0
             ]
           },
@@ -2729,6 +2738,7 @@
             "seconds": [
               3,
               3,
+              2,
               2
             ]
           },
@@ -2737,7 +2747,8 @@
             "seconds": [
               913,
               1146,
-              1136
+              1136,
+              856
             ]
           },
           "tests.test_run_delivery_plan_review": {
@@ -2752,7 +2763,8 @@
               1269,
               1173,
               1138,
-              920
+              920,
+              1155
             ]
           },
           "tests.test_run_event_emission_corpus": {
@@ -2760,7 +2772,8 @@
             "seconds": [
               10,
               8,
-              4
+              4,
+              5
             ]
           },
           "tests.test_run_tests": {
@@ -2773,7 +2786,7 @@
             "flakes": 0,
             "seconds": [
               1,
-              1,
+              0,
               0,
               0,
               0
@@ -18216,10 +18229,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 378
+        "seq": 382
       },
       "path": "queue[subject=V26-4238]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
