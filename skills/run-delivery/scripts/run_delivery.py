@@ -7119,7 +7119,9 @@ def def_start(node) -> int:
 
 def definitions(tree, text: str) -> dict[str, tuple[str, object]]:
     """A module's top-level functions and classes by name, its methods as `Class.method`, and its module-level names as
-    `=name` (the source of the statement that assigns it), each with its source and node, in source order."""
+    `=name` (the source of each statement that assigns it, augmented ones included), each with its source and node, in
+    source order. A top-level `if` or `try` block's statements count as top-level: a name defined in each branch, or
+    assigned more than once, holds every source that defines it."""
     found: dict[str, tuple[str, object]] = {}
     if tree is None:
         return found
@@ -7128,20 +7130,31 @@ def definitions(tree, text: str) -> dict[str, tuple[str, object]]:
     def source(node) -> str:
         return "\n".join(lines[def_start(node) - 1:node.end_lineno])
 
-    for node in tree.body:
+    def add(key: str, node) -> None:
+        text_of = source(node)
+        found[key] = (f"{found[key][0]}\n{text_of}" if key in found else text_of, node)
+
+    def statements(body):
+        for node in body:
+            if isinstance(node, (ast.If, ast.Try)):
+                yield from statements([*node.body, *node.orelse, *getattr(node, "finalbody", []),
+                                       *(item for handler in getattr(node, "handlers", []) for item in handler.body)])
+            else:
+                yield node
+
+    for node in statements(tree.body):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            found[node.name] = (source(node), node)
+            add(node.name, node)
             if isinstance(node, ast.ClassDef):
                 for item in node.body:
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        found[f"{node.name}.{item.name}"] = (source(item), item)
-        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                        add(f"{node.name}.{item.name}", item)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and node.value is not None:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            value = source(node)  # by whole lines: ast.get_source_segment splits the whole text for each one
-            for target in targets:
+            for target in targets:  # by whole lines: ast.get_source_segment splits the whole text for each one
                 for name in ast.walk(target):
                     if isinstance(name, ast.Name):
-                        found[f"={name.id}"] = (value, node)
+                        add(f"={name.id}", node)
     return found
 
 

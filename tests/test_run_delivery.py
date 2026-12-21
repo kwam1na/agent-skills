@@ -20546,6 +20546,16 @@ class StoryProposalTests(unittest.TestCase):
         found, _ = self.callers(head)
         self.assertEqual(found, {"tests.test_constant": "names LIMIT, which the story changes in tools/app.py"})
 
+    def test_an_augmented_assignment_and_a_definition_under_a_top_level_block_are_changed_names(self) -> None:
+        before = ("import os\n\nEXTRA = [1]\nEXTRA += [2]\n\nif os.name == 'nt':\n    def where():\n        return 'nt'\n"
+                  "else:\n    def where():\n        return 'posix'\n\ntry:\n    import json\nexcept ImportError:\n"
+                  "    def load(text):\n        return text\n")
+        self.assertEqual(self.tool.changed_names(before, before.replace("EXTRA += [2]", "EXTRA += [3]")), (["EXTRA"], []))
+        self.assertEqual(self.tool.changed_names(before, before.replace("return 'posix'", "return 'unix'")),
+                         (["where"], []))
+        self.assertEqual(self.tool.changed_names(before, before.replace("return text", "return text.strip()")),
+                         (["load"], []))
+
     def test_a_name_too_many_modules_match_is_named_with_its_count_instead(self) -> None:
         many = {f"test_many_{n:02}": "from tools import app\n\napp.assign_one('x')\n" for n in range(26)}
         self.callers_base({**self.READERS, **many})
