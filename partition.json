@@ -2611,33 +2611,6 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 276
-      },
-      "path": "followups[id=V26-4385]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 276
-      },
-      "path": "followups[id=V26-4385]/reference",
-      "value": "V26-4385"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 276
-      },
-      "path": "followups[id=V26-4385]/title",
-      "value": "Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
         "seq": 412
       },
       "path": "knownFailures",
@@ -4694,6 +4667,54 @@
       },
       "path": "planned[subject=V26-4384]/title",
       "value": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 415
+      },
+      "path": "planned[subject=V26-4385]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 415
+      },
+      "path": "planned[subject=V26-4385]/after",
+      "value": [
+        "V26-4381",
+        "V26-4204"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 415
+      },
+      "path": "planned[subject=V26-4385]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 415
+      },
+      "path": "planned[subject=V26-4385]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 415
+      },
+      "path": "planned[subject=V26-4385]/title",
+      "value": "Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log"
     },
     {
       "origin": {
@@ -20612,6 +20633,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 415
+      },
+      "path": "followups[id=V26-4385]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 378
       },
       "path": "lanes[id=lane-1]/waitingBy",
@@ -20870,5 +20900,5 @@
       "removed": true
     }
   ],
-  "through": 415
+  "through": 417
 }
