@@ -3723,7 +3723,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "5a80c3fce43ddda43c1b7a36ab766cea52c29c98",
+            "ref": "integrate/push-stops"
+          },
+          "startedAt": "2026-12-21T13:24:09.868074Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3601",
+          "title": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page"
+        }
       }
     },
     {
@@ -22060,5 +22074,5 @@
       "removed": true
     }
   ],
-  "through": 484
+  "through": 486
 }
