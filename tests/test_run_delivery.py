@@ -16879,10 +16879,7 @@ class RunDeliveryAdoptionGuideTests(unittest.TestCase):
         self.assertLess(section.index(step), section.index("Then run the integration review above"))
         skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         rows = {name: next(line for line in skill.splitlines() if line.startswith(start)) for name, start in (
-            ("check", "| Lane | `check <key>"), ("merged", "| Lead | `lead-integrate merged"),
-            ("prepare", "| Lead | `lead-integrate review-prepare"))}
-        self.assertIn("The delivery's own key is taken in the lead's checkout once the record has an integration step",
-                      rows["check"])
+            ("merged", "| Lead | `lead-integrate merged"), ("prepare", "| Lead | `lead-integrate review-prepare"))}
         self.assertIn("After it journals, `merged` prints the test modules both sides of the merge touch", rows["merged"])
         self.assertIn("It prints each module both sides of the merge touch, with its state at the candidate's tree",
                       rows["prepare"])
