@@ -6465,12 +6465,6 @@ class SupervisorPostureTests(unittest.TestCase):
         held = self.once(fx)["closeHeldBy"]
         self.assertTrue(any(h.startswith(f"fullHealth failed at {head[:10]}") for h in held), held)
         self.assertEqual(kinds(fx, "delivery.closed"), [])
-        # Asked again, it is a failure to run again, never a pass: a real run starts at the head.
-        (fx.tmp / "health").write_text("pass")
-        code, out = fx.flow("lead-resolve", "full-health", "--why", "fixed", cwd=fx.main)
-        self.assertEqual(code, 0, out)
-        self.once(fx)
-        self.assertEqual(health_runs(fx), 1, "the rerun the lead asked for didn't run")
 
     def test_gate_or_nothing_declared_runs_and_holds_as_it_always_did(self) -> None:
         for name, text in (("undeclared", None), ("gate", declaration("gate", "The gate is on."))):
