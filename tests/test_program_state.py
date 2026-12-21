@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import datetime
 import importlib.util
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -71,10 +73,55 @@ QUESTION = {"text": "Answer lane-1's question.", "kind": "question", "who": "ope
 LISTENER = {"text": "The lead isn't listening.", "kind": "listener", "who": "lead"}
 
 
+def OVERDUE(level: str) -> dict:  # noqa: N802  (a fixture, named as the item it is)
+    """A lead's stopped item the supervisor marked overdue at `level`, worded by its own headline."""
+    return {"text": "FX-2 was stopped. Accept it again or end it.", "kind": "stopped", "who": "lead",
+            "since": ago(hours=2), "said": {"headline": "FX-2 was stopped"},
+            "overdue": {"level": level, "seconds": 7200, "limit": 3600 if level == "operator" else 1800}}
+
+
 def read_record(state: dict, journal=(), needs: dict | None = None, *, live: bool = True, read: str | None = None):
     """The line the sheet reads from a hand-made record, with its facts."""
     found = ps.record_facts(state, list(journal), needs, live=live, read=read)
     return ps.line(1, "Ready", found, None, NOW), found
+
+
+def ms(at: str) -> int:
+    return int(stamp(at) * 1000)
+
+
+def stamp(at: str) -> float:
+    return datetime.datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+def member_folder(case: unittest.TestCase, state: dict, journal=(), needs: dict | None = None, *,
+                  status: dict | None = None, terminal: str | None = None, confirmed: str | None = None) -> Path:
+    """A member's folder as the hub reads it: its record, and, when told, what its hosted publisher wrote beside it (an
+    identity, its status, its owner and a final cut in `terminal`'s state), or for a hosted copy when its page was
+    last confirmed. The clock is NOW's."""
+    temporary = tempfile.TemporaryDirectory()
+    case.addCleanup(temporary.cleanup)
+    folder = Path(temporary.name)
+    (folder / "state.json").write_text(json.dumps(state))
+    (folder / "journal.jsonl").write_text("".join(json.dumps(entry) + "\n" for entry in journal))
+    if needs is not None:
+        (folder / "needs-you.json").write_text(json.dumps(needs))
+    if status is not None or terminal is not None:
+        (folder / "hosted-identity.json").write_text(json.dumps({"spec": "hosted-delivery-identity/1",
+                                                                 "receipt": {"digest": "a" * 64}}))
+        (folder / "hosted-owner.json").write_text(json.dumps({"pid": 4242}))
+    if status is not None:
+        (folder / "hosted-status.json").write_text(json.dumps({"spec": "hosted-delivery-status/1", **status}))
+    if terminal is not None:
+        (folder / "hosted-terminal.json").write_text(json.dumps(
+            {"spec": "hosted-terminal/1", "state": terminal, "digest": "a" * 64 if terminal == "published" else None}))
+    if confirmed is not None:
+        (folder / "hosted-current.json").write_text(json.dumps({"sourceConfirmedAt": ms(confirmed)}))
+    ps_now = NOW.timestamp()
+    for name in ("state.json", "journal.jsonl", "needs-you.json"):
+        if (folder / name).exists():
+            os.utime(folder / name, (ps_now, ps_now))
+    return folder
 
 
 class LineStateTests(unittest.TestCase):
@@ -180,7 +227,7 @@ class NeedsTests(unittest.TestCase):
         unaddressed = {"text": "Answer the lane.", "kind": "question"}
         drawn, found = read_record({}, (), needs_list(unaddressed, odd, LISTENER))
         self.assertEqual(found["needs"], [{"text": "Sign the release note.", "kind": "signature",
-                                           "since": ago(hours=3)}])
+                                           "since": ago(hours=3), "waitingOn": "operator"}])
         self.assertEqual(drawn["state"], "Needs you")
         # An item of kind question with no `who`, from an older cut, is the lead's: no need.
         drawn, found = read_record({}, (), needs_list(unaddressed))
@@ -193,7 +240,8 @@ class NeedsTests(unittest.TestCase):
         drawn, _ = read_record({}, (), needs_list(QUESTION))
         self.assertEqual((drawn["state"], drawn["marks"]), ("Needs you", []))
         self.assertEqual(ps.attention([drawn])["needs"], [{"rows": [1], "text": "Answer lane-1's question.",
-                                                           "kind": "question", "since": ago(hours=2)}])
+                                                           "kind": "question", "since": ago(hours=2),
+                                                           "waitingOn": "operator"}])
 
     def test_a_need_is_said_by_its_headline_when_the_supervisor_words_one(self) -> None:
         worded = {**QUESTION, "said": {"headline": "Lane 1 asks a question"}}
@@ -203,6 +251,25 @@ class NeedsTests(unittest.TestCase):
         # Its last list stands written, but nobody is keeping it: no item is read from it.
         _, found = read_record({}, (), needs_list(QUESTION, LISTENER, running=False))
         self.assertEqual((found["needs"], found["listener"]), ([], False))
+        # A paused list, written by a stopped supervisor with nothing on it, is never Needs you.
+        drawn, found = read_record({}, (), needs_list(OVERDUE("operator"), running=False))
+        self.assertEqual((found["needs"], drawn["state"]), ([], "Idle"))
+
+    def test_a_lead_item_overdue_at_the_operator_s_level_is_a_need_and_at_the_lead_s_is_not(self) -> None:
+        drawn, found = read_record({}, (), needs_list(OVERDUE("operator")))
+        self.assertEqual(found["needs"], [{"text": f"The lead hasn't acted on this since {ago(hours=2)}: FX-2 was stopped",
+                                           "kind": "stopped", "since": ago(hours=2), "waitingOn": "lead"}])
+        self.assertEqual(drawn["state"], "Needs you")
+        self.assertEqual(ps.attention([drawn])["needs"], [{
+            "rows": [1], "text": f"The lead hasn't acted on this since {ago(hours=2)}: FX-2 was stopped",
+            "kind": "stopped", "since": ago(hours=2), "waitingOn": "lead"}])
+        drawn, found = read_record({}, (), needs_list(OVERDUE("lead")))
+        self.assertEqual((found["needs"], drawn["state"]), ([], "Idle"))
+        # Only a lead's item escalates: a lane's, overdue at the operator's level, is no need.
+        drawn, found = read_record({}, (), needs_list({**OVERDUE("operator"), "who": "lane-1"}))
+        self.assertEqual((found["needs"], drawn["state"]), ([], "Idle"))
+        # The operator's own item says whom it waits on too.
+        self.assertEqual(read_record({}, (), needs_list(QUESTION))[1]["needs"][0]["waitingOn"], "operator")
 
 
 def lead_hold_entries(state: dict, journal: list[dict], *argv: str) -> list[dict]:
@@ -332,11 +399,107 @@ class MarksTests(unittest.TestCase):
                          ("Building", ["listener", "stale", "quiet"]))
 
     def test_a_closed_record_has_no_waits_and_no_marks_and_adds_nothing(self) -> None:
-        drawn, _ = read_record({"lanes": [lane("lane-1", "waiting", "Finance")]},
-                               [{"kind": "delivery.closed", "at": ago(hours=7)}],
-                               needs_list(LISTENER, at=ago(hours=2)))
-        self.assertEqual((drawn["state"], drawn["waits"], drawn["marks"]), ("Closed", [], []))
+        # With no hosted identity, or with its final cut published.
+        for hosted in ({}, {"terminal": "published"}, {"status": {"state": "final-published"}}):
+            with self.subTest(hosted=hosted):
+                folder = member_folder(self, {"lanes": [lane("lane-1", "waiting", "Finance")]},
+                                       [{"kind": "delivery.closed", "at": ago(hours=7)}],
+                                       needs_list(LISTENER, at=ago(hours=2)), **hosted)
+                drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, alive=lambda owner: True, now=NOW), None, NOW)
+                self.assertEqual((drawn["state"], drawn["waits"], drawn["marks"]), ("Closed", [], []))
+                self.assertEqual(ps.attention([drawn]), {"needs": [], "waiting": []})
+
+    def test_a_closed_member_whose_final_cut_isnt_the_one_its_publisher_accepted_is_pending(self) -> None:
+        folder = member_folder(self, {}, [{"kind": "delivery.closed", "at": ago(hours=7)}], needs_list(),
+                               terminal="published")
+        (folder / "hosted-identity.json").write_text(json.dumps({"spec": "hosted-delivery-identity/1",
+                                                                 "receipt": {"digest": "b" * 64}}))
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, alive=lambda owner: True, now=NOW), None, NOW)
+        self.assertEqual(drawn["marks"], [{"kind": "page", "why": "final-publication-pending"}])
+
+    def test_a_page_failed_with_no_since_is_behind_since_its_last_publish(self) -> None:
+        folder = member_folder(self, {}, [], needs_list(), status={"state": "failed", "code": "network"})
+        (folder / "hosted-identity.json").write_text(json.dumps({"spec": "hosted-delivery-identity/1", "receipt": {
+            "digest": "a" * 64, "publishedAt": ms(ago(hours=4))}}))
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, alive=lambda owner: True, now=NOW), None, NOW)
+        self.assertEqual(drawn["marks"], [{"kind": "page", "since": ago(hours=4), "why": "failed"}])
+
+    def test_without_a_liveness_check_given_a_watcher_is_read_from_its_owner_record(self) -> None:
+        # The owner record names no running watcher (it holds no start time), so the publisher's own check fails.
+        folder = member_folder(self, {}, [], needs_list(), status={"state": "current"})
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, now=NOW), None, NOW)
+        self.assertEqual([(mark["kind"], mark["why"]) for mark in drawn["marks"]], [("page", "owner_gone")])
+
+    def test_the_page_mark_from_the_publisher_s_state(self) -> None:
+        for state in ("failed", "stopped", "final-publication-pending"):
+            with self.subTest(state=state):
+                self.assertEqual(ps.page_mark(state, since=ago(hours=3), owner_running=True, heard=ago(hours=1)),
+                                 {"kind": "page", "since": ago(hours=3), "why": state})
+        for state in ("current", "pending", "retrying"):
+            with self.subTest(state=state):
+                self.assertIsNone(ps.page_mark(state, since=None, owner_running=True, heard=ago(hours=1)))
+                self.assertEqual(ps.page_mark(state, since=None, owner_running=False, heard=ago(hours=1)),
+                                 {"kind": "page", "since": ago(hours=1), "why": "owner_gone"})
+        for state in (None, "disabled", "unpublished", "final-published"):
+            with self.subTest(state=state):
+                self.assertIsNone(ps.page_mark(state, since=ago(hours=3), owner_running=False, heard=ago(hours=1)))
+        self.assertEqual(ps.page_mark("failed", since=None, owner_running=True, heard=None), {"kind": "page", "why": "failed"})
+
+    def test_a_running_member_whose_page_failed_is_marked_and_keeps_its_items(self) -> None:
+        folder = member_folder(self, {}, [], needs_list(QUESTION), status={"state": "failed", "code": "network",
+                                                                          "since": ms(ago(hours=3))})
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, alive=lambda owner: True, now=NOW), None, NOW)
+        self.assertEqual((drawn["state"], drawn["marks"]),
+                         ("Needs you", [{"kind": "page", "since": ago(hours=3), "why": "failed"}]))
+        self.assertEqual([need["text"] for need in drawn["needs"]], ["Answer lane-1's question."])
+
+    def test_a_running_member_whose_page_is_current_is_unmarked_while_its_watcher_runs(self) -> None:
+        folder = member_folder(self, {}, [], needs_list(QUESTION), status={"state": "current"})
+        seen = []
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, alive=lambda owner: seen.append(owner) or True, now=NOW),
+                        None, NOW)
+        self.assertEqual((drawn["state"], drawn["marks"]), ("Needs you", []))
+        self.assertEqual(seen, [{"pid": 4242}])
+        # Its watcher gone, the status it left reads stopped since the publisher's files were last written.
+        os.utime(folder / "hosted-status.json", (stamp(ago(minutes=50)),) * 2)
+        os.utime(folder / "hosted-owner.json", (stamp(ago(hours=5)),) * 2)
+        os.utime(folder / "hosted-identity.json", (stamp(ago(hours=6)),) * 2)
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, alive=lambda owner: False, now=NOW), None, NOW)
+        self.assertEqual(drawn["marks"], [{"kind": "page", "since": ago(minutes=50), "why": "owner_gone"}])
+        # Or since the viewer last confirmed it, when that is later.
+        folder = member_folder(self, {}, [], needs_list(), status={"state": "current",
+                                                                   "sourceConfirmedAt": ms(ago(minutes=20))})
+        os.utime(folder / "hosted-status.json", (stamp(ago(minutes=50)),) * 2)
+        os.utime(folder / "hosted-owner.json", (stamp(ago(hours=5)),) * 2)
+        os.utime(folder / "hosted-identity.json", (stamp(ago(hours=6)),) * 2)
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, alive=lambda owner: False, now=NOW), None, NOW)
+        self.assertEqual(drawn["marks"], [{"kind": "page", "since": ago(minutes=20), "why": "owner_gone"}])
+
+    def test_a_closed_member_whose_final_cut_is_pending_is_marked(self) -> None:
+        folder = member_folder(self, {}, [{"kind": "delivery.closed", "at": ago(hours=7)}], needs_list(),
+                               terminal="publication-pending", status={"state": "retrying", "code": "network",
+                                                                       "since": ms(ago(hours=6))})
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, alive=lambda owner: True, now=NOW), None, NOW)
+        self.assertEqual((drawn["state"], drawn["marks"]),
+                         ("Closed", [{"kind": "page", "since": ago(hours=6), "why": "final-publication-pending"}]))
         self.assertEqual(ps.attention([drawn]), {"needs": [], "waiting": []})
+
+    def test_a_hosted_copy_unconfirmed_for_over_an_hour_is_marked_and_lists_none_of_its_items(self) -> None:
+        folder = member_folder(self, {}, [], needs_list(QUESTION), confirmed=ago(hours=2))
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, copied=True, now=NOW), None, NOW)
+        self.assertEqual((drawn["state"], drawn["needs"]), ("Idle", []))
+        self.assertIn({"kind": "page", "since": ago(hours=2), "why": "unconfirmed"}, drawn["marks"])
+        folder = member_folder(self, {}, [], needs_list(QUESTION), confirmed=ago(minutes=5))
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, copied=True, now=NOW), None, NOW)
+        self.assertEqual((drawn["state"], [mark["kind"] for mark in drawn["marks"]]), ("Needs you", []))
+        # A copy that never said when it was confirmed is unconfirmed.
+        folder = member_folder(self, {}, [], needs_list(QUESTION))
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, copied=True, now=NOW), None, NOW)
+        self.assertEqual((drawn["state"], [mark for mark in drawn["marks"] if mark["kind"] == "page"]),
+                         ("Idle", [{"kind": "page", "why": "unconfirmed"}]))
+
+    def test_marks_keep_their_order_with_the_page_mark_last(self) -> None:
+        self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page"))
 
     def test_a_live_record_with_a_week_old_entry_and_no_wait_is_quiet_and_one_waiting_is_not(self) -> None:
         journal = [{"kind": "lane.assigned", "at": ago(hours=7)}]
@@ -358,7 +521,7 @@ class RecordFactsTests(unittest.TestCase):
         found = ps.record_facts(state, journal, needs, live=True)
         self.assertEqual(found, {"live": True, "closed": False, "finishMet": True,
                                  "needs": [{"text": "Answer lane-1's question.", "kind": "question",
-                                            "since": ago(hours=2)}],
+                                            "since": ago(hours=2), "waitingOn": "operator"}],
                                  "listener": True, "lastEntry": ago(hours=2), "listAt": ago(minutes=2), "readAt": None,
                                  "stops": [2, 4], "queued": True, "review": False, "building": False,
                                  "waits": [{"party": "Finance", "since": ago(hours=2)}],
@@ -509,15 +672,16 @@ class AttentionTests(unittest.TestCase):
         self.assertEqual(ps.closed_count(lines), [2, 5])
         self.assertEqual(ps.attention([lines[2], lines[0]])["needs"][0]["rows"], [3])
         self.assertEqual(ps.attention(lines)["needs"], [
-            {"rows": [1], "text": "First.", "kind": "question", "since": None},
-            {"rows": [3], "text": "Third.", "kind": "drafts", "since": ago(hours=1)}])
+            {"rows": [1], "text": "First.", "kind": "question", "since": None, "waitingOn": "operator"},
+            {"rows": [3], "text": "Third.", "kind": "drafts", "since": ago(hours=1), "waitingOn": "operator"}])
 
     def test_a_closed_line_s_open_ship_pull_request_is_the_operator_s_to_merge(self) -> None:
         closed = line(1, found=facts(live=False, closed=True, needs=["Old."], listener=True,
                                      last=ago(hours=9), listed=ago(hours=3)), release=OPEN_ONLY)
         self.assertEqual((closed["state"], closed["needs"], closed["marks"]), ("Closed", [], []))
         self.assertEqual(ps.attention([closed]), {"needs": [{"rows": [1], "text": "Merge its ship pull request",
-                                                             "kind": "shipPullRequest", "since": None}],
+                                                             "kind": "shipPullRequest", "since": None,
+                                                             "waitingOn": "operator"}],
                                                   "waiting": []})
         # A running line's open ship pull request is still the delivery's own.
         self.assertEqual(ps.attention([line(1, found=facts(), release=OPEN_ONLY)])["needs"], [])
