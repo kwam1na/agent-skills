@@ -67,6 +67,8 @@ import json
 import platform
 import posixpath
 import re
+import select
+import selectors
 import shlex
 import shutil
 import signal
@@ -597,6 +599,92 @@ def run_group(argv: list[str], cwd: Path, timeout: int, capture: bool = True,
         raise Stop(f"{' '.join(argv[:3])} ... took longer than {timeout}s and was stopped")
     finally:
         stop_group(proc)
+
+
+# How long a timed-out gate's group has to stop itself after SIGTERM, and how long what is left of its output is read
+# after SIGKILL: the merge queue's STOP_GRACE_SECONDS and DRAIN_SECONDS.
+STOP_GRACE_SECONDS = 5
+DRAIN_SECONDS = 5
+
+
+def exited(proc: subprocess.Popen) -> bool:
+    """Whether a process has exited, without reaping it, so its pid keeps its group's id reserved, as the merge queue's
+    `exited` tells it: `waitid` with WNOWAIT where the system has it, a kqueue's exit filter on macOS, else never known."""
+    if hasattr(os, "waitid"):
+        try:
+            return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        except ChildProcessError:
+            return True
+    if hasattr(select, "kqueue"):
+        queue = select.kqueue()
+        try:
+            return bool(queue.control([select.kevent(proc.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
+                                                     fflags=select.KQ_NOTE_EXIT)], 1, 0))
+        except ProcessLookupError:
+            return True  # a zombie can't be watched: it has exited
+        except OSError:
+            return False
+        finally:
+            queue.close()
+    return False
+
+
+def run_bounded_group(argv: list[str], cwd: Path, timeout: float,
+                      env: dict | None = None) -> tuple[int | None, str, bool]:
+    """Run a command in its own process group, stdout and stderr merged: (its exit, None when its limit stopped it;
+    what it printed; whether it timed out). Past `timeout` the group is stopped as the merge queue stops a check: SIGTERM,
+    up to STOP_GRACE_SECONDS reading the output, with the leader left unreaped, until the leader has exited and the
+    output has ended, then SIGKILL to the group whatever the leader did. What is left of the output is then read for
+    at most DRAIN_SECONDS, so a descendant that left the group never holds the gate. An interruption stops the
+    whole group, as run_group does."""
+    proc = subprocess.Popen(argv, cwd=cwd, start_new_session=True, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    chunks: list[bytes] = []
+    selector = selectors.DefaultSelector()
+    selector.register(proc.stdout.fileno(), selectors.EVENT_READ)
+
+    def read_until(deadline: float) -> None:
+        while selector.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            for key, _ in selector.select(min(left, 0.5)):
+                chunk = os.read(key.fd, 65536)
+                if chunk:
+                    chunks.append(chunk)
+                else:
+                    selector.unregister(key.fd)
+
+    def said() -> str:
+        return b"".join(chunks).decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+    try:
+        deadline = time.monotonic() + timeout
+        read_until(deadline)
+        if not selector.get_map():
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                return proc.wait(timeout=max(0.0, deadline - time.monotonic())), said(), False
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGTERM)
+        grace = time.monotonic() + STOP_GRACE_SECONDS
+        while time.monotonic() < grace:
+            if selector.get_map():
+                read_until(min(grace, time.monotonic() + 0.05))
+            else:
+                time.sleep(0.02)
+            if not selector.get_map() and exited(proc):
+                break
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        read_until(time.monotonic() + DRAIN_SECONDS)
+        return None, said(), True
+    finally:
+        selector.close()
+        with contextlib.suppress(OSError):
+            proc.stdout.close()
+        stop_group(proc)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=DRAIN_SECONDS)
 
 
 # -- configuration ------------------------------------------------------------------------
@@ -4326,9 +4414,14 @@ def check_median(c, name: str) -> str:
 
 
 def record_line(record: dict) -> str:
-    seconds = f" in {record['seconds']}s" if "seconds" in record else ""
+    if record.get("timedOut"):
+        # Still a failed run: the words say it was the limit that stopped it.
+        said = f"timed out at its {record.get('limitSeconds')}s limit" + (
+            f" after {record['seconds']}s" if "seconds" in record else "")
+    else:
+        said = record["result"] + (f" in {record['seconds']}s" if "seconds" in record else "")
     log = f"; its output: {record['log']}" if record.get("log") else ""
-    return f"{record['check']} {record['result']}{seconds} at {record['head'][:10]} ({record.get('where')}){log}"
+    return f"{record['check']} {said} at {record['head'][:10]} ({record.get('where')}){log}"
 
 
 CHECK_RECORDS = "checks.jsonl"
@@ -4772,13 +4865,18 @@ def gate(args) -> None:
         argv = expand_argv(g["argv"], base=c.base_ref, key=key, delivery=c.delivery)
         started = time.time()
         print(f"gate {g['id']}: {' '.join(shlex.quote(a) for a in argv)}", flush=True)
-        code, out = run_group(argv, repo() / g.get("cwd", "."), g.get("timeoutSeconds", 1800))
+        limit = g.get("timeoutSeconds", 1800)
+        code, out, timed_out = run_bounded_group(argv, repo() / g.get("cwd", "."), limit)
         elapsed = time.time() - started
         seconds = round(elapsed)
         tail = out.strip().splitlines()[-15:]
-        results.append({"id": g["id"], "argv": argv, "exit": code, "seconds": seconds, "tail": tail,
-                        "record": checkout_record(c, g, head, tree, code, elapsed)})
-        print(f"  {'ok' if code == 0 else 'FAILED'} in {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(tail)))
+        # A gate its limit stopped is a failed gate, recorded with what it said before it stopped.
+        stopped = {"timedOut": True, "limitSeconds": limit} if timed_out else {}
+        record = checkout_record(c, g, head, tree, code, elapsed)
+        results.append({"id": g["id"], "argv": argv, "exit": code, "seconds": seconds, "tail": tail, **stopped,
+                        "record": {**record, **stopped}})
+        verdict = "ok" if code == 0 else f"TIMED OUT at its {limit}s limit after" if timed_out else "FAILED in"
+        print(f"  {verdict}{' in' if code == 0 else ''} {seconds}s" + ("" if code == 0 else "\n    " + "\n    ".join(tail)))
         if code != 0:
             passed = False
             if args.keep_going:
@@ -4861,7 +4959,8 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
     missing = [gid for gid in declared if gid not in results]
     problems = []
     if unnamed:
-        problems.append(f"the gate(s) {', '.join(unnamed)} failed at {head[:10]}: fix them and run the gates again, "
+        problems.append(f"the gate(s) {', '.join(stopped_words(results[gid]) for gid in unnamed)} failed at "
+                        f"{head[:10]}: fix them and run the gates again, "
                         "or hand off blocked on each, with " + " ".join(f"--blocked '{GATE_BLOCK}{gid}=<reason>'"
                                                                           for gid in unnamed))
     if missing:
@@ -4871,8 +4970,17 @@ def gates_summary(key: str, root: Path, head: str, blocked: dict[str, str] | Non
     if problems or not failed:
         return "", problems or ["the recorded gate run didn't pass every gate"]
     return "gates at " + head[:10] + ": " + ", ".join(
-        f"{gid} BLOCKED ({named[gid]})" if results[gid]["exit"] != 0 else f"{gid} ok ({results[gid]['seconds']}s)"
-        for gid in declared), []
+        f"{stopped_words(results[gid])} BLOCKED ({named[gid]})" if results[gid]["exit"] != 0
+        else f"{gid} ok ({results[gid]['seconds']}s)" for gid in declared), []
+
+
+def stopped_words(result: dict) -> str:
+    """A recorded gate's id, with how its limit stopped it when it did: "<id> timed out at its Ls limit". An inline
+    gate says so on its result, a gate run through run-checks on its record."""
+    stopped = result if result.get("timedOut") else result.get("record") or {}
+    if stopped.get("timedOut"):
+        return f"{result['id']} timed out at its {stopped.get('limitSeconds')}s limit"
+    return result["id"]
 
 
 def format_failed(c, failed: list[str]) -> bool:
