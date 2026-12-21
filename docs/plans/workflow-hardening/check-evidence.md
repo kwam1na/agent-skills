@@ -742,6 +742,10 @@ its fixture: a re-queue with `--repair` of a row patched `pending` is accepted, 
 
 Lane 3, tier 1, after V26-4237 and V26-3836. Added mid-delivery: V26-3836's scenario 5 needs V26-4237's grace; V26-3836 converged in 3 rounds without it, so the row moves to its own story rather than reopening a reviewed one.
 
+### V26-4383. test_merge_check's refusing-hook row writes into the check runner's shared hooks directory, so the module fails whenever the queue or run-checks runs it
+
+Lane 2, tier 2, after V26-4161. Added mid-delivery: Found accepting V26-4161: under the runner's core.hooksPath override the row poisons the run's shared hooks directory, so every selection with test_merge_check fails; it's this epic's check-evidence scope.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
