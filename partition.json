@@ -43601,10 +43601,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 869
+        "seq": 988
       },
       "path": "queue[subject=V26-4033]/syncedHead",
-      "value": null
+      "value": "6ccb94a3943bb0a6ef8f920ea28d251c4cb7e437"
     },
     {
       "origin": {
