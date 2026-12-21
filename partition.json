@@ -2289,33 +2289,6 @@
         "seen": {},
         "seq": 14
       },
-      "path": "followups[id=V26-4356]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 14
-      },
-      "path": "followups[id=V26-4356]/reference",
-      "value": "V26-4356"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 14
-      },
-      "path": "followups[id=V26-4356]/title",
-      "value": "Hand the hosted publisher its credential on lead-sync's automatic supervisor restarts"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 14
-      },
       "path": "followups[id=V26-4333]",
       "value": true
     },
@@ -3956,6 +3929,53 @@
     {
       "origin": {
         "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "planned[subject=V26-4356]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "planned[subject=V26-4356]/after",
+      "value": [
+        "V26-3711"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "planned[subject=V26-4356]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "planned[subject=V26-4356]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "planned[subject=V26-4356]/title",
+      "value": "Hand the hosted publisher its credential on lead-sync --merge's automatic supervisor restarts"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
         "seq": 1
       },
       "path": "queue[]",
@@ -4063,7 +4083,16 @@
           "title": "Hand the hosted publisher its credential on lead-sync's automatic supervisor restarts"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4356]",
+      "removed": true
     }
   ],
-  "through": 14
+  "through": 16
 }
