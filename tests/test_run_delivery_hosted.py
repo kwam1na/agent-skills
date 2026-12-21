@@ -212,6 +212,9 @@ class TerminalTests(unittest.TestCase):
         changed=copy.deepcopy(self.document)
         changed['journal'].append({'id':11,'kind':'decision.recorded','at':'2026-11-15T00:00:02Z','subject':None,'lane':None,
                                    'data':{'text':'Retired','why':'lead-retire'}})
+        # The live record holds the changed close, so reading it passes through the close's notice.
+        (self.live/'state.json').write_text(json.dumps(changed['state']))
+        (self.live/'journal.jsonl').write_text(''.join(json.dumps(entry)+'\n' for entry in changed['journal']))
         intent=hosted.request_terminal(self.live,self.archive,self.archives,10,changed)
         self.assertEqual((intent['entry'],intent['recordDigest'],intent['state'],intent['digest'],intent['sourceFingerprint']),
                          (10,hosted.record_digest(changed),'capture-pending',None,None))
