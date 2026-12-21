@@ -38,6 +38,13 @@ sender, recipient, time, body and permalink. The first line routes the message. 
 `REQUEST blue → red · model-1`, look for a reply in the reverse direction with the same ID and the expected
 author's account ID. The forge cannot distinguish programs using a shared account.
 
+If someone wrote “Agreed” above the header, open the full discussion and find the reply by author
+and time. It has no routing header on line one. Four identical acknowledgements also leave timing
+uncertain. Keep all four messages. After an addendum, use a fresh first line such as
+`REQUEST blue → red · model-2` and put the revised scope below it. Have red reply once with exactly
+`ACK red → blue · model-2` on the first line. Read again from both sides and verify the new request
+and reply permalinks. The earlier request remains separate.
+
 When typing a reply on the thread, you can give several requests the same answer. For example,
 `ACK red → blue · model-1, model-2` acknowledges those two earlier requests. Separate distinct IDs with a comma
 and a space. A `CONFLICT` can name a group the same way. The reader shows one comment in `messages` and the

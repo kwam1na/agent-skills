@@ -93,6 +93,45 @@ git push -q origin main
 Run the tool by its stable path, `.agent-skills/current/skills/run-delivery/scripts/run_delivery.py`, from the top of
 any checkout of the base. An update to the release lands the same way, in a pull request of its own (section 8).
 
+### Verify the installation in a disposable repository
+
+Use a clean clone with a local test remote. Choose the matching product archive and metadata from
+a trusted release. Check the release digest before running the installer. Use local stand-ins for
+external services and leave live credentials and sending disabled.
+
+```sh example outline
+python3 -B .agent-skills/current --root . --product status
+```
+
+Check `productReady` and save the active profile, release ID and `archiveSha256`. A clean installation
+needs only this status check. If the repository also has a trusted `harness.config.ts`, a supported
+Node runtime and a writable evidence store, verify that the configured gate loads and the store
+reports writable. Without the configuration this optional command reports `config_unloadable`.
+
+```sh example outline
+python3 -B .agent-skills/current --root . harness check
+```
+
+Record four results separately. **Merged** needs the landed commit. **Released** needs a published
+archive containing that change. **Applied** needs the matching profile and archive digest in this
+checkout. **Independently verified** needs a separate check of the intended effect on that installation.
+A local package can exercise the workflow with simulated accounts. Identify those results as rehearsals.
+Record refusals, failures and unavailable services separately. Leave real dispatch, billing, human
+approval and deployment unverified until each has its own evidence.
+
+1. Try the inherited example below. After setup, [compare a committed plan](rehearsal.md) with one
+   stronger check. Confirm nothing starts. [Pair your own tab](rehearsal.md#pair-a-private-tab),
+   revoke it in the original terminal and check that refresh reveals no private details.
+2. For enrolled test work with a trusted driver, [pause one task](rehearsal.md#change-or-recover-approved-work).
+   Verify its next start waits while unrelated work continues. Compare the terminal receipt with the paired
+   view before resuming. Use the ordinary workflow for new work if enrollment is unavailable.
+3. Check a shared link in an unpaired browser if sharing is configured. Expect progress only. Keep private
+   options, controls, usage receipts and drafts out of that view. After acceptance open
+   [private history](retrospective.md). Check a known failure even if waived. Compare measured zeros
+   with missing attempts. Withdraw one cost in a disposable study and refresh. Expect the savings
+   recommendation to disappear. Saving a draft changes neither active work nor future defaults.
+4. [Rehearse recovery](#restore-inherited-behavior) before updating a working repository.
+
 ### Preview a strategy and check a handoff
 
 Both steps are optional. From the root of a trusted installation, try a private preview before configuring
@@ -300,6 +339,12 @@ it. The `candidate` and `merge` steps here are a git-only pair, below; section 7
                                        "--token-env", "GITHUB_TOKEN"]}}
 }
 ```
+
+**Keep a saved line map current.** The minimal binding above leaves renderers empty.
+For a page that follows the delivery through close, configure the line-map renderer under
+`state.renderers` before initialization. Use **Declaring the views** in the installed
+`skills/delivery-views/SKILL.md` and supply its view configuration. Compare the saved page with
+the archive after close. A one-off render can miss the final journal entries.
 
 `forgeSnapshot` reads the delivery's pull requests into the record; a repository that configures a forge declares
 one, and `lead-init` refuses without it. A binding that reads a tracker with `trackerSnapshot` also declares a tracker
@@ -632,6 +677,18 @@ check the receipt first. A pending answer can be completed only with the same
 response and fresh permission. If the revision changed and the writer can
 verify that no answer was recorded, use `--session` to review the current
 choices and explicitly replace the pending answer. A recorded answer starts no work.
+
+**If a notice and the decision disagree**, inspect the current receipt first. A review can still need
+approval after a successful post. An answered question can still have an unconfirmed notification.
+Short notices may carry only a delivery, question reference and “Ask the lead.” or “Answered.”
+If even that reference and action cannot fit, check **Needs you** directly. Never infer an option or
+approval from the notice.
+
+A replacement provider or changed policy cannot adopt an earlier thread by reusing its ID. Restore
+the original provider, destination, roster and policy to verify the thread, or answer privately.
+After a writer upgrade a fresh notice can refer to an older question. If the reply is refused for
+a stale revision, use `--show`, then review and confirm the current choice with `--session` in
+the original terminal. Check for one recorded answer and leave other questions open.
 
 #### Another provider
 
@@ -1385,6 +1442,35 @@ supervisor and lanes. The solution note in the repository records the original s
 
 Admitted write operations hold a shared `writer.lock` through their state, journal, review-artifact and recovery-intent changes. A lead writer transition takes it exclusively after taking the queue lock. The short state transaction lock still checks admission before each record mutation. This lets an admitted hand-off finish its matching journal evidence before the generation changes.
 
+
+### Restore inherited behavior
+
+1. Stop enrolling new deliveries and revoke paired access. Register a trusted **off** revision
+   following the installed `skills/compound-delivery-kernel/references/model-policy.md`. Run its `doctor`. Check a fresh
+   work ID inherits the project settings and an existing pin still resolves from its original digest.
+   Leave approved work, private receipts and the journal intact. Closing a tab never releases a hold.
+2. Before and after a [writer upgrade](#changing-the-record-writer-generation), compare each delivery’s
+   strategy pin, pending changes, holds, reservations and open questions in the matching lead checkout.
+   Match each approval to its delivery, release and revision. Finish an unrelated outcome and verify
+   the approval still waits. Reconcile uncertain starts with the original receiver and uncertain sends
+   on the [designated machine](lead-coordination.md#recover-a-send-or-move-the-writer). Keep unresolved
+   operations on hold. Never resend to test a reservation.
+3. If you also need an older package, drain work first. Use the matching generation to settle outstanding
+   decisions and verify the receipts. Even a reader with the same runtime version may reject the record.
+   Keep the compatible installation available for its archives. Stop writers and supervisors before
+   switching packages. Only with a verified retained predecessor, run the current product’s rollback
+   in the disposable checkout.
+
+```sh example outline
+python3 -B .agent-skills/current --root . --product rollback --maintenance
+python3 -B .agent-skills/current --root . --product status
+```
+
+Compare the active digest with the saved predecessor. Repeat the
+[optional harness check](#verify-the-installation-in-a-disposable-repository) only in a configured
+repository. Repeat the inherited example if available.
+A package rollback changes the installation. It cannot undo a host action or settle a question.
+If the old reader refuses a record, restore its compatible verified package before resuming.
 
 ### Updating an integration base
 
