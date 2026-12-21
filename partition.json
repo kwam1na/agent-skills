@@ -1857,23 +1857,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 147
+        "seq": 148
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "850c5b7f1b92766d0a19da9dbf8b172235392e39",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-f83321b6ed37",
-            "seq": 129
-          },
-          "reason": "The integration-lead row reads the real machine's load and swap; it failed with load5 27.6 over lead-wait's limit of 20 while 10 of 10 slots ran. V26-4237 doesn't touch it. No-rerun ruling for load-only failures.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
         {
           "baseHead": "850c5b7f1b92766d0a19da9dbf8b172235392e39",
           "check": "tests.test_merge_check",
@@ -1885,6 +1872,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4383",
           "tests": [
             ".*MergeCheckCommandTests\\..*"
+          ]
+        },
+        {
+          "baseHead": "850c5b7f1b92766d0a19da9dbf8b172235392e39",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-f83321b6ed37",
+            "seq": 148
+          },
+          "reason": "Reads the real machine's load and swap; re-declared after the base moved. No-rerun ruling.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
+          "tests": [
+            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
           ]
         }
       ]
@@ -8591,5 +8591,5 @@
       "removed": true
     }
   ],
-  "through": 147
+  "through": 148
 }
