@@ -2104,37 +2104,37 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 132
+        "seq": 139
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4238 starts once V26-4237 lands"
+      "value": "V26-4237: fixture grants needed before round 4"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 132
+        "seq": 139
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-21T06:13:56.209053Z"
+      "value": "2026-12-21T06:57:41.566773Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 132
+        "seq": 139
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-21T06:13:56.175761Z"
+      "value": "2026-12-21T06:57:41.566432Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 132
+        "seq": 139
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "waiting"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -2158,22 +2158,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 132
-      },
-      "path": "lanes[id=lane-1]/waitingFrom",
-      "value": {
-        "at": "2026-12-21T06:13:56.209069Z",
-        "state": "idle"
-      }
-    },
-    {
-      "origin": {
-        "seat": "s-f83321b6ed37",
-        "seen": {},
-        "seq": 132
+        "seq": 139
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-4237"
+      "value": "lead"
     },
     {
       "origin": {
@@ -8468,6 +8456,15 @@
           "title": "Gate: keep a failed check's whole log, and name the failing suites, instead of only its last lines"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 139
+      },
+      "path": "lanes[id=lane-1]/waitingFrom",
+      "removed": true
     },
     {
       "origin": {
