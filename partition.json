@@ -3960,10 +3960,13 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 10
+        "seq": 100
       },
       "path": "regionsSettled",
-      "value": 0
+      "value": {
+        "seat": "s-f83321b6ed37",
+        "seq": 100
+      }
     },
     {
       "origin": {
