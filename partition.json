@@ -1969,7 +1969,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 177
+        "seq": 178
       },
       "path": "laneRegions",
       "value": [
@@ -2167,7 +2167,7 @@
         },
         {
           "baseHead": "850c5b7f1b92766d0a19da9dbf8b172235392e39",
-          "end": 61,
+          "end": 62,
           "lane": "lane-2",
           "path": "tests/test_merge_check.py",
           "start": 59,
