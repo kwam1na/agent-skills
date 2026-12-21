@@ -22476,6 +22476,14 @@ class IntegrationStepTests(unittest.TestCase):
                 more.write(json.dumps({**passed, "tree": tree, "result": result, "at": at}, sort_keys=True) + "\n")
         code, out = fx.flow("check", "FX-1", "--proposed", cwd=m)
         self.assertIn(f"{shared}; failed at this tree, not passed", out)
+        # A newer run of only some of its tests is no pass of it under the delivery's key either: it shows as partial,
+        # and stays among the rest to run.
+        with kept.open("a", encoding="utf-8") as more:
+            more.write(json.dumps({**passed, "tree": tree, "result": "passed", "at": "2026-12-01T00:00:02Z",
+                                   "only": ["Shared.test_a"]}, sort_keys=True) + "\n")
+        code, out = fx.flow("check", "FX-1", "--proposed", cwd=m)
+        self.assertIn(f"{shared}; ran only Shared.test_a at this tree, not the whole check", out)
+        self.assertIn("tests.test_shared", next(line for line in out.splitlines() if line.startswith("run the rest")))
         # A second merge of the target: the proposal follows the latest one journalled.
         (m / "tools").mkdir(exist_ok=True)
         self.lead_commit(fx, "tools/later.py", "LATER = 1\n")

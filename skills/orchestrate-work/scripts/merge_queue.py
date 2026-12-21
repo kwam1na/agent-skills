@@ -2440,7 +2440,8 @@ class Runner:
         if unknown or not ids:
             raise Stop("check_unknown", f"the binding at {commit} has no check {', '.join(unknown)}" if unknown
                        else "name at least one check")
-        if tests is not None and not (pool[ids[0]].get("namedTests") and pool[ids[0]].get("report")):
+        # binding_errors refuses a namedTests template without a report beside it, so the template is the test.
+        if tests is not None and not pool[ids[0]].get("namedTests"):
             raise Stop("tests_refused", f"{ids[0]} declares no namedTests and report at {commit}, so no run can name "
                                         "its tests and show they ran")
         chosen: list[dict] = []
@@ -2508,6 +2509,9 @@ class Runner:
             for check in ordered:
                 record = {"check": check["id"], "definition": check_definition(check, binding), "head": commit,
                           "tree": tree, "where": "runner"}
+                only = tests if tests is not None and check["id"] == ids[0] else None
+                if only is not None:
+                    record["only"] = only
                 if any(outcomes[name] != "passed" for name in check["prerequisites"]):
                     outcomes[check["id"]] = "skipped"
                     records.append({**record, "result": "skipped", "at": now()})
@@ -2524,12 +2528,10 @@ class Runner:
                 if check.get("report"):
                     # No run reads a report another run left, a committed one included.
                     check_failures.clear(checkout, check["cwd"], check["report"])
-                only = tests if tests is not None and check["id"] == ids[0] else None
                 completed = self.run_claimed(check, checkout, context, only)
                 assert completed is not None
                 passed = completed.returncode == 0 and not completed.timed_out
                 if only is not None:
-                    record["only"] = only
                     # A run of some tests passes only when its own report shows each of them ran and passed.
                     shown = self.shown(check_failures.read(checkout, check["cwd"], check["report"]), only)
                     if passed and shown:
