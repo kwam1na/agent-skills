@@ -729,7 +729,7 @@ class RendererTests(unittest.TestCase):
         for path in (skill / "assets" / "line-map.js", skill / "scripts" / "render.py", skill / "SKILL.md"):
             with self.subTest(path=path.name):
                 said = " ".join(path.read_text(encoding="utf-8").split()).lower()
-                for words in ("forge check", "checks are still running", "read_forge_block"):
+                for words in ("forge check", "forge's checks", "checks are still running", "read_forge_block"):
                     self.assertFalse(words in said, f"{path.name} names {words!r}")
 
     def test_a_missing_config_or_binding_fails_naming_it(self) -> None:
