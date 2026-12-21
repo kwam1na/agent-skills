@@ -9756,7 +9756,7 @@ class InterruptedRunTests(MergeQueueTestCase):
         runner.kill()  # SIGKILL on POSIX, TerminateProcess on Windows: no cleanup runs.
         runner.wait()
         item = adopter.item("feature")
-        self.assertIn({"id": "hang", "state": "running"}, item["checks"])
+        self.assertIn({"id": "hang", "state": "running", "limitSeconds": 20}, item["checks"])
         self.assertEqual(item["stage"], "checking")
         self.assertIsNotNone(state_tool.read_state(adopter.state)["meta"]["checking"]["now"])
         # The orphaned check finishes once the flag is gone.
