@@ -22203,6 +22203,51 @@ class IntegrationStepTests(unittest.TestCase):
         self.move_target(fx, "tests/test_theirs.py", "# the target's own\n")
         return self.merge_target(fx)
 
+    def caller_sides(self, fx: Fixture, callee_ours: bool) -> str:
+        """A catalogue with a guard, on a target holding tools/app.py and tests/test_own.py; then a merge of the target,
+        where one side changes app's run_setup and the other adds tests/test_caller.py, naming app and run_setup, and
+        changes tests/test_own.py, which names neither. The integration is the callee's side when `callee_ours`.
+        Returns the merge."""
+        m = fx.main
+        entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": ["the fixture's"], "prerequisites": []}
+        bound = m / ".agents/orchestration.json"
+        binding = json.loads(bound.read_text())
+        binding["selection"] = {"lead": True, "guards": ["tests.test_guard"],
+                                "catalogue": [entry(f"tests.test_{name}") for name in ("caller", "own", "guard")]}
+        bound.write_text(json.dumps(binding, indent=2))
+        commit(m, "FX-1: a catalogue with a guard")
+        self.move_target(fx, "tools/app.py", "def run_setup():\n    pass\n\n\ndef other():\n    pass\n")
+        self.move_target(fx, "tests/test_own.py", "# the target's own\n")
+        self.merge_target(fx)
+        callee = lambda: ("tools/app.py", "def run_setup():\n    return 1\n\n\ndef other():\n    pass\n")
+        caller = lambda: [("tests/test_caller.py", "from tools import app\n\napp.run_setup()\n"),
+                          ("tests/test_own.py", "# changed, naming nothing of tools\n")]
+        ours, theirs = ([callee()], caller()) if callee_ours else (caller(), [callee()])
+        for name, text in ours:
+            (m / name).parent.mkdir(parents=True, exist_ok=True)
+            (m / name).write_text(text)
+            commit(m, f"FX-1: {name}")
+        for name, text in theirs:
+            self.move_target(fx, name, text)
+        return self.merge_target(fx)
+
+    def test_an_integration_merge_names_the_module_one_side_adds_that_calls_what_the_other_changes(self):
+        for callee_ours in (True, False):
+            with self.subTest(callee="feature/FX-1" if callee_ours else "main"):
+                fx = self.fixture()
+                self.landed(fx)
+                merge = self.caller_sides(fx, callee_ours)
+                code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=fx.main)
+                self.assertEqual(code, 0, out)
+                calls = "changes run_setup in tools/app.py, which tests.test_caller names"
+                adds = "changes tests/test_caller.py"
+                why = (f"feature/FX-1 {calls}; main {adds}" if callee_ours else f"feature/FX-1 {adds}; main {calls}")
+                # B's own module and the guard are on one side, or neither: only the caller is proposed.
+                self.assertEqual([line for line in out.splitlines() if line.startswith("  ")],
+                                 [f"  tests.test_caller: {why}; not run at this tree"])
+                self.assertTrue(any(line.startswith("run the rest: ") and line.endswith(" check FX-1 tests.test_caller")
+                                    for line in out.splitlines()), out)
+
     def test_the_modules_both_sides_of_an_integration_merge_touch_are_named_and_run_under_the_delivery_s_key(self):
         fx = self.fixture()
         m = fx.main

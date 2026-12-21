@@ -23338,9 +23338,10 @@ def integration_dir(c) -> Path:
     return path
 
 
-def integration_side(c, base: str, side: str, root: Path) -> dict[str, str]:
+def integration_side(c, base: str, side: str, root: Path, merged: str) -> dict[str, str]:
     """What one side of an integration merge touches from the merge base, {catalogue id: why}: each test module it
-    changes, and each check the binding's readers name for a path it changes, guards left out."""
+    changes, each check the binding's readers name for a path it changes, guards left out, and each test module at the
+    merged head that names what it changes (`caller_modules`), so a module the other side added counts."""
     changed = sorted({path for path in git("diff", "--name-only", "--no-renames", "-z", base, side, cwd=root).split("\0")
                       if path})
     touched: dict[str, str] = {}
@@ -23353,6 +23354,11 @@ def integration_side(c, base: str, side: str, root: Path) -> dict[str, str]:
     for entry in adds or []:
         if entry["id"] not in guards:
             touched.setdefault(entry["id"], entry["why"])
+    callers, _ = caller_modules(c, base, side, root, read_at=merged)
+    for name, why in callers.items():  # the reason as the side's: "names X, which the story changes in F"
+        said = re.fullmatch(r"(?:names (\S+), which|holds (\S+), a command) the story changes in (.+)", why)
+        touched.setdefault(name, f"changes {said[1] or 'the command ' + said[2]} in {said[3]}, which {name} "
+                                 f"{'names' if said[1] else 'holds'}" if said else why)
     return touched
 
 
@@ -23368,7 +23374,7 @@ def integration_proposal(c, root: Path | None = None) -> dict | None:
     ours, theirs = git("rev-list", "--parents", "-n", "1", merge["head"], cwd=root).split()[1:3]
     base = git("merge-base", ours, theirs, cwd=root)
     _, _, problem = selection_resolution(c.binding or {}, [], [])
-    sides = [integration_side(c, base, side, root) for side in (ours, theirs)]
+    sides = [integration_side(c, base, side, root, merge["head"]) for side in (ours, theirs)]
     catalogue = {entry["id"]: entry for entry in selection_of(c).get("catalogue") or []
                  if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
     why = {name: f"{c.base_branch} {sides[0][name]}; {merge['target']} {sides[1][name]}"
