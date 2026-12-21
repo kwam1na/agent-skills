@@ -1822,6 +1822,14 @@ try:
         assignment = params.pop("assignment", None)
         def inspect(query):
             unlocked(query)
+            if mode == "cancel-during-inspection":
+                import controls, decisions
+                decisions.terminal_identity = lambda: "test terminal"
+                control = controls.Control(query["delivery"], "cancel", "FX-2")
+                view = control.read()
+                control.answer(1, view["revision"], "session", "cancel")
+            if mode == "inspection-forbidden":
+                raise AssertionError("the first locked read must refuse before inspecting")
             if assignment:
                 subprocess.run([sys.executable, "-I", "-B", str(Path(sys.argv[1]) / "run_delivery.py"),
                                 "--delivery", params["delivery"], "lead-assign", assignment["subjects"][0],
@@ -1851,6 +1859,28 @@ except admission.Held as error:
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ApprovedAssignmentTests(CharacterizationCase):
     run_quietly = True
+
+    def test_pending_stop_wins_both_idle_reads_and_keeps_the_other_lane_free(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+        launch = example.dispatch("FX-2")
+        state = example.show()
+        state["planned"][0].update(stage="settled", noChange=dict(evidence="covered", baseHead=example.head,
+                                   handedAt="2026-12-01T00:00:00Z", settledAt="2026-12-01T00:00:00Z"))
+        (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        release = dict(delivery=example.delivery, operation=launch["operation"])
+        for mode in ("cancel-during-inspection", "inspection-forbidden"):
+            refusal = example.driver("release_idle", release, reply=mode, ok=False)
+            self.assertIn("Reconcile the existing session", refusal)
+        self.assertIn("Stop requested", example.terminal("controls.py", "show", "--delivery", example.delivery,
+                                                        "--subject", "FX-2"))
+        other = example.dispatch("FX-3")
+        self.assertNotEqual(other["session"], launch["session"])
+        proof = dict(delivery=example.delivery, subject="FX-2")
+        self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
+        self.assertEqual(example.dispatch("FX-3"), other)
+        self.assertEqual(len(example.received()), 2)
 
     def test_idle_session_closes_launch_and_messages_before_lane_reuse(self):
         example = StrategyDelivery(self, autonomy="guided")

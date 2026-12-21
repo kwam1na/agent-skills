@@ -498,10 +498,17 @@ def request(data, key, lane, *, source, note=None, grants=(), queued=None, base=
     return data["requests"][name]
 
 
+def require_no_recovery(data, lane):
+    """Only reconciliation may close a session whose stop still needs evidence."""
+    for key, control in data.get("controls", {}).items():
+        if control.get("recovery"):
+            issued = data.get("issued", {}).get(key) or data["requests"][key]
+            require(issued["identity"]["lane"] != lane,
+                    "This lane is waiting for a confirmed stop. Reconcile the existing session first.")
+
+
 def available(data, lane, *, group=()):
-    require(not any(control.get("recovery") and data.get("issued", data["requests"])[key]["identity"]["lane"] == lane
-                    for key, control in data.get("controls", {}).items()),
-            "This lane is waiting for a confirmed stop. Reconcile the existing session first.")
+    require_no_recovery(data, lane)
     running = {row["slot"] for row in data["operations"].values() if row["status"] == "pending"}
     require(lane not in running, UNCERTAIN)
     running.update(data["sessions"])
@@ -786,6 +793,7 @@ def release_idle(delivery, operation, inspect):
         if "ended" in op:
             return op, None
         slot = op["slot"]
+        require_no_recovery(data, slot)
         session = data["sessions"].get(slot)
         require(session and session["operation"] == operation
                 and not any(other["status"] == "pending" and other["slot"] == slot
