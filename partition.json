@@ -12598,10 +12598,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 189
+        "seq": 295
       },
       "path": "queue[subject=V26-3709]/syncedHead",
-      "value": null
+      "value": "4ca6ff3185ea9a4d6384874273b2516f32118041"
     },
     {
       "origin": {
