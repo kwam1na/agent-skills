@@ -1105,7 +1105,8 @@ class ParallelRunnerTests(unittest.TestCase):
                     time.sleep(30)
         """)
         runner = subprocess.Popen([sys.executable, "-B", str(RUNNER), "-s", "suite", "-t", ".", "--workers", "2",
-                                   "--unit-timeout", "1", "--progress", "progress.json"], cwd=self.root,
+                                   "--unit-timeout", "1", "--progress", "progress.json", "--failures", "failures.json"],
+                                  cwd=self.root,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                   env={**os.environ, "TRACE": str(self.trace)})
         self.addCleanup(lambda: runner.poll() is None and runner.kill())
@@ -1124,6 +1125,14 @@ class ParallelRunnerTests(unittest.TestCase):
         # Its progress record is left final and stopped, so nothing reads it as a run still going.
         left = json.loads((self.root / "progress.json").read_text(encoding="utf-8"))
         self.assertEqual((left["final"], left["stopped"], left["units"]["total"]), (True, True, 2))
+        # The interrupt landed in a stop of timed-out units, the busy one's or both's as they expired, and waited
+        # until they were recorded: no unit finished otherwise, so the report exists only because they were.
+        written = json.loads((self.root / "failures.json").read_text(encoding="utf-8"))
+        self.assertIs(written["stopped"], True)
+        found = [(failure["id"], failure["message"]) for failure in self.read_failures()["failures"]]
+        self.assertTrue(found and all(message == "it timed out after 1s" for _id, message in found), found)
+        self.assertLessEqual({identifier for identifier, _message in found},
+                             {"suite.test_stubborn.Busy", "suite.test_stubborn.Stubborn"})
 
     def test_the_unit_timeout_defaults_from_earlier_timings_and_the_option_overrides_it(self) -> None:
         self.passing_suite()
