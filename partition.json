@@ -3799,12 +3799,22 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 594
+        "seq": 597
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T16:04:59.227491Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4236",
+          "title": "Mark a lead item that stood too long, raise a quiet lane, and wake once for each"
+        }
       }
     },
     {
