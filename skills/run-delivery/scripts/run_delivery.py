@@ -384,6 +384,13 @@ def hosted_retry(args):
     owner=module.read_json(record/module.OWNER,optional=True)
     if module.process_matches(owner) and not module.locked(record/module.LOCK):
         raise Stop('hosted: owner_elsewhere; retry after the recorded watcher exits')
+    # One watcher per archive: while one runs, a retry says where it stands and starts nothing, unless --resume finds
+    # it failed or stopped, when start stops it by its owner record and starts another.
+    if module.locked(record/module.LOCK):
+        # The watcher's own state decides, since the archive's status reads a pending final over a failed watcher.
+        watcher=(module.read_json(record/module.STATUS,optional=True) or {}).get('state')
+        if not (args.resume and watcher in ('failed','stopped')):
+            print(json.dumps(module.archive_status(record)));return
     identity=module.read_json(record/module.IDENTITY)
     settings=hosted_settings(c)
     if settings is None:raise Stop('hosted: not_configured')
@@ -4282,7 +4289,9 @@ def claim(args) -> None:
     """Claim machine slots for argv, waiting while the machine is full unless --now steps off with --why, then run it
     under the claim, measure it into the machine's cost record and release the claim, whatever happens to the run.
     The claim names this delivery and the story whose checkout it runs in."""
-    c = cfg()
+    global CFG
+    # A delivery that can be told is the claim's; with none, the claim is unattributed, labelled by --label alone.
+    c = cfg() if DELIVERY_ARG or setting("RUN_DELIVERY_DELIVERY") else (CFG := Config(repo(), need_delivery=False))
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:
         raise Stop("give the command to run after --")
@@ -4296,17 +4305,21 @@ def claim(args) -> None:
     # An unlabelled run is measured by a digest of its whole command line, as machine.py measures one, so no argument,
     # a secret included, reaches the shared ledger.
     subject = args.label or f"{Path(argv[0]).name} {hashlib.sha256(shlex.join(argv).encode('utf-8')).hexdigest()[:16]}"
-    story = claim_story(c)
+    delivery = getattr(c, "delivery", None)
+    if delivery is None:
+        print("no delivery: the claim is unattributed", file=sys.stderr)
+    story = claim_story(c) if delivery else None
     try:
         held = heavy_claim("run", subject, label=label, slots=args.slots, exclusive=args.exclusive, now_why=why,
-                           wait_seconds=args.wait_seconds, repository=machine_repository(), delivery=c.delivery,
+                           wait_seconds=args.wait_seconds, repository=machine_repository(), delivery=delivery,
                            story=story)
     except machine.GaveUp as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(MACHINE_GAVE_UP) from None
     with held:
-        if why is not None and stepped_off(held):
-            journal_override(c, story or c.delivery, f"ran {label} at once, stepping off the machine's wait", why)
+        # With no delivery there is no journal: the machine ledger alone records the override.
+        if why is not None and stepped_off(held) and delivery:
+            journal_override(c, story or delivery, f"ran {label} at once, stepping off the machine's wait", why)
         measured = machine.measured_run(argv, env={**os.environ, **held.child_environment()})
         held.record_cost(measured)
     code = measured.returncode
@@ -26557,7 +26570,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
     p.set_defaults(fn=mutants_cmd, argv=[])  # the check is what follows --, which main splits off
     p = command(sub, "claim", help="claim machine slots, waiting while the machine is full, then run the command "
-                "after -- under the claim")
+                "after -- under the claim; with no delivery it can tell, the claim is unattributed")
     p.add_argument("--slots", type=int, default=1, help="the slots to claim before a measured run says (default 1)")
     p.add_argument("--label", help="what the run is, as the machine shows it and measures it (default: the command)")
     p.add_argument("--exclusive", action="store_true", help="run with nothing else admitted beside it")
