@@ -2741,63 +2741,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 352
+        "seq": 353
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "b199f131f163ce7be087ccc59cf70f9de8c75e19",
-            "ref": "integrate/check-evidence"
-          },
-          "startedAt": "2026-12-21T11:35:59.412426Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-21T11:40:36.190020Z",
-              "label": "tests.test_run_tests",
-              "startedAt": "2026-12-21T11:40:11.064464Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 83,
-              "finishedAt": "2026-12-21T11:37:30.795126Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-21T11:36:22.734849Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 60,
-              "finishedAt": "2026-12-21T11:38:35.274895Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-21T11:37:36.851894Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 48,
-              "finishedAt": "2026-12-21T11:39:40.128954Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-21T11:38:38.833763Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T11:40:07.290921Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T11:40:02.949622Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-21T11:39:59.047553Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T11:39:43.950829Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4382",
-          "title": "Pin a stopped suite's report through the queue's check runner, once a check's stop has its grace"
-        }
+        "now": null
       }
     },
     {
@@ -16637,5 +16586,5 @@
       "removed": true
     }
   ],
-  "through": 352
+  "through": 353
 }
