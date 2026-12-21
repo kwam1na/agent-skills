@@ -1949,30 +1949,34 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 224
+        "seq": 226
       },
       "path": "knownFailures",
       "value": [
         {
           "baseHead": "3f6073fda678d6a052880e2fcd1165845b528b01",
-          "check": "tests.test_merge_check",
+          "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-f83321b6ed37",
-            "seq": 199
+            "seq": 225
           },
-          "reason": "Refusing-hook row poisons the runner's shared hooks directory; re-declared after the base moved. V26-4383 repairs it.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4383",
-          "tests": [
-            ".*MergeCheckCommandTests\\..*"
-          ]
-        },
-        {
-          "baseHead": "3f6073fda678d6a052880e2fcd1165845b528b01",
-          "check": "tests.test_run_delivery_peers",
           "reason": "Reads the real machine's load; re-declared at the new base. No-rerun ruling.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
             ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
+          ]
+        },
+        {
+          "baseHead": "3f6073fda678d6a052880e2fcd1165845b528b01",
+          "check": "tests.test_merge_check",
+          "decision": {
+            "seat": "s-f83321b6ed37",
+            "seq": 226
+          },
+          "reason": "Refusing-hook row poisons the runner's shared hooks directory until V26-4383 lands; re-declared at the new base.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4383",
+          "tests": [
+            ".*MergeCheckCommandTests\\..*"
           ]
         }
       ]
@@ -12708,5 +12712,5 @@
       "removed": true
     }
   ],
-  "through": 225
+  "through": 226
 }
