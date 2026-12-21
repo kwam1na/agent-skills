@@ -50,6 +50,13 @@
               "lane": "lane-3",
               "subject": "V26-4169",
               "tenure": null
+            },
+            {
+              "at": "2026-12-21T03:00:17.646165Z",
+              "by": "s-5771b023a7ae",
+              "lane": "lane-1",
+              "subject": "V26-4189",
+              "tenure": null
             }
           ]
         }
@@ -4066,6 +4073,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 38
+      },
+      "path": "queue[subject=V26-4206]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "68a1fcb25f1bc71aec363c4a2b099d112c397385",
+        "reason": "Test-only pin of lead-wait's delivery-scope check, in tests/test_collab_colead_runtime.py; its own module and the guards are the readers, all passed at 68a1fcb2."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 29
       },
       "path": "queue[subject=V26-4206]/checks",
@@ -4589,5 +4609,5 @@
       "removed": true
     }
   ],
-  "through": 37
+  "through": 38
 }
