@@ -1,5 +1,4 @@
 """Read authorized program questions without forwarding answers, history or credentials."""
-from collections import Counter
 import contextlib
 import datetime
 from pathlib import Path
@@ -78,8 +77,8 @@ def authorized_member(program, row):
         require(data and data.get("initialized"))
         pin = data["pin"]
         permission = data.get("programGrants", {}).get(program, {})
-        require(pin["source"]["identity"] == row["identity"] and pin["source"]["plan"] == row["plan"]
-                and "inspect" in permission.get("actions", []) and permission["expires"] > time.time()
+        pc.original_member(pin, row)
+        require("inspect" in permission.get("actions", []) and permission["expires"] > time.time()
                 and permission.get("scope") == pc.registration_scope(pc.authority(program)))
         root, directory = Path(pin["root"]), Path(pin["directory"])
         writer.checkout_git(pin, root)
@@ -97,7 +96,7 @@ def authorized_member(program, row):
                 report = {}
             view = agenda(key, journal, state, report, datetime.datetime.now(datetime.timezone.utc), directory)
             require(permission["expires"] > time.time())
-            return digest([permission, pin, journal[0]]), directory, view
+            return digest([permission, pin, journal[0], row["revision"]]), directory, view
 
 
 def summary(members, available, gaps):
@@ -133,20 +132,7 @@ class Desk:
         require(self.terminal and self.terminal == decisions.terminal_identity())
         grant = pc.authority(self.program)
         require("inspect" in grant["actions"])
-        rows = pc.observe(grant["plan"]) or []
-        current = {}
-        identities = Counter(row.get("identity") for row in rows)
-        unlisted = sum(r["key"] not in grant["members"] for r in rows)
-        for key, plan in grant["members"].items():
-            found = [r for r in rows if r["key"] == key]
-            if len(found) == 1 and pc.matches(found[0], plan) and identities[found[0]["identity"]] == 1:
-                current[key] = found[0]
-        missing = len(grant["members"]) - len(current)
-        gaps = []
-        if unlisted:
-            gaps.append(f"{unlisted} unlisted row" + ("s" if unlisted != 1 else ""))
-        if missing:
-            gaps.append(f"{missing} member" + ("s" if missing != 1 else "") + " unverified")
+        current, gaps = pc.coverage(grant)
         return grant, current, gaps
 
     def read(self, number=1):
@@ -156,7 +142,7 @@ class Desk:
         for key in grant["members"]:
             member = dict(key=key, status="Unavailable")
             members.append(member)
-            if key not in current:
+            if key not in current or current[key]["source"] != "record":
                 continue
             try:
                 binding, _, view = authorized_member(self.program, current[key])

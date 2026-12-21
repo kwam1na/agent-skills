@@ -907,21 +907,30 @@ class ProgramCoverageTests(unittest.TestCase):
                 root = Path(tmp)
                 (root / FOLDER).mkdir(parents=True)
                 (root / PLAN).write_text(STACKED)
-                rows = [dict(key=k, plan=p, current=True) for k, p in program.members_of(PLAN, STACKED).items()]
+                grant = dict(plan=PLAN, members=program.members_of(PLAN, STACKED))
+                rows = [dict(key=k, plan=p, slug=k, revision="v", source="record", marks=[], stage="running")
+                        for k, p in grant["members"].items()]
                 for row in rows:
                     (root / row["plan"]).write_text("# Approved")
                 with patch.object(pc.writer.model, "store", return_value=root / ".git/model-selection"), \
                      patch.object(pc.writer.model, "git", return_value=b"trusted"), \
                      patch.object(rehearse, "committed", return_value=STACKED), \
                      patch.dict(sys.modules, program=program):
-                    self.assertFalse(any(row["current"] for row in pc.observe(PLAN)))
-                    with patch.object(program, "current_members", return_value=rows, create=True):
-                        self.assertTrue(all(row["current"] for row in pc.observe(PLAN)))
+                    self.assertTrue(pc.coverage(grant)[1])
+                    with patch.object(program, "current_members", return_value=dict(complete=True, members=rows, problems=[]), create=True):
+                        self.assertFalse(pc.coverage(grant)[1])
+                        original = rows[0]
+                        rows[0] = dict(original, key=None, stage="planning", source="plan")
+                        self.assertFalse(pc.coverage(grant)[1])
+                        renamed = dict(grant["members"])
+                        renamed["another"] = renamed.pop(original["key"])
+                        self.assertTrue(pc.coverage(dict(grant, members=renamed))[1])
+                        rows[0] = original
                         rows[0]["plan"], rows[1]["plan"] = rows[1]["plan"], rows[0]["plan"]
-                        self.assertFalse(any(row["current"] for row in pc.observe(PLAN)))
+                        self.assertTrue(pc.coverage(grant)[1])
                         rows[0]["plan"], rows[1]["plan"] = rows[1]["plan"], rows[0]["plan"]
                         rows.pop()
-                        self.assertFalse(any(row["current"] for row in pc.observe(PLAN)))
+                        self.assertTrue(pc.coverage(grant)[1])
 
 class InstalledProgramWriterTests(unittest.TestCase):
     run_quietly = True
@@ -994,7 +1003,14 @@ class PrivateProgramDeskTests(unittest.TestCase):
             return self.desk.agenda(self.key, events, self.state, self.report, NOW)
         view = read()
         first, second = view["questions"]
+        # Same member and timestamp can produce the same wake token. Use the original journal entries.
+        self.assertEqual(first["since"], second["since"])
         self.assertNotEqual(first["reference"], second["reference"])
+        start = self.desk.decisions.messaging.tracker_publisher.init_id(events)
+        for item, question in zip(view["questions"], self.questions):
+            self.assertEqual(item["reference"], self.desk.decisions.question_reference(self.key, start, question))
+        other = self.desk.agenda("PH-14", events, self.state, self.report, NOW)
+        self.assertNotEqual(first["reference"], other["questions"][0]["reference"])
         self.assertEqual([12, 19], [q["number"] for q in view["questions"]])
         self.assertEqual(["Check the integration request · Merge status unknown", "Suite running at last report"], view["lead"])
         self.assertEqual([dict(party="Finance", since=None)], view["waiting"])
@@ -1035,15 +1051,16 @@ class PrivateProgramDeskTests(unittest.TestCase):
 
         members = {"A": "a.md", "B": "b.md"}
         grant = dict(plan=PLAN, members=members, actions=["inspect"])
-        rows = [dict(key=k, plan=v, current=True, stage="running", revision="1", identity=k)
+        rows = [dict(key=k, plan=v, marks=[], stage="running", revision="1", slug=k, source="record")
                 for k, v in members.items()]
         allowed = set()
+        evidence = dict(complete=True, problems=[], members=rows)
 
         def member(program, row):
             if row["key"] not in allowed:
                 raise pc.writer.Held("unavailable")
             journal = self.questions[:1] if row["key"] == "A" else []
-            return row["identity"], Path.cwd(), self.desk.agenda(row["key"], journal, self.state, self.report, NOW)
+            return row["key"], Path.cwd(), self.desk.agenda(row["key"], journal, self.state, self.report, NOW)
 
         def compare(expected, mismatch=False):
             out = io.StringIO()
@@ -1069,7 +1086,7 @@ class PrivateProgramDeskTests(unittest.TestCase):
                     self.assertNotIn("0 open", out.getvalue())
 
         with patch.object(self.desk.decisions, "terminal_identity", return_value="terminal"), \
-             patch.object(pc, "authority", return_value=grant), patch.object(pc, "observe", return_value=rows), \
+             patch.object(pc, "authority", return_value=grant), patch.object(pc, "observe", return_value=evidence), \
              patch.object(self.desk, "authorized_member", side_effect=member), \
              patch.object(sys, "argv", ["program_controls.py", "shop", "inspect"]):
             compare("0 of 2 reports available · Open question count unknown")
@@ -1077,7 +1094,10 @@ class PrivateProgramDeskTests(unittest.TestCase):
             compare("1 of 2 reports available · 1 open question in available reports · Program total unknown")
             allowed.add("B")
             compare("2 of 2 reports available · 1 open question")
-            rows.append(dict(rows[0], key="UNLISTED", identity="peer"))
+            evidence["complete"] = False
+            compare("Membership unverified · 2 of 2 reports available · 1 open question in available reports · Program total unknown", True)
+            evidence["complete"] = True
+            rows.append(dict(rows[0], key="UNLISTED", slug="peer"))
             compare("1 unlisted row · 2 of 2 reports available · 1 open question in available reports · Program total unknown", True)
             rows.pop()
             rows.pop()

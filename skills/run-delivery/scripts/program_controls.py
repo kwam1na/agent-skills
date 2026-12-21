@@ -109,18 +109,11 @@ def authority_for_reader(name):
     return dict(scope, owner=digest([permit, epoch]), expires=expiry)
 
 
-def observe(plan):
-    """Integration boundary. No plan, cached hub or caller input proves a complete roster.
+def observe(grant):
+    """Read current_members(root, plan) from the installed producer on every call.
 
-    The reconciler must freshly enumerate *all* local and peer rows, including
-    discrepancies, or return None. Each row carries key, plan, identity,
-    revision, stage and a current verdict covering publication and plan links.
-    program.current_members(root: Path, plan: str) -> list[dict] | None
-    must be a trusted, read-only function of the installed release. No writer
-    calls, approval locks or history links here. A running record's identity
-    is pin.source.identity. Closed and future identities must be stable and
-    distinct. Each revision binds the current plan, member and publication;
-    stage is running, closed or future. Only current=True is affirmative.
+    Cross-check its rows against the committed table. The table alone cannot
+    establish completeness, even when it happens to match the registered roster.
     """
     import rehearse
     directory = Path(__file__).resolve().parents[2] / "delivery-views/scripts"
@@ -129,22 +122,76 @@ def observe(plan):
     import program
     root = writer.model.store().parent.resolve().parent
     head = writer.model.git("-C", str(root), "rev-parse", "--verify", "HEAD").decode().strip()
+    plan = grant["plan"]
     text = rehearse.committed(head, Path(plan))
     entries = program.program_rows(plan, text)
     reader = getattr(program, "current_members", None)
     evidence = reader(root, plan) if reader else None
-    rows = list(evidence or [])
-    # Without the reconciler even a real local plan can omit a peer.
-    listed = [(entry["key"], entry["plan"]) for entry in entries]
-    found = [(row["key"], row["plan"]) for row in rows]
-    valid = (sorted(listed, key=repr) == sorted(found, key=repr)
-             and (root / plan).resolve() == root / plan and (root / plan).read_bytes() == text.encode())
-    for key, link in listed:
-        if not key or not link or not (root / link).is_file() or (root / link).resolve() != root / link:
-            valid = False
-        if (key, link) not in found:
-            rows.append(dict(key=key or "Unknown", plan=link, current=False))
-    return [dict(row, current=False) for row in rows] if not valid else rows
+    if not isinstance(evidence, dict) or not isinstance(evidence.get("members"), list):
+        return dict(complete=False, members=[], problems=["unavailable"])
+    listed = {entry["key"]: entry["plan"] for entry in entries}
+    valid = (len(listed) == len(entries) and listed == grant["members"]
+             and (root / plan).resolve() == root / plan and (root / plan).read_bytes() == text.encode()
+             and all(link and (root / link).is_file() and (root / link).resolve() == root / link
+                     for link in listed.values()))
+    return dict(evidence, complete=valid and evidence.get("complete") is True)
+
+
+def coverage(grant):
+    """Only a unique, current observation of every registered member permits a change."""
+    try:
+        evidence = observe(grant)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}, ["Membership unavailable"]
+    expected = grant["members"]
+    rows = evidence.get("members") if isinstance(evidence, dict) else None
+    if not isinstance(rows, list):
+        return {}, ["Membership unavailable"]
+    by_plan = {}
+    for key, plan in expected.items():
+        by_plan.setdefault(plan, []).append(key)
+    found = {}
+    extra = 0
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("plan"), str):
+            extra += 1
+            continue
+        key = row.get("key")
+        if key is None and row.get("stage") == "planning" and len(by_plan.get(row["plan"], [])) == 1:
+            key = by_plan[row["plan"]][0]
+        if not isinstance(key, str) or key not in expected:
+            extra += 1
+            continue
+        found.setdefault(key, []).append(row)
+    current = {}
+    sources = {"planning": ("plan", "preview"), "running": ("record", "card"),
+               "closed": ("record", "archive", "card"), "ended": ("record", "archive", "card")}
+    for key, candidates in found.items():
+        row = candidates[0]
+        if (len(candidates) == 1 and len(by_plan[expected[key]]) == 1
+                and "key" in row and row["plan"] == expected[key] and "slug" in row
+                and isinstance(row.get("stage"), str) and row.get("source") in sources.get(row["stage"], ())
+                and isinstance(row.get("revision"), str) and row["revision"].strip()
+                and row.get("marks") == []):
+            current[key] = row
+    gaps = []
+    if extra:
+        gaps.append(f"{extra} unlisted row" + ("s" if extra != 1 else ""))
+    missing = len(expected) - len(current)
+    if missing:
+        gaps.append(f"{missing} member" + ("s" if missing != 1 else "") + " unverified")
+    if not gaps and (evidence.get("complete") is not True or evidence.get("problems") != []):
+        gaps.append("Membership unverified")
+    return current, gaps
+
+
+def original_member(pin, row):
+    """Only the member writer holds the private approval identity."""
+    source = pin["source"]
+    require(row["source"] == "record" and pin["delivery"] == source.get("record") == row["key"]
+            and source.get("delivery") == row["slug"]
+            and source["plan"] == row["plan"] and isinstance(source.get("identity"), str)
+            and source["identity"], DENIED)
 
 
 @contextlib.contextmanager
@@ -156,12 +203,6 @@ def locked(name):
     with os.fdopen(os.open(path.with_suffix(".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "r+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield path, decisions.saved(path) if writer.present(path) else {"version": 0}
-
-
-def matches(row, plan):
-    return (row.get("current") is True and row.get("plan") == plan and plan
-            and all(isinstance(row.get(k), str) and row[k].strip() for k in ("identity", "revision"))
-            and row.get("stage") in ("running", "future", "closed"))
 
 
 class Member(controls.Control):
@@ -196,7 +237,7 @@ class Member(controls.Control):
         with guard as data:
             require(data, writer.UNAVAILABLE)
             pin = data["pin"]
-            require(pin["source"]["plan"] == row["plan"] and pin["source"]["identity"] == row["identity"])
+            original_member(pin, row)
             grant = data.get("programGrants", {}).get(program, {})
             if (self.action not in grant.get("actions", []) or grant["expires"] <= time.time()
                     or grant.get("scope") != registration_scope(authority(program))):
@@ -246,13 +287,15 @@ class Change:
         return grant
 
     def inspect(self, row, held=None):
-        if row["stage"] == "closed":
-            return "Excluded", "Delivery closed", None
+        if row["stage"] in ("closed", "ended"):
+            return "Excluded", "Delivery " + row["stage"], None
         if self.action == "default":
             return ("Already running", "Keep pinned choices", None) if row["stage"] == "running" else (
                 "Eligible", "Future comparison only", None)
-        if row["stage"] == "future":
+        if row["stage"] == "planning":
             return "Excluded", "No approved delivery yet", None
+        if row["source"] != "record":
+            return "Unreachable", "Use the original member writer", None
         try:
             return Member(row["key"], self.action, self.value).inspect(self.name, row, held)
         except (OSError, ValueError):
@@ -261,22 +304,17 @@ class Change:
     def preview(self, state, held=None):
         grant = self.permission()
         expected = grant["members"]
-        observed = observe(grant["plan"])
-        rows = observed or []
-        by_key = {r["key"]: r for r in rows}
-        complete = (len(rows) == len(by_key) and by_key.keys() == expected.keys()
-                    and len({r.get("identity") for r in rows}) == len(rows))
+        current, gaps = coverage(grant)
         members = []
-        for key in sorted(by_key.keys() | expected.keys()):
-            row = by_key.get(key, {})
-            if not matches(row, expected.get(key)):
+        for key in sorted(expected):
+            row = current.get(key)
+            if row is None:
                 status, reason, token = "Unverified", "Check membership, plan link and report age", None
-                complete = False
             else:
                 status, reason, token = self.inspect(row, held)
             members.append(dict(key=key, status=status, reason=reason, token=token, observed=row))
         selected = [m for m in members if m["status"] == "Eligible"]
-        blocked = None if complete else UNKNOWN
+        blocked = " · ".join([*gaps, UNKNOWN]) if gaps else None
         if not blocked and not selected:
             blocked = "No eligible members. Check permissions and current settings."
         if state.get("pending"):
@@ -328,7 +366,8 @@ class Change:
                 # can disappear between the final comparison and durable acceptance.
                 held = {}
                 for m in view["members"]:
-                    if self.action != "default" and m["observed"]["stage"] == "running":
+                    if (self.action != "default" and m["observed"]["stage"] == "running"
+                            and m["observed"]["source"] == "record"):
                         held[m["key"]] = stack.enter_context(writer.locked(m["key"]))
                 stack.enter_context(authorize())
                 decisions.require(self.preview(state, held) == view, decisions.STALE)
@@ -338,7 +377,7 @@ class Change:
                 if self.action == "default":
                     state["default"] = self.value
                     state["defaultScope"] = registration_scope(view["grant"])
-                    state["targets"] = {m["key"]: m["observed"]["plan"] for m in view["members"]
+                    state["targets"] = {m["key"]: m["observed"] for m in view["members"]
                                         if m["status"] == "Eligible"}
                 view["receipt"] = dict(status="Accepted" if state["pending"] else "Confirmed",
                                        label="Program change · " + choice, reason="See each member below.",
@@ -374,11 +413,10 @@ class Change:
                     decisions.persist(path, state)
                     continue
                 grant = self.permission()
-                rows = observe(grant["plan"]) or []
-                current = [r for r in rows if r["key"] == key]
+                current, gaps = coverage(grant)
                 row = item["observed"]
-                if (registration_scope(grant) != registration_scope(batch["grant"]) or current != [row]
-                        or not matches(row, grant["members"].get(key))
+                if (registration_scope(grant) != registration_scope(batch["grant"]) or gaps
+                        or current.get(key) != row
                         or self.inspect(row)[2] != token):
                     item.update(status="Held", reason="Check membership, report, permission and revision")
                     decisions.persist(path, state)
@@ -387,7 +425,8 @@ class Change:
                 def checked():
                     with authorize():
                         require(self.permission() == grant)
-                        require([r for r in (observe(grant["plan"]) or []) if r["key"] == key] == [row])
+                        actual, changed = coverage(grant)
+                        require(not changed and actual.get(key) == row)
                         yield
                 item.update(status="Unknown", reason="Verify the original receipt before continuing")
                 decisions.persist(path, state)
@@ -457,7 +496,8 @@ def future_default(delivery, plan):
         path = directory / (digest(name) + ".json")
         if writer.present(path):
             state = decisions.saved(path)
-            if state.get("targets", {}).get(delivery) != plan:
+            target = state.get("targets", {}).get(delivery)
+            if not isinstance(target, dict) or target.get("plan") != plan or target.get("stage") != "planning":
                 continue
             try:
                 grant = authority_for_reader(name)
@@ -465,11 +505,8 @@ def future_default(delivery, plan):
                 continue
             if "default" not in grant["actions"] or state.get("defaultScope") != registration_scope(grant):
                 continue
-            rows = observe(grant["plan"]) or []
-            if not (len(rows) == len(grant["members"]) and {r["key"] for r in rows} == grant["members"].keys()
-                    and len({r.get("identity") for r in rows}) == len(rows)
-                    and all(matches(r, grant["members"].get(r["key"])) for r in rows)
-                    and any(r["key"] == delivery and r["stage"] == "future" for r in rows)):
+            current, gaps = coverage(grant)
+            if gaps or current.get(delivery) != target:
                 continue
             choices.append(state["default"])
     require(len(choices) <= 1, "Resolve competing program defaults before approval.")

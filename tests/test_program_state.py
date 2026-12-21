@@ -736,8 +736,9 @@ class ProgramChanges(unittest.TestCase):
         self.directory = Path(self.tmp.name)
         self.policy = dict(plan="docs/p.md", members={k: k + ".md" for k in ("A", "B")},
                            actions=["pause", "default"], expires=4000)
-        self.rows = [dict(key=k, plan=p, identity="record-" + k, revision="1", current=True,
+        self.rows = [dict(key=k, plan=p, slug=k, revision="1", source="record", marks=[],
                           stage="running") for k, p in self.policy["members"].items()]
+        self.complete, self.problems = True, []
         self.effects = []
         self.grants = {"A", "B"}
         self.lost = False
@@ -767,7 +768,7 @@ class ProgramChanges(unittest.TestCase):
             (pc.writer, "locked", lambda key: contextlib.nullcontext(None)),
             (pc, "Member", Member), (pc, "private_root", lambda: self.directory),
             (pc, "authority", lambda name: copy.deepcopy(self.policy)),
-            (pc, "observe", lambda plan: copy.deepcopy(self.rows)),
+            (pc, "observe", lambda grant: dict(complete=self.complete, problems=list(self.problems), members=copy.deepcopy(self.rows))),
             (pc.decisions, "terminal_identity", lambda: "terminal"),
         ]:
             self.enterContext(patch.object(obj, attr, replacement))
@@ -781,24 +782,49 @@ class ProgramChanges(unittest.TestCase):
         original = copy.deepcopy(self.rows)
         for rows in (None, [], original[:1], original + [original[0]], original + [dict(original[0], key="C")],
                      [dict(original[0], plan="B.md"), dict(original[1], plan="A.md")],
-                     [original[0], dict(original[1], current=False)],
-                     [original[0], dict(original[1], identity="")]):
+                     [original[0], dict(original[1], marks=[dict(kind="unfound", reason="Missing record")])],
+                     [original[0], dict(original[1], revision="")]):
             with self.subTest(rows=rows):
                 self.rows = rows
                 self.assertTrue(self.change().read()["restricted"])
         self.rows = original
         self.assertFalse(self.change().read()["restricted"])
 
+    def test_only_an_explicitly_covered_planning_row_is_a_future_target(self):
+        self.rows[0].update(key=None, stage="planning", source="preview")
+        preview = lambda: self.change("default", "quality").read()
+        self.assertEqual("Eligible", preview()["members"][0]["status"])
+        self.assertFalse(preview()["restricted"])
+        self.complete = False
+        self.assertTrue(preview()["restricted"])
+        self.complete = True
+        self.problems = ["unresolved"]
+        self.assertTrue(preview()["restricted"])
+        self.problems = []
+        self.rows[0]["plan"] = "unknown.md"
+        self.assertTrue(preview()["restricted"])
+        self.rows[0].update(plan="A.md", revision=None)
+        self.assertTrue(preview()["restricted"])
+        self.rows[0].update(key="A", revision="2", stage="ended", source="archive")
+        self.assertEqual("Excluded", self.change().read()["members"][0]["status"])
+        self.rows[0].update(stage="running", source="card")
+        self.assertEqual("Unreachable", self.change().read()["members"][0]["status"])
+
     def test_drift_before_confirmation_is_atomic(self):
         import copy
         original = copy.deepcopy(self.rows)
-        for drift in ("revision", "grant", "member"):
+        for drift in ("revision", "grant", "member", "unlisted", "incomplete"):
+            self.complete = True
             self.rows = copy.deepcopy(original)
             self.grants.add("B")
             change = self.change()
             before = change.read()
             if drift == "revision":
                 self.rows[1]["revision"] = "2"
+            elif drift == "incomplete":
+                self.complete = False
+            elif drift == "unlisted":
+                self.rows.append(dict(original[0], key="C", plan="C.md", marks=[dict(kind="unlisted", reason="new")]))
             elif drift == "grant":
                 self.grants.remove("B")
             else:
@@ -825,7 +851,7 @@ class ProgramChanges(unittest.TestCase):
         self.assertEqual(["initial-A", "initial-B"], self.effects)
 
     def test_two_previews_share_one_revision_even_for_different_defaults(self):
-        self.rows[0]["stage"] = "future"
+        self.rows[0].update(stage="planning", source="plan")
         left = self.change("default", "balanced")
         right = self.change("default", "quality")
         first, second = left.read(), right.read()
@@ -837,7 +863,7 @@ class ProgramChanges(unittest.TestCase):
     def test_command_and_paired_default_race_at_one_revision(self):
         import concurrent.futures
         import threading
-        self.rows[0]["stage"] = "future"
+        self.rows[0].update(stage="planning", source="plan")
         tab = self.change("default", "quality")
         session = self.change("default", "balanced")
         revision = session.read()["revision"]
@@ -887,12 +913,12 @@ class ProgramChanges(unittest.TestCase):
         self.lost = True
         change.answer(1, before["revision"], "terminal", "pause")
         self.lost = False
-        self.rows[1]["current"] = False
+        self.rows[1]["marks"] = [dict(kind="stale", reason="Expired report")]
         change.recover()
         self.assertEqual(["initial-A"], self.effects)
-        self.rows[1]["current"] = True
+        self.rows[1]["marks"] = []
         self.policy["members"]["C"] = "C.md"
-        self.rows.append(dict(self.rows[1], key="C", plan="C.md", identity="record-C"))
+        self.rows.append(dict(self.rows[1], key="C", plan="C.md", slug="C"))
         with self.assertRaises(self.pc.writer.Held):
             change.recover()
         self.assertEqual(["initial-A"], self.effects)
@@ -936,7 +962,7 @@ class ProgramChanges(unittest.TestCase):
         from unittest.mock import patch
         pc = self.pc
         row = self.rows[0]
-        data = dict(pin=dict(source=row, rows={}, limit=5), requests={}, operations={},
+        data = dict(pin=dict(delivery="A", source=dict(delivery="first", record="A", identity="local", plan=row["plan"]), rows={}, limit=5), requests={}, operations={},
                     programGrants={"work": dict(actions=["pause", "resume"], expires=10**11, scope=pc.registration_scope(self.policy))})
         context = dict(state=dict(planned=[], meta=dict(headline="Delivery A")))
         with patch.object(pc.writer, "locked", lambda key: contextlib.nullcontext(data)), \
@@ -944,6 +970,11 @@ class ProgramChanges(unittest.TestCase):
              patch.object(pc.writer, "committing", return_value=contextlib.nullcontext()), \
              patch.object(pc.writer, "save") as save:
             member = self.real_member("A", "pause", None)
+            with self.assertRaises(pc.writer.Held):
+                member.inspect("work", row)
+            row["slug"] = "first"
+            with self.assertRaises(pc.writer.Held):
+                member.inspect("work", dict(row, key="B"))
             self.assertEqual("Excluded", member.inspect("other", row)[0])
             pc.controls.admission(data, "story", starting=True)
             token = member.inspect("work", row)[2]
@@ -968,7 +999,7 @@ class ProgramChanges(unittest.TestCase):
 
     def test_future_default_only_reaches_selected_fresh_unpinned_delivery(self):
         from unittest.mock import patch
-        self.rows[0]["stage"] = "future"
+        self.rows[0].update(stage="planning", source="plan")
         change = self.change("default", "balanced")
         change.answer(1, change.read()["revision"], "session", "default")
         with patch.object(self.pc.writer.model, "registered_commit", return_value="trusted"), \
@@ -976,9 +1007,12 @@ class ProgramChanges(unittest.TestCase):
              patch.object(self.pc, "authority_for_reader", return_value=self.policy):
             self.assertEqual("balanced", self.pc.future_default("A", "A.md"))
             self.assertIsNone(self.pc.future_default("B", "B.md"))
-            self.rows[0]["current"] = False
+            self.rows[0]["revision"] = "2"
             self.assertIsNone(self.pc.future_default("A", "A.md"))
-            self.rows[0]["current"] = True
+            self.rows[0]["revision"] = "1"
+            self.rows[0]["marks"] = [dict(kind="unfound", reason="missing")]
+            self.assertIsNone(self.pc.future_default("A", "A.md"))
+            self.rows[0]["marks"] = []
             self.policy["owner"] = "new owner"
             self.assertIsNone(self.pc.future_default("A", "A.md"))
             self.assertIsNone(self.change().read()["default"])
