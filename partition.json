@@ -2636,7 +2636,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 342
+        "seq": 343
       },
       "path": "knownFailures",
       "value": [
@@ -2652,6 +2652,21 @@
           "tests": [
             ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
+          ]
+        },
+        {
+          "baseHead": "55655be88c0e354de923cf9d8b1c0a40a75bc3cc",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 343
+          },
+          "reason": "Load-timing rows; re-declared at the current base. No-rerun ruling.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*"
           ]
         }
       ]
@@ -16964,5 +16979,5 @@
       "removed": true
     }
   ],
-  "through": 342
+  "through": 343
 }
