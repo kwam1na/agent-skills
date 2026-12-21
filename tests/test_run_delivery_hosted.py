@@ -1192,6 +1192,20 @@ class ProgramLinkTests(unittest.TestCase):
         published=len(self.snapshots(self.archive))
         said,call=self.links()
         self.assertEqual(said,[]);call.assert_not_called();self.assertEqual(len(self.snapshots(self.archive)),published)
+    def test_the_hubs_pass_retries_its_archived_members_pending_final_and_leaves_a_published_one(self):
+        link=self.publish_hub();self.links();self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))
+        said,call=self.links()
+        self.assertEqual(said,['hosted hub: archive links to its hub'])
+        # The member's final cut went pending again, with no watcher: the hub's next pass retries it, resumed.
+        intent=hosted.read_json(self.archive/hosted.TERMINAL);intent.update(state='final-publication-pending',digest=None,sourceFingerprint=None)
+        hosted.atomic(self.archive/hosted.TERMINAL,intent)
+        said,call=self.links()
+        self.assertEqual(said,["hosted hub: retrying archive's pending final cut (pending)"])
+        self.assertEqual((call.call_args.args[1],call.call_args.args[2],call.call_args.kwargs['resume']),('retry',self.archive,True))
+        # While its watcher runs, the pass leaves it.
+        with mock.patch.object(flow.hosted_module(ROOT),'locked',return_value=True):
+            said,call=self.links()
+        self.assertEqual(said,[]);call.assert_not_called()
     def test_a_republish_that_failed_records_nothing_and_the_next_pass_starts_it_again(self):
         self.publish_hub()
         self.links()
@@ -1714,15 +1728,148 @@ class InstalledLifecycleTests(unittest.TestCase):
         self.supervisor.wait_for(lambda:not flow.read_lock(self.state.parent/'flow-log/FX-1.supervisor.lock')[0],
                                  'bounded automatic close',15)
         self.wait_for(marker.exists)
+        # The close ended pending: the live record's watcher is stopped, and only then the archive's own runs, its
+        # owner record naming it.
+        archived=self.fx.tmp/'archive/FX-1'/intent['source']
+        self.wait_for(lambda:hosted.locked(archived/hosted.LOCK))
+        self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK))
+        owner=hosted.read_json(archived/hosted.OWNER)
+        self.assertTrue(hosted.process_matches(owner))
+        self.assertNotEqual(owner,hosted.read_json(self.state/hosted.OWNER,optional=True))
+        # Stop it, and with it the collector the shim hangs, to resume the live record by hand as before.
+        hosted.stop(archived)
         intent.update(requestedAt=1,retryUntil=600001,state='final-publication-pending')
         hosted.atomic(self.state/hosted.TERMINAL,intent)
-        self.wait_for(lambda:not hosted.locked(self.state/hosted.LOCK))
-        self.assertIsNone(hosted.process_started(int(marker.read_text())))
+        self.wait_for(lambda:hosted.process_started(int(marker.read_text())) is None)
         (self.shim/'sitecustomize.py').write_text(self.base_shim)
         self.command('lead-run','--resume',supervised=True)
         self.wait_for(lambda:hosted.read_json(self.state/hosted.TERMINAL)['state']=='published')
-        archived=self.fx.tmp/'archive/FX-1'/intent['source']
         self.wait_archive_published(archived)
         self.assertEqual(hosted.archive_status(archived)['state'],'final-published')
+
+class LapsedLeaseTests(unittest.TestCase):
+    """A delivery watcher resumes its own lapsed lease while its seat publishes the delivery, and a seat that passed
+    delivery on never takes it back."""
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.state=Path(self.tmp.name)/'state';self.state.mkdir()
+        self.config=views_common.validate_config(CFG);self.api=FakeAPI()
+    def publisher(self,may_resume):
+        return hosted.Publisher(self.state,self.config['hosted'],'APP-1',self.api,secret_values=[TOKEN],may_resume=may_resume)
+    def test_a_delivery_resumes_its_own_lapse_only_while_its_seat_publishes_it(self):
+        self.publisher(lambda:True).step(lambda:copy.deepcopy(VALID))
+        for publishes,expected in ((False,'resume_required'),(True,'current')):
+            with self.subTest(publishes=publishes):
+                self.api.session_value['leaseUntil']=1;calls=len(self.api.calls)
+                publisher=self.publisher(lambda:publishes)
+                if publishes:
+                    self.assertEqual(publisher.step(lambda:copy.deepcopy(VALID))['state'],expected)
+                    sessions=[json.loads(call[2])['mode'] for call in self.api.calls[calls:] if call[1]=='session']
+                    self.assertEqual(sessions,['resume'])
+                else:
+                    with self.assertRaisesRegex(hosted.PublishError,'^resume_required$'):publisher.step(lambda:copy.deepcopy(VALID))
+                    self.assertNotIn('session',[call[1] for call in self.api.calls[calls:]])
+    def test_the_seat_publishes_an_unshared_record_or_one_it_holds_and_nothing_unreadable(self):
+        for taken,publishes in ((None,True),(True,True),(False,False),(OSError('unreadable'),False)):
+            with self.subTest(taken=taken):
+                collab=SimpleNamespace(delivery_taken=mock.Mock(side_effect=taken) if isinstance(taken,Exception)
+                                       else mock.Mock(return_value=taken))
+                with mock.patch.object(hosted.render.review_state,'_collab',return_value=collab):
+                    self.assertEqual(hosted.seat_publishes(self.state),publishes)
+                collab.delivery_taken.assert_called_once_with(self.state)
+
+
+class SinceTests(unittest.TestCase):
+    """A status away from current says since when, kept across one stretch; current says none."""
+    setUp=publisher_fixtures.CollectionTests.setUp
+    write_state=publisher_fixtures.CollectionTests.write_state
+    prepare_watch=publisher_fixtures.CollectionTests.prepare_watch
+    def test_since_is_the_start_of_each_stretch_away_from_current(self):
+        class Flaky(FakeAPI):
+            def __init__(self):super().__init__();self.failures=[]
+            def __call__(self,method,operation,body=None,headers=None):
+                if self.failures and self.failures[0]==operation:
+                    self.failures.pop(0);raise hosted.PublishError('transport',transient=True)
+                return super().__call__(method,operation,body,headers)
+        api=Flaky();api.failures=['snapshots']*3;clock=[0.0];written=[]
+        write=hosted.write_status
+        def record(directory,value):
+            write(directory,value);written.append(hosted.read_json(directory/hosted.STATUS))
+        def sleep(seconds):
+            clock[0]+=seconds
+            now=written[-1] if written else None
+            if now and now['state']=='current' and len([w for w in written if w['state']=='current'])==1 and not api.failures:
+                # Back to current; then a fresh change fails again.
+                api.failures=['status'];self.document['meta']['headline']='Changed';self.write_state()
+            states=[w['state'] for w in written]
+            if 'current' in states and 'retrying' in states[states.index('current'):]:(self.state/'state.json').unlink(missing_ok=True)
+            if clock[0]>600:self.fail('the watcher never came back')
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=lambda a,i:hosted.collect(i)), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.time,'time',side_effect=lambda:1000+clock[0]),mock.patch.object(hosted,'write_status',side_effect=record), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(self.prepare_watch(),self.inputs)
+        states=[w['state'] for w in written]
+        first=states.index('current')
+        stretch=[w for w in written[:first] if w['state']=='retrying']
+        self.assertEqual(len(stretch),3,written)
+        # Each attempt's pending within the stretch keeps it too.
+        self.assertTrue(all(w['since']==stretch[0]['since'] for w in written[written.index(stretch[0]):first]),written)
+        self.assertEqual(len({w['since'] for w in stretch}),1,written)
+        self.assertTrue(all('since' not in w for w in written if w['state']=='current'))
+        later=[w for w in written[first:] if w['state']=='retrying']
+        self.assertTrue(later and later[0]['since']>stretch[0]['since'])
+        # The status reader takes it, and an older status without it stays valid.
+        self.assertEqual(hosted.status(self.state,self.config['hosted'],'APP-1')['since'],later[-1]['since'])
+
+
+class PendingFinalTests(unittest.TestCase):
+    """A close that ends pending keeps a watcher on its archive, and hosted-retry --pending sweeps the rest."""
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name).resolve();self.state=self.root/'state';self.state.mkdir()
+        self.archives=self.root/'archives'
+        self.c=SimpleNamespace(root=self.root,main=self.root,state=self.state,release=ROOT,delivery='APP-1',
+            flow_log=self.root/'flow',flow_raw={'cleanup':{'archive':str(self.archives/'{delivery}')}},
+            shelf=SimpleNamespace(json=lambda name:copy.deepcopy(CFG) if name=='.agents/delivery-views.json' else {'state':{'directory':'state'}}))
+    def test_a_close_ending_pending_stops_the_live_watcher_and_only_then_starts_the_archives(self):
+        record=self.archives/'APP-1'/'one'/'state'
+        calls=[];stopped='failed'
+        # A live watcher that won't stop is left to retry, and no second watcher starts.
+        with mock.patch.object(flow,'hosted_call',side_effect=lambda c,operation,folder,key,**kw:calls.append((operation,folder)) or {'state':stopped}), \
+             mock.patch.object(flow,'retry_archive',side_effect=AssertionError('no second watcher')):
+            flow.keep_pending_final(self.c,record)
+        self.assertEqual(calls,[('stop',self.state)])
+        calls=[];stopped='stopped'
+        with mock.patch.object(flow,'hosted_call',side_effect=lambda c,operation,folder,key,**kw:calls.append((operation,folder)) or {'state':stopped}), \
+             mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume:calls.append(('retry',record,resume)) or {'state':'pending'}):
+            flow.keep_pending_final(self.c,record)
+        self.assertEqual(calls,[('stop',self.state),('retry',record,True)])
+        module=flow.hosted_module(ROOT)
+        for final,kept in (('final-publication-pending',True),('final-published',False)):
+            with self.subTest(final=final),mock.patch.object(flow,'hosted_settings',return_value=(CFG,CFG['hosted'])), \
+                 mock.patch.object(module,'record_document',return_value={}),mock.patch.object(module,'request_terminal'), \
+                 mock.patch.object(flow,'start_hosted'),mock.patch.object(flow,'hosted_info',return_value={'state':final}), \
+                 mock.patch.object(flow,'keep_pending_final') as keep:
+                self.assertEqual(flow.finalize_hosted(self.c,self.archives/'APP-1'/'one',{'id':10},seconds=0.3)['state'],final)
+                self.assertEqual(keep.called,kept)
+    def test_hosted_retry_pending_retries_each_pending_archive_with_no_watcher_and_leaves_the_rest(self):
+        module=flow.hosted_module(ROOT)
+        states={}
+        for delivery,name,state in (('APP-1','one','final-publication-pending'),('APP-2','two','final-published'),
+                                    ('APP-3','three','final-publication-pending')):
+            record=self.archives/delivery/name/'state';record.mkdir(parents=True)
+            hosted.Publisher(record,CFG['hosted'],delivery);states[record]=state
+        watched=self.archives/'APP-3'/'three'/'state'
+        retried=[]
+        with mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
+             mock.patch.object(module,'archive_status',side_effect=lambda record:{'state':states[record]}), \
+             mock.patch.object(module,'locked',side_effect=lambda path:path.parent==watched), \
+             mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume:retried.append((record,resume)) or {'state':'pending'}), \
+             contextlib.redirect_stdout(io.StringIO()) as printed:
+            flow.hosted_retry(SimpleNamespace(pending=True,archive=None,resume=False))
+        self.assertEqual(retried,[(self.archives/'APP-1'/'one'/'state',True)])
+        self.assertEqual(printed.getvalue().splitlines(),[f"hosted: {self.archives/'APP-1'/'one'/'state'}: pending"])
 
 if __name__=='__main__':unittest.main()

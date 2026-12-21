@@ -12,9 +12,19 @@ the record, archive, view or supervisor log.
 
 `lead-init` and `lead-run` start or adopt the watcher using the current
 generation. Supervisor stop leaves it running; record or generation loss ends
-it. Close records the terminal request after matching `close-finished` marks,
-waits at most 30 additional seconds, and leaves the watcher up to 10 minutes to
-finish. `final-publication-pending` survives archive and retry. Only the matching
+it. A delivery's watcher resumes its own lapsed writer lease while its seat
+publishes the delivery (an unshared record, or a shared one whose seat holds
+delivery and has taken what was carried); a seat that passed delivery on never
+takes it back, and needs `--resume`. A status away from `current` (`retrying`,
+`failed`, `stopped`, `final-publication-pending`) carries `since`, the moment
+that stretch began, kept across the stretch. Close records the terminal request
+after matching `close-finished` marks, waits at most 30 additional seconds, and
+leaves the watcher up to 10 minutes to finish. A close that ends
+`final-publication-pending` stops the live record's watcher and only then starts
+the archive's own, resumed, so the retry outlives `lead-retire`.
+`hosted-retry --pending` retries, resumed, every archive under the archive
+location whose final cut is pending with no watcher running, one line each, and
+a program hub's pass does the same for its own archived members. `final-publication-pending` survives archive and retry. Only the matching
 terminal receipt changes it to `final-published`. `hosted-retry --archive PATH`
 uses the current checkout's trusted settings and the archive's existing public
 identity, with `--resume` for an expired writer lease. While the archive's
