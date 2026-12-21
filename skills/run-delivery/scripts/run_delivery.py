@@ -269,8 +269,25 @@ def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5,pro
     done=run(command,cwd=c.root,check=False,timeout=timeout,env=environment,_publishing=True)
     try:answer=json.loads(done.stdout)
     except ValueError:return {'state':'failed','code':'publisher_unavailable'}
-    if done.returncode or not isinstance(answer,dict):return {'state':'failed','code':'publisher_unavailable'}
+    if done.returncode:return hosted_refusal(module,answer)
+    if not isinstance(answer,dict):return {'state':'failed','code':'publisher_unavailable'}
     return answer
+
+
+def hosted_refusal(module,answer):
+    """A publisher's refusal, as its own code when the publisher's safe set has it, with the configuration name it
+    names, never a value; any other failure is publisher_unavailable."""
+    code=answer.get('error') if isinstance(answer,dict) else None
+    if not isinstance(code,str) or code not in module.SAFE_ERRORS:return {'state':'failed','code':'publisher_unavailable'}
+    name=answer.get('name')
+    named={'name':name} if isinstance(name,str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,199}',name) else {}
+    return {'state':'failed','code':code,**named}
+
+
+def hosted_refused_line(answer):
+    """What a lead command says of a start the publisher refused naming a configuration variable, or None."""
+    if not isinstance(answer,dict) or answer.get('state')!='failed' or not answer.get('name'):return None
+    return f'hosted: refused {answer["code"]}: fix {answer["name"]}, which the hosted publisher refuses as it is'
 
 
 def start_hosted(c,*,resume=False,timeout=5):
@@ -12682,7 +12699,7 @@ def lead_init(args) -> None:
     for item in planned:
         if (outcome := refine_outcome(c, item["subject"])) is not None:
             print(f"  refine: {outcome}")
-    start_hosted(c)
+    if (refused:=hosted_refused_line(start_hosted(c))):print(refused)
     if (line:=hosted_line(c)):print(line)
     if args.no_supervisor or supervisor_off():
         register_delivery(c, None)
@@ -22764,7 +22781,8 @@ def lead_run(args) -> None:
         record_session(c, "lead")
         for line in stop_orphans(c):
             print(line)
-        start_hosted(c,resume=True)
+        if (refused := hosted_refused_line(start_hosted(c, resume=True))):
+            print(refused)
         address = start_supervisor(c)
         print(f"supervisor: running; live view {address}{live_fallback(c.state)}" + listener_words(c))
         return

@@ -1241,6 +1241,13 @@ def kick_hub(arguments,inputs,last):
     return now
 
 
+def log_attempt(directory,code,transient,name=None):
+    """Say why an attempt failed beside the record, as a hub's passes do in its own log: a refusal about a
+    configuration variable names it, never its value."""
+    line={'at':int(time.time()*1000),'code':code,'transient':transient,**({'name':name} if name else {})}
+    with open(directory/WATCH_LOG,'a',encoding='utf-8') as log:log.write(json.dumps(line)+'\n')
+
+
 def watch(arguments,inputs):
     directory=inputs.state_directory;config=inputs.config
     owned_directory=directory.stat()
@@ -1286,8 +1293,9 @@ def watch(arguments,inputs):
         status(directory,config['hosted'],arguments.key)
         if not (directory/STATUS).exists():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
         if unbounded is not None:
-            # Nothing publishes with a secret the cut could keep in part: the watcher halts on it.
+            # Nothing publishes with a secret the cut could keep in part: the watcher halts on it, naming its variable.
             halted=True;atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'failed','code':unbounded.code})
+            log_attempt(directory,unbounded.code,False,unbounded.name)
         atomic(directory/OWNER,{'pid':os.getpid(),'started':process_started(os.getpid()),'scriptDigest':script_digest,
                                'generation':hashlib.sha256(str(resolved).encode()).hexdigest(),
                                'archiveRoot':hashlib.sha256(str(approved).encode()).hexdigest()})
@@ -1350,9 +1358,8 @@ def watch(arguments,inputs):
                     transient=error.transient if isinstance(error,PublishError) else True
                     if alive():
                         atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'retrying' if transient else 'failed','code':code})
-                        # Why each attempt failed stays beside the record, as a hub's passes do in its own log.
-                        with open(directory/WATCH_LOG,'a',encoding='utf-8') as log:
-                            log.write(json.dumps({'at':int(time.time()*1000),'code':code,'transient':transient})+'\n')
+                        # A pass of a watcher already halted is no attempt: its refusal was logged when it halted.
+                        if not halted:log_attempt(directory,code,transient,getattr(error,'name',None))
                     if transient:retry_at=time.monotonic()+retry_delay(attempt);attempt+=1
                     else:halted=True
                 # Fixed short sleeps keep record/generation disappearance independent

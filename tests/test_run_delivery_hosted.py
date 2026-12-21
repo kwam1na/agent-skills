@@ -1804,4 +1804,54 @@ class SecretIntakeTests(unittest.TestCase):
         self.assertTrue(any(call[1]=='snapshots' for call in api.calls))
         self.assertEqual(hosted.read_json(self.state/hosted.STATUS)['state'],'current')
 
+class RefusalPassThroughTests(unittest.TestCase):
+    """A publisher's refusal reaches the lead as its own code and the variable it names, never a value."""
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name).resolve();self.state=self.root/'state';self.state.mkdir()
+        self.c=SimpleNamespace(root=self.root,main=self.root,state=self.state,release=ROOT,delivery='APP-1',
+            flow_raw={'cleanup':{'archive':str(self.root/'archives')}},shelf=SimpleNamespace(json=lambda name:None))
+        self.module=flow.hosted_module(ROOT)
+    def call(self,returncode,stdout):
+        done=subprocess.CompletedProcess([],returncode,stdout=stdout,stderr='')
+        with mock.patch.object(flow,'hosted_files',return_value=(self.module,CFG['hosted'],self.root/'views.json',self.root/'binding.json')), \
+             mock.patch.object(flow,'run',return_value=done):
+            return flow.hosted_call(self.c,'start',self.state,'APP-1')
+    def test_a_refusal_in_the_publishers_safe_set_passes_through_with_its_variable_and_nothing_else_does(self):
+        value='first-half second-half-0123456789'
+        for returncode,stdout,answer in (
+                (1,json.dumps({'error':'secret_unbounded','name':'SECRET_FIXTURE'}),{'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'}),
+                (1,json.dumps({'error':'secret_unbounded'}),{'state':'failed','code':'secret_unbounded'}),
+                # A name that is no variable name is not carried: nothing from the publisher but a name and a code is.
+                (1,json.dumps({'error':'secret_unbounded','name':value}),{'state':'failed','code':'secret_unbounded'}),
+                (1,json.dumps({'error':'made_up_code','name':'SECRET_FIXTURE'}),{'state':'failed','code':'publisher_unavailable'}),
+                (1,json.dumps(['not','a','dict']),{'state':'failed','code':'publisher_unavailable'}),
+                (1,'not json',{'state':'failed','code':'publisher_unavailable'}),
+                (0,json.dumps({'state':'current'}),{'state':'current'})):
+            with self.subTest(stdout=stdout):
+                said=self.call(returncode,stdout)
+                self.assertEqual(said,answer)
+                self.assertTrue(all(part not in json.dumps(said) for part in value.split()))
+    def test_the_lead_is_told_which_variable_to_fix(self):
+        self.assertEqual(flow.hosted_refused_line({'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'}),
+                         "hosted: refused secret_unbounded: fix SECRET_FIXTURE, which the hosted publisher refuses as it is")
+        for answer in ({'state':'failed','code':'publisher_unavailable'},{'state':'current'},None):
+            with self.subTest(answer=answer):self.assertIsNone(flow.hosted_refused_line(answer))
+    def test_hosted_retry_prints_the_refusal_with_its_variable(self):
+        with mock.patch.object(flow,'cfg',return_value=self.c), \
+             mock.patch.object(flow,'hosted_files',return_value=(self.module,CFG['hosted'],self.root/'views.json',self.root/'binding.json')), \
+             mock.patch.object(flow,'run',return_value=subprocess.CompletedProcess([],1,stdout=json.dumps({'error':'secret_unbounded','name':'SECRET_FIXTURE'}),stderr='')), \
+             contextlib.redirect_stdout(io.StringIO()) as printed:
+            flow.hosted_retry(SimpleNamespace(archive=None,resume=False,pending=False))
+        self.assertEqual(json.loads(printed.getvalue()),{'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'})
+    def test_a_watcher_halted_on_a_secret_holding_whitespace_logs_the_code_and_its_variable(self):
+        intake=SecretIntakeTests('watch');intake.setUp();self.addCleanup(intake.doCleanups)
+        secret='first-half second-half-0123456789'
+        api=intake.watch(secret)
+        self.assertEqual(api.calls,[])
+        said=(intake.state/hosted.WATCH_LOG).read_text()
+        self.assertEqual([{k:v for k,v in json.loads(line).items() if k!='at'} for line in said.splitlines()],
+                         [{'code':'secret_unbounded','transient':False,'name':'SECRET_FIXTURE'}])
+        self.assertTrue(all(part not in said for part in secret.split()))
+
 if __name__=='__main__':unittest.main()
