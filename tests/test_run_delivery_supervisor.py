@@ -1244,6 +1244,23 @@ class LatestCopyOrderTests(unittest.TestCase):
         self.assertFalse(latest["running"], "the copy that read first replaced the later one")
         self.assertEqual(sorted(path.name for path in self.archive.iterdir()), ["latest"], "a staging copy was left")
 
+    def test_a_copy_that_fails_every_attempt_raises_its_error_and_leaves_latest_as_it_was(self) -> None:
+        self.record(False)
+        with mock.patch.object(self.module, "archive_root", lambda c: self.archive):
+            self.module.copy_latest(self.c)
+            self.record(True)
+
+            def failing(*args, **kwargs):
+                raise OSError("a file vanished while it was copied")
+
+            with mock.patch.object(self.module.shutil, "copytree", failing), \
+                    mock.patch.object(self.module.time, "sleep", lambda seconds: None):
+                with self.assertRaisesRegex(OSError, "vanished"):
+                    self.module.copy_latest(self.c, attempts=2)
+        self.assertEqual(sorted(path.name for path in self.archive.iterdir()), ["latest"], "a staging copy was left")
+        latest = json.loads((self.archive / "latest/record/needs-you.json").read_text())
+        self.assertFalse(latest["running"], "the failed copy changed latest")
+
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class RecordedPidGuardTests(unittest.TestCase):
