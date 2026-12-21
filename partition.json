@@ -2052,12 +2052,11 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 456
+        "seq": 495
       },
       "path": "laneOwnership",
       "value": {
         "lane-1": [
-          "skills/orchestrate-work/scripts/merge_queue.py",
           "skills/orchestrate-work/scripts/delivery_state.py",
           "skills/orchestrate-work/references/journal-kinds.json",
           "skills/orchestrate-work/references/schemas.json",
@@ -2072,7 +2071,8 @@
         ],
         "lane-2": [
           "tests/test_run_delivery_mutants.py",
-          "tests/test_round_brief_template_corpus.py"
+          "tests/test_round_brief_template_corpus.py",
+          "skills/orchestrate-work/scripts/merge_queue.py"
         ],
         "lane-3": [
           "scripts/run-tests.py",
@@ -21478,5 +21478,5 @@
       "removed": true
     }
   ],
-  "through": 495
+  "through": 496
 }
