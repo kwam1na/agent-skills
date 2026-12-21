@@ -15275,6 +15275,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 363
+      },
+      "path": "queue[subject=V26-4381]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "0b4e6a99968d374509cea91131ce500fc99f8575",
+        "reason": "Re-handed with the scrubEnv crash fixed (config.get('scrubEnv') or (), plus a row for a config without it); round 3 aligned. Hosted's OwnedProcessTests rows known under V26-4297; the WebKit skeleton-bar row under V26-4277."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 339
       },
       "path": "queue[subject=V26-4381]/checks",
@@ -17591,15 +17604,6 @@
         "seq": 294
       },
       "path": "queue[subject=V26-4243]/stoppedRun",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 339
-      },
-      "path": "queue[subject=V26-4381]/checkSelection",
       "removed": true
     },
     {
