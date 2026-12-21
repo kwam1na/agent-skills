@@ -73,6 +73,14 @@
               "head": "23cc177e0884472b60a835f11616b52b0166257d",
               "ready": true,
               "tenure": null
+            },
+            {
+              "at": "2026-12-21T09:59:25.699708Z",
+              "blocked": {},
+              "by": "s-5771b023a7ae",
+              "head": "6e59f93c5d048cf80435440e784f0f0f34c68d04",
+              "ready": true,
+              "tenure": null
             }
           ],
           "V26-4381": [
@@ -17980,5 +17988,5 @@
       "removed": true
     }
   ],
-  "through": 299
+  "through": 301
 }
