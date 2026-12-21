@@ -146,7 +146,10 @@ def narrate(journal: list, state: dict | None = None, plan: dict | None = None, 
         for item in beat["items"]:
             item["words"] = _attributed(item["words"], by_id[item["entry"]], labels)
 
-    landed = list(dict.fromkeys(entry["subject"] for entry in entries if entry["kind"] == MERGE_KIND and entry["subject"]))
+    # A piece lands by its merge or by its settle with no change; a story the plan removed is no piece, so none of its.
+    landings = _landings(entries, state)
+    landed = [subject for subject in landings if subject in pieces]
+    unchanged = sum(1 for subject in landed if landings[subject]["kind"] != MERGE_KIND)
     ledger = _ledger(threads, by_id, chapters, chapter_of, state, registry)
     for index, chapter in enumerate(chapters):
         # The rows that opened or ended inside it; and, of those, the ones that ended here after opening earlier, told
@@ -163,7 +166,7 @@ def narrate(journal: list, state: dict | None = None, plan: dict | None = None, 
     return {
         "schemaVersion": SPEC,
         "state": "closed" if closed else "open",
-        "digest": _digest(entries, threads, ledger, pieces, landed, closed),
+        "digest": _digest(entries, threads, ledger, pieces, landed, closed, unchanged),
         "chapters": chapters,
         "beats": beats,
         "threads": threads,
@@ -216,15 +219,17 @@ def _closed(entries: list[dict]) -> bool:
 
 
 def _pieces(entries: list[dict], state: dict | None, plan: dict | None) -> list[str]:
-    """Every piece of the delivery: the record's, the plan's, then any the journal names."""
+    """Every piece of the delivery: the record's, the plan's, then any the journal names; never one the plan removed,
+    whatever entry names it."""
     found = []
     state = state if isinstance(state, dict) else {}
     for key in ("queue", "planned"):
         found.extend(item.get("subject") for item in state.get(key) or [] if isinstance(item, dict))
-    if isinstance(plan, dict):
-        found.extend(unit.get("subject") for unit in plan.get("units") or [] if isinstance(unit, dict) and unit.get("removed") is not True)
+    units = [unit for unit in plan.get("units") or [] if isinstance(unit, dict)] if isinstance(plan, dict) else []
+    removed = {unit.get("subject") for unit in units if unit.get("removed") is True}
+    found.extend(unit.get("subject") for unit in units if unit.get("removed") is not True)
     found.extend(entry["subject"] for entry in entries if entry["kind"] in PIECE_KINDS)
-    return list(dict.fromkeys(subject for subject in found if isinstance(subject, str) and subject))
+    return list(dict.fromkeys(subject for subject in found if isinstance(subject, str) and subject and subject not in removed))
 
 
 def _titles(entries: list[dict], state: dict | None, plan: dict | None) -> dict:
@@ -669,7 +674,8 @@ def _word_chapter(chapter: dict, chapters: list[dict], index: int, by_id: dict, 
     chapter["words"] = {"head": "Finished" if closed else "Finishing", "line": " ".join(parts), "standing": standing}
 
 
-def _digest(entries: list[dict], threads: list[dict], ledger: list[dict], pieces: list[str], landed: list[str], closed: bool) -> dict:
+def _digest(entries: list[dict], threads: list[dict], ledger: list[dict], pieces: list[str], landed: list[str], closed: bool,
+            unchanged: int = 0) -> dict:
     started = _instant(entries[0]) if entries else None
     closing = [entry for entry in entries if entry["kind"] == CLOSE_KIND] if closed else []
     closed_at = _instant(closing[-1]) if closing else None
@@ -685,7 +691,9 @@ def _digest(entries: list[dict], threads: list[dict], ledger: list[dict], pieces
     else:
         count = (f"{_number(len(landed)).capitalize()} of {_number(len(pieces))} pieces" if len(pieces) > len(landed)
                  else f"{_number(len(landed)).capitalize()} {'piece' if len(landed) == 1 else 'pieces'}")
-        head = f"{count} landed " + (f"in {journal_words.duration(took)}." if took is not None else "so far.")
+        # The settled ones are said after the count, and nothing more is said when there are none.
+        settled = f", {_number(unchanged)} with no change needed," if unchanged else ""
+        head = f"{count} landed{settled} " + (f"in {journal_words.duration(took)}." if took is not None else "so far.")
     line = []
     if done:
         line.append(f"{_number(len(done)).capitalize()} {'setback' if len(done) == 1 else 'setbacks'} cost {journal_words.duration(cost)}.")
