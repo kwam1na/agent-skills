@@ -312,7 +312,8 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual((lines[1]["state"], lines[1]["release"], lines[1]["marks"], lines[1]["waitingOn"]),
                          ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": True}, [], None))
         self.assertEqual(doc["program"]["attention"]["needs"], [
-            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}])
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+             "waitingOn": "operator"}])
         self.assertEqual(doc["program"]["closed"], [2, 4])
         self.assertEqual((lines[2]["state"], lines[2]["release"]),
                          ("On main", {"state": "On main", "branch": None, "waiting": False}))
@@ -331,7 +332,8 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual((line["state"], line["marks"], line["waitingOn"], line["release"]),
                          ("Closed", [], None, {"state": None, "branch": None, "waiting": True}))
         self.assertEqual(doc["program"]["attention"], {"needs": [
-            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}],
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+             "waitingOn": "operator"}],
             "waiting": []})
 
     def test_a_delivery_named_by_two_program_plans_belongs_to_neither(self) -> None:
@@ -425,7 +427,8 @@ class MembershipTests(unittest.TestCase):
                      "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
         repo.releases = {"PH-1": {"state": "In QA", "branch": "dev-alt-8", "waiting": True}}
         open_pr = repo.build(text, previous=first)
-        self.assertIn({"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None},
+        self.assertIn({"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+                       "waitingOn": "operator"},
                       open_pr["program"]["attention"]["needs"])
         repo.found, repo.records = {}, {}
         repo.releases = {"PH-1": {"state": "On main", "branch": None, "waiting": False}}
@@ -463,7 +466,8 @@ class MembershipTests(unittest.TestCase):
         doc = repo.build(text, previous=built)
         self.assertEqual(by_row(doc)[2]["state"], "Needs you")
         self.assertEqual(doc["program"]["attention"]["needs"],
-                         [{"rows": [2], "text": "Answer.", "kind": "question", "since": "2026-12-03T09:00:00Z"}])
+                         [{"rows": [2], "text": "Answer.", "kind": "question", "since": "2026-12-03T09:00:00Z",
+                           "waitingOn": "operator"}])
 
     def test_a_kept_line_an_earlier_release_built_as_running_reads_idle_and_stale(self) -> None:
         repo, first = self.built_then_gone()
@@ -770,7 +774,8 @@ class WaitsAndNeedsTests(unittest.TestCase):
         self.assertEqual({n: (line["state"], line["waitingOn"]) for n, line in lines.items() if n < 4}, {
             1: ("Waiting", ["Finance"]), 2: ("Needs you", None), 3: ("Merging", ["Legal", "Finance"])})
         self.assertEqual(doc["program"]["attention"], {
-            "needs": [{"rows": [2], "text": "Approve the base merge", "kind": "question", "since": None}],
+            "needs": [{"rows": [2], "text": "Approve the base merge", "kind": "question", "since": None,
+                       "waitingOn": "operator"}],
             "waiting": [{"party": "Finance", "rows": [1, 3], "since": "2026-12-03T09:00:00Z"},
                         {"party": "Legal", "rows": [3], "since": "2026-12-03T10:00:00Z"}]})
         self.assertEqual(doc["program"]["state"], "Needs you")

@@ -232,6 +232,8 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
         writeFileSync(path.join(folder, "state.json"), JSON.stringify(held.state));
         writeFileSync(path.join(folder, "journal.jsonl"), held.journal.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
         if (held.needs) writeFileSync(path.join(folder, "needs-you.json"), JSON.stringify(held.needs));
+        // What else its folder holds beside the record, such as its hosted publisher's files.
+        for (const [name, value] of Object.entries(held.files ?? {})) writeFileSync(path.join(folder, name), JSON.stringify(value));
       }
       if (line.found && line.found.path) line.found.path = folder;
       delete line.needs; // the fixture's words for its record's item, never a member of program.json

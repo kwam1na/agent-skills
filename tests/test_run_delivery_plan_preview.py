@@ -715,9 +715,10 @@ class HostedMemberTests(unittest.TestCase):
                  "needs": {"spec": "delivery-needs-you/1", "running": True, "items": [{"text": "Approve"}]}, **change}
         return json.dumps(value).encode()
 
-    def answers(self, body: bytes, digest: str | None = None) -> dict[str, bytes]:
+    def answers(self, body: bytes, digest: str | None = None, confirmed: int | None = None) -> dict[str, bytes]:
         digest = digest or hashlib.sha256(body).hexdigest()
-        return {f"{self.PAGE}/current": json.dumps({"digest": digest}).encode(),
+        current = {"digest": digest, **({"sourceConfirmedAt": confirmed} if confirmed is not None else {})}
+        return {f"{self.PAGE}/current": json.dumps(current).encode(),
                 f"{self.PAGE}/snapshots/{digest}": body}
 
     def test_a_page_s_cut_becomes_a_copy_beside_the_hub_read_as_a_record_s_folder(self) -> None:
@@ -733,10 +734,14 @@ class HostedMemberTests(unittest.TestCase):
             self.assertEqual([json.loads(line) for line in (folder / "journal.jsonl").read_text().splitlines()],
                              [{"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"}])
             self.assertEqual(json.loads((folder / "needs-you.json").read_text())["items"], [{"text": "Approve"}])
+            # When the page's viewer last confirmed the cut is kept beside it, null when it didn't say.
+            self.assertEqual(json.loads((folder / "hosted-current.json").read_text()), {"sourceConfirmedAt": None})
             # A later cut without a Needs you list takes the old one away.
-            self.serve(self.answers(self.cut(needs=None)))
+            self.serve(self.answers(self.cut(needs=None), confirmed=1_796_000_000_000))
             self.flow.program_hosted(hub, "PH-9", self.PAGE)
             self.assertFalse((folder / "needs-you.json").exists())
+            self.assertEqual(json.loads((folder / "hosted-current.json").read_text()),
+                             {"sourceConfirmedAt": 1_796_000_000_000})
 
     def test_a_cut_it_cannot_trust_keeps_the_last_copy_or_leaves_the_member_plan_side(self) -> None:
         body = self.cut()

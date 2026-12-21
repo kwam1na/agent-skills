@@ -9350,6 +9350,8 @@ HOSTED_MEMBERS = "members"
 HOSTED_SECONDS = 15
 HOSTED_CURRENT_BYTES = 4096
 HOSTED_CUT_BYTES = 16 * 1024 * 1024
+# When a hosted copy's page last confirmed the cut the hub read, kept beside the copy, as the state sheet reads it.
+HOSTED_CURRENT = "hosted-current.json"
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -9371,8 +9373,10 @@ def hosted_read(url: str, limit: int) -> bytes:
     return body
 
 
-def hosted_cut(page: str) -> dict:
-    """The delivery cut a hosted page publishes now, checked against the digest its `/current` names."""
+def hosted_cut(page: str) -> tuple[dict, int | None]:
+    """The delivery cut a hosted page publishes now, checked against the digest its `/current` names, and when its
+    viewer last confirmed that cut with its publisher (`sourceConfirmedAt`, in milliseconds), or None when it doesn't
+    say."""
     current = json.loads(hosted_read(f"{page}/current", HOSTED_CURRENT_BYTES))
     digest = current.get("digest") if isinstance(current, dict) else None
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
@@ -9385,18 +9389,20 @@ def hosted_cut(page: str) -> dict:
     if not isinstance(document, dict) or not str(cut.get("schemaVersion", "")).startswith("hosted-delivery-snapshot/") \
             or not isinstance(document.get("state"), dict) or not isinstance(document.get("journal", []), list):
         raise ValueError("served no delivery cut")
-    return cut
+    confirmed = current.get("sourceConfirmedAt")
+    return cut, confirmed if type(confirmed) is int and confirmed > 0 else None
 
 
 def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tuple[dict | None, str | None]:
     """A member from another repository, from the hosted page its row links: its copy in the hub's folder, made fresh
-    from the page when `fetch`, and a warning when the page couldn't be read. A copy kept from an earlier read stands
-    while the page can't be read; with none, the member isn't found."""
+    from the page when `fetch`, with when the page's viewer last confirmed the cut (`hosted-current.json`), and a
+    warning when the page couldn't be read. A copy kept from an earlier read stands while the page can't be read, with
+    its confirmation as it was; with none, the member isn't found."""
     folder = hub / HOSTED_MEMBERS / key
     warning = None
     if fetch and not OFFLINE:
         try:
-            cut = hosted_cut(page)
+            cut, confirmed = hosted_cut(page)
         except (OSError, ValueError, UnicodeError, RecursionError) as error:
             said = str(error) if isinstance(error, ValueError) and not isinstance(error, UnicodeError) \
                 else type(error).__name__
@@ -9415,6 +9421,7 @@ def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tup
             else:
                 with contextlib.suppress(FileNotFoundError):
                     (folder / NEEDS_FILE).unlink()
+            written[HOSTED_CURRENT] = json.dumps({"sourceConfirmedAt": confirmed}, indent=2) + "\n"
             for name, text in written.items():
                 temporary = folder / f".{name}.{os.getpid()}"
                 temporary.write_text(text, encoding="utf-8")
