@@ -2004,37 +2004,37 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 24
+        "seq": 42
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4237: implemented; asking the lead for region grants"
+      "value": "V26-4237: review round 1"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 24
+        "seq": 42
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-21T03:07:50.874206Z"
+      "value": "2026-12-21T03:15:58.203862Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 24
+        "seq": 42
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-21T03:07:50.872894Z"
+      "value": "2026-12-21T03:15:58.203550Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 24
+        "seq": 42
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "blocked"
+      "value": "working"
     },
     {
       "origin": {
@@ -2049,19 +2049,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 24
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-f83321b6ed37",
-        "seen": {},
-        "seq": 24
+        "seq": 42
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -3101,6 +3092,15 @@
           "title": "Gate: keep a failed check's whole log, and name the failing suites, instead of only its last lines"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 42
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "removed": true
     }
   ],
   "through": 42
