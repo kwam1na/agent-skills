@@ -4262,7 +4262,8 @@
             {
               "expectedSeconds": 21,
               "label": "tests.test_release_integration",
-              "state": "pending"
+              "startedAt": "2026-12-21T23:08:02.574053Z",
+              "state": "running"
             },
             {
               "label": "tests.test_core_boundary",
@@ -42006,7 +42007,7 @@
         },
         {
           "id": "tests.test_release_integration",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_core_boundary",
@@ -44773,7 +44774,7 @@
         },
         {
           "id": "tests.test_release_integration",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_core_boundary",
