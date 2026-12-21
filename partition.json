@@ -2052,7 +2052,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 500
+        "seq": 502
       },
       "path": "laneOwnership",
       "value": {
@@ -2076,7 +2076,9 @@
           "tests/test_run_delivery_supervisor.py",
           "skills/orchestrate-work/references/orchestration-guide.md",
           "skills/run-delivery/SKILL.md",
-          "skills/run-delivery/scripts/run_delivery.py"
+          "skills/run-delivery/scripts/run_delivery.py",
+          "skills/run-delivery/templates/lane-brief.md",
+          "tests/test_run_delivery.py"
         ],
         "lane-3": [
           "scripts/run-tests.py",
@@ -21481,5 +21483,5 @@
       "removed": true
     }
   ],
-  "through": 501
+  "through": 503
 }
