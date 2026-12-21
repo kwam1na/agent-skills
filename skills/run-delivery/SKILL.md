@@ -29,6 +29,13 @@ They compare the local page with that terminal and approve the tab directly.
 Never accept a code by relay or approve on the operator’s behalf. If that
 terminal is unavailable, keep the comparison in the conversation.
 
+## Private delivery history
+
+For a completed delivery, use [private history](references/retrospective.md) in the originating
+project root. Show the accepted outcomes, overlapping waits, actual check results and limits on
+comparison. Keep study review and draft saving in the operator's original terminal. An observation
+or draft never changes policy or authorizes new work.
+
 ## Use an approved strategy
 
 For a new delivery with a verified private host driver, ask the operator to
