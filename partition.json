@@ -2,7 +2,10 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [],
-      "closedEntry": null,
+      "closedEntry": {
+        "seat": "s-60313bdcf9cd",
+        "seq": 623
+      },
       "logs": {
         "acceptance": {
           "V26-3596": [
@@ -245,6 +248,136 @@
               "by": "s-60313bdcf9cd",
               "lane": "lane-2",
               "subject": "V26-3928",
+              "tenure": null
+            }
+          ]
+        },
+        "tracker-marks": {
+          "V26-4250": [
+            {
+              "at": "2026-12-21T02:38:49.554618Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "outcome-correctness-r1-5",
+                "story": "V26-4227",
+                "title": "Two plan test rows are missing for queued assignments, and the queued path never shows the lead the files-outside-the-lane warnings. Add the rows, and put the warnings in the queued assignment's messa"
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 614
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:38:50.094766Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "adversarial-testing-r1-5",
+                "story": "V26-4227",
+                "title": "Pin that the supervisor's `assignments_step` fetches the base itself before it reads `merge_commit`. Each supervisor row runs `git fetch` or pushes in the lead checkout before the pass."
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 615
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:38:50.645779Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "adversarial-testing-r2-1",
+                "story": "V26-4227",
+                "title": "Pin `assignments_step`'s skip of a queued story that left the plan: once its blocker merges, the pass says it 'left the plan' and gives nothing, with no `lane.assigned`, no message file and no `Stop`."
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 616
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:38:51.195645Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "adversarial-testing-r2-2",
+                "story": "V26-4227",
+                "title": "Pin that the message file `assignments_step` writes carries the assignment's printed warnings under 'For the lead, as lead-assign would have said:' when the story names files outside its lane."
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 617
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:38:51.881793Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "adversarial-testing-r2-3",
+                "story": "V26-4227",
+                "title": "Pin that `assignments_step` raises `Stop` naming the blocker and the queued story when `merge_commit` raises `RegionError`."
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 618
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:38:52.427046Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "adversarial-testing-r1-5",
+                "story": "V26-4193",
+                "title": "Pin the allow side of `lead-plan change --kind changed --after`: a sibling delivery's story key is accepted, and a repeated key is recorded once."
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 619
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:38:52.969863Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "adversarial-testing-r4-1",
+                "story": "V26-4326",
+                "title": "Pin that merge-check, run inside a delivery whose binding declares a regenerable listing, leaves the listing out and says so ('is a listing the regenerator writes, not checked')."
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 620
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:38:53.518788Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "gap-586",
+                "story": "V26-4250",
+                "title": "merge-check run where no delivery is found treats nothing as regenerable, so it flags a regenerated provenance lock as lost hunks, though the checkout's own binding declares the listing."
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 621
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:38:54.058677Z",
+              "by": "s-60313bdcf9cd",
+              "followup": {
+                "finding": "gap-609",
+                "story": "V26-4250",
+                "title": "Each delivery's hosted watcher uses 35-52% of a core continuously while the delivery is idle, so two deliveries cost the machine about a core and slow every suite run beside them."
+              },
+              "journal": {
+                "seat": "s-60313bdcf9cd",
+                "seq": 622
+              },
               "tenure": null
             }
           ]
@@ -643,6 +776,12 @@
           }
         },
         "changes": [],
+        "closeOut": {
+          "fullHealth": "skipped",
+          "posture": "focused",
+          "reason": "V26-3406's close-out: the operator chose to skip the close-out full suite. The full local suite passed on b8a60a9 before the candidate was tagged, and the queue ran each candidate's selected checks.",
+          "source": "origin/integrate/reviewed-work"
+        },
         "evidence": {},
         "finish": [
           {
@@ -1337,7 +1476,7 @@
             "title": "Check that both sides' changes survive a hand-resolved merge conflict, in lead-integrate merged and base-merge"
           }
         ],
-        "updated": "2026-12-20T06:29:14.792639Z"
+        "updated": "2026-12-21T02:38:48.287468Z"
       }
     }
   },
