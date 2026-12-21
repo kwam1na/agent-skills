@@ -977,6 +977,10 @@ Lane 2, tier 1, after V26-4030. Added mid-delivery: V26-4030's bounded cut keeps
 
 Lane 3, tier 1, after V26-4231. Added mid-delivery: Found in V26-4231's review (adversarial r2): at gate posture an over-budget all-passing lead suite holds the close with no run to repair.
 
+### V26-4385. Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log
+
+Lane 2, tier 1, after V26-4381 and V26-4204. Added mid-delivery: V26-4381's review (outcome-correctness-r1-1, P2) and its hand-off: the lead sees 'unavailable' and never learns which variable to fix.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
