@@ -4058,7 +4058,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "ce1d2f4a9f74899f3c0981befa382ebbcc8d6926",
+            "ref": "integrate/push-stops"
+          },
+          "startedAt": "2026-12-21T23:41:30.107634Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3859",
+          "title": "Drop the Now page's forge-checks fact, which nothing produces"
+        }
       }
     },
     {
@@ -34714,7 +34728,7 @@
         "seq": 1004
       },
       "path": "queue[subject=V26-3859]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
