@@ -4419,7 +4419,8 @@
             {
               "expectedSeconds": 388,
               "label": "hosted.browser",
-              "state": "pending"
+              "startedAt": "2026-12-21T20:50:10.466405Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 27,
@@ -30375,7 +30376,7 @@
         },
         {
           "id": "hosted.browser",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -31851,7 +31852,7 @@
         },
         {
           "id": "hosted.browser",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -34896,7 +34897,7 @@
         },
         {
           "id": "hosted.browser",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
