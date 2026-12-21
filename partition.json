@@ -2033,7 +2033,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 141
+        "seq": 456
       },
       "path": "laneOwnership",
       "value": {
@@ -2052,7 +2052,8 @@
           "tests/fixtures/delivery-views/line-map/plan-records/synced.json"
         ],
         "lane-2": [
-          "tests/test_run_delivery_mutants.py"
+          "tests/test_run_delivery_mutants.py",
+          "tests/test_round_brief_template_corpus.py"
         ],
         "lane-3": [
           "scripts/run-tests.py",
@@ -20031,5 +20032,5 @@
       "removed": true
     }
   ],
-  "through": 456
+  "through": 457
 }
