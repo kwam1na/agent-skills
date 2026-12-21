@@ -2,8 +2,7 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-4030",
-        "V26-4206"
+        "V26-4030"
       ],
       "closedEntry": null,
       "logs": {
@@ -3058,7 +3057,8 @@
             {
               "expectedSeconds": 49,
               "label": "tests.test_registry",
-              "state": "pending"
+              "startedAt": "2026-12-21T04:30:38.158630Z",
+              "state": "running"
             },
             {
               "label": "tests.test_declared_mechanics_corpus",
@@ -6170,7 +6170,7 @@
         },
         {
           "id": "tests.test_registry",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
