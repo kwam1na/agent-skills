@@ -10334,7 +10334,7 @@ def troubleshooting_section() -> str:
 # One line per declared lens follows the configuration: the fixture declares the workflow's two.
 DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candidate step", "diff-scoped checks", "configuration",
                  "lens lens.outcome-correctness", "lens lens.adversarial-testing", "release generation",
-                 "host hooks", "release on the delivery base", "gates", "lane checkouts ignored", "tracker issue URL",
+                 "host hooks", "attention limits", "release on the delivery base", "gates", "lane checkouts ignored", "tracker issue URL",
                  "pipeline PR review", "gh", "forge find", "forge write access", "forge rate budget", "tracker snapshot scope",
                  "tracker snapshot token", "tracker create fields", "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",

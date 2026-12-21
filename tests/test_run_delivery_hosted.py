@@ -1630,6 +1630,8 @@ class WatchLogTests(unittest.TestCase):
                 self.watch(api,collect)
                 lines=[json.loads(line) for line in (self.state/hosted.WATCH_LOG).read_text().splitlines()]
                 self.assertEqual([(line['code'],line['transient']) for line in lines],said)
+                # An attempt that names no variable carries no name.
+                self.assertEqual([set(line) for line in lines],[{'at','code','transient'}]*len(said))
                 self.assertTrue(all(isinstance(line['at'],int) for line in lines))
 
 
@@ -1693,6 +1695,18 @@ class InstalledLifecycleTests(unittest.TestCase):
             'def isolate(frame,event,arg):\n'
             f' if event=="call" and frame.f_code.co_name=={command!r} and "--resume" in sys.argv:\n'
             '  frame.f_globals["start_hosted"]=lambda *a,**kw:{"state":"failed"}\n  sys.settrace(None)\n return isolate\nsys.settrace(isolate)\n')
+    def test_real_init_says_which_configured_secret_to_fix_and_publishes_nothing(self):
+        secret='first-half second-half-0123456789'
+        (self.fx.main/'.agents/delivery-views.json').write_text(json.dumps({**CFG,'scrubEnv':['SECRET_FIXTURE']}))
+        self.commit('A configured secret the hosted publisher refuses')
+        self.fx.env.update(SECRET_FIXTURE=secret)
+        out=self.command('lead-init','--no-supervisor')
+        self.assertIn('hosted: refused secret_unbounded: fix SECRET_FIXTURE, which the hosted publisher refuses as it is',out.splitlines())
+        self.assertTrue(all(part not in out for part in secret.split()))
+        status=hosted.read_json(self.state/hosted.STATUS)
+        self.assertEqual((status['state'],status['code']),('failed','secret_unbounded'))
+        self.assertFalse(hosted.locked(self.state/hosted.LOCK))
+        self.assertFalse(any(op=='snapshots' for op,_,_ in self.observed))
     def test_real_init_resume_supervisor_stop_and_manual_close(self):
         out=self.command('lead-init','--no-supervisor')
         self.assertIn('hosted:',out)
@@ -2022,6 +2036,8 @@ class SecretIntakeTests(unittest.TestCase):
                 self.assertEqual(api.calls,[],'nothing reaches the transport')
                 status=(self.state/hosted.STATUS).read_text()
                 self.assertEqual((json.loads(status)['state'],json.loads(status)['code']),('failed','secret_unbounded'))
+                # Like every state away from current, the refusal says since when.
+                self.assertTrue(hosted.integer(json.loads(status)['since']))
                 self.assertTrue(all(part not in status for part in secret.split()))
     def test_start_refuses_a_secret_holding_whitespace_by_its_name_and_never_its_value(self):
         self.inputs.config['scrubEnv']=['SECRET_FIXTURE']
@@ -2036,6 +2052,7 @@ class SecretIntakeTests(unittest.TestCase):
         # Every view that reads the status sees the refusal too.
         status=hosted.read_json(self.state/hosted.STATUS)
         self.assertEqual((status['state'],status['code']),('failed','secret_unbounded'))
+        self.assertTrue(hosted.integer(status['since']))
         self.assertTrue(all(part not in printed.getvalue() for part in secret.split()))
         with mock.patch.dict(os.environ,{'SECRET_FIXTURE':secret}):
             with self.assertRaises(hosted.PublishError) as refused:hosted.configured_secrets(self.inputs.config)
@@ -2047,6 +2064,11 @@ class SecretIntakeTests(unittest.TestCase):
         status=hosted.read_json(self.state/hosted.STATUS)
         self.assertEqual((status['state'],status['code']),('failed','secret_unbounded'))
         self.assertNotIn('snapshots',[call[1] for call in api.calls[self.reloaded_at:]])
+        # The running watcher's refusal names its variable in the watch log, once, and never its value.
+        said=(self.state/hosted.WATCH_LOG).read_text()
+        self.assertEqual([{k:v for k,v in json.loads(line).items() if k!='at'} for line in said.splitlines()],
+                         [{'code':'secret_unbounded','transient':False,'name':'SECRET_FIXTURE'}])
+        self.assertTrue(all(part not in said for part in 'first-half second-half-0123456789'.split()))
     def test_the_gathered_secrets_hold_the_publishing_token_and_each_configured_value(self):
         config={**self.inputs.config,'scrubEnv':['SECRET_FIXTURE','UNSET_FIXTURE']}
         with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN,'SECRET_FIXTURE':'one-run-0123456789'}):
@@ -2063,5 +2085,74 @@ class SecretIntakeTests(unittest.TestCase):
         api=self.watch('one-run-of-0123456789-with-no-space')
         self.assertTrue(any(call[1]=='snapshots' for call in api.calls))
         self.assertEqual(hosted.read_json(self.state/hosted.STATUS)['state'],'current')
+
+class RefusalPassThroughTests(unittest.TestCase):
+    """A publisher's refusal reaches the lead as its own code and the variable it names, never a value."""
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name).resolve();self.state=self.root/'state';self.state.mkdir()
+        self.c=SimpleNamespace(root=self.root,main=self.root,state=self.state,release=ROOT,delivery='APP-1',
+            flow_raw={'cleanup':{'archive':str(self.root/'archives')}},shelf=SimpleNamespace(json=lambda name:None))
+        self.module=flow.hosted_module(ROOT)
+    def call(self,returncode,stdout):
+        done=subprocess.CompletedProcess([],returncode,stdout=stdout,stderr='')
+        with mock.patch.object(flow,'hosted_files',return_value=(self.module,CFG['hosted'],self.root/'views.json',self.root/'binding.json')), \
+             mock.patch.object(flow,'run',return_value=done):
+            return flow.hosted_call(self.c,'start',self.state,'APP-1')
+    def test_a_refusal_in_the_publishers_safe_set_passes_through_with_its_variable_and_nothing_else_does(self):
+        value='first-half second-half-0123456789'
+        for returncode,stdout,answer in (
+                (1,json.dumps({'error':'secret_unbounded','name':'SECRET_FIXTURE'}),{'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'}),
+                (1,json.dumps({'error':'secret_unbounded'}),{'state':'failed','code':'secret_unbounded'}),
+                # A name that is no variable name is not carried: nothing from the publisher but a name and a code is.
+                (1,json.dumps({'error':'secret_unbounded','name':value}),{'state':'failed','code':'secret_unbounded'}),
+                (1,json.dumps({'error':'made_up_code','name':'SECRET_FIXTURE'}),{'state':'failed','code':'publisher_unavailable'}),
+                (1,json.dumps(['not','a','dict']),{'state':'failed','code':'publisher_unavailable'}),
+                (1,'not json',{'state':'failed','code':'publisher_unavailable'}),
+                # A name past 200 characters is no variable name this carries.
+                (1,json.dumps({'error':'secret_unbounded','name':'N'*201}),{'state':'failed','code':'secret_unbounded'}),
+                (1,json.dumps({'error':'secret_unbounded','name':'N'*200}),{'state':'failed','code':'secret_unbounded','name':'N'*200}),
+                # A zero exit whose answer is no object is unavailable too.
+                (0,json.dumps(['a']),{'state':'failed','code':'publisher_unavailable'}),
+                (0,json.dumps({'state':'current'}),{'state':'current'})):
+            with self.subTest(stdout=stdout):
+                said=self.call(returncode,stdout)
+                self.assertEqual(said,answer)
+                self.assertTrue(all(part not in json.dumps(said) for part in value.split()))
+    def test_the_lead_is_told_which_variable_to_fix(self):
+        self.assertEqual(flow.hosted_refused_line({'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'}),
+                         "hosted: refused secret_unbounded: fix SECRET_FIXTURE, which the hosted publisher refuses as it is")
+        for answer in ({'state':'failed','code':'publisher_unavailable'},{'state':'current'},{'state':'current','name':'X'},None):
+            with self.subTest(answer=answer):self.assertIsNone(flow.hosted_refused_line(answer))
+    def test_lead_run_resume_says_which_variable_to_fix(self):
+        (self.state/'state.json').write_text(json.dumps(render.review_state.initial_state('Refused')))
+        (self.state/'journal.jsonl').write_text('')
+        refused={'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'}
+        with mock.patch.object(flow,'cfg',return_value=self.c),mock.patch.object(flow,'require_no_base_move'), \
+             mock.patch.object(flow,'require_node'),mock.patch.object(flow,'record_session'),mock.patch.object(flow,'stop_orphans',return_value=[]), \
+             mock.patch.object(flow,'start_hosted',return_value=refused) as start,mock.patch.object(flow,'start_supervisor',return_value='http://127.0.0.1:1'), \
+             mock.patch.object(flow,'live_fallback',return_value=''),mock.patch.object(flow,'listener_words',return_value=''), \
+             mock.patch.object(flow,'load_state',return_value={'journal':[]}),mock.patch.object(flow,'kept_close',return_value=None), \
+             contextlib.redirect_stdout(io.StringIO()) as printed:
+            flow.lead_run(SimpleNamespace(resume=True,once=False))
+        start.assert_called_once_with(self.c,resume=True)
+        self.assertIn('hosted: refused secret_unbounded: fix SECRET_FIXTURE, which the hosted publisher refuses as it is',
+                      printed.getvalue().splitlines())
+    def test_hosted_retry_prints_the_refusal_with_its_variable(self):
+        with mock.patch.object(flow,'cfg',return_value=self.c), \
+             mock.patch.object(flow,'hosted_files',return_value=(self.module,CFG['hosted'],self.root/'views.json',self.root/'binding.json')), \
+             mock.patch.object(flow,'run',return_value=subprocess.CompletedProcess([],1,stdout=json.dumps({'error':'secret_unbounded','name':'SECRET_FIXTURE'}),stderr='')), \
+             contextlib.redirect_stdout(io.StringIO()) as printed:
+            flow.hosted_retry(SimpleNamespace(archive=None,resume=False,pending=False))
+        self.assertEqual(json.loads(printed.getvalue()),{'state':'failed','code':'secret_unbounded','name':'SECRET_FIXTURE'})
+    def test_a_watcher_halted_on_a_secret_holding_whitespace_logs_the_code_and_its_variable(self):
+        intake=SecretIntakeTests('watch');intake.setUp();self.addCleanup(intake.doCleanups)
+        secret='first-half second-half-0123456789'
+        api=intake.watch(secret)
+        self.assertEqual(api.calls,[])
+        said=(intake.state/hosted.WATCH_LOG).read_text()
+        self.assertEqual([{k:v for k,v in json.loads(line).items() if k!='at'} for line in said.splitlines()],
+                         [{'code':'secret_unbounded','transient':False,'name':'SECRET_FIXTURE'}])
+        self.assertTrue(all(part not in said for part in secret.split()))
 
 if __name__=='__main__':unittest.main()
