@@ -383,9 +383,85 @@ class MutantsTests(unittest.TestCase):
         self.assertEqual(json.loads(out_path.read_text())["counts"]["killed"], 1)
         self.assertEqual(snapshot(lens), before)
 
+    def integration_round(self, kind: str, n: int = 1, **data) -> None:
+        """The record with an integration step, and `kind` journalled for integration round n under the delivery's key,
+        with the facts `lead-integrate review-prepare` and `review-reduce` journal."""
+        tool = [sys.executable, "-B", self.fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+                "--dir", self.fx.tmp / "record"]
+        state = self.fx.tmp / "record/state.json"
+        if not state.exists():
+            sh(*tool, "init", "--headline", "FX-1")
+            doc = json.loads(state.read_text())
+            doc["meta"]["integration"] = {"base": "feature/FX-1", "target": "main", "remote": "origin"}
+            state.write_text(json.dumps(doc, indent=2) + "\n")
+        head = sh("git", "rev-parse", "HEAD", cwd=self.fx.main).stdout.strip()
+        facts = ({"round": n, "head": head, "lenses": ["lens.adversarial-testing"], "restart": False} if kind == "review.started"
+                 else {"round": n, "head": head, "startedAt": "2026-01-01T00:00:00Z", "finishedAt": "2026-01-01T00:01:00Z",
+                       "verdicts": {"lens.adversarial-testing": "approve"}, "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}})
+        sh(*tool, "journal", "--kind", kind, "--subject", "FX-1", "--data", json.dumps({**facts, **data}))
+
+    def test_the_delivery_s_key_runs_while_an_integration_round_is_prepared_in_the_lead_s_and_a_lens_s_checkout(self):
+        lead = self.fx.main
+        lens = lead / ".orchestration/lens/FX-1-integration-tests"
+        sh("git", "worktree", "add", "-q", "--detach", lens, "HEAD", cwd=lead)
+        one = [{"file": "src/calc.py", "find": "a + b", "replace": "a - b"}]
+        integration = lead / ".orchestration/review/FX-1/integration"
+
+        def refused(checkout: Path, said: str) -> None:
+            copy = checkout / ".orchestration/mutants/FX-1"
+            had = copy.exists() and sh("git", "rev-parse", "HEAD", cwd=copy).stdout
+            code, out = self.mutants(checkout, one, key="FX-1", name="refused")
+            self.assertEqual(code, 2, out)
+            self.assertIn("FX-1 is the delivery's key, which mutants takes only while an integration review round is "
+                          "prepared", out)
+            self.assertIn(said, out)
+            self.assertEqual(copy.exists() and sh("git", "rev-parse", "HEAD", cwd=copy).stdout, had)
+            self.assertFalse((checkout / ".orchestration/review/FX-1/integration/mutants/refused.json").exists())
+
+        # No integration step, then a step with no round prepared: refused in either checkout, nothing written.
+        for checkout in (lead, lens):
+            refused(checkout, "the record has no integration step")
+        self.integration_round("review.started", restart=False)
+        self.integration_round("review.round")
+        for checkout in (lead, lens):
+            refused(checkout, "no integration round is prepared")
+        # Round 2 prepared: the lead's checkout runs it under the delivery's key, its record in the integration review's
+        # folder and its copy under the delivery's key.
+        self.integration_round("review.started", 2)
+        before = snapshot(lead)
+        code, out = self.mutants(lead, one, key="FX-1")
+        self.assertEqual(code, 0, out)
+        record = json.loads((integration / "mutants/run.json").read_text())
+        self.assertEqual((record["key"], record["counts"]["killed"]), ("FX-1", 1))
+        self.assertFalse((lead / ".orchestration/review/FX-1/mutants").exists())
+        self.assertEqual(snapshot(lead), before)
+        self.assert_copy_clean(lead, key="FX-1")
+        # Restarted, it is the same round, and a lens's checkout runs it with --out beside its result, untouched.
+        self.integration_round("review.started", 2, restart=True)
+        before = snapshot(lens)
+        out_path = integration / "result-r2-tests.mutants.json"
+        code, out = self.mutants(lens, one, "--out", out_path, key="FX-1", name="lens")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out_path.read_text())["counts"]["killed"], 1)
+        self.assertEqual(snapshot(lens), before)
+        self.assert_copy_clean(lens, key="FX-1")
+        # Once round 2 is reduced, the key is refused again, and the round's records stay as they were.
+        self.integration_round("review.round", 2)
+        kept = {path: path.read_bytes() for path in (integration / "mutants/run.json", out_path)}
+        for checkout in (lead, lens):
+            refused(checkout, "no integration round is prepared")
+        self.assertEqual({path: path.read_bytes() for path in kept}, kept)
+
     def test_the_review_contexts_seed_names_the_command(self) -> None:
         source = (ROOT / "skills/run-delivery/scripts/run_delivery.py").read_text(encoding="utf-8")
         self.assertIn("(run_delivery.py gate), mutants tried (run_delivery.py mutants), and known limits.", source)
+
+    def test_the_mutants_row_says_when_the_delivery_s_key_is_taken(self) -> None:
+        skill = (ROOT / "skills/run-delivery/SKILL.md").read_text(encoding="utf-8")
+        row = next(line for line in skill.splitlines() if line.startswith("| Lane or lens | `mutants <key>"))
+        self.assertIn("The delivery's own key is taken, in any checkout, a lens's included, while an integration review "
+                      "round is prepared: the delivery key's latest `review.started` has no `review.round` journalled for "
+                      "its round, a restart being the same round.", row)
 
 
 if __name__ == "__main__":
