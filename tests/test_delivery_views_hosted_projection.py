@@ -1068,6 +1068,23 @@ class ProjectionTests(unittest.TestCase):
                 self.assertLessEqual(max(len(text) for text in public._strings(value)), 65536)
                 self.assertEqual(doc, kept)
                 self.assertEqual(value['sourceFingerprint'], '1' * 64)
+        # A text outside the record's own blocks, a run's brief, is cut the same way.
+        doc, runs = source()
+        runs['run-1']['roundDetail'][0]['briefs']['lens.security']['brief']['text'] = 'b' * 70000
+        value = public.project(doc, runs, config(), source_fingerprint='1' * 64)
+        self.assertEqual(value['runs']['run-1']['roundDetail'][0]['briefs']['lens.security']['brief']['text'],
+                         'b' * 65000 + ' … (70,000 characters; the record holds them whole)')
+
+    def test_a_configured_secret_in_a_text_past_the_bound_refuses_the_cut_wherever_the_cut_would_fall(self):
+        secret = 'S3CRETTOKEN-' + 'q' * 20
+        for at in (64990, 70000):
+            with self.subTest(at=at):
+                doc, runs = source()
+                detail = 'x' * at + secret + 'x' * (165000 - at)
+                doc['journal'].append({'id': 2, 'at': '2026-11-15T00:00:01Z', 'kind': 'candidate.stopped', 'lane': 'one',
+                                       'subject': 'APP-1', 'data': {'reason': 'sync_step_failed', 'detail': detail}})
+                with self.assertRaisesRegex(public.ProjectionError, '^snapshot.configured_secret$'):
+                    public.project(doc, runs, config(), source_fingerprint='1' * 64, secret_values=(secret,))
 
     def test_bounded_cuts_values_and_never_keys(self):
         long = 'v' * 70000

@@ -633,9 +633,13 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     if program is not None:
         kept = {name: program[name] for name in ('name', 'href', 'previous', 'next', 'members') if name in program}
         data = {**data, 'view': {**data['view'], 'program': copy.deepcopy(kept)}}
+    whole = {'schemaVersion': SCHEMA['properties']['schemaVersion']['const'], 'sourceFingerprint': source_fingerprint,
+             **copy.deepcopy(data)}
+    # A configured secret is looked for in the whole text, so one the cut below would split still refuses it.
+    if any(secret and secret in text for text in _strings(whole) for secret in secret_values):
+        raise ProjectionError('snapshot.configured_secret')
     # A diagnostic past the bound would refuse every later cut, so the cut says how long it is; the record keeps it.
-    value = bounded({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
-                     'sourceFingerprint': source_fingerprint, **copy.deepcopy(data)})
+    value = bounded(whole)
     validate(value, secret_values=secret_values)
     return value
 
