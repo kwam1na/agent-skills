@@ -2456,16 +2456,71 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 125
+        "seq": 218
       },
       "path": "meta/checkHistory",
       "value": {
         "checks": {
+          "hosted.browser": {
+            "flakes": 0,
+            "seconds": [
+              461
+            ]
+          },
+          "hosted.browser-install": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          },
+          "hosted.build": {
+            "flakes": 0,
+            "seconds": [
+              5
+            ]
+          },
+          "hosted.conformance": {
+            "flakes": 0,
+            "seconds": [
+              50
+            ]
+          },
+          "hosted.conformance-node": {
+            "flakes": 0,
+            "seconds": [
+              12
+            ]
+          },
+          "hosted.install": {
+            "flakes": 0,
+            "seconds": [
+              11
+            ]
+          },
+          "hosted.node-test": {
+            "flakes": 0,
+            "seconds": [
+              17
+            ]
+          },
+          "hosted.test": {
+            "flakes": 0,
+            "seconds": [
+              52
+            ]
+          },
+          "hosted.typecheck": {
+            "flakes": 0,
+            "seconds": [
+              6
+            ]
+          },
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
               15,
-              10
+              10,
+              11
             ]
           },
           "tests.test_check_failures": {
@@ -2474,34 +2529,123 @@
               1
             ]
           },
+          "tests.test_declared_mechanics_corpus": {
+            "flakes": 0,
+            "seconds": [
+              3
+            ]
+          },
+          "tests.test_delivery_views_plan_fixtures": {
+            "flakes": 0,
+            "seconds": [
+              14
+            ]
+          },
+          "tests.test_journal_kinds": {
+            "flakes": 0,
+            "seconds": [
+              2
+            ]
+          },
+          "tests.test_journal_shape": {
+            "flakes": 0,
+            "seconds": [
+              11
+            ]
+          },
+          "tests.test_lane_ruling_corpus": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              98
+              98,
+              93
+            ]
+          },
+          "tests.test_live_address_corpus": {
+            "flakes": 0,
+            "seconds": [
+              0
+            ]
+          },
+          "tests.test_merge_queue": {
+            "flakes": 0,
+            "seconds": [
+              1030
+            ]
+          },
+          "tests.test_needs_kinds_docs": {
+            "flakes": 0,
+            "seconds": [
+              0
+            ]
+          },
+          "tests.test_orchestration_state": {
+            "flakes": 0,
+            "seconds": [
+              75
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              54
+              54,
+              65
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              58
+              58,
+              62
+            ]
+          },
+          "tests.test_review_bound_corpus": {
+            "flakes": 0,
+            "seconds": [
+              0
+            ]
+          },
+          "tests.test_round_brief_template_corpus": {
+            "flakes": 0,
+            "seconds": [
+              3
+            ]
+          },
+          "tests.test_run_delivery": {
+            "flakes": 0,
+            "seconds": [
+              913
+            ]
+          },
+          "tests.test_run_delivery_supervisor": {
+            "flakes": 0,
+            "seconds": [
+              1269
+            ]
+          },
+          "tests.test_run_event_emission_corpus": {
+            "flakes": 0,
+            "seconds": [
+              10
             ]
           },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
               1,
-              0
+              0,
+              1
             ]
           }
         },
         "runs": [
-          272
+          272,
+          4647
         ]
       }
     },
@@ -2677,9 +2821,10 @@
               "state": "passed"
             },
             {
+              "finishedAt": "2026-12-21T08:31:48.824123Z",
               "label": "hosted.conformance-node",
               "startedAt": "2026-12-21T08:31:27.154327Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 0,
@@ -5651,8 +5796,39 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "hosted.conformance-node",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -10398,8 +10574,39 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "hosted.conformance-node",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
