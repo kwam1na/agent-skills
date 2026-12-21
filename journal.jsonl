@@ -718,3 +718,5 @@
 {"at":"2026-12-21T16:55:20.971844Z","data":{"path":"hosted/delivery-viewer/scripts/build-assets.mjs"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":718},"subject":null}
 {"at":"2026-12-21T16:55:27.178906Z","data":{"path":"tests/delivery_views_page/line-map-redraws.test.mjs"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":719},"subject":null}
 {"at":"2026-12-21T16:55:32.620824Z","data":{"path":"skills/delivery-views/scripts/program.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":720},"subject":null}
+{"at":"2026-12-21T16:55:39.444210Z","data":{"path":"tests/delivery_views_page/program-fixtures.mjs"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":721},"subject":null}
+{"at":"2026-12-21T16:55:46.202337Z","data":{"path":"tests/delivery_views_page/program-page.test.mjs"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":722},"subject":null}
