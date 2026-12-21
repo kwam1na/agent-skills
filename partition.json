@@ -3344,7 +3344,8 @@
             {
               "expectedSeconds": 52,
               "label": "tests.test_registry",
-              "state": "pending"
+              "startedAt": "2026-12-21T07:03:24.396776Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 4,
@@ -9473,7 +9474,7 @@
         },
         {
           "id": "tests.test_registry",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
