@@ -17,8 +17,16 @@ waits at most 30 additional seconds, and leaves the watcher up to 10 minutes to
 finish. `final-publication-pending` survives archive and retry. Only the matching
 terminal receipt changes it to `final-published`. `hosted-retry --archive PATH`
 uses the current checkout's trusted settings and the archive's existing public
-identity, with `--resume` for an expired writer lease. `view --archive PATH`
-only reads the archived link and status and needs no credential.
+identity, with `--resume` for an expired writer lease. While the archive's
+watcher runs, it prints the archive's status and starts nothing, unless
+`--resume` finds that watcher `failed` or `stopped`, when it replaces it. A cut
+the viewer already holds is final whatever the local state says, and a record
+written after its close, with the same finished entry, is cut again rather than
+refused; only a changed finished entry, or a reopened record, refuses with
+`terminal_source_changed`. Each watcher appends one line per failed attempt,
+`{at, code, transient}`, to `hosted-watch.log` beside the record it watches.
+`view --archive PATH` only reads the archived link and status and needs no
+credential.
 Terminal notification is independent of lifecycle-lock acquisition. It carries
 no credentials, fixes one deadline per finished cut, and cannot overwrite an
 acknowledged cut. The watcher observes it even during a blocked capture/upload;
