@@ -614,11 +614,11 @@ EMPTY_STATE = {
 }
 PINNED_EMPTY_VIEWS = {
     "delivery.md": "b5eacc9b0d03fc036d219eca434188b86136421f6187692534f5d67f68cdc855",
-    "delivery.html": "c49423aaad036dffd2ecab4960704a5b114b66d35abf7f98cc2fa2600bb5d5be",
+    "delivery.html": "abddf9dfb1f13764d49e20a59bbcbb387ecd077707d46a63de89900e8b4b5060",
 }
 PINNED_VIEWS = {
     "delivery.md": "2fc32135cd66da2136a144514b9ae7d9a78f93704b0350dd5df3ab0bf74ce29e",
-    "delivery.html": "4519dc06c6329e040203c0db190779d756e8b3861b4379814508ea7e8a46f768",
+    "delivery.html": "26924c6a0ee47f7e54c682817f2f190c8d7bb419adc497ba761e257e26d9a7a7",
 }
 
 
