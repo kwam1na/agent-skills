@@ -230,3 +230,60 @@ test("the hosted hub draws from the cut it was served with, asking for no data f
   await page.waitForTimeout(500);
   expect(data).toEqual([`${new URL(address).pathname}/current`]);
 });
+
+for (const theme of ["light", "dark"] as const) {
+  test(`keyboard attention survives refresh in ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: info.project.name === "mobile" ? 375 : 1280, height: 860 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await openLocal(page, String(renderProgram(BOARDS.needsYou())));
+    const decision = page.locator(".attention-row").first();
+    await expect(decision).toBeVisible();
+    for (let n = 0; n < 10 && !await decision.evaluate(el => el === document.activeElement); n++) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(decision).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(decision).toBeFocused();
+    await expect(decision).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`paired program decisions keep keyboard position in ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: info.project.name === "mobile" ? 375 : 1280, height: 860 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    const url = "http://127.0.0.1:7890";
+    const view = {
+      control: true, parties: { Finance: ["A"] }, sourceRevision: "one", source: { delivery: "shop" },
+      current: "1 open question", title: "Shop", headline: "Members", text: "Program decisions", number: 1,
+      members: [{ key: "A", status: "Report", lead: ["Check integration"], reason: "History unavailable",
+        questions: [{ reference: "Q-ABC", number: 12, since: "2026-12-01T12:00:00Z", private: true, notice: "failed" }] }],
+      restricted: true, unavailable: "Read only", options: [{id: "inspect"}], controls: {}, effect: "Answer with the lead.",
+    };
+    await page.route(url + "/**", async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/pair") {
+        const grant = {status: "approved", grant: "test", proof: "test", ttl: 300, scope: "test"};
+        return route.fulfill({body: JSON.stringify({code: "AAAA-BBBB"}) + "\n" + JSON.stringify(grant) + "\n"});
+      }
+      if (path === "/read") return route.fulfill({json: {view}});
+      if (path === "/access") return route.fulfill({json: {ttl: 300, sourceRevision: "one"}});
+      const name = path === "/" ? "decisions.html" : path === "/tokens.css" ? "line-map.css" : path.slice(1);
+      if (!/^(decisions|preview|page|line-map)\.(html|css|js)$/.test(name)) return route.abort();
+      const data = readFileSync(new URL("../../../../skills/delivery-views/assets/" + name, import.meta.url), "utf8");
+      return route.fulfill({contentType: name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "text/html",
+        body: path === "/tokens.css" ? data.split(".theme-switch {")[0] : data});
+    });
+    await page.goto(url);
+    await page.locator("#pair").press("Enter");
+    const question = page.locator("#decision summary");
+    await expect(question).toContainText("Q-ABC");
+    await question.press("Enter");
+    await expect(page.getByText("Notification failed.", {exact:true})).toBeVisible();
+    await page.locator("#refresh").press("Enter");
+    await expect(page.getByText("Notification failed.", {exact:true})).toBeVisible();
+    await expect(page.locator("#refresh")).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  });
+}

@@ -720,5 +720,259 @@ class AdminChainTests(unittest.TestCase):
                                     "integration branch was cut from main's history, so check its Cut from"])
 
 
+class ProgramChanges(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        import contextlib
+        import copy
+
+        with patch.object(sys, "path", list(sys.path)):
+            sys.path.insert(0, str(PRODUCT_ROOT / "skills/run-delivery/scripts"))
+            import program_controls as pc
+        self.pc = pc
+        self.real_member = pc.Member
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        self.policy = dict(plan="docs/p.md", members={k: k + ".md" for k in ("A", "B")},
+                           actions=["pause", "default"], expires=4000)
+        self.rows = [dict(key=k, plan=p, identity="record-" + k, revision="1", current=True,
+                          stage="running") for k, p in self.policy["members"].items()]
+        self.effects = []
+        self.grants = {"A", "B"}
+        self.lost = False
+        test = self
+
+        class Member:
+            def __init__(self, key, action, slots):
+                self.key = key
+
+            def inspect(self, program, row, held=None):
+                if self.key not in test.grants:
+                    return "Excluded", "Grant unavailable", None
+                return "Eligible", "Pause new starts", "initial-" + self.key
+
+            def receipt(self, token):
+                return token in test.effects
+
+            def apply(self, program, row, token, via, authorize):
+                if token not in test.effects:
+                    with authorize():
+                        test.effects.append(token)
+                        if test.lost:
+                            raise OSError()
+                return "Confirmed"
+
+        for obj, attr, replacement in [
+            (pc.writer, "locked", lambda key: contextlib.nullcontext(None)),
+            (pc, "Member", Member), (pc, "private_root", lambda: self.directory),
+            (pc, "authority", lambda name: copy.deepcopy(self.policy)),
+            (pc, "observe", lambda plan: copy.deepcopy(self.rows)),
+            (pc.decisions, "terminal_identity", lambda: "terminal"),
+        ]:
+            self.enterContext(patch.object(obj, attr, replacement))
+        self.allow = contextlib.nullcontext
+
+    def change(self, action="pause", value=None):
+        return self.pc.Change("work", action, value)
+
+    def test_every_row_must_match_the_independent_roster(self):
+        import copy
+        original = copy.deepcopy(self.rows)
+        for rows in (None, [], original[:1], original + [original[0]], original + [dict(original[0], key="C")],
+                     [dict(original[0], plan="B.md"), dict(original[1], plan="A.md")],
+                     [original[0], dict(original[1], current=False)],
+                     [original[0], dict(original[1], identity="")]):
+            with self.subTest(rows=rows):
+                self.rows = rows
+                self.assertTrue(self.change().read()["restricted"])
+        self.rows = original
+        self.assertFalse(self.change().read()["restricted"])
+
+    def test_drift_before_confirmation_is_atomic(self):
+        import copy
+        original = copy.deepcopy(self.rows)
+        for drift in ("revision", "grant", "member"):
+            self.rows = copy.deepcopy(original)
+            self.grants.add("B")
+            change = self.change()
+            before = change.read()
+            if drift == "revision":
+                self.rows[1]["revision"] = "2"
+            elif drift == "grant":
+                self.grants.remove("B")
+            else:
+                self.rows.pop()
+            with self.assertRaises(self.pc.decisions.Refused):
+                change.answer(1, before["revision"], "terminal", "pause")
+            self.assertEqual([], self.effects)
+
+    def test_lost_ack_resumes_only_current_granted_members(self):
+        change = self.change()
+        before = change.read()
+        self.lost = True
+        change.answer(1, before["revision"], "terminal", "pause")
+        self.assertEqual(["initial-A"], self.effects)
+        self.lost = False
+        self.grants.remove("B")
+        later = self.change()
+        later.recover()
+        self.assertEqual(["initial-A"], self.effects)
+        self.assertEqual(["Confirmed", "Held"], [r["status"] for r in later.read()["members"]])
+        self.grants.add("B")
+        later.recover()
+        later.recover()
+        self.assertEqual(["initial-A", "initial-B"], self.effects)
+
+    def test_two_previews_share_one_revision_even_for_different_defaults(self):
+        self.rows[0]["stage"] = "future"
+        left = self.change("default", "balanced")
+        right = self.change("default", "quality")
+        first, second = left.read(), right.read()
+        left.answer(1, first["revision"], "terminal", "default")
+        with self.assertRaises(self.pc.decisions.Refused):
+            right.answer(1, second["revision"], "terminal", "default")
+        self.assertEqual("balanced", self.change("default", "quality").read()["default"])
+
+    def test_command_and_paired_default_race_at_one_revision(self):
+        import concurrent.futures
+        import threading
+        self.rows[0]["stage"] = "future"
+        tab = self.change("default", "quality")
+        session = self.change("default", "balanced")
+        revision = session.read()["revision"]
+        with self.pc.decisions.QuestionDashboard(tab, 1) as server:
+            code, request = server.begin()
+            self.assertTrue(server.authorize_answer(code))
+            grant = server.complete(code, request)
+            body = {k: grant[k] for k in ("scope", "proof", "grant")}
+            _, read = server.request("/read", dict(body, serial=1, edit=None))
+            view = read["view"]
+            answer = dict(body, serial=1, question=1, revision=view["revision"], choice="default",
+                          confirmation=view["controls"]["default"])
+            barrier = threading.Barrier(2)
+
+            def terminal():
+                barrier.wait(10)
+                try:
+                    session.answer(1, revision, "session", "default")
+                except self.pc.decisions.Refused:
+                    return 409
+                return 200
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                result = pool.submit(terminal)
+                barrier.wait(10)
+                status, _ = server.request("/answer", answer)
+                self.assertEqual([200, 409], sorted([status, result.result()]))
+            self.assertEqual("quality" if status == 200 else "balanced", self.change().read()["default"])
+
+    def test_revocation_while_waiting_for_the_confirmation_lock(self):
+        import contextlib
+        @contextlib.contextmanager
+        def revoke():
+            self.grants.remove("B")
+            yield
+
+        change = self.change()
+        before = change.read()
+        with self.assertRaises(self.pc.decisions.Refused):
+            change.answer(1, before["revision"], "dashboard", "pause", authorize=revoke)
+        self.assertEqual([], self.effects)
+        self.assertFalse(list(self.directory.glob("*.json")))
+
+    def test_recovery_does_not_extend_permission_or_membership(self):
+        change = self.change()
+        before = change.read()
+        self.lost = True
+        change.answer(1, before["revision"], "terminal", "pause")
+        self.lost = False
+        self.rows[1]["current"] = False
+        change.recover()
+        self.assertEqual(["initial-A"], self.effects)
+        self.rows[1]["current"] = True
+        self.policy["members"]["C"] = "C.md"
+        self.rows.append(dict(self.rows[1], key="C", plan="C.md", identity="record-C"))
+        change.recover()
+        self.assertEqual(["initial-A"], self.effects)
+        with self.assertRaises(self.pc.writer.Held):
+            change.read()
+        self.policy["members"].pop("C")
+        self.assertEqual(["A", "B"], [m["key"] for m in change.read()["members"]])
+
+    def test_viewer_scope_expiry_revocation_and_authorized_browser_confirmation(self):
+        pc = self.pc
+        now = [0]
+        with pc.decisions.QuestionDashboard(self.change(), 1, clock=lambda: now[0]) as server:
+            def tab(write):
+                code, request = server.begin()
+                self.assertTrue((server.authorize_answer if write else server.authorize)(code))
+                grant = server.complete(code, request)
+                body = {k: grant[k] for k in ("scope", "proof", "grant")}
+                result, value = server.request("/read", dict(body, serial=1, edit=None))
+                self.assertEqual(200, result)
+                return body, value["view"]
+
+            body, viewer = tab(False)
+            self.assertFalse(viewer["controls"])
+            self.assertEqual(403, server.request("/access", dict(body, scope="wrong"))[0])
+            server.revoke()
+            self.assertEqual(403, server.request("/access", body)[0])
+            body, view = tab(True)
+            now[0] += 301
+            self.assertEqual(403, server.request("/access", body)[0])
+            body, view = tab(True)
+            self.assertEqual(self.change().read()["members"], view["members"])
+            self.assertEqual([], self.effects)
+            answer = dict(body, serial=1, question=1, choice="pause", revision=view["revision"],
+                          confirmation=view["controls"]["pause"])
+            self.assertEqual(200, server.request("/answer", answer)[0])
+            self.assertEqual(403, server.request("/answer", answer)[0])
+            self.assertEqual(["initial-A", "initial-B"], self.effects)
+
+    def test_member_effect_uses_the_delivery_control_receipt_and_blocks_only_new_admission(self):
+        import contextlib
+        from unittest.mock import patch
+        pc = self.pc
+        row = self.rows[0]
+        data = dict(pin=dict(source=row, rows={}, limit=5), requests={}, operations={},
+                    programGrants={"work": dict(actions=["pause", "resume"], expires=10**11)})
+        context = dict(state=dict(planned=[], meta=dict(headline="Delivery A")))
+        with patch.object(pc.writer, "locked", lambda key: contextlib.nullcontext(data)), \
+             patch.object(pc.writer, "verified", return_value=context), \
+             patch.object(pc.writer, "committing", return_value=contextlib.nullcontext()), \
+             patch.object(pc.writer, "save") as save:
+            member = self.real_member("A", "pause", None)
+            self.assertEqual("Excluded", member.inspect("other", row)[0])
+            pc.controls.admission(data, "story", starting=True)
+            token = member.inspect("work", row)[2]
+            member.apply("work", row, token, "session", self.allow)
+            self.assertTrue(member.receipt(token))
+            with self.assertRaises(pc.writer.Held):
+                pc.controls.admission(data, "story", starting=True)
+            pc.controls.admission(data, "story")
+            pc.controls.admission({}, "outside", starting=True)
+            resume = self.real_member("A", "resume", None)
+            resume.apply("work", row, resume.inspect("work", row)[2], "session", self.allow)
+            pc.controls.admission(data, "story", starting=True)
+            self.assertEqual(2, save.call_count)
+
+    def test_future_default_only_reaches_selected_fresh_unpinned_delivery(self):
+        from unittest.mock import patch
+        self.rows[0]["stage"] = "future"
+        change = self.change("default", "balanced")
+        change.answer(1, change.read()["revision"], "session", "default")
+        with patch.object(self.pc.writer.model, "registered_commit", return_value="trusted"), \
+             patch.object(self.pc.writer.model, "registered_document", return_value={"work": self.policy}), \
+             patch.object(self.pc, "authority_for_reader", return_value=self.policy):
+            self.assertEqual("balanced", self.pc.future_default("A", "A.md"))
+            self.assertIsNone(self.pc.future_default("B", "B.md"))
+            self.rows[0]["current"] = False
+            self.assertIsNone(self.pc.future_default("A", "A.md"))
+            self.rows[0]["current"] = True
+            self.policy["actions"].remove("default")
+            self.assertIsNone(self.pc.future_default("A", "A.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

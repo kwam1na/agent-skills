@@ -350,3 +350,49 @@ The reader never creates, changes or publishes either. Use a trusted session on 
   A successful process exit proves none of this. Report a failed send as `failed`, a missing listener
   as `no-listener` or a lead wake alone as `leadWake` true on the snapshot. Never send a test message
   during rehearsal.
+
+## Program changes
+
+Use one trusted main checkout for the program. Other seats must use that same writer. Do not enroll
+a second writer. Shared records without a common admission writer remain unavailable. A hosted
+report never grants access. The hub distinguishes a reviewed plan from permission to start.
+
+At the operator-registered commit, `.agents/program-controls.json` maps each program name to
+`plan` (repository-relative plan path), `members` (delivery keys mapped to their exact plan paths)
+and `actions` (a list drawn from `pause`, `resume`, `limit`, `inspect` and `default`). Author the roster
+independently of discovery. Keep the account, approval, receipts and checkout location private.
+At that commit in the main checkout, run the following installed command with a program name
+and `enroll`. Read the entire roster and permitted actions before confirming. Registration lasts
+one hour. Use `revoke` there to withdraw it.
+
+```sh
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/program_controls.py shop enroll
+```
+
+In each approved lead checkout, replace `enroll` with `permit --member KEY --allow pause`.
+Repeat `--allow` for additional permitted delivery actions. This permission expires after five
+minutes. Use `withdraw --member KEY` to remove it sooner. Return to the main checkout and replace
+`enroll` with the proposed action. By itself it prints a preview. Add `--serve` to pair a tab
+for the displayed action, or `--confirm` to check and approve in the original terminal.
+
+- `pause` holds new starts and leaves work in progress alone. Use `resume` to lift that hold.
+- `limit --slots N` narrows each eligible delivery within its approved capacity. It gives no
+  shared capacity guarantee.
+- `default --intelligence balanced` proposes a preference only for listed future deliveries.
+  Explicit choices take precedence. Existing approvals keep their settings.
+
+Until the installed membership reader verifies every link, record and publisher, the preview
+lists gaps and confirmation stays unavailable. Repair the roster or ask the lead to refresh the
+missing report. A changed selection needs a new preview. If confirmation was interrupted, use
+the same action and value with `--recover` in the original terminal. Read each result. Accepted
+means the request was saved. Confirmed means the writer has a receipt. An unknown result requires
+a receipt check before any retry. A member whose permission or identity changed stays held.
+
+
+To review decisions privately, enable `inspect` separately in both the program and the member
+permission. Use `inspect --serve` in the main checkout, then pair with `allow CODE`. Question
+references lead back to the member terminal. They never authorize an answer. To open one
+member’s installed retrospective, add `--history KEY`. Pair one program tab first. Follow the
+member’s history link and use `history KEY CODE` in the terminal for its separate read-only
+pairing. Keep the original terminal open. Use `revoke` there to end both. If unavailable, check
+the history reader in the member’s originating installation.

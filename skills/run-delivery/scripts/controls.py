@@ -191,6 +191,9 @@ class Control:
                 self.original = view["revision"]
             return view
 
+    def committing(self, data, context):
+        return writer.committing(data, context, integration=self.integration)
+
     def answer(self, number, revision, via, choice, *, authorize=contextlib.nullcontext):
         try:
             with writer.locked(self.delivery) as data:
@@ -201,7 +204,7 @@ class Control:
                 if view["receipt"]:
                     return view["receipt"]
                 require(view["revision"] == revision)
-                with writer.committing(data, context, integration=self.integration), authorize():
+                with self.committing(data, context), authorize():
                     row = data.setdefault("controls", {}).setdefault(self.scope, {})
                     action = self.action
                     status = "Confirmed"

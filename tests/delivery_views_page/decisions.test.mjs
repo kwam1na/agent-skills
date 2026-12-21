@@ -258,3 +258,43 @@ test("A scoped pause shows consequences in place and reads back after a lost rep
   assert.match(get("receipt").textContent, /Confirmed.*Starts paused/);
   assert.equal(get("confirm"), null);
 });
+
+test("A private program receipt keeps the partial result beside every member", async t => {
+  const client = await tab(t);
+  const {view, get} = client;
+  Object.assign(view, {control: true, current: "2 selected of 3 listed", text: "Pause starts?", waiting: [],
+    members: [{key: "A", status: "Eligible", reason: "Open"}, {key: "B", status: "Eligible", reason: "Open"},
+      {key: "C", status: "Excluded", reason: "Member permission required"}],
+    effect: "Work in progress continues.", controls: {pause: token}, options: [{id: "pause", label: "Pause starts"}]});
+  client.resolve = () => {
+    view.members[0].status = "Confirmed";
+    view.members[1].status = "Unknown";
+    Object.assign(view, {status: "recorded", controls: {},
+      receipt: {...receipt, choice: "pause", label: "Pause starts", status: "Accepted", reason: view.effect, before: "Open"}});
+  };
+  await client.refresh();
+  await tick();
+  assert.match(get("app").textContent, /2 selected of 3.*A · Eligible.*C · Excluded/);
+  await client.click("review");
+  await client.click("confirm");
+  await tick();
+  assert.match(get("app").textContent, /Accepted.*--recover.*A · Confirmed.*B · Unknown.*C · Excluded/);
+  assert.equal(get("confirm"), null);
+});
+
+test("Program inspection groups decisions, waits and lead tasks, with separate member return paths", async t => {
+  const client = await tab(t);
+  const {view, get} = client;
+  Object.assign(view, {control: true, current: "Two questions", text: "Program decisions", parties: {Finance: ["A", "B"]},
+    members: [{key: "AA-12", status: "Report", reason: "Pair separately", history: "http://127.0.0.1:5829/",
+      lead: ["Check integration"], questions: [12, 19].map(number => ({number, since: view.at,
+        private: true, notice: "failed", reference: "Q-" + number}))},
+      {key: "B", status: "Unavailable", reason: "Check permissions", history: "https://untrusted.example"}],
+    restricted: true, controls: {}, effect: "Answer with the lead."});
+  await client.refresh();
+  await tick();
+  const app = get("app");
+  assert.match(app.textContent, /Q-12.*Notification failed.*--question 12.*Q-19.*--question 19.*Finance · A, B.*With the lead/);
+  assert.deepEqual([...app.querySelectorAll("a")].map(link => link.href), ["http://127.0.0.1:5829/"]);
+  assert.equal(get("confirm"), null);
+});

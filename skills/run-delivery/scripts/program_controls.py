@@ -1,0 +1,513 @@
+"""Preview a private program change. A missing membership reader always holds confirmation."""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import controls
+from controls import writer, decisions, digest, require
+
+UNKNOWN = "Membership unverified. Ask the lead to check the roster and refresh every member."
+DENIED = "Check the registered program, account, writer and unexpired permissions in the original checkout."
+ACTIONS = ("pause", "resume", "limit", "default")
+MEMBER_ACTIONS = (*ACTIONS[:3], "inspect")
+
+
+def private_root():
+    return writer.model.store().parent.resolve() / "program-controls"
+
+
+def authority(name):
+    """Only the original installed checkout of the explicitly named writer may act."""
+    root = writer.model.store().parent.resolve().parent
+    require(root == Path.cwd() and re.fullmatch("[a-zA-Z0-9_-]{1,64}", name), DENIED)
+    return authority_for_reader(name)
+
+
+def registered(name):
+    commit = writer.model.registered_commit()
+    programs = writer.model.registered_document(commit, ".agents/program-controls.json", "programs", {})
+    grant = programs.get(name)
+    require(commit and grant and set(grant) == {"plan", "members", "actions"}
+            and isinstance(grant["plan"], str) and grant["plan"]
+            and isinstance(grant["members"], dict) and grant["members"]
+            and isinstance(grant["actions"], list) and grant["actions"] and set(grant["actions"]) <= {*ACTIONS, "inspect"}
+            and all(re.fullmatch("[A-Za-z0-9_.-]+", key) and isinstance(plan, str) and plan
+                    for key, plan in grant["members"].items()), DENIED)
+    return dict(grant, registration=commit)
+
+
+def binding(name):
+    import rehearse
+    root = writer.model.store().parent.resolve().parent
+    return dict(program=name, writer=str(root), account=os.geteuid(), scope=digest(registered(name)),
+                installation=digest(rehearse.dashboard_installation(root)))
+
+
+def enroll(name, withdraw):
+    require(re.fullmatch("[a-zA-Z0-9_-]{1,64}", name)
+            and writer.model.store().parent.resolve().parent == Path.cwd(), DENIED)
+    if not withdraw:
+        scope = registered(name)
+        require(writer.model.git("rev-parse", "--verify", "HEAD").decode().strip() == scope["registration"], DENIED)
+        owner = binding(name)
+        writer.confirm(f"Enable one writer for {name} for one hour in {writer.label(Path.cwd())} · "
+                       + writer.label(scope))
+    else:
+        writer.confirm("Withdraw this writer for " + name)
+    with locked(name) as (path, state):
+        grant = path.with_suffix(".grant")
+        if withdraw:
+            grant.unlink(missing_ok=True)
+        else:
+            require(owner == binding(name) and scope == registered(name), DENIED)
+            decisions.persist(grant, dict(owner, expires=int(time.time()) + 3600))
+
+
+def authority_for_reader(name):
+    path = private_root() / (digest(name) + ".grant")
+    require(writer.present(path), DENIED)
+    permit = decisions.saved(path)
+    expiry = permit.pop("expires")
+    require(type(expiry) is int and expiry > time.time() and permit == binding(name), DENIED)
+    scope = registered(name)
+    require(digest(scope) == permit["scope"], DENIED)
+    return dict(scope, owner=digest(permit), expires=expiry)
+
+
+def observe(plan):
+    """Integration boundary. No plan, cached hub or caller input proves a complete roster.
+
+    The reconciler must freshly enumerate *all* local and peer rows, including
+    discrepancies, or return None. Each row carries key, plan, identity,
+    revision, stage and a current verdict covering publication and plan links.
+    program.current_members(root: Path, plan: str) -> list[dict] | None
+    must be a trusted, read-only function of the installed release. No writer
+    calls, approval locks or history links here. A running record's identity
+    is pin.source.identity. Closed and future identities must be stable and
+    distinct. Each revision binds the current plan, member and publication;
+    stage is running, closed or future. Only current=True is affirmative.
+    """
+    import rehearse
+    directory = Path(__file__).resolve().parents[2] / "delivery-views/scripts"
+    if str(directory) not in sys.path:
+        sys.path.insert(0, str(directory))
+    import program
+    root = writer.model.store().parent.resolve().parent
+    head = writer.model.git("-C", str(root), "rev-parse", "--verify", "HEAD").decode().strip()
+    text = rehearse.committed(head, Path(plan))
+    entries = program.program_rows(plan, text)
+    reader = getattr(program, "current_members", None)
+    evidence = reader(root, plan) if reader else None
+    rows = list(evidence or [])
+    # Without the reconciler even a real local plan can omit a peer.
+    listed = [(entry["key"], entry["plan"]) for entry in entries]
+    found = [(row["key"], row["plan"]) for row in rows]
+    valid = (sorted(listed, key=repr) == sorted(found, key=repr)
+             and (root / plan).resolve() == root / plan and (root / plan).read_bytes() == text.encode())
+    for key, link in listed:
+        if not key or not link or not (root / link).is_file() or (root / link).resolve() != root / link:
+            valid = False
+        if (key, link) not in found:
+            rows.append(dict(key=key or "Unknown", plan=link, current=False))
+    return [dict(row, current=False) for row in rows] if not valid else rows
+
+
+@contextlib.contextmanager
+def locked(name):
+    directory = private_root()
+    directory.mkdir(mode=0o700, exist_ok=True)
+    decisions.private_path(directory, directory=True)
+    path = directory / (digest(name) + ".json")
+    with os.fdopen(os.open(path.with_suffix(".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield path, decisions.saved(path) if writer.present(path) else {"version": 0}
+
+
+def matches(row, plan):
+    return (row.get("current") is True and row.get("plan") == plan and plan
+            and all(isinstance(row.get(k), str) and row[k].strip() for k in ("identity", "revision"))
+            and row.get("stage") in ("running", "future", "closed"))
+
+
+class Member(controls.Control):
+    """Use the approved delivery writer and its original revision as the idempotency key."""
+
+    def __init__(self, key, action, slots):
+        super().__init__(key, action, slots=slots)
+
+    def context(self, data):
+        self.integration = False
+        return writer.verified(data, lead=False)
+
+    @contextlib.contextmanager
+    def committing(self, data, context):
+        with writer.committing(data, context, lead=False):
+            grant = data["programGrants"][self.program]
+            require(self.action in grant["actions"] and grant["expires"] > time.time())
+            yield
+
+    def inspect(self, program, row, held=None):
+        guard = writer.locked(self.delivery) if held is None else contextlib.nullcontext(held[self.delivery])
+        with guard as data:
+            require(data, writer.UNAVAILABLE)
+            pin = data["pin"]
+            require(pin["source"]["plan"] == row["plan"] and pin["source"]["identity"] == row["identity"])
+            grant = data.get("programGrants", {}).get(program, {})
+            if self.action not in grant.get("actions", []) or grant["expires"] <= time.time():
+                return "Excluded", "Member permission required", None
+            view = self.describe(data, self.context(data))
+            paused = data.get("controls", {}).get("*", {}).get("paused", False)
+            if (self.action == "limit" and data.get("limit", pin["limit"]) == self.slots
+                    or self.action in ("pause", "resume") and paused == (self.action == "pause")):
+                return "Already set", view["current"], None
+            return "Eligible", view["current"], view["revision"]
+
+    def receipt(self, token):
+        with writer.locked(self.delivery) as data:
+            require(data, writer.UNAVAILABLE)
+            receipt = data.get("history", {}).get(token)
+            if receipt:
+                require(receipt["revision"] == token and receipt["choice"] == self.action
+                        and receipt["scope"] == "*" and receipt["status"] == "Confirmed")
+                return True
+            return False
+
+    def apply(self, program, row, token, via, authorize):
+        self.program = program
+        self.original = token
+        receipt = self.answer(1, token, via, self.action, authorize=authorize)
+        require(receipt["revision"] == token and receipt["choice"] == self.action)
+        return receipt["status"]
+
+
+class Change:
+    def __init__(self, name, action, value=None):
+        require(action in ACTIONS)
+        if action == "default":
+            require(value in writer.strategy.AXES["intelligence"])
+        elif action == "limit":
+            require(type(value) is int and value > 0)
+        else:
+            require(value is None)
+        self.name, self.action, self.value = name, action, value
+        self.terminal = decisions.terminal_identity()
+        self.original = None
+
+    def permission(self):
+        require(self.terminal and decisions.terminal_identity() == self.terminal, DENIED)
+        grant = authority(self.name)
+        require(self.action in grant["actions"], DENIED)
+        return grant
+
+    def inspect(self, row, held=None):
+        if row["stage"] == "closed":
+            return "Excluded", "Delivery closed", None
+        if self.action == "default":
+            return ("Already running", "Keep pinned choices", None) if row["stage"] == "running" else (
+                "Eligible", "Future comparison only", None)
+        if row["stage"] == "future":
+            return "Excluded", "No approved delivery yet", None
+        try:
+            return Member(row["key"], self.action, self.value).inspect(self.name, row, held)
+        except (OSError, ValueError):
+            return "Unreachable", "Check the registered member writer", None
+
+    def preview(self, state, held=None):
+        grant = self.permission()
+        expected = grant["members"]
+        observed = observe(grant["plan"])
+        rows = observed or []
+        by_key = {r["key"]: r for r in rows}
+        complete = (len(rows) == len(by_key) and by_key.keys() == expected.keys()
+                    and len({r.get("identity") for r in rows}) == len(rows))
+        members = []
+        for key in sorted(by_key.keys() | expected.keys()):
+            row = by_key.get(key, {})
+            if not matches(row, expected.get(key)):
+                status, reason, token = "Unverified", "Check membership, plan link and report age", None
+                complete = False
+            else:
+                status, reason, token = self.inspect(row, held)
+            members.append(dict(key=key, status=status, reason=reason, token=token, observed=row))
+        selected = [m for m in members if m["status"] == "Eligible"]
+        blocked = None if complete else UNKNOWN
+        if not blocked and not selected:
+            blocked = "No eligible members. Check permissions and current settings."
+        if state.get("pending"):
+            blocked = "Recover the accepted change before making another."
+        source = dict(delivery=self.name, action=self.action, value=self.value, writer=digest(str(private_root())))
+        return dict(source=source, grant=grant, members=members, blocked=blocked,
+                    revision=digest([source, state["version"], grant, members]))
+
+    def read(self, number=1):
+        with locked(self.name) as (_, state):
+            grant = self.permission()
+            batch = state.get("last")
+            if state.get("pending"):
+                require(batch["source"]["action"] == self.action and batch["source"]["value"] == self.value,
+                        "Recover the outstanding program request with its original action and value.")
+            applied = bool(batch and (state.get("pending") or batch["revision"] == self.original))
+            if applied:
+                require(grant == batch["grant"], DENIED)
+                view = batch
+            else:
+                view = self.preview(state)
+            if self.original is None:
+                self.original = view["revision"]
+            action = view["source"]["action"]
+            label, effect = (("Set future intelligence", "Only eligible future comparisons use this preference.")
+                             if action == "default" else controls.ACTIONS[action])
+            if view["source"]["value"] is not None:
+                label += " to " + str(view["source"]["value"])
+            members = [{k: m[k] for k in ("key", "status", "reason")} for m in view["members"]]
+            count = sum(m["status"] in ("Eligible", "Confirmed", "Unknown", "Accepted", "Held") for m in members)
+            current = f"{count} selected of {len(members)} listed"
+            blocked = view["blocked"]
+            if self.original != view["revision"]:
+                blocked = "Inputs changed. Start another preview."
+            return dict(source=view["source"], sourceRevision=view["revision"], revision=view["revision"],
+                        number=1, title=self.name, headline="Program members", text=label + "?", effect=effect,
+                        current=current, control=True, continues=[], waiting=[], subject=None, restricted=bool(blocked),
+                        unavailable=blocked, receipt=view.get("receipt"), status="recorded" if applied else "open",
+                        members=members, default=state.get("default"), options=[dict(id=action, label=label)])
+
+    def answer(self, number, revision, via, choice, *, authorize=contextlib.nullcontext):
+        with locked(self.name) as (path, state):
+            view = self.preview(state)
+            decisions.require(choice == self.action and self.original == revision == view["revision"]
+                              and not view["blocked"], decisions.STALE)
+            with contextlib.ExitStack() as stack:
+                # Lock in the same order for overlapping programs. No member grant
+                # can disappear between the final comparison and durable acceptance.
+                held = {}
+                for m in view["members"]:
+                    if self.action != "default" and m["observed"]["stage"] == "running":
+                        held[m["key"]] = stack.enter_context(writer.locked(m["key"]))
+                stack.enter_context(authorize())
+                decisions.require(self.preview(state, held) == view, decisions.STALE)
+                state["version"] += 1
+                state["last"] = view
+                state["pending"] = self.action != "default"
+                if self.action == "default":
+                    state["default"] = self.value
+                    state["defaultScope"] = digest(view["grant"])
+                    state["targets"] = {m["key"]: m["observed"]["plan"] for m in view["members"]
+                                        if m["status"] == "Eligible"}
+                view["receipt"] = dict(status="Accepted" if state["pending"] else "Confirmed",
+                                       label="Program change · " + choice, reason="See each member below.",
+                                       effectAt=int(time.time()*1000), by=decisions.account(), via=via,
+                                       before="Preview", revision=revision)
+                for member in view["members"]:
+                    if member["status"] == "Eligible":
+                        member["status"] = "Accepted" if state["pending"] else "Confirmed"
+                decisions.persist(path, state)
+            if state["pending"]:
+                self.finish(path, state, authorize)
+
+    def recover(self):
+        with locked(self.name) as (path, state):
+            self.permission()
+            batch = state["last"]
+            require((self.action, self.value) == (batch["source"]["action"], batch["source"]["value"]))
+            self.original = batch["revision"]
+            if state["pending"]:
+                self.finish(path, state, contextlib.nullcontext)
+
+    def finish(self, path, state, authorize):
+        batch = state["last"]
+        for item in batch["members"]:
+            if item["status"] not in ("Accepted", "Held", "Unknown"):
+                continue
+            key, token = item["key"], item["token"]
+            member = Member(key, self.action, self.value)
+            try:
+                if item["status"] == "Unknown" and member.receipt(token):
+                    item.update(status="Confirmed", reason="Original receipt verified")
+                    decisions.persist(path, state)
+                    continue
+                grant = self.permission()
+                rows = observe(grant["plan"]) or []
+                current = [r for r in rows if r["key"] == key]
+                row = item["observed"]
+                if (grant != batch["grant"] or current != [row]
+                        or not matches(row, grant["members"].get(key))
+                        or self.inspect(row)[2] != token):
+                    item.update(status="Held", reason="Check membership, report, permission and revision")
+                    decisions.persist(path, state)
+                    continue
+                @contextlib.contextmanager
+                def checked():
+                    with authorize():
+                        require(self.permission() == grant)
+                        require([r for r in (observe(grant["plan"]) or []) if r["key"] == key] == [row])
+                        yield
+                item.update(status="Unknown", reason="Verify the original receipt before continuing")
+                decisions.persist(path, state)
+                status = member.apply(self.name, row, token, batch["receipt"]["via"], checked)
+                item.update(status=status, reason="Member receipt verified")
+                decisions.persist(path, state)
+            except (OSError, ValueError):
+                break
+        state["pending"] = any(m["status"] in ("Accepted", "Held", "Unknown") for m in batch["members"])
+        if not state["pending"]:
+            batch["receipt"]["status"] = "Confirmed"
+        decisions.persist(path, state)
+
+
+def member_permission(name, delivery, actions):
+    """A program registration grants no delivery authority. Confirm at the registered member separately."""
+    require(re.fullmatch("[a-zA-Z0-9_-]{1,64}", name) and set(actions) <= set(MEMBER_ACTIONS))
+    with writer.locked(delivery) as data:
+        require(data and Path(data["pin"]["root"]) == Path.cwd(), DENIED)
+        revision = digest(data)
+    writer.confirm(f"{writer.label(delivery)} · {writer.label(name)} · "
+                   + ("Permit for five minutes · " + ", ".join(actions) if actions else "Withdraw member permission"))
+    with writer.locked(delivery) as data:
+        require(digest(data) == revision)
+        grants = data.setdefault("programGrants", {})
+        if set(actions) == {"inspect"}:
+            # A closed delivery has no more starts to approve. Read-only consent
+            # still requires the originating lead and the original record.
+            source = decisions.source(delivery)
+            require(source["directory"] == data["pin"]["directory"])
+            grants[name] = dict(actions=actions, expires=time.time() + 300)
+            writer.save(data)
+        elif actions:
+            context = writer.verified(data)
+            with writer.committing(data, context):
+                grants[name] = dict(actions=actions, expires=time.time() + 300)
+                writer.save(data)
+        else:
+            grants.pop(name, None)
+            writer.save(data)
+
+
+def future_default(delivery, plan):
+    """Only newly rehearsed members explicitly selected when the preference was saved."""
+    directory = private_root()
+    if not writer.present(directory):
+        return None
+    registered = writer.model.registered_document(writer.model.registered_commit(),
+                                                   ".agents/program-controls.json", "programs", {})
+    choices = []
+    for name, rule in registered.items():
+        if not isinstance(rule, dict) or not isinstance(rule.get("members"), dict) or rule["members"].get(delivery) != plan:
+            continue
+        # The member writer may already hold its own lock. Read the atomic preference
+        # snapshot without inverting the program -> member order.
+        path = directory / (digest(name) + ".json")
+        if writer.present(path):
+            state = decisions.saved(path)
+            if state.get("targets", {}).get(delivery) != plan:
+                continue
+            try:
+                grant = authority_for_reader(name)
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+            if "default" not in grant["actions"] or state.get("defaultScope") != digest(grant):
+                continue
+            rows = observe(grant["plan"]) or []
+            if not (len(rows) == len(grant["members"]) and {r["key"] for r in rows} == grant["members"].keys()
+                    and len({r.get("identity") for r in rows}) == len(rows)
+                    and all(matches(r, grant["members"].get(r["key"])) for r in rows)
+                    and any(r["key"] == delivery and r["stage"] == "future" for r in rows)):
+                continue
+            choices.append(state["default"])
+    require(len(choices) <= 1, "Resolve competing program defaults before approval.")
+    return next(iter(choices), None)
+
+
+def show(view):
+    print(writer.label(view["title"]), view["text"], view["current"])
+    if view["default"]:
+        print("Saved future intelligence", view["default"])
+    print(view["effect"])
+    if view["unavailable"]:
+        print(view["unavailable"])
+    for item in view["members"]:
+        print(writer.label(item["key"]), item["status"], writer.label(item["reason"]))
+    if view["receipt"] and view["receipt"]["status"] == "Accepted":
+        print("Repeat this command with --recover in the original terminal to check outstanding results.")
+
+
+def main():
+    os.environ.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("program")
+    parser.add_argument("action", choices=(*ACTIONS, "inspect", "permit", "withdraw", "enroll", "revoke"))
+    parser.add_argument("--member")
+    parser.add_argument("--history")
+    parser.add_argument("--allow", choices=MEMBER_ACTIONS, action="append")
+    parser.add_argument("--slots", type=int)
+    parser.add_argument("--intelligence", choices=writer.strategy.AXES["intelligence"])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--serve", action="store_true")
+    mode.add_argument("--confirm", action="store_true")
+    mode.add_argument("--recover", action="store_true")
+    args = parser.parse_args()
+    try:
+        if args.action == "inspect":
+            import program_desk
+            require(not (args.member or args.allow or args.confirm or args.recover or args.intelligence
+                         or args.slots is not None or args.history and not args.serve))
+            desk = program_desk.Desk(args.program)
+            with program_desk.connected(desk, args.history):
+                view = desk.read()
+                print(view["current"])
+                for member in view["members"]:
+                    print(writer.label(member["key"]), member["reason"])
+                    for question in member.get("questions", []):
+                        print(question["reference"], "· Notification", question["notice"], "· Check question", question["number"], "with the lead.")
+                    for item in member.get("lead", []):
+                        print("Lead ·", item)
+                for party, keys in view["parties"].items():
+                    print("Waiting on", writer.label(party), writer.label(keys))
+                return decisions.serve(desk, 1) if args.serve else 0
+        require(not args.history)
+        if args.action in ("enroll", "revoke"):
+            require(not (args.member or args.allow or args.serve or args.confirm or args.recover
+                         or args.intelligence or args.slots is not None))
+            enroll(args.program, args.action == "revoke")
+            return 0
+        if args.action in ("permit", "withdraw"):
+            require(args.member and bool(args.allow) == (args.action == "permit")
+                    and not (args.serve or args.confirm or args.recover or args.intelligence or args.slots is not None))
+            member_permission(args.program, args.member, args.allow or [])
+            return 0
+        require(not args.member and not args.allow and (args.slots is not None) == (args.action == "limit")
+                and bool(args.intelligence) == (args.action == "default"))
+        change = Change(args.program, args.action, args.slots if args.action == "limit" else args.intelligence)
+        if args.recover:
+            writer.confirm("Reconcile and complete outstanding members of " + writer.label(args.program)
+                           + " · " + args.action + " · " + writer.label(change.value))
+            change.recover()
+        view = change.read()
+        show(view)
+        if args.serve:
+            decisions.serve(change, 1)
+        elif args.confirm:
+            require(not view["restricted"] and not view["receipt"], UNKNOWN)
+            writer.confirm("Confirm this exact selection and revision " + view["revision"])
+            change.answer(1, view["revision"], "session", args.action)
+            show(change.read())
+        return 0
+    except (writer.Held, decisions.Refused) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except (ValueError, OSError, TypeError, KeyError, AttributeError):
+        print("Program writer unavailable. Restore the original installation and check the private registration.",
+              file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

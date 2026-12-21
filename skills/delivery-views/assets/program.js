@@ -444,12 +444,18 @@
       return list(value).filter(function (n) { return typeof n === "number"; });
     };
     var needs = list(said.needs).filter(function (need) { return isObject(need) && typeof need.text === "string"; })
-      .map(function (need) { return { id: "need:" + rows(need.rows).join(",") + ":" + need.text, kind: "held",
+      .map(function (need) { return { id: JSON.stringify([rows(need.rows), need.kind, need.text]), kind: "held",
         what: need.text, rows: rows(need.rows), since: need.since }; });
     var waiting = list(said.waiting).filter(function (row) { return isObject(row) && typeof row.party === "string"; })
       .map(function (row) { return { id: "party:" + row.party, kind: "wait", what: row.party, rows: rows(row.rows),
         since: row.since }; });
-    return { needs: needs, waiting: waiting };
+    // Legacy cuts identify a decision only by its outcome rows and exact wording.
+    var unique = new Map();
+    needs.forEach(function (need) {
+      var earlier = unique.get(need.id);
+      if (!earlier || (need.since && (!earlier.since || need.since < earlier.since))) { unique.set(need.id, need); }
+    });
+    return { needs: Array.from(unique.values()), waiting: waiting };
   }
   var focus = page.state("program:focus");
   var people = page.state("program:people");
@@ -482,9 +488,16 @@
     var said = attentionOf(doc);
     if (!said) { return null; }
     var box = el("section", "program-attention");
-    box.setAttribute("aria-label", "What needs you");
+    var shared = Boolean(globalThis.deliveryProgramHosted);
+    box.setAttribute("aria-label", "Decisions and outside waits");
+    box.tabIndex = -1;
+    var members = doc.lines.filter(function (line) { return line.member || line.key; });
+    var missing = members.filter(function (line) { return !line.stops; });
+    var report = ageOf(doc.updated);
+    box.appendChild(el("p", "program-coverage", (missing.length ? missing.length + " without a record · " : "") +
+      members.length + " listed · Coverage unverified · Report " + (report ? report + " ago" : "age unknown")));
     if (!said.needs.length && !said.waiting.length) {
-      box.appendChild(el("p", "attention-none", "Nothing needs you, and no line waits on anyone."));
+      box.appendChild(el("p", "attention-none", "No decisions or outside waits reported."));
       return box;
     }
     var all = people.get() === true;
@@ -494,13 +507,16 @@
       rows.forEach(function (row, index) {
         var button = el("button", "attention-row" + (now && now.id === row.id ? " on" : ""));
         button.type = "button";
+        button.setAttribute("data-key", page.key("attention", row.id));
         button.setAttribute("data-kind", row.kind);
         button.setAttribute("data-rows", row.rows.join(","));
         button.setAttribute("aria-pressed", String(Boolean(now && now.id === row.id)));
         var chips = add(el("span", "attention-lines"));
         row.rows.slice(0, CHIPS).forEach(function (n) { chips.appendChild(chip(n)); });
         if (row.rows.length > CHIPS) { chips.appendChild(el("span", "attention-more", "+" + (row.rows.length - CHIPS))); }
-        chips.appendChild(el("span", "attention-age", ageOf(row.since) || ""));
+        var age = el("span", "attention-age", ageOf(row.since) || "");
+        age.title = (row.kind === "held" ? "Decision age" : "Wait age") + (age.textContent ? "" : " unknown");
+        chips.appendChild(age);
         add(button, el("span", "attention-kind " + row.kind + (index ? " cont" : ""), index ? "·" : label),
           el("span", "attention-what", row.what), chips);
         button.addEventListener("click", function () {
@@ -508,13 +524,29 @@
           page.redraw(draw, "reader");
         });
         box.appendChild(button);
+        if (row.kind === "held") {
+          var routes = el("div", "program-routes");
+          row.rows.forEach(function (n) {
+            var line = doc.lines.find(function (item) { return item.row === n; });
+            var href = line && (!shared || drawnOf(line).opens === "hosted") && linkOf(line);
+            var route = el(href ? "a" : "span", "", (line && line.key || "Line " + n) +
+              (href ? " · Open report" : " · Link unavailable"));
+            if (href) {
+              route.href = href;
+              route.setAttribute("data-key", page.key("route", row.id, n));
+            }
+            routes.appendChild(route);
+          });
+          box.appendChild(routes);
+        }
       });
     };
-    rowsOf(said.needs, "Needs you");
+    rowsOf(said.needs, shared ? "Decision" : "Needs you");
     rowsOf(listed, "Waiting on");
     if (said.waiting.length > PEOPLE) {
       var more = el("button", "attention-toggle", all ? "Show fewer" : plural(said.waiting.length - PEOPLE, "more person", "more people"));
       more.type = "button";
+      more.setAttribute("data-key", "program-parties");
       more.setAttribute("aria-expanded", String(all));
       more.addEventListener("click", function () { people.set(!all); page.redraw(draw, "reader"); });
       box.appendChild(add(el("div", "attention-foot"), more));
@@ -558,8 +590,10 @@
       return { words: whom.length > 1 ? "Waiting on " + whom.length + " people" : whom.length ? "Waiting on " + whom[0] : "Waiting",
         tone: "wait" };
     }
+    if (line.state === "Idle") { return { words: "No story activity reported", tone: "off" }; }
     if (running(line)) { return { words: line.state, tone: "run" }; }
     if (CLOSED_STATES.indexOf(line.state) >= 0) { return { words: line.state, tone: "off" }; }
+    if (line.state === "Ready") { return { words: "Plan reviewed", tone: "off" }; }
     return { words: line.state === "Proposed" ? "Not planned" : line.state, tone: "off" };
   }
   /** A running line's health marks as faint words after its key: "lead not listening", "stale since 14:02", "quiet 7 h". */
@@ -739,7 +773,15 @@
     var held = add(el("div", "program-map-holder"), drawMap(doc), tip);
     add(inner, held);
     add(top, inner);
+    var active = document.activeElement;
+    var returning = active && active.closest(".program-attention") && active.getAttribute("data-key");
     app.replaceChildren(top, drawLines(doc));
+    if (returning && !Array.from(app.querySelectorAll("[data-key]")).some(function (node) {
+      return node.getAttribute("data-key") === returning;
+    })) {
+      (app.querySelector(".attention-row, .program-attention button") || app.querySelector(".program-attention") || app)
+        .focus({ preventScroll: true });
+    }
     // A map wider than the page opens at its stations, where the lines converge, and keeps the reader's place after.
     page.sideways("program-map", held);
     app.setAttribute("data-state", doc.program.state);

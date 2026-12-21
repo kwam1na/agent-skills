@@ -896,5 +896,143 @@ class ContractTests(unittest.TestCase):
         program.validate(doc)
 
 
+class ProgramCoverageTests(unittest.TestCase):
+    def test_the_committed_table_does_not_grant_coverage_or_override_record_identity(self):
+        import tempfile
+        from unittest.mock import patch
+        with patch.object(sys, "path", [str(PRODUCT_ROOT / "skills/run-delivery/scripts"), *sys.path]):
+            import program_controls as pc
+            import rehearse
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / FOLDER).mkdir(parents=True)
+                (root / PLAN).write_text(STACKED)
+                rows = [dict(key=k, plan=p, current=True) for k, p in program.members_of(PLAN, STACKED).items()]
+                for row in rows:
+                    (root / row["plan"]).write_text("# Approved")
+                with patch.object(pc.writer.model, "store", return_value=root / ".git/model-selection"), \
+                     patch.object(pc.writer.model, "git", return_value=b"trusted"), \
+                     patch.object(rehearse, "committed", return_value=STACKED), \
+                     patch.dict(sys.modules, program=program):
+                    self.assertFalse(any(row["current"] for row in pc.observe(PLAN)))
+                    with patch.object(program, "current_members", return_value=rows, create=True):
+                        self.assertTrue(all(row["current"] for row in pc.observe(PLAN)))
+                        rows[0]["plan"], rows[1]["plan"] = rows[1]["plan"], rows[0]["plan"]
+                        self.assertFalse(any(row["current"] for row in pc.observe(PLAN)))
+                        rows[0]["plan"], rows[1]["plan"] = rows[1]["plan"], rows[0]["plan"]
+                        rows.pop()
+                        self.assertFalse(any(row["current"] for row in pc.observe(PLAN)))
+
+class InstalledProgramWriterTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_the_installed_writer_refuses_incomplete_coverage_even_after_terminal_enrollment(self):
+        from tests.test_run_delivery import StrategyDelivery, commit, sh
+        shop = StrategyDelivery(self)
+        root = shop.root
+        (root / FOLDER).mkdir(parents=True, exist_ok=True)
+        (root / PLAN).write_text(STACKED)
+        members = program.members_of(PLAN, STACKED)
+        for path in members.values():
+            (root / path).write_text("# Delivery")
+        rule = dict(plan=PLAN, members=members, actions=["pause", "inspect"])
+        (root / ".agents/program-controls.json").write_text(json.dumps({"shop": rule}))
+        commit(root, "Register independent roster")
+        head = sh("git", "rev-parse", "HEAD", cwd=root).stdout.strip()
+        shop.registration.write_text(json.dumps(dict(commit=head)))
+        command = ("program_controls.py", "shop")
+        self.assertIn("registered program", shop.terminal(*command, "pause", ok=False))
+        shop.terminal(*command, "enroll")
+        self.assertIn("0 of 3 reports available", shop.terminal(*command, "inspect"))
+        preview = shop.terminal(*command, "pause")
+        self.assertIn("0 selected of 3 listed", preview)
+        self.assertIn("Membership unverified", preview)
+        self.assertIn("Membership unverified", shop.terminal(*command, "pause", "--confirm", ok=False))
+        self.assertFalse(list((root / ".git/program-controls").glob("*.json")))
+        shop.terminal(*command, "revoke")
+        self.assertIn("registered program", shop.terminal(*command, "pause", ok=False))
+
+class PrivateProgramDeskTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        self.enterContext(patch.object(sys, "path", [str(PRODUCT_ROOT / "skills/run-delivery/scripts"), *sys.path]))
+        import program_desk
+        self.desk = program_desk
+        self.key = "PH-12"
+        self.state = {"lanes": [{"id": "one", "state": "waiting", "waitingOn": "Finance"}], "queue": []}
+        self.questions = [dict(kind="question.asked", at=AT, subject="PH-13", id=n,
+                               data=dict(private=True, text="Private marker")) for n in (12, 19)]
+        self.report = dict(at=AT, items=[dict(kind="question", who="operator", fields=dict(entry=12)),
+                                        dict(kind="suiteRunning", who="lead", text="pid 123 /home/secret")])
+
+    def test_a_replayed_feed_cannot_add_back_a_settled_question(self):
+        events = [*self.questions, self.questions[0], dict(kind="integration.requested", data={}, at=AT)]
+        def read():
+            return self.desk.agenda(self.key, events, self.state, self.report, NOW)
+        view = read()
+        first, second = view["questions"]
+        self.assertNotEqual(first["reference"], second["reference"])
+        self.assertEqual([12, 19], [q["number"] for q in view["questions"]])
+        self.assertEqual(["Check the integration request · Merge status unknown", "Suite running at last report"], view["lead"])
+        self.assertEqual([dict(party="Finance", since=None)], view["waiting"])
+        self.assertNotIn("Private marker", json.dumps(view))
+        self.assertNotIn("secret", json.dumps(view))
+        events.append(dict(kind="question.answered", data=dict(question=12)))
+        self.assertEqual([second], read()["questions"])
+        self.report["at"] = "2025-01-01T00:00:00Z"
+        self.assertIn("Lead report missing or stale", read()["lead"])
+        self.assertNotIn("Suite running at last report", read()["lead"])
+
+    def test_disabled_failed_and_posted_routes_use_the_original_question_receipt(self):
+        from unittest.mock import patch
+        desk = self.desk
+        event = self.questions[0]
+        route = dict(adapter=["test"], conversation="room")
+        start = desk.decisions.messaging.tracker_publisher.init_id(self.questions)
+        receipt = dict(action="post", journal=event["id"], route=desk.digest(route),
+                       marker=desk.decisions.question_marker(self.key, start, event), messageRef="hidden")
+        def status():
+            return desk.route_status(self.key, Path("unused"), self.questions, event)
+        with patch.object(desk.writer.model, "registered_document", return_value={}), \
+             patch.object(desk.writer.model, "registered_commit", return_value="r"), \
+             patch.object(desk.decisions, "ledger", return_value=[dict(receipt, outcome="failed")]) as ledger:
+            self.assertEqual("absent", status())
+            with patch.object(desk.decisions.messaging, "settings", return_value=dict(problems=[], conf=route)):
+                self.assertEqual("failed", status())
+                ledger.return_value = [dict(receipt, outcome="post")]
+                self.assertEqual("sent", status())
+                ledger.return_value *= 2
+                self.assertEqual("unconfirmed", status())
+
+    def test_history_needs_both_grants_and_the_original_live_program_tab(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import contextlib
+        desk = self.desk
+        grant = dict(members={self.key: "work.md"})
+        member = dict(key=self.key, plan="work.md")
+        history = desk.History.__new__(desk.History)
+        history.grant, history.key = grant, self.key
+        history.desk = SimpleNamespace(scope=lambda: (grant, {self.key: member}), program="shop")
+        history.directory = Path.cwd()
+        history.binding = "approved"
+        history.reader = SimpleNamespace(record=Path.cwd, read=lambda: "private-history")
+        history.tab = dict(serial=1)
+        history.parent = SimpleNamespace(lock=contextlib.nullcontext(), prune=lambda: None, grants={"a": history.tab})
+        with patch.object(desk, "authorized_member", return_value=("approved", Path.cwd(), {})) as read:
+            self.assertEqual("private-history", history.read())
+            read.return_value = ("revoked", Path.cwd(), {})
+            with self.assertRaises(desk.writer.Held):
+                history.read()
+            read.return_value = ("approved", Path.cwd(), {})
+            history.grant = dict(grant, program="other")
+            with self.assertRaises(desk.writer.Held):
+                history.read()
+            history.grant = grant
+            history.parent.grants.clear()
+            with self.assertRaises(desk.writer.Held):
+                history.read()
+
+
 if __name__ == "__main__":
     unittest.main()
