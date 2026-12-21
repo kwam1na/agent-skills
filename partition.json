@@ -2094,19 +2094,19 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 80
+        "seq": 132
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4237 review round 3"
+      "value": "V26-4238 starts once V26-4237 lands"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 80
+        "seq": 132
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-21T05:03:25.086066Z"
+      "value": "2026-12-21T06:13:56.209053Z"
     },
     {
       "origin": {
@@ -2115,7 +2115,7 @@
         "seq": 132
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-21T06:13:38.764392Z"
+      "value": "2026-12-21T06:13:56.175761Z"
     },
     {
       "origin": {
@@ -2124,7 +2124,7 @@
         "seq": 132
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "idle"
+      "value": "waiting"
     },
     {
       "origin": {
@@ -2134,6 +2134,27 @@
       },
       "path": "lanes[id=lane-1]/title",
       "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 132
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 132
+      },
+      "path": "lanes[id=lane-1]/waitingFrom",
+      "value": {
+        "at": "2026-12-21T06:13:56.209069Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -6424,15 +6445,6 @@
           "title": "Gate: keep a failed check's whole log, and name the failing suites, instead of only its last lines"
         }
       }
-    },
-    {
-      "origin": {
-        "seat": "s-f83321b6ed37",
-        "seen": {},
-        "seq": 42
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "removed": true
     },
     {
       "origin": {
