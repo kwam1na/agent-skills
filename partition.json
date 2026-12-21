@@ -1915,31 +1915,14 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 148
+        "seq": 197
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "850c5b7f1b92766d0a19da9dbf8b172235392e39",
-          "check": "tests.test_merge_check",
-          "decision": {
-            "seat": "s-f83321b6ed37",
-            "seq": 147
-          },
-          "reason": "The refusing-hook row writes its hooks into the runner's shared core.hooksPath directory, so later rows' fixture commits are refused under the check runner only; passes outside it. Test bug on the base, repaired by V26-4383.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4383",
-          "tests": [
-            ".*MergeCheckCommandTests\\..*"
-          ]
-        },
-        {
-          "baseHead": "850c5b7f1b92766d0a19da9dbf8b172235392e39",
+          "baseHead": "f6a875124d6e120ba724b6c9b62501ab2ff70bc2",
           "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-f83321b6ed37",
-            "seq": 148
-          },
-          "reason": "Reads the real machine's load and swap; re-declared after the base moved. No-rerun ruling.",
+          "reason": "Reads the real machine's load; re-declared after the lead's plan push moved the base. No-rerun ruling.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
             ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
@@ -10261,5 +10244,5 @@
       "removed": true
     }
   ],
-  "through": 197
+  "through": 198
 }
