@@ -2559,6 +2559,33 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 266
+      },
+      "path": "followups[id=V26-4384]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 266
+      },
+      "path": "followups[id=V26-4384]/reference",
+      "value": "V26-4384"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 266
+      },
+      "path": "followups[id=V26-4384]/title",
+      "value": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 228
       },
       "path": "knownFailures",
