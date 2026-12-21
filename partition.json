@@ -2647,17 +2647,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-21T10:51:31.375197Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-3868",
-          "title": "Pin accept_story's refusal for a repair accepted while its row is pending"
-        }
+        "now": null
       }
     },
     {
@@ -15323,16 +15313,16 @@
         "seq": 310
       },
       "path": "queue[subject=V26-3868]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 278
+        "seq": 310
       },
       "path": "queue[subject=V26-3868]/syncedHead",
-      "value": null
+      "value": "bdfeb8d4253e8277a7f1104ec9e1cd45ca9db39e"
     },
     {
       "origin": {
