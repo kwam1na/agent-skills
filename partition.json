@@ -104,6 +104,13 @@
               "lane": "lane-1",
               "subject": "V26-4243",
               "tenure": null
+            },
+            {
+              "at": "2026-12-21T05:56:51.409551Z",
+              "by": "s-5771b023a7ae",
+              "lane": "lane-3",
+              "subject": "V26-4231",
+              "tenure": null
             }
           ]
         }
@@ -3277,12 +3284,22 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 144
+        "seq": 179
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T05:58:49.034962Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4169",
+          "title": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one"
+        }
       }
     },
     {
@@ -8841,10 +8858,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 173
+        "seq": 179
       },
       "path": "queue[subject=V26-4169]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
