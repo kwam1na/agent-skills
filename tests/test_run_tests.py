@@ -13,7 +13,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -364,6 +366,19 @@ class ParallelRunnerTests(unittest.TestCase):
                 run = self.run_runner(*arguments, "--workers", "2")
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                 self.assertIn(f"Ran {len(units)} test", run.stdout)
+        # A module's own load_tests is given, in its worker, the pattern that found it, as discover gives it.
+        for name in ("la", "lb"):
+            self.module(f"test_{name}", f"""
+                import unittest
+                def load_tests(loader, tests, pattern):
+                    class Given(unittest.TestCase):
+                        def test_pattern(self): self.assertEqual(pattern, "test_{name}.py")
+                    Given.__module__ = __name__
+                    return loader.loadTestsFromTestCase(Given)
+            """)
+        run = self.run_runner("-p", "test_la.py", "-p", "test_lb.py", "--workers", "2")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("Ran 2 tests", run.stdout)
 
     @unittest.skipIf(os.name == "nt", "signals the runner")
     def test_a_stopped_run_writes_what_its_finished_units_found(self) -> None:
@@ -376,15 +391,24 @@ class ParallelRunnerTests(unittest.TestCase):
                         trace.write(f"{os.getpid()}\\n")
                     time.sleep(60)
         """)
-        for first in (True, False):
-            with self.subTest(a_unit_finished=first):
+        finished = {
+            "failed": """
+                import unittest
+                class Fails(unittest.TestCase):
+                    def test_wrong(self): self.assertEqual(1, 2)
+            """,
+            "passed": """
+                import unittest
+                class Fails(unittest.TestCase):
+                    def test_wrong(self): pass
+            """,
+            "none": "",
+        }
+        for first, body in finished.items():
+            with self.subTest(finished_unit=first):
                 (self.root / "failures.json").unlink(missing_ok=True)
                 self.trace.unlink(missing_ok=True)
-                self.module("test_a", """
-                    import unittest
-                    class Fails(unittest.TestCase):
-                        def test_wrong(self): self.assertEqual(1, 2)
-                """ if first else "")
+                self.module("test_a", body)
                 runner = subprocess.Popen([sys.executable, "-B", str(RUNNER), "-s", "suite", "-t", ".", "--workers", "1",
                                            "--failures", "failures.json"], cwd=self.root, stdout=subprocess.PIPE,
                                           stderr=subprocess.PIPE, text=True, env={**os.environ, "TRACE": str(self.trace)})
@@ -397,14 +421,46 @@ class ParallelRunnerTests(unittest.TestCase):
                 _, err = runner.communicate(timeout=30)
                 self.assertEqual(runner.returncode, 130, err)
                 self.assert_gone(recorded)
-                if not first:
+                if first == "none":
                     self.assertFalse((self.root / "failures.json").exists(), "no unit finished: nothing to say")
                     continue
+                # A stop after passing units says so too: what ran, and that it was stopped, never no report.
                 written = json.loads((self.root / "failures.json").read_text(encoding="utf-8"))
                 self.assertIs(written["stopped"], True)
                 found = self.read_failures()
-                self.assertEqual([failure["id"] for failure in found["failures"]], ["suite.test_a.Fails.test_wrong"])
-                self.assertEqual(found["totals"], {"ran": 1, "failed": 1, "skipped": 0})
+                failed = ["suite.test_a.Fails.test_wrong"] if first == "failed" else []
+                self.assertEqual([failure["id"] for failure in found["failures"]], failed)
+                self.assertEqual(found["totals"], {"ran": 1, "failed": len(failed), "skipped": 0})
+
+    @unittest.skipIf(not hasattr(signal, "pthread_sigmask"), "signal masks are POSIX")
+    def test_a_stop_while_a_unit_is_recorded_waits_until_what_it_found_is_in(self) -> None:
+        runner = self.load_runner()
+        self.module("test_a", """
+            import unittest
+            class Fails(unittest.TestCase):
+                def test_wrong(self): self.assertEqual(1, 2)
+        """)
+        # unittest's -k filters through the shared default loader: this discovery is the runner's, unfiltered.
+        with mock.patch.object(unittest.defaultTestLoader, "testNamePatterns", None):
+            units, _ = runner.discover_units(str(self.root / "suite"), str(self.root), ["test_*.py"])
+        self.assertEqual([unit["name"] for unit in units], ["suite.test_a.Fails"])
+        reads = []
+
+        def loads(text, *rest, **options):
+            # The terminate lands as the runner reads the unit's result, after it took the unit off the running set.
+            if not reads:
+                signal.pthread_kill(threading.main_thread().ident, signal.SIGTERM)
+            reads.append(text)
+            return json.loads(text, *rest, **options)
+
+        previous = signal.signal(signal.SIGTERM, runner._interrupt)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        with mock.patch.object(runner, "json", types.SimpleNamespace(loads=loads, dumps=json.dumps)), \
+                self.assertRaises(KeyboardInterrupt) as stopped:
+            runner.run_suite(units, workers=1, top=str(self.root), out=io.StringIO())
+        found = stopped.exception.combined
+        self.assertEqual((list(found["units"]), found["testsRun"], [entry["test"] for entry in found["failures"]]),
+                         (["suite.test_a.Fails"], 1, ["suite.test_a.Fails.test_wrong"]))
 
     def test_a_serial_unit_never_runs_beside_another(self) -> None:
         body = """

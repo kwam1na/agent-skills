@@ -596,6 +596,17 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
 
     def finish(name: str) -> None:
+        # Held across the bookkeeping: an interrupt must never find a unit counted done without what it found.
+        held = hasattr(signal, "pthread_sigmask")
+        if held:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+        try:
+            record(name)
+        finally:
+            if held:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
+
+    def record(name: str) -> None:
         process, result_path, log_path, started, _unit = running.pop(name)
         combined["units"][name] = round(time.perf_counter() - started, 3)
         try:
@@ -623,23 +634,24 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
         # Out of the running set first: an interrupt then never signals a worker that is already reaped.
         expired = {name: running.pop(name) for name in names}
         # Stopped together, as an interrupt stops them: asked, one shared grace, then killed with their groups.
-        # An interrupt meanwhile is held, not lost, and is handled as soon as they are stopped. Where
+        # An interrupt meanwhile is held, not lost, and is handled as soon as they are stopped and recorded. Where
         # signals cannot be held it is ignored instead, so these workers are never left unstopped.
         held = hasattr(signal, "pthread_sigmask")
         if held:
             signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
         try:
             _stop_all([process for process, *_rest in expired.values()], ignore_interrupts=not held)
+            # Still held, so a stopped run never counts one of these done without its timeout.
+            for name, (_process, _result, log_path, started, unit) in expired.items():
+                combined["units"][name] = round(time.perf_counter() - started, 3)
+                tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                combined["timedOut"].append({"unit": name, "seconds": unit_timeout, "tests": unit["ids"], "log": tail})
+                print(f"TIMED OUT {name} (after {unit_timeout:g}s)", file=out, flush=True)
+                if progress is not None:
+                    progress.unit(combined, name, log_path, [name])
         finally:
             if held:
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
-        for name, (_process, _result, log_path, started, unit) in expired.items():
-            combined["units"][name] = round(time.perf_counter() - started, 3)
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
-            combined["timedOut"].append({"unit": name, "seconds": unit_timeout, "tests": unit["ids"], "log": tail})
-            print(f"TIMED OUT {name} (after {unit_timeout:g}s)", file=out, flush=True)
-            if progress is not None:
-                progress.unit(combined, name, log_path, [name])
 
     def room() -> int:
         # A quiet unit still running holds every unit beside it to its own bound.
