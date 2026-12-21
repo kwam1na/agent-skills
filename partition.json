@@ -3189,19 +3189,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 249
+        "seq": 276
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4381 review round 2"
+      "value": "V26-4233 needs V26-4204 on the base: start it on a base merge, or take V26-4110 first?"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 249
+        "seq": 276
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-21T07:50:42.627778Z"
+      "value": "2026-12-21T08:37:45.863225Z"
     },
     {
       "origin": {
@@ -3210,7 +3210,7 @@
         "seq": 276
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T08:37:19.067379Z"
+      "value": "2026-12-21T08:37:45.860373Z"
     },
     {
       "origin": {
@@ -3219,7 +3219,7 @@
         "seq": 276
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "idle"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -3236,8 +3236,17 @@
         "seen": {},
         "seq": 276
       },
+      "path": "lanes[id=lane-2]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 276
+      },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "V26-4381"
+      "value": "lead"
     },
     {
       "origin": {
@@ -16194,15 +16203,6 @@
         "seq": 257
       },
       "path": "lanes[id=lane-1]/waitingFrom",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 56
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
     },
     {
