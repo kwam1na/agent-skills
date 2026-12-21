@@ -2521,7 +2521,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 86
+        "seq": 89
       },
       "path": "laneRegions",
       "value": [
@@ -2603,6 +2603,22 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/SKILL.md",
           "start": 458,
+          "story": "V26-4204"
+        },
+        {
+          "baseHead": "6077ee5cbab42212387b25244679a963cdbcd10b",
+          "end": 22,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/references/config.md",
+          "start": 20,
+          "story": "V26-4204"
+        },
+        {
+          "baseHead": "6077ee5cbab42212387b25244679a963cdbcd10b",
+          "end": 11589,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery.py",
+          "start": 11588,
           "story": "V26-4204"
         }
       ]
@@ -5961,10 +5977,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 85
+        "seq": 87
       },
       "path": "queue[subject=V26-4030]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
@@ -6154,5 +6170,5 @@
       "removed": true
     }
   ],
-  "through": 87
+  "through": 90
 }
