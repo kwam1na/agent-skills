@@ -258,7 +258,12 @@ def accept(args, edit, context, view):
     install = rehearse.dashboard_installation(root)
     if root != main:
         require(install == rehearse.dashboard_installation(main))
-    confirm(describe_strategy(args, root, view, rows))
+    import program_controls
+    budget = program_controls.selected_budget(args.delivery, source)
+    summary = describe_strategy(args, root, view, rows)
+    if budget:
+        summary += "\nShared launch limits " + label(budget) + " · " + program_controls.MONITOR
+    confirm(summary)
     with locked(args.delivery, creating=True) as current:
         fresh = rehearse.read_context(None, args.host, delivery=args.delivery, risks=args.risk, starting=True)
         require(revision(rehearsal.compare(fresh, edit)) == args.accept and install == rehearse.dashboard_installation(root))
@@ -276,6 +281,8 @@ def accept(args, edit, context, view):
                    cost=view["cost"], approvals=view["approvals"], limit=limit, reviewers=reviewers,
                    work=work, policyDigest=pinned["policyDigest"],
                    installation=model.digest(install), approvedAt=int(time.time()))
+        if budget:
+            pin["budget"] = budget
         data = dict(pin=pin, requests={}, sessions={}, operations={})
         save(data)
         # The second copy of the binding prevents a missing or replaced private ledger falling back to inheritance.
@@ -733,7 +740,7 @@ def approved_launch(pin, keys, live, session=None):
     return live, binding
 
 
-def reserve(data, slot, subjects, operation, decision, *, group=(), **payload):
+def reserve(data, slot, subjects, operation, decision, *, group=(), receiver=None, **payload):
     """Persist exactly one pending operation before the driver can start work."""
     require(operation not in data["operations"], UNCERTAIN)
     available(data, slot, group=group)
@@ -745,22 +752,43 @@ def reserve(data, slot, subjects, operation, decision, *, group=(), **payload):
                     delivery=data["pin"]["delivery"], subjects=subjects, **payload)
     if session:
         envelope["session"] = session["session"]
+    if data["pin"].get("budget"):
+        envelope["reservation"] = uuid.uuid4().hex
     data["operations"][operation] = dict(status="pending", slot=slot, subjects=subjects, at=int(time.time()),
                                          reviewSlots=list(group),
                                          revisions={item["subject"]: item["revision"] for item in payload.get("assignments", [])},
                                          binding=selected["bindingDigest"], expected=decision["expected"],
                                          envelope=model.digest(envelope))
-    save(data)
+    import program_controls
+    with program_controls.admitting(data, slot, group, operation, receiver, message=bool(session)):
+        if data["pin"].get("budget"):
+            data["operations"][operation]["action"] = envelope["action"]
+        save(data)
     return envelope
 
 
 def deliver(envelope, receiver):
     """A lost reply is uncertain. A receipt acknowledges transport only, never completion or approval."""
     delivery, operation = envelope["delivery"], envelope["operation"]
+    with locked(delivery) as data:
+        require(data, UNAVAILABLE)
+        row = data["operations"][operation]
+        require(row["status"] == "pending" and not row.get("sending")
+                and row["envelope"] == model.digest(envelope), UNCERTAIN)
+        if data["pin"].get("budget"):
+            import program_controls
+            with program_controls.admitting(data, row["slot"], (), operation, receiver, sending=True):
+                row["sending"] = True
+                save(data)
     try:
         receipt = receiver(envelope)
     except Exception as error:
         raise Held(UNCERTAIN) from error
+    return acknowledge(envelope, receipt)
+
+
+def acknowledge(envelope, receipt):
+    delivery, operation = envelope["delivery"], envelope["operation"]
     with locked(delivery) as data:
         require(data, UNCERTAIN)
         row = data["operations"][operation]
@@ -938,7 +966,7 @@ def dispatch_lane(delivery, lane, subjects, live, receiver=None, *, waiting=Fals
                 if not waiting:
                     # A later assignment draft is not evidence that the running session ended.
                     data.setdefault("issued", {})[row["identity"]["key"]] = row.copy()
-            envelope = reserve(data, lane, subjects, operation, decision, lane=lane, work=pin["work"],
+            envelope = reserve(data, lane, subjects, operation, decision, receiver=receiver, lane=lane, work=pin["work"],
                                assignments=assignments, waiting=waiting)
     return deliver(envelope, receiver)
 
@@ -1043,7 +1071,7 @@ def check_candidate(checkout, candidate, tree):
             "The candidate changed. Prepare the current clean commit before dispatch.")
 
 
-def review_request(state, lens, short, live, replace, resume):
+def review_request(state, lens, short, live, replace, resume, receiver):
     import model_review
     approval = state["approval"]
 
@@ -1092,7 +1120,7 @@ def review_request(state, lens, short, live, replace, resume):
                     "Restore the exact instructions prepared for this review attempt.")
             if not recover:
                 model_review.write(state)
-            return reserve(data, slot, keys, operation, attempt, group=slots.values(), work=state["work"], attempt=operation,
+            return reserve(data, slot, keys, operation, attempt, receiver=receiver, group=slots.values(), work=state["work"], attempt=operation,
                            lens=lens, prompt=attempt["prompt"], result=attempt["result"])
 
 
@@ -1109,7 +1137,7 @@ def dispatch_review(meta, preparation, lens, live, receiver=None, *, resume=Fals
             require(state and state.get("approval") and state["consumed"] is None
                     and marker["preparation"] == preparation and lens in value["lenses"]
                     and path.resolve() == Path(state["folder"]) / f"round-{value['round']}.meta.json")
-            envelope = review_request(state, lens, state["shorts"][lens], live, replace, resume)
+            envelope = review_request(state, lens, state["shorts"][lens], live, replace, resume, receiver)
         return dict(deliver(envelope, receiver), attempt=envelope["operation"], result=envelope["result"])
     except Held:
         raise
@@ -1170,7 +1198,7 @@ def dispatch_advice(delivery, story, obligation, data, receiver=None):
             request = ledger.get("controls", {}).get(story, {}).get("advice")
             if request:
                 ledger["history"][request].update(attempt=operation, status="Waiting for evidence")
-            envelope = reserve(ledger, slot, [story], operation, outcome["dispatch"], work=pin["work"],
+            envelope = reserve(ledger, slot, [story], operation, outcome["dispatch"], receiver=receiver, work=pin["work"],
                                attempt=operation, prompt=outcome["prompt"], obligation=obligation, readOnly=True)
         return dict(deliver(envelope, receiver), attempt=operation, authority="owner")
     except Held:

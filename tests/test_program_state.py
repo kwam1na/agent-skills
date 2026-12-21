@@ -784,6 +784,19 @@ class ProgramChanges(unittest.TestCase):
             self.enterContext(patch.object(obj, attr, replacement))
         self.allow = contextlib.nullcontext
 
+    def test_launch_allowances_reject_unmeasured_caps_and_hold_when_unavailable(self):
+        for invalid in (dict(tokens=100), dict(money=10), dict(launches=10, concurrent=2, money=50),
+                        dict(launches=True, concurrent=2), dict(launches=20, concurrent=0)):
+            with self.assertRaisesRegex(self.pc.writer.Held, "Monitoring only"):
+                self.pc.validate_budget(invalid)
+        self.policy.update(budget=dict(launches=20, concurrent=2), actions=["budget", "inspect"])
+        self.pc.validate_budget(self.policy["budget"])
+        self.complete = False
+        summary = self.pc.launch_text(self.pc.launch_summary("work", self.policy))
+        self.assertIn("Shared launches held", summary)
+        self.assertIn("Remaining credit unknown", summary)
+        self.assertNotIn("launches left", summary)
+
     def change(self, action="pause", value=None):
         return self.pc.Change("work", action, value)
 

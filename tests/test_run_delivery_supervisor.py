@@ -9402,6 +9402,20 @@ def program_writer_trial():
                source="record" if data else "plan", marks=[])
     program.current_members = lambda root, plan: dict(complete=True, problems=[], members=[row.copy()])
 
+    if mode == "usage":
+        reader = desk.Desk("shop")
+        with pc.decisions.QuestionDashboard(reader, 1) as panel:
+            code, request = panel.begin()
+            assert panel.authorize_answer(code)
+            grant = panel.complete(code, request)
+            auth = {k: grant[k] for k in ("grant", "scope", "proof")}
+            status, result = panel.request("/read", dict(auth, serial=1, edit=None))
+            assert status == 200
+            print("Paired", pc.launch_text(result["view"]["launches"]))
+        sys.argv = ["program_controls.py", "shop", "inspect"]
+        assert pc.main() == 0
+        return
+
     if mode == "starting":
         import rehearse
         sys.exit(rehearse.main(sys.argv[3:]))
@@ -9500,6 +9514,48 @@ def program_writer_trial():
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ProgramPauseTests(unittest.TestCase):
     run_quietly = True
+
+    def test_budget_loss_and_recovery_in_the_installed_writer_and_private_views(self):
+        from tests.test_run_delivery import StrategyDelivery
+        from types import SimpleNamespace
+
+        def setup(fx):
+            path = setup_delivery(fx)
+            host = SimpleNamespace(case=self, fx=fx, root=fx.main, scripts=fx.tool.parent)
+            identity = StrategyDelivery.terminal(host, "program_controls.py", "shop", "identify").split("writerId ")[1].strip()
+            (fx.main / "docs/program.md").write_text(
+                "# Shop\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                "| 1 | [FX-1](plan.md): Test | One | none |\n")
+            registration = dict(writerId=identity, plan="docs/program.md", members={"FX-1": "docs/plan.md"},
+                                actions=["inspect", "budget"], budget=dict(launches=1, concurrent=2))
+            (fx.main / ".agents/program-controls.json").write_text(json.dumps({"shop": registration}))
+            return path
+
+        shop = StrategyDelivery(self, setup=setup, autonomy="guided")
+        script = shop.fx.tmp / "usage.py"
+        script.write_text(inspect.getsource(program_writer_trial) + "\nprogram_writer_trial()\n")
+
+        def inspect_both(text):
+            shown = shop.terminal(str(script), str(shop.scripts), "usage")
+            self.assertEqual(2, shown.count(text), shown)
+
+        shop.terminal("program_controls.py", "shop", "enroll")
+        self.assertIn("Shared launch limits", shop.accept())
+        shop.go("lead-init")
+        shop.terminal("program_controls.py", "shop", "permit", "--member", shop.delivery,
+                      "--allow", "inspect", "--allow", "budget")
+        inspect_both("Shared launches held")
+        shop.dispatch("FX-2", reply="bypass", ok=False)
+        self.assertEqual([], shop.received())
+        self.assertIn("unconfirmed", shop.dispatch("FX-2", reply="budget-loss", ok=False))
+        inspect_both("1 unconfirmed")
+        self.assertIn("remaining launches reserved", shop.dispatch("FX-3", reply="budget", ok=False))
+        self.assertEqual(1, len(shop.received()))
+        request = shop.received()[0]
+        shop.driver("settle_dispatch", dict(delivery=shop.delivery, operation=request["operation"]), reply="received")
+        inspect_both("1 of 1 launches spent")
+        self.assertIn("exhausted", shop.dispatch("FX-3", reply="budget", ok=False))
+        self.assertEqual(["start"], [call["action"] for call in shop.received()])
 
     def test_only_the_enrolled_member_writer_can_pause_peer_dispatch(self):
         from tests.test_run_delivery import StrategyDelivery

@@ -394,6 +394,36 @@ for the displayed action, or `--confirm` to check and approve in the original te
 - `default --intelligence balanced` proposes a preference only for listed future deliveries.
   Explicit choices take precedence. Existing approvals keep their settings.
 
+For a **shared launch allowance**, choose it before approving any participant. Add
+`budget` and `inspect` to the registered actions and a `budget` object with two
+positive integers, `launches` and `concurrent`. For example, choose 20 launches
+and four simultaneous sessions. Read the limits at approval. Grant both actions in
+each original member terminal. Renew permissions before expiry. A withdrawal or
+missing writer holds even messages. Renewing never resets spend.
+
+The trusted host must call `program_controls.enroll_driver(name, receiver)` after
+initialization and before any dispatch. Its read-only `receiver.coverage(identity)`
+must independently verify every pinned participant and return that exact `identity`,
+a stable `driver` revision, `exclusive` true and the ordered `routes` list
+`executor`, `review`, `retry`, `consultation`, `recovery`, `message`. Verify
+that each route can reach the same writer, cannot bypass it, starts at most one
+session per reservation and never substitutes a launch for a message. The check
+runs under the writer lock and must never call the writer. Refuse enrollment if
+any seat or alternate route cannot provide that guarantee. A separate repository,
+an old approval, missing membership evidence or an unsupported host cannot join.
+
+Check `inspect` in the terminal or its paired tab. At 75% and 90% review the
+remaining launches before issuing more work. At 100% only existing sessions
+can continue. Completion frees concurrent capacity. A retry or consultation
+that starts a session spends another launch. Messages spend none. Keep
+unconfirmed starts reserved across restart. Use the trusted host status reader
+with `controls.settle_dispatch` to confirm receipt or prove fenced absence
+before reuse. If a member reservation persisted but the shared write failed,
+prove fenced absence for the exact operation, then repeat `enroll_driver` with
+the original receiver to reattach its evidence. Restore missing evidence from
+the original writer. Never clear a
+ledger to retry. Money and tokens remain monitoring only.
+
 Until the installed membership reader verifies every link, record and publisher, the preview
 lists gaps and confirmation stays unavailable. Repair the roster or ask the lead to refresh the
 missing report. A changed selection needs a new preview. If confirmation was interrupted, use

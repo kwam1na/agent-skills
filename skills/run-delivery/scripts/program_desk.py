@@ -189,8 +189,15 @@ class Desk:
         scope = digest([self.program, grant, current, gaps, bindings])
         revision = digest([scope, members, attention, parties, since])
         status, guidance = summary(members, len(bindings), gaps)
+        extra = {}
+        if "budget" in grant:
+            import program_controls as pc
+            usage = (pc.launch_summary(self.program, grant) if len(bindings) == len(members)
+                     else dict(hold=pc.LIMIT_HOLD, monitor=pc.MONITOR))
+            extra["launches"] = usage
+            revision = digest([revision, usage])
         source = dict(delivery=self.program, action="inspect")
-        return dict(source=source, sourceRevision=scope, revision=revision, number=1, control=True,
+        return dict(source=source, sourceRevision=scope, revision=revision, number=1, control=True, **extra,
                     title=self.program, headline="Member reports", text="Program decisions",
                     current=status, effect=guidance, membershipIncomplete=bool(gaps), members=members, parties=parties,
                     attention=attention, waitSince=since,

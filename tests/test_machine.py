@@ -925,5 +925,299 @@ class ProcessTests(LedgerCase):
         self.assertEqual(seen.stdout.strip(), str(self.directory))
 
 
+class SharedLaunchLimits(unittest.TestCase):
+    """Two independent lead records with one private, serializing writer and a local receiver."""
+
+    def setUp(self):
+        with mock.patch.object(sys, "path", list(sys.path)):
+            sys.path.insert(0, str(ROOT / "skills/run-delivery/scripts"))
+            import program_controls as pc
+        self.pc, self.writer = pc, pc.writer
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (root / "delivery-strategy").mkdir(mode=0o700)
+        (root / "program-controls").mkdir(mode=0o700)
+        self.enterContext(mock.patch.object(pc.writer.model, "store", return_value=root / "model-selection"))
+        self.initialize(20)
+
+    def initialize(self, allowance):
+        pc = self.pc
+        root = pc.writer.model.store().parent
+        self.policy = dict(members={"A": "a.md", "B": "b.md"}, writerId="original", expires=10**11,
+                           actions=["budget", "inspect"], budget=dict(launches=allowance, concurrent=2))
+        self.rows = []
+        self.enterContext(mock.patch.object(pc, "authority_for_reader", side_effect=lambda name: self.policy))
+        self.enterContext(mock.patch.object(pc, "observe", side_effect=lambda grant:
+                                             dict(complete=True, members=self.rows, problems=[])))
+        self.enterContext(mock.patch.object(pc, "installation", return_value="install"))
+        self.calls = []
+        self.routes = ["executor", "review", "retry", "consultation", "recovery", "message"]
+        self.receiver = mock.Mock()
+        self.receiver.coverage.side_effect = lambda identity: dict(identity=identity, exclusive=True,
+                                                                  routes=self.routes, driver="original")
+        for key, plan in self.policy["members"].items():
+            pin = dict(delivery=key, work=key, repository=str(root), installation="install",
+                       edit={}, rows=dict(story=dict(title="test")), revision="1", policyDigest="test",
+                       budget=dict(name="shop", limits=self.policy["budget"]), limit=50, reviewers=0,
+                       source=dict(record=key, plan=plan, delivery=key, identity=key))
+            self.rows.append(dict(key=key, plan=plan, slug=key, revision="1", source="record", stage="running",
+                                  marks=[]))
+            grant = dict(actions=["budget", "inspect"], expires=10**11, scope=pc.registration_scope(self.policy))
+            record = dict(pin=pin, requests={}, sessions={}, initialized=True, operations={}, programGrants={"shop": grant})
+            pc.writer.save(record)
+            pc.decisions.persist(pc.writer.paths(key)[1], dict(digest=pc.digest(pin)))
+
+        pc.driver_path("shop").unlink(missing_ok=True)
+        pc.enroll_driver("shop", self.receiver)
+
+    def reserve(self, key, operation, slot):
+        with self.writer.locked(key) as record:
+            decision = dict(selected=dict(bindingDigest="test", host="local", surface="local"), arguments={}, expected={})
+            return self.writer.reserve(record, slot, ["story"], operation, decision, receiver=self.receiver)
+
+    def send(self, request, lose=False):
+        def receive(envelope):
+            self.calls.append(envelope)
+            if lose:
+                raise TimeoutError
+            return dict(operation=envelope["operation"], status="received",
+                        session=envelope.get("session", envelope["operation"]))
+        receive.coverage = self.receiver.coverage
+        return self.writer.deliver(request, receive)
+
+    def usage(self):
+        return self.pc.launch_usage("shop", self.policy)
+
+    def settle(self, request, *, received):
+        def inspect(query):
+            if received:
+                return dict(identity=query, status="received", session="observed", evidence="receipt",
+                            operation=query["operation"], request=request)
+            return dict(identity=query, evidence="proof", status="temporary", fenced=True, noEffect=True)
+        return self.pc.controls.settle_dispatch(request["delivery"], request["operation"], inspect)
+
+    def test_both_warning_thresholds_and_no_false_spend(self):
+        for allowance, first, second in [(20, 15, 18), (40, 30, 36)]:
+            self.initialize(allowance)
+            for n in range(1, allowance + 1):
+                if n == first:
+                    request = self.reserve("B", "interrupted", "review:one")
+                    self.assertEqual([], self.usage()["warnings"])
+                    self.assertEqual("absent", self.settle(request, received=False)["status"])
+                    self.assertEqual([], self.usage()["warnings"])
+                self.send(self.reserve("A", str(n), "lane"))
+                self.end("A")
+                self.assertEqual([level for level, count in [(75, first), (90, second), (100, allowance)]
+                                  if n >= count], self.usage()["warnings"])
+            with self.assertRaises(self.writer.Held):
+                self.reserve("B", "extra", "lane")
+            self.assertEqual(allowance, len(self.calls))
+            self.assertEqual(allowance, self.usage()["spent"])
+            self.assertEqual(set(), self.usage()["running"])
+
+    def test_last_slot(self):
+        from concurrent.futures import ThreadPoolExecutor
+        writer = self.writer
+        with mock.patch.object(sys, "path", [str(ROOT / "skills/run-delivery/scripts"), *sys.path]):
+            import model_review
+
+        # Exercise the actual dispatchers. Stub the upstream assignment, policy,
+        # candidate and consultation decisions, never the admission writer.
+        decision = dict(status="selected", selected=dict(bindingDigest="test", host="local", surface="local"),
+                        arguments={}, expected={})
+        context = dict(source=dict(delivery="A", policyCommit="test"), policy={}, strategy={}, spec={},
+                       state=dict(planned=[dict(subject="story", lane="lane", stage="open")]))
+        def assigned(*args, **kwargs):
+            row = dict(identity=dict(lane="lane", key="story", grants=[], note="", base=""), revision="1",
+                       retryConsent="1", consent="delegated", retryOf=writer.model.digest(["A", "lane", ["1"]]))
+            return row, dict(task={})
+
+        def consultation(*args, authorize, **kwargs):
+            authorize(decision)
+            return dict(status="launch", attempt="consultation", dispatch=decision, prompt="help")
+
+        for obj, name, replacement in [
+            (writer, "verified", lambda *a, **kw: context),
+            (writer, "executor", lambda *a: (dict(revision="1"), dict(expected={}, binding="test"), None)),
+            (writer, "assigned", assigned), (writer, "owning_checkout", lambda *a: Path.cwd()),
+            (writer, "approved_launch", lambda *a: (dict(capabilities=[]), "test")),
+            (writer, "committing", lambda *a, **kw: contextlib.nullcontext()),
+            (writer, "check_candidate", lambda *a: None),
+            (writer.model, "assignment", lambda *a, **kw: decision), (writer.model, "resolve", lambda *a: decision),
+            (writer.model, "git", lambda *a: b"head"), (writer.strategy, "resolve", lambda *a: dict(permissions=["retry"])),
+            (model_review, "lock", contextlib.nullcontext), (model_review, "consultation", consultation),
+        ]:
+            self.enterContext(mock.patch.object(obj, name, replacement))
+
+        def receive(envelope):
+            self.assertEqual(1, self.usage()["unknown"])
+            self.calls.append(envelope)
+            return dict(operation=envelope["operation"], status="received", session="new")
+
+        def retry():
+            return writer.dispatch_lane("A", "lane", ["story"], dict(role="executor"), receiver=receive)
+
+        def consult():
+            payload = dict(event="design", owner=dict(inherited={}, modelControl=False), live={})
+            return writer.dispatch_advice("B", "story", "obligation", payload, receiver=receive)
+
+        def final_slot():
+            self.initialize(20)
+            for n in range(19):
+                self.send(self.reserve("A", str(n), "lane"))
+                self.end("A")
+            self.calls.clear()
+            receive.coverage = self.receiver.coverage
+
+        for run in (retry, consult):
+            final_slot()
+            run()
+            self.assertEqual((1, 20, 20), (len(self.calls), self.usage()["spent"],
+                                          len(self.usage()["record"]["reservations"])))
+        final_slot()
+        barrier = threading.Barrier(2)
+
+        def contender(run):
+            barrier.wait(timeout=10)
+            try:
+                return run()
+            except self.writer.Held as error:
+                self.assertRegex(str(error), "exhausted|remaining launches reserved")
+                return None
+
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(contender, [retry, consult]))
+        self.assertEqual(1, sum(bool(r) for r in results))
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(20, self.usage()["spent"])
+
+    def end(self, key):
+        with self.writer.locked(key) as data:
+            data["sessions"].clear()
+            self.writer.save(data)
+
+    def test_split_write_requires_a_fence_then_the_original_driver(self):
+        persist = self.pc.decisions.persist
+
+        def interrupt(path, value):
+            if path == self.pc.driver_path("shop"):
+                raise OSError("interrupted before shared replace")
+            persist(path, value)
+
+        with mock.patch.object(self.pc.decisions, "persist", interrupt), self.assertRaises(self.writer.Held):
+            self.reserve("A", "split", "lane")
+        with self.assertRaises(self.writer.Held):
+            self.pc.enroll_driver("shop", self.receiver)
+        with self.assertRaises(self.writer.Held):
+            self.reserve("B", "blocked", "lane")
+        self.assertFalse(self.calls)
+        self.settle(dict(delivery="A", operation="split"), received=False)
+        self.pc.enroll_driver("shop", self.receiver)
+        self.assertEqual(20, self.usage()["remaining"])
+        self.send(self.reserve("B", "replacement", "lane"))
+        self.assertEqual(1, len(self.calls))
+
+    def test_expiry_during_sending_blocks_effect_and_keeps_reservation(self):
+        request = self.reserve("A", "reserved", "lane")
+        save = self.writer.save
+        clock = time.time()
+
+        def expire(data):
+            nonlocal clock
+            save(data)
+            clock = self.policy["expires"]
+
+        with mock.patch.object(self.writer, "save", expire), mock.patch.object(time, "time", lambda: clock):
+            with self.assertRaises(self.writer.Held):
+                self.send(request)
+        self.assertFalse(self.calls)
+        self.assertEqual(1, self.usage()["unknown"])
+        with self.assertRaises(self.writer.Held):
+            self.send(request)
+        self.settle(request, received=False)
+        self.assertEqual(20, self.usage()["remaining"])
+
+    def test_spent_launch_stays_spent_after_close_and_renewal(self):
+        self.initialize(1)
+        request = self.reserve("A", "started", "lane")
+        self.assertIn("Reconcile unconfirmed", self.pc.launch_summary("shop", self.policy)["hold"])
+        self.send(request)
+        self.end("A")
+        self.rows[0].update(stage="closed")
+        self.pc.enroll_driver("shop", self.receiver)
+        self.assertIn("Launch allowance exhausted", self.pc.launch_summary("shop", self.policy)["hold"])
+        with self.assertRaises(self.writer.Held):
+            self.reserve("B", "over", "lane")
+        with self.writer.locked("A") as data:
+            data["operations"].clear()
+            self.writer.save(data)
+        with self.assertRaises(self.writer.Held):
+            self.pc.enroll_driver("shop", self.receiver)
+
+    def test_a_stop_frees_capacity_but_requires_independent_launch_evidence(self):
+        request = self.reserve("A", "stopped", "lane")
+        with self.assertRaises(self.writer.Held):
+            self.send(request, lose=True)
+        with self.writer.locked("A") as data:
+            data["operations"]["stopped"].update(status="ended", ended=dict(evidence="stop"))
+            self.writer.save(data)
+        self.assertEqual((set(), 1), (self.usage()["running"], self.usage()["unknown"]))
+        self.settle(request, received=True)
+        self.assertEqual((set(), 1), (self.usage()["running"], self.usage()["spent"]))
+
+    def test_loss_and_messages(self):
+        self.send(self.reserve("A", "first", "lane"))
+        self.send(self.reserve("A", "message", "lane"))
+        request = self.reserve("B", "review", "review:one")
+        with self.assertRaises(self.writer.Held):
+            self.send(request, lose=True)
+        with self.assertRaises(self.writer.Held):
+            self.send(request)
+        with self.assertRaises(self.writer.Held):
+            self.reserve("A", "another", "advice:one")
+        self.assertIn("All slots reserved", self.pc.launch_summary("shop", self.policy)["hold"])
+        self.assertEqual(["start", "message", "start"], [r["action"] for r in self.calls])
+        self.assertEqual((1, 1, 1), tuple(self.usage()[k] for k in ("spent", "unknown", "messages")))
+        self.pc.enroll_driver("shop", self.receiver)
+        self.assertEqual(1, self.usage()["unknown"])
+        self.assertEqual("received", self.settle(request, received=True)["status"])
+        self.assertEqual("received", self.settle(request, received=True)["status"])
+        self.assertEqual((2, 0, 3), (self.usage()["spent"], self.usage()["unknown"], len(self.calls)))
+        self.routes.remove("message")
+        with self.assertRaises(self.writer.Held):
+            self.reserve("A", "more", "lane")
+
+    def test_coverage_loss_and_damaged_writer_never_call_the_receiver(self):
+        request = self.reserve("A", "reserved", "lane")
+        with self.writer.locked("B") as data:
+            permission = data["programGrants"].pop("shop")
+            self.writer.save(data)
+        with self.assertRaises(self.writer.Held):
+            self.send(request)
+        with self.writer.locked("B") as data:
+            data["programGrants"]["shop"] = permission
+            self.writer.save(data)
+        self.rows[1]["source"] = "card"
+        with self.assertRaises(self.writer.Held):
+            self.send(request)
+        self.rows[1]["source"] = "record"
+        for route in self.routes.copy():
+            with mock.patch.object(self, "routes", [r for r in self.routes if r != route]):
+                with self.assertRaises(self.writer.Held):
+                    self.send(request)
+        for path in [*self.writer.paths("B"), self.pc.driver_path("shop")]:
+            original = path.read_bytes()
+            path.unlink()
+            with self.assertRaises(self.writer.Held):
+                self.send(request)
+            path.write_text("{")
+            with self.assertRaises(self.writer.Held):
+                self.send(request)
+            path.write_bytes(original)
+            path.chmod(0o600)
+        self.assertFalse(self.calls)
+        self.send(request)
+        self.assertEqual(1, len(self.calls))
+
+
 if __name__ == "__main__":
     unittest.main()

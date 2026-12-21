@@ -1780,7 +1780,7 @@ def receive(request):
     unlocked(request)
     with open(sys.argv[2], 'a') as log:
         print(json.dumps(request), file=log)
-    if sys.argv[3] == 'lose':
+    if sys.argv[3] in ('lose', 'budget-loss'):
         raise OSError('acknowledgement lost')
     session = request.get('session') or request.get('lens') or (
         'lane-session' if request.get('lane') == 'lane-1' else 'other-session')
@@ -1793,6 +1793,18 @@ def receive(request):
         receipt['confirmed'] = request['arguments']
     return receipt
 try:
+    if mode in ("budget", "bypass", "budget-loss"):
+        import program_controls as pc
+        import program_desk
+        import program
+        with admission.locked(params["delivery"]) as record:
+            source = record["pin"]["source"]
+        row = dict(key=params["delivery"], plan=source["plan"], slug=source["delivery"], stage="running",
+                   source="record", revision=source["head"], marks=[])
+        program.current_members = lambda root, plan: dict(complete=True, problems=[], members=[row])
+        receive.coverage = lambda identity: dict(identity=identity, exclusive=mode != "bypass", driver="local",
+            routes=["executor", "review", "retry", "consultation", "recovery", "message"])
+        pc.enroll_driver("shop", receive)
     if sys.argv[4] == "settle_dispatch":
         import controls
         def inspect(query):

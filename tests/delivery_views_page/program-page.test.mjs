@@ -880,6 +880,11 @@ test("decision identity, member route and keyboard return survive refresh and re
     expect(members()[0].href).toBe(other);
     expect(window.document.activeElement).toBe(members()[0]);
     const [one, two, ...rest] = doc.lines;
+    const renumbered = doc.program.attention.needs.map(item => ({...item, rows: [1, 3]}));
+    window.__push({...doc, lines: [one, {...two, row: 3}],
+      program: {...doc.program, attention: {needs: renumbered, waiting: []}}}, {"1": both["1"], "3": both["2"]});
+    expect(window.document.activeElement).toBe(members()[1]);
+    expect(members()[1].href).toBe(other);
     const moved = [{...two, row: 1}, {...one, row: 2}, ...rest];
     window.__push({...doc, lines: moved}, {...both, "1": both["2"], "2": both["1"]});
     expect(members()[0].href).toBe(other);
