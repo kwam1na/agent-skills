@@ -432,6 +432,33 @@ class ParallelRunnerTests(unittest.TestCase):
                 self.assertEqual([failure["id"] for failure in found["failures"]], failed)
                 self.assertEqual(found["totals"], {"ran": 1, "failed": len(failed), "skipped": 0})
 
+    @unittest.skipIf(os.name == "nt", "signals the runner")
+    def test_a_run_the_queue_stops_at_its_limit_leaves_a_report_naming_what_failed(self) -> None:
+        # The queue's own stop: SIGTERM to the runner's group at its limit, then a grace before SIGKILL.
+        self.module("test_a", """
+            import unittest
+            class Fails(unittest.TestCase):
+                def test_wrong(self): self.assertEqual(1, 2)
+        """)
+        self.module("test_b", """
+            import time, unittest
+            class Hangs(unittest.TestCase):
+                def test_wait(self): time.sleep(60)
+        """)
+        script = ("import json, sys; sys.path.insert(0, sys.argv[1]); import merge_queue; from pathlib import Path; "
+                  "done = merge_queue.run_process(sys.argv[3:], cwd=Path(sys.argv[2]), env=dict(__import__('os').environ),"
+                  " timeout=3); print(json.dumps({'timedOut': done.timed_out}))")
+        queue = subprocess.run([sys.executable, "-B", "-c", script, str(READER.parent), str(self.root), sys.executable,
+                                "-B", str(RUNNER), "-s", "suite", "-t", ".", "--workers", "1",
+                                "--failures", "failures.json"],
+                               cwd=self.root, capture_output=True, text=True, timeout=60)
+        self.assertEqual(queue.returncode, 0, queue.stderr)
+        self.assertEqual(json.loads(queue.stdout.splitlines()[-1]), {"timedOut": True})
+        # Read as the queue reads a declared report: the failing test, over the units that ran.
+        found = self.read_failures()
+        self.assertEqual([failure["id"] for failure in found["failures"]], ["suite.test_a.Fails.test_wrong"])
+        self.assertGreater(found["totals"]["ran"], 0)
+
     @unittest.skipIf(not hasattr(signal, "pthread_sigmask"), "signal masks are POSIX")
     def test_a_stop_while_a_unit_is_recorded_waits_until_what_it_found_is_in(self) -> None:
         runner = self.load_runner()
