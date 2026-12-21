@@ -634,7 +634,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/narrator.py",
-          "sha256": "d870cf9ddf8698ffe80a4a5fc7ed4103c9cff4288e64d54db39e3d2fedbd8d24"
+          "sha256": "9d56e35cb22aecd1ce1a8e137fcb8abf03aa7b85f4e78efa36b062962e72166c"
         },
         {
           "path": "skills/orchestrate-work/scripts/region_ownership.py",

@@ -521,6 +521,81 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(story["digest"]["words"]["head"], "One of two pieces landed in 45m.")
 
 
+class CountingTests(unittest.TestCase):
+    """What the digest counts as a piece and as landed: never a story the plan removed, and a story settled with no
+    change as landed, said in the headline."""
+
+    MERGED = [f"S-{n}" for n in range(1, 9)]
+
+    def delivery(self, settle: str = "planned", closed: bool = True) -> tuple[Journal, dict, dict]:
+        """Eight stories merged, S-9 settled with no change, and S-10 added then removed from the plan: the shape of a
+        delivery whose headline once read "Eight of ten pieces landed". `settle` says how S-9's settle is recorded:
+        "planned", a planned row at stage settled after its no-change hand-off; "accepted", the lead's acceptance
+        marked settled, with no settled row."""
+        journal = Journal()
+        journal.started()
+        for minute, subject in enumerate([*self.MERGED, "S-9"], start=1):
+            journal.add(minute, "lane.assigned", {"title": f"Story {subject}"}, subject=subject)
+        journal.add(12, "story.added", {"title": "Story S-10", "why": "Found while planning."}, lane=None, subject="S-10")
+        for minute, subject in enumerate(self.MERGED, start=20):
+            journal.add(minute, "candidate.merged", {"head": "c" * 40}, subject=subject)
+        if settle == "planned":
+            journal.add(30, "candidate.handed", {"head": "b" * 40, "changeRequest": "https://example.test/pull/9",
+                                                 "rounds": 1, "checks": [], "noChange": True}, subject="S-9")
+        else:
+            journal.add(30, "handoff.accepted", {"settled": True}, lane=None, subject="S-9")
+        if closed:
+            journal.add(211, "delivery.closed", lane=None)
+        stage = "settled" if settle == "planned" else "accepted"
+        state = {"queue": [{"subject": subject, "stage": "merged"} for subject in self.MERGED],
+                 "planned": [{"subject": "S-9", "stage": stage}]}
+        plan = {"units": [*({"subject": subject} for subject in [*self.MERGED, "S-9"]), {"subject": "S-10", "removed": True}]}
+        return journal, state, plan
+
+    def test_a_removed_story_is_no_piece_and_a_no_change_settle_is_landed(self) -> None:
+        for settle in ("planned", "accepted"):
+            with self.subTest(settle=settle):
+                journal, state, plan = self.delivery(settle)
+                story = journal.told(state=state, plan=plan)
+                digest = story["digest"]
+                self.assertEqual((digest["pieces"], digest["landed"]), (9, 9))
+                self.assertEqual(digest["words"]["head"], "Nine pieces landed, one with no change needed, in 3h 31m.")
+                last = story["chapters"][-1]
+                self.assertEqual(last["notLanded"], [])
+                self.assertNotIn("S-10", json.dumps(last["words"]))
+
+    def test_open_it_says_so_far_and_counts_what_is_still_to_land(self) -> None:
+        journal, state, plan = self.delivery(closed=False)
+        journal.add(40, "lane.assigned", {"title": "Story S-11"}, subject="S-11")
+        story = journal.told(state=state, plan=plan)
+        self.assertEqual((story["digest"]["pieces"], story["digest"]["landed"]), (10, 9))
+        self.assertEqual(story["digest"]["words"]["head"], "Nine of ten pieces landed, one with no change needed, so far.")
+
+    def test_two_settled_say_two_and_a_removed_story_that_merged_is_still_no_piece(self) -> None:
+        journal, state, plan = self.delivery()
+        journal.add(31, "handoff.accepted", {"settled": True}, lane=None, subject="S-8")
+        journal.add(32, "candidate.merged", {"head": "e" * 40}, subject="S-10")
+        story = journal.told(state=state, plan=plan)
+        # S-8 merged before its settle: it landed once, by its merge.
+        self.assertEqual((story["digest"]["pieces"], story["digest"]["landed"]), (9, 9))
+        self.assertEqual(story["digest"]["words"]["head"], "Nine pieces landed, one with no change needed, in 3h 31m.")
+        journal.add(33, "handoff.accepted", {"settled": True}, lane=None, subject="S-7b")
+        plan["units"].append({"subject": "S-7b"})
+        story = journal.told(state=state, plan=plan)
+        self.assertEqual((story["digest"]["pieces"], story["digest"]["landed"]), (10, 10))
+        self.assertEqual(story["digest"]["words"]["head"], "Ten pieces landed, two with no change needed, in 3h 31m.")
+
+    def test_a_removed_story_named_by_no_other_entry_is_not_counted(self) -> None:
+        journal = Journal()
+        journal.started()
+        journal.add(1, "lane.assigned", {"title": "Story A"}, subject="A")
+        journal.add(2, "story.added", {"title": "Story B", "why": "Found while planning."}, lane=None, subject="B")
+        journal.add(10, "candidate.merged", {"head": "c" * 40}, subject="A")
+        story = journal.told(plan={"units": [{"subject": "A"}, {"subject": "B", "removed": True}]})
+        self.assertEqual((story["digest"]["pieces"], story["digest"]["landed"]), (1, 1))
+        self.assertEqual(story["digest"]["words"]["head"], "One piece landed so far.")
+
+
 def rows_by(story: dict) -> dict:
     """The ledger's rows by (subject, reason)."""
     return {(row["subject"], row["reason"]): row for row in story["ledger"]}
