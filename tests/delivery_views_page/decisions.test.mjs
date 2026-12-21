@@ -258,3 +258,77 @@ test("A scoped pause shows consequences in place and reads back after a lost rep
   assert.match(get("receipt").textContent, /Confirmed.*Starts paused/);
   assert.equal(get("confirm"), null);
 });
+
+test("A private program receipt keeps the partial result beside every member", async t => {
+  const client = await tab(t);
+  const {view, get} = client;
+  Object.assign(view, {control: true, current: "2 selected of 3 listed", text: "Pause starts?", waiting: [],
+    members: [{key: "A", status: "Eligible", reason: "Open"}, {key: "B", status: "Eligible", reason: "Open"},
+      {key: "C", status: "Excluded", reason: "Member permission required"}],
+    effect: "Work in progress continues.", controls: {pause: token}, options: [{id: "pause", label: "Pause starts"}]});
+  client.resolve = () => {
+    view.members[0].status = "Confirmed";
+    view.members[1].status = "Unknown";
+    Object.assign(view, {status: "recorded", controls: {},
+      receipt: {...receipt, choice: "pause", label: "Pause starts", status: "Accepted", reason: view.effect, before: "Open"}});
+  };
+  await client.refresh();
+  await tick();
+  assert.match(get("app").textContent, /2 selected of 3.*A · Eligible.*C · Excluded/);
+  await client.click("review");
+  await client.click("confirm");
+  await tick();
+  assert.match(get("app").textContent, /Accepted.*--recover.*A · Confirmed.*B · Unknown.*C · Excluded/);
+  assert.equal(get("confirm"), null);
+});
+
+test("Program inspection groups decisions, waits and lead tasks, with separate member return paths", async t => {
+  const client = await tab(t);
+  const {view, get} = client;
+  Object.assign(view, {control: true, current: "Two questions", text: "Program decisions", parties: {Finance: ["A", "B"]},
+    members: [{key: "AA-12", status: "Report", reason: "Pair separately", history: "http://127.0.0.1:5829/",
+      lead: ["Check integration"], questions: [12, 19].map(number => ({number, since: view.at,
+        private: true, notice: "failed", reference: "Q-" + number}))},
+      {key: "B", status: "Unavailable", reason: "Check permissions", history: "https://untrusted.example"}],
+    restricted: true, controls: {}, effect: "Answer with the lead."});
+  await client.refresh();
+  await tick();
+  const app = get("app");
+  assert.match(app.textContent, /Q-12.*Notification failed.*--question 12.*Q-19.*--question 19.*Finance · A, B.*With the lead/);
+  view.attention = [{key: "B", subject: "B-4", label: "Check draft changes before merging", holding: true},
+    ...view.members[0].questions.slice().reverse().map(item => ({...item, key: "AA-12"}))];
+  view.waitSince = {Finance: "2026-01-01T10:00:00Z"};
+  await client.refresh();
+  await tick();
+  assert.match(app.textContent, /B-4 · Blocking · Check draft changes.*Q-19.*--question 19.*Q-12.*--question 12.*Finance · A, B · Since/);
+  assert.deepEqual([...app.querySelectorAll("a")].map(link => link.href), ["http://127.0.0.1:5829/"]);
+  assert.equal(get("confirm"), null);
+});
+
+test("Private inspection starts with coverage and never offers a member action on a roster mismatch", async t => {
+  const client = await tab(t);
+  const {view, get} = client;
+  const missing = key => ({key, status: "Unavailable"});
+  const result = {key: "A", status: "Report", history: "http://127.0.0.1:5829/",
+    questions: [{reference: "Q-12", number: 12, private: true, since: view.at}]};
+  Object.assign(view, {control: true, text: "Program decisions", parties: {}, restricted: true, controls: {}});
+  async function show(current, members, effect, membershipIncomplete = false) {
+    Object.assign(view, {current, members, effect, membershipIncomplete});
+    await client.refresh();
+    await tick();
+    assert.equal(get("decision").firstElementChild.textContent, current);
+    assert.ok(get("decision").textContent.includes(effect));
+    assert.equal(get("confirm"), null);
+    assert.doesNotMatch(get("app").textContent, /undefined|null/);
+  }
+  await show("0 of 2 reports available · Open question count unknown", [missing("A"), missing("B")], "Renew inspect permission.");
+  assert.doesNotMatch(get("decision").textContent, /answer|0 open/);
+  await show("1 of 2 reports available · 1 open question in available reports · Program total unknown",
+    [result, missing("B")], "Refresh the missing report.");
+  await show("1 of 1 report available · 1 open question", [result], "Open the member’s terminal.");
+  assert.equal(get("app").querySelectorAll("a").length, 1);
+  await show("1 unlisted row · 1 of 1 report available · 1 open question in available reports · Program total unknown",
+    [result], "Check the registered roster.", true);
+  assert.equal(get("app").querySelectorAll("a").length, 0);
+  assert.doesNotMatch(get("app").textContent, /--question|Return to the member/);
+});

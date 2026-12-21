@@ -181,3 +181,13 @@
 @media (prefers-reduced-motion: no-preference) {
   @view-transition { navigation: auto; }
 }
+
+.program-coverage, .program-routes {
+  font: 500 .875rem/1.5 var(--text);
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.program-coverage { margin: 0 0 .75rem; }
+.program-routes { display: flex; flex-wrap: wrap; gap: .5rem 1rem; padding: .25rem 0 .75rem; }
+.program-routes a { color: var(--ink); text-underline-offset: .2em; }
+.program-routes a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

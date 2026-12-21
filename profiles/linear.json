@@ -184,6 +184,8 @@
     "skills/run-delivery/scripts/plan_sync.py",
     "skills/run-delivery/scripts/pr_review_gates.py",
     "skills/run-delivery/scripts/preview_dashboard.py",
+    "skills/run-delivery/scripts/program_controls.py",
+    "skills/run-delivery/scripts/program_desk.py",
     "skills/run-delivery/scripts/rehearsal.py",
     "skills/run-delivery/scripts/rehearse.py",
     "skills/run-delivery/scripts/run_delivery.py",

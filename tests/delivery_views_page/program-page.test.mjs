@@ -57,7 +57,7 @@ test("the Drafting board: nothing closed, nothing needs you, every line dashed a
   expect(shown.app.querySelector("h1.title").textContent).toBe("Admin data layer");
   expect(eyebrow(shown.app)).toBe("0 of 4 closed");
   expect(attention(shown.app)).toEqual([]);
-  expect(shown.app.querySelector(".attention-none").textContent).toBe("Nothing needs you, and no line waits on anyone.");
+  expect(shown.app.querySelector(".attention-none").textContent).toBe("No decisions or outside waits reported.");
   expect(marks(shown.app)).toEqual([[1, "planning", ""], [2, "proposed", ""], [3, "proposed", ""], [4, "proposed", ""]]);
   expect(dashed(shown.app)).toEqual([1, 2, 3, 4]);
   // A title-only row is drawn and listed, named by its row, with no key.
@@ -109,7 +109,7 @@ test("the Releasing board: each line branches off the one it was cut from, and t
   expect(shown.app.querySelectorAll('.map-line[data-row="4"] .map-run')).toHaveLength(0);
   expect(shown.app.querySelectorAll(".map-trunk")).toHaveLength(1);
   // In the list the three closed lines fold into one row under the line still to come.
-  expect(rows(shown.app)).toEqual([["4", "Epic 4", "Ready"]]);
+  expect(rows(shown.app)).toEqual([["4", "Epic 4", "Plan reviewed"]]);
   expect(shown.app.querySelector(".program-fold .fold-said").textContent).toBe("3 closed · 1, 2, 3");
 });
 
@@ -551,7 +551,7 @@ test("the Lines list's words: one phrase per line, a closed line's count of merg
   const count = (row) => shown.app.querySelector(`.program-line[data-row="${row}"] .line-count`).textContent;
   expect([1, 2, 3, 4, 5].map(count)).toEqual(["1 merged", "1 merged", "after 1", "after 1, 2, 3", ""]);
   expect(Object.fromEntries(rows(shown.app).map((row) => [row[0], row[2]]))).toEqual({ 1: "Closed", 2: "Ended", 3: "Not planned",
-    4: "Planning", 5: "Ready" });
+    4: "Planning", 5: "Plan reviewed" });
   // One phrase and no second row under it.
   expect(shown.app.querySelectorAll(".line-reason")).toHaveLength(0);
   expect(shown.app.querySelector('.program-line[data-row="1"] .line-facts').children).toHaveLength(1);
@@ -700,7 +700,7 @@ test("thirty lines and ten parties, grouped: every decision, the five longest wa
   // One phrase per line, health marks as faint words after its key, and one stories count.
   const said = Object.fromEntries(rows(app).map((row) => [row[0], row[2]]));
   expect([2, 3, 8, 10, 11, 12, 13, 14, 15, 18, 19, 27, 28].map((row) => said[row])).toEqual(["Waiting on Reviewer A", "Merging",
-    "Building", "In review", "Closed", "Waiting on 2 people", "Needs you", "Building", "Ready", "Needs you", "Not planned",
+    "Building", "In review", "Closed", "Waiting on 2 people", "Needs you", "Building", "Plan reviewed", "Needs you", "Not planned",
     "Planning", "Waiting on 4 people"]);
   const health = (row) => [...app.querySelectorAll(`.program-line[data-row="${row}"] .line-health`)].map((node) => node.textContent);
   expect([10, 14, 17, 2].map(health)).toEqual([["lead not listening"], ["quiet 7 h"], ["stale since 10:00"], []]);
@@ -719,7 +719,15 @@ test("the same thirty lines with no groups fold every closed line into one row",
 });
 
 test("\"5 more people\" shows the rest of the parties, and \"Show fewer\" the five again", async () => {
-  const [, more, fewer] = await open(renderProgram(BOARDS.stressGrouped()), { steps: [{ click: ".attention-toggle" }, { click: ".attention-toggle" }] });
+  const toggle = { run(window) {
+    const button = () => window.document.querySelector(".attention-toggle");
+    const key = button().getAttribute("data-key");
+    button().focus();
+    button().click();
+    expect(button().getAttribute("data-key")).toBe(key);
+    expect(window.document.activeElement).toBe(button());
+  } };
+  const [, more, fewer] = await open(renderProgram(BOARDS.stressGrouped()), { steps: [toggle, toggle] });
   expect(attention(more.app).slice(2).map((row) => row[1])).toEqual(["Reviewer A", "Finance", "Product owner", "Security", "Legal",
     "Data team", "Vendor", "Reviewer B", "Reviewer C", "Support lead"]);
   expect(more.app.querySelector(".attention-toggle").textContent).toBe("Show fewer");
@@ -830,4 +838,69 @@ test("a cut an older watcher sent, with no attention list or closed count, draws
   expect(eyebrow(pushed.app)).toBe("1 of 4 closed");
   expect(marks(pushed.app).slice(1, 3)).toEqual([[2, "live", "held"], [3, "live", "wait"]]);
   expect(pushed.app.querySelector('.program-line[data-row="3"] .line-mark').getAttribute("data-shape")).toBe("wait");
+});
+
+test("decision identity, member route and keyboard return survive refresh and removal", async () => {
+  const page = renderProgram(BOARDS.needsYou()).replace("<body>",
+    "<body><script>window.deliveryProgramHosted = { subscribe: function (fn) { window.__push = fn; } };</script>");
+  const doc = embedded(page);
+  const lines = JSON.parse(/<script type="application\/json" id="program-lines">([^<]*)</.exec(page)[1]);
+  const hosted = `https://views.example/d/${"a".repeat(64)}`;
+  lines["1"] = {stories: [], live: hosted, opens: "hosted"};
+  lines["2"] = {stories: [], live: null, opens: null};
+  const need = { text: "Approve the base merge", rows: [1, 2], since: NOW };
+  doc.program.attention.needs = [need, need, {...need, text: "Decide scope"}];
+  const [, pushed] = await open(page, {steps: [{run(window) {
+    window.__push(doc, lines);
+    const find = () => window.document.querySelector(".attention-row");
+    function routes(count) {
+      const groups = [...window.document.querySelectorAll(".program-routes")];
+      expect(groups.length).toBe(count);
+      for (const route of groups) {
+        expect(route.querySelector("a").getAttribute("href")).toBe(hosted);
+        expect(route.querySelector("span").textContent).toContain("Link unavailable");
+      }
+    }
+    routes(3);
+    for (const selector of [".attention-row", ".program-routes a"]) {
+      const second = () => window.document.querySelectorAll(selector)[1];
+      second().focus();
+      window.__push(doc, lines);
+      expect(window.document.activeElement).toBe(second());
+    }
+    const other = `https://views.example/d/${"b".repeat(64)}`;
+    const both = {...lines, "2": {stories: [], live: other, opens: "hosted"}};
+    window.__push(doc, both);
+    const members = () => window.document.querySelector(".program-routes").querySelectorAll("a");
+    members()[1].focus();
+    window.__push(doc, both);
+    expect(window.document.activeElement).toBe(members()[1]);
+    const reversed = doc.program.attention.needs.map(item => ({...item, rows: [2, 1]}));
+    window.__push({...doc, program: {...doc.program, attention: {needs: reversed, waiting: []}}}, both);
+    expect(members()[0].href).toBe(other);
+    expect(window.document.activeElement).toBe(members()[0]);
+    const [one, two, ...rest] = doc.lines;
+    const moved = [{...two, row: 1}, {...one, row: 2}, ...rest];
+    window.__push({...doc, lines: moved}, {...both, "1": both["2"], "2": both["1"]});
+    expect(members()[0].href).toBe(other);
+    expect(window.document.activeElement).toBe(members()[0]);
+    window.__push(doc, lines);
+    expect(window.document.activeElement).toBe(find());
+    find().focus();
+    window.__push(doc, lines);
+    expect(window.document.activeElement).toBe(find());
+    window.__push({...doc, program: {...doc.program, attention: {needs: [doc.program.attention.needs[2]], waiting: []}}}, lines);
+    expect(window.document.activeElement).toBe(find());
+    routes(1);
+    window.__push({...doc, updated: "2000-01-01T00:00:00Z"}, lines);
+    routes(0);
+    expect(window.document.querySelector(".program-attention").textContent).toContain("Older report");
+    window.__push({...doc, updated: "2000-01-01T00:00:00Z", program: {...doc.program, plan: "other.md"}}, lines);
+    routes(3);
+    window.__push(doc, lines);
+  }}]});
+  expect(attention(pushed.app).map(row => row[1])).toEqual(["Approve the base merge", "Approve the base merge", "Decide scope"]);
+  expect(pushed.app.querySelector(".program-attention").textContent).toContain("Confirm open decisions in the member report");
+  expect(pushed.app.querySelector(".program-coverage").textContent).toContain("Report");
+  expect(pushed.app.querySelector(".program-attention").textContent).not.toContain("Needs you");
 });
