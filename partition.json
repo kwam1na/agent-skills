@@ -4061,162 +4061,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1029
+        "seq": 1030
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "ce1d2f4a9f74899f3c0981befa382ebbcc8d6926",
-            "ref": "integrate/push-stops"
-          },
-          "startedAt": "2026-12-21T23:41:30.107634Z",
-          "steps": [
-            {
-              "label": "tests.test_delivery_views_render",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_delivery_views_hosted",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_delivery_views_hosted_projection",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_delivery_views_page",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_orchestration_state",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_declared_mechanics_corpus",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_lane_ruling_corpus",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_live_address_corpus",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_review_bound_corpus",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_round_brief_template_corpus",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_event_emission_corpus",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_needs_kinds_docs",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-21T23:43:46.766083Z",
-              "label": "hosted.install",
-              "startedAt": "2026-12-21T23:43:40.452604Z",
-              "state": "passed"
-            },
-            {
-              "label": "hosted.typecheck",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 4,
-              "finishedAt": "2026-12-21T23:44:16.805202Z",
-              "label": "hosted.build",
-              "startedAt": "2026-12-21T23:44:09.132665Z",
-              "state": "passed"
-            },
-            {
-              "label": "hosted.test",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T23:45:03.490379Z",
-              "label": "hosted.browser-install",
-              "startedAt": "2026-12-21T23:44:57.363315Z",
-              "state": "passed"
-            },
-            {
-              "label": "hosted.browser",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "hosted.conformance",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "hosted.node-test",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "hosted.conformance-node",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T23:46:01.284723Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T23:45:55.988668Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 8,
-              "finishedAt": "2026-12-21T23:43:09.158048Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T23:42:57.137858Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-3859",
-          "title": "Drop the Now page's forge-checks fact, which nothing produces"
-        }
+        "now": null
       }
     },
     {
@@ -48821,5 +48671,5 @@
       "removed": true
     }
   ],
-  "through": 1029
+  "through": 1030
 }
