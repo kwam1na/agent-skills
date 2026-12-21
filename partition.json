@@ -2138,19 +2138,19 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 143
+        "seq": 158
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-21T07:01:01.166234Z"
+      "value": "2026-12-21T07:02:57.091389Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 143
+        "seq": 158
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "reviewing"
+      "value": "handed"
     },
     {
       "origin": {
@@ -6800,6 +6800,15 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 158
+      },
+      "path": "queue[subject=V26-4237]/pending",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 127
       },
       "path": "queue[subject=V26-4237]/reportedRounds",
@@ -9196,16 +9205,7 @@
       },
       "path": "queue[subject=V26-4201]/pending",
       "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-f83321b6ed37",
-        "seen": {},
-        "seq": 132
-      },
-      "path": "queue[subject=V26-4237]/pending",
-      "removed": true
     }
   ],
-  "through": 158
+  "through": 159
 }
