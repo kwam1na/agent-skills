@@ -8858,19 +8858,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 179
+        "seq": 182
       },
       "path": "queue[subject=V26-4169]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 173
+        "seq": 182
       },
       "path": "queue[subject=V26-4169]/syncedHead",
-      "value": null
+      "value": "4ed53adb080aa494adb047dd02716d86e044aed8"
     },
     {
       "origin": {
