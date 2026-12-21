@@ -2628,7 +2628,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 212
+        "seq": 214
       },
       "path": "laneRegions",
       "value": [
@@ -2711,6 +2711,30 @@
           "path": "tests/test_waits.py",
           "start": 995,
           "story": "V26-4243"
+        },
+        {
+          "baseHead": "6077ee5cbab42212387b25244679a963cdbcd10b",
+          "end": 22,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/references/config.md",
+          "start": 20,
+          "story": "V26-4204"
+        },
+        {
+          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
+          "end": 183,
+          "lane": "lane-1",
+          "path": "skills/run-delivery/references/config.md",
+          "start": 182,
+          "story": "V26-4243"
+        },
+        {
+          "baseHead": "afb813135eeea18569dfca1b4074154e8e76187f",
+          "end": 933,
+          "lane": "lane-3",
+          "path": "skills/run-delivery/references/config.md",
+          "start": 927,
+          "story": "V26-4231"
         },
         {
           "baseHead": "6077ee5cbab42212387b25244679a963cdbcd10b",
@@ -2897,27 +2921,11 @@
           "story": "V26-4243"
         },
         {
-          "baseHead": "6077ee5cbab42212387b25244679a963cdbcd10b",
-          "end": 22,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 20,
-          "story": "V26-4204"
-        },
-        {
-          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
-          "end": 183,
-          "lane": "lane-1",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 182,
-          "story": "V26-4243"
-        },
-        {
           "baseHead": "afb813135eeea18569dfca1b4074154e8e76187f",
-          "end": 933,
+          "end": 20052,
           "lane": "lane-3",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 927,
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 20030,
           "story": "V26-4231"
         }
       ]
@@ -12035,5 +12043,5 @@
       "removed": true
     }
   ],
-  "through": 214
+  "through": 215
 }
