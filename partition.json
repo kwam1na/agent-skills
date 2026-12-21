@@ -134,6 +134,16 @@
               "ready": true,
               "tenure": null
             }
+          ],
+          "V26-4384": [
+            {
+              "at": "2026-12-21T15:31:34.764793Z",
+              "blocked": {},
+              "by": "s-5771b023a7ae",
+              "head": "7f8adee6812ed0c11d1af49e091659aee7af9bde",
+              "ready": true,
+              "tenure": null
+            }
           ]
         },
         "lane-starts": {
@@ -246,6 +256,13 @@
               "by": "s-5771b023a7ae",
               "lane": "lane-2",
               "subject": "V26-4385",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T15:31:52.779291Z",
+              "by": "s-5771b023a7ae",
+              "lane": "lane-3",
+              "subject": "V26-3861",
               "tenure": null
             }
           ]
