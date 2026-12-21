@@ -383,9 +383,9 @@ class MutantsTests(unittest.TestCase):
         self.assertEqual(json.loads(out_path.read_text())["counts"]["killed"], 1)
         self.assertEqual(snapshot(lens), before)
 
-    def integration_round(self, kind: str, n: int = 1, **data) -> None:
-        """The record with an integration step, and `kind` journalled for integration round n under the delivery's key,
-        with the facts `lead-integrate review-prepare` and `review-reduce` journal."""
+    def integration_round(self, kind: str, n: int = 1, subject: str = "FX-1", **data) -> None:
+        """The record with an integration step, and `kind` journalled for round n under `subject`, the delivery's key by
+        default, with the facts `lead-integrate review-prepare` and `review-reduce` journal."""
         tool = [sys.executable, "-B", self.fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
                 "--dir", self.fx.tmp / "record"]
         state = self.fx.tmp / "record/state.json"
@@ -398,7 +398,7 @@ class MutantsTests(unittest.TestCase):
         facts = ({"round": n, "head": head, "lenses": ["lens.adversarial-testing"], "restart": False} if kind == "review.started"
                  else {"round": n, "head": head, "startedAt": "2026-01-01T00:00:00Z", "finishedAt": "2026-01-01T00:01:00Z",
                        "verdicts": {"lens.adversarial-testing": "approve"}, "findings": {"P0": 0, "P1": 0, "P2": 0, "P3": 0}})
-        sh(*tool, "journal", "--kind", kind, "--subject", "FX-1", "--data", json.dumps({**facts, **data}))
+        sh(*tool, "journal", "--kind", kind, "--subject", subject, "--data", json.dumps({**facts, **data}))
 
     def test_the_delivery_s_key_runs_while_an_integration_round_is_prepared_in_the_lead_s_and_a_lens_s_checkout(self):
         lead = self.fx.main
@@ -428,6 +428,9 @@ class MutantsTests(unittest.TestCase):
         # Round 2 prepared: the lead's checkout runs it under the delivery's key, its record in the integration review's
         # folder and its copy under the delivery's key.
         self.integration_round("review.started", 2)
+        # A story's round of the same number, reduced, leaves the integration round prepared: only the delivery key's
+        # entries count.
+        self.integration_round("review.round", 2, subject="FX-2")
         before = snapshot(lead)
         code, out = self.mutants(lead, one, key="FX-1")
         self.assertEqual(code, 0, out)
@@ -447,6 +450,8 @@ class MutantsTests(unittest.TestCase):
         self.assert_copy_clean(lens, key="FX-1")
         # Once round 2 is reduced, the key is refused again, and the round's records stay as they were.
         self.integration_round("review.round", 2)
+        # A story's round started since prepares no integration round.
+        self.integration_round("review.started", 3, subject="FX-2")
         kept = {path: path.read_bytes() for path in (integration / "mutants/run.json", out_path)}
         for checkout in (lead, lens):
             refused(checkout, "no integration round is prepared")
