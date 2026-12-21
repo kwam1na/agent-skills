@@ -3288,19 +3288,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 354
+        "seq": 371
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T11:13:29.872846Z"
+      "value": "2026-12-21T11:25:08.149109Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 354
+        "seq": 371
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -3315,10 +3315,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 266
+        "seq": 371
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4008"
     },
     {
       "origin": {
@@ -3852,7 +3852,8 @@
             {
               "expectedSeconds": 48,
               "label": "hosted.conformance",
-              "state": "pending"
+              "startedAt": "2026-12-21T11:25:02.488107Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 12,
@@ -15805,7 +15806,7 @@
         },
         {
           "id": "hosted.conformance",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -17843,6 +17844,215 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 368
+      },
+      "path": "queue[subject=V26-4008]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_narrator.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_narrator",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_narrator.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_orchestration_render.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_orchestration_render",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_orchestration_render.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_render.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_render",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_render.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_page.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_page",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_page.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_collab_join.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_join",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_join.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_merge_queue.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_merge_queue",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_merge_queue.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_orchestration_adopter.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_orchestration_adopter",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_orchestration_adopter.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_supervisor.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_supervisor",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_supervisor.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "5f2841a92d8e637c2c90ef2418f3a75b10c8c175",
+        "reason": "narrator.py's piece counting, two aligned rounds; every test module that reads narrator by grep, adding merge_queue, orchestration_adopter and run_delivery_supervisor to the lane's seven.",
+        "recordedAt": "2026-12-21T11:25:05.339676Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 354
       },
       "path": "queue[subject=V26-4008]/namedChecks",
@@ -17864,15 +18074,6 @@
       },
       "path": "queue[subject=V26-4008]/order",
       "value": 9
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 354
-      },
-      "path": "queue[subject=V26-4008]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -18146,6 +18347,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 371
+      },
+      "path": "queue[subject=V26-4008]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 82
       },
       "path": "queue[subject=V26-4030]/pending",
@@ -18251,5 +18461,5 @@
       "removed": true
     }
   ],
-  "through": 368
+  "through": 371
 }
