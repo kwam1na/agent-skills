@@ -2628,7 +2628,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 222
+        "seq": 224
       },
       "path": "laneRegions",
       "value": [
@@ -2974,6 +2974,14 @@
           "lane": "lane-1",
           "path": "skills/orchestrate-work/references/wait-words.json",
           "start": 194,
+          "story": "V26-4236"
+        },
+        {
+          "baseHead": "130f2c75fa0e7076dce54e12849a40bbffe1936c",
+          "end": 368,
+          "lane": "lane-1",
+          "path": "skills/orchestrate-work/references/wait-words.json",
+          "start": 366,
           "story": "V26-4236"
         }
       ]
@@ -12210,5 +12218,5 @@
       "removed": true
     }
   ],
-  "through": 224
+  "through": 225
 }
