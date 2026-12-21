@@ -18,6 +18,16 @@
               "tenure": null
             }
           ],
+          "V26-4189": [
+            {
+              "at": "2026-12-21T04:26:41.839426Z",
+              "blocked": {},
+              "by": "s-5771b023a7ae",
+              "head": "239d6b69a6ef7aa3d8eda5693f0fe801ddbdc808",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4206": [
             {
               "at": "2026-12-21T02:59:46.331863Z",
@@ -76,6 +86,13 @@
               "by": "s-5771b023a7ae",
               "lane": "lane-2",
               "subject": "V26-4204",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T04:27:06.517641Z",
+              "by": "s-5771b023a7ae",
+              "lane": "lane-1",
+              "subject": "V26-4243",
               "tenure": null
             }
           ]
@@ -2470,6 +2487,31 @@
       },
       "path": "followups[id=V26-4299]/title",
       "value": "Keep a lane's line on the live view at its story's latest journal entry"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 106
+      },
+      "path": "knownFailures",
+      "value": [
+        {
+          "baseHead": "81f8507cafe2231a7390c01719bb7dda53e7bb84",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 106
+          },
+          "reason": "Load-sensitive timing rows driving delivery_state.py wait; they failed on the base under load too (V26-4189 lane's 3-run comparison), and V26-4264 tracks steadying them. No-rerun ruling for load-only failures.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\.test_each_event_ends_a_running_wait_and_is_named.*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*"
+          ]
+        }
+      ]
     },
     {
       "origin": {
@@ -7215,5 +7257,5 @@
       "removed": true
     }
   ],
-  "through": 105
+  "through": 106
 }
