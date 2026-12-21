@@ -2,7 +2,7 @@
 
 Ask the lead “What would run with project settings, and what changes if I ask for Thorough checks?”
 The lead can answer without a new delivery, a grant, a model call or a message to another service.
-Everything here is private and advisory. Closing the comparison discards the draft.
+The comparison is private and advisory. Closing it discards the draft.
 
 From the trusted project root, choose the committed plan and pass the host for the current session.
 
@@ -37,8 +37,111 @@ Continue the existing authorized workflow.
 
 Read the first decision and the work that could start after a fresh check. Review the changed approvals,
 checks, lane order and any unverified roles. If operator reachability is missing, monitor **Needs you**
-with the lead even when the lead has a working wake. For actual work, return to the existing authorized
-setup or assignment path and recheck every live condition. This command has no accept or start operation.
+with the lead even when the lead has a working wake. For existing work, keep its authorized workflow.
+
+## Approve a starting proposal
+
+Ask the lead to compare a new delivery with your choices. Confirm who can run the
+work and whether the host can actually apply the proposed model and effort. If the
+host lacks a [trusted driver](#connect-the-host-driver), keep the preview as a draft.
+The installed commands provide the checks and the handoff to that driver. They do
+not include a native agent service.
+
+Start in the original trusted lead checkout, after committing the delivery setup
+and before `lead-init`. Use the normal record location, a registered select policy
+and current [private observations](#private-inputs-for-the-originating-lead). Keep shared records,
+custom record locations, unverified pairings and higher assurance advisory.
+These controls need one private writer and currently enforce Standard assurance.
+Off and observe keep their existing behavior.
+
+```sh example
+# Use the host in your actual session. Run one of these comparisons.
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --delivery SHOP-10 --starting --host codex --intelligence quality --autonomy supervised
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/rehearse.py --delivery SHOP-10 --starting --host claude-code --intelligence economy --autonomy guided
+```
+
+1. To prepare observations privately, add `--json` and use the returned `source`.
+   Compare again after the lead supplies current facts. Verify the stories, lanes,
+   host, pairings, limits, known costs, holds and remaining approvals.
+2. Repeat the exact comparison without `--json` and add `--accept REVISION` using its
+   **Approval revision**. In the original interactive terminal, review the scope and
+   type `approve` yourself. Return leaves it unapproved. Never paste a relayed answer.
+   This approves the strategy alone. A new delivery keeps its own choices even
+   when other deliveries use the same registered policy.
+3. Run `lead-init`. A held story stays unassigned. Under Supervised, approve
+   each requested assignment in the same trusted checkout, then repeat
+   `lead-assign` or let the supervisor release its queued assignment. Guided
+   still stops for exceptions. Autonomous needs a current explicit delegation.
+   Keep all mandatory checkpoints and integration decisions.
+
+```sh example
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/admission.py consent --delivery SHOP-10 --lane lane-1 --subject SHOP-12
+# For an empty lane only, a separate decision permits the waiting session.
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/admission.py consent --delivery SHOP-10 --lane lane-2 --waiting
+```
+
+For an expired observation or a verified base advancement, ask the driver for the
+current source with `admission.py scope --delivery KEY`. Add `--integration` in the
+registered lead checkout for the final review after every story has settled.
+The command reads the current target from the configured Git remote. Refresh
+the snapshot's source identity, exact subject scopes and grants for this reading.
+Repeat assignment for a changed scope. A changed plan, cost, policy, operator or
+pairing requires a fresh proposal. Keep the original pin and pending work intact.
+Store the owner-only approval and operation ledger under the common Git directory
+in `delivery-strategy/approved`, alongside the original `model-selection` work
+snapshots and markers. Never publish them, replace them with a draft or remove
+them to bypass a hold.
+
+## Connect the host driver
+
+The adopter supplies a trusted Python driver in the originating installation.
+Import `admission` from that installation's `skills/run-delivery/scripts` directory.
+Use the private receiver only when the actual host supports the selected native
+controls, isolated context, accurate receipts and session identity. A prompt
+cannot change a host's model or effort. See `skills/compound-delivery-kernel/references/model-policy.md`
+for the bounded host evidence. Neither host's configured name proves control
+or confirmation on a particular surface.
+
+```python example
+# On Codex use the verified Codex receiver and live["host"] == "codex".
+# On Claude Code use the verified Claude Code receiver and live["host"] == "claude-code".
+# The driver supplies current host facts and its own trusted receiver.
+receipt = admission.dispatch_lane(delivery, lane, [story], live, receiver)
+# An already running lane gets one message in its original session.
+# For a separately authorized empty lane pass [] and waiting=True.
+```
+
+- Call from the original lead checkout. Supply kernel launch facts with
+  `role="executor"`. For continuation include the host-confirmed `inherited`
+  pair unless already confirmed for that session. A blocked request raises
+  `admission.Held`. Follow its instructions without issuing a native call.
+- Your `receiver(request)` receives the exact `operation`, `delivery`, `work`,
+  `subjects`, `host`, `surface`, `action` and `arguments`. A lane also carries
+  `lane`, `waiting` and the approved `assignments` with their revisions, notes,
+  file grants and base. Deliver only those instructions and the lane brief.
+  For `start` apply exactly the provided native arguments once. For `message`
+  send only to `session` with empty arguments. Never launch again or charge
+  another launch for a message. Record private observations separately.
+- After the host accepts, return `{"status":"received","operation":"…","session":"…"}`
+  with the same operation and the actual session identifier. Add `confirmed`
+  with `model` and `effort` only when independently reported by the host.
+  A receipt acknowledges delivery. It cannot qualify a result. If the lane tried
+  `lane-start` before that receipt, retry that command in the same session after
+  confirmation. Uncertain replies keep the slot and block redispatch. For an
+  idle ended session call `release_idle(delivery, latest_operation, inspect)`.
+  The trusted status reader must verify the operation and session and return
+  those values with `status="ended"` and an independent `evidence` reference.
+- For story and integration reviewers call
+  `dispatch_review(meta, preparation, lens, live, receiver)` with the prepared
+  metadata path and identifiers. Omit the role. Use `resume=True` for the same
+  reviewer. Give that reviewer the returned request's `prompt` verbatim.
+  Keep the unique `attempt` and `result` path. Qualify the final native response
+  with the printed `review-model qualify` command after checking the exact file.
+- From the owning story checkout use
+  `dispatch_advice(delivery, story, obligation, data, receiver)` with the
+  consultation fields in the skill guide. The approved specialist must be
+  stronger and read-only. Respect `readOnly` at the host. Return its final
+  answer through the same API. Advice leaves approval with the owner.
 
 ## Pair a private tab
 

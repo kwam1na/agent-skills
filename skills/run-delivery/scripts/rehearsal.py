@@ -14,7 +14,8 @@ _spec.loader.exec_module(strategy)
 model = strategy.model
 
 MAX_AGE = 300  # seconds. A lead may supply stricter expiry.
-NEXT = "Ask the lead to recheck this plan and use the authorized start workflow. Close to discard."
+NEXT = ("Ask the lead to recheck the plan and host. Approve a new strategy in the original terminal. "
+        "If the host cannot apply the settings, keep this comparison as a draft. Close to discard.")
 MONITOR = "Keep the delivery open or monitor Needs you with the lead."
 
 

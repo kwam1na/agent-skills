@@ -29,6 +29,21 @@ They compare the local page with that terminal and approve the tab directly.
 Never accept a code by relay or approve on the operator’s behalf. If that
 terminal is unavailable, keep the comparison in the conversation.
 
+## Use an approved strategy
+
+For a new delivery with a verified private host driver, ask the operator to
+[confirm the starting proposal](references/rehearsal.md#approve-a-starting-proposal)
+in the original terminal before `lead-init`. The paired tab and a conversation
+can explain the choices. Neither can approve them. If the host lacks a
+driver or the required controls, keep the comparison advisory.
+
+For an approved delivery, follow the [private dispatcher](references/rehearsal.md#connect-the-host-driver)
+for every new lane, message, reviewer and consultation. Recheck current grants
+and capability, honor each hold and keep integration decisions separate.
+If the driver or a receipt is missing, hold the work in the original session.
+Do not send a printed assignment by hand or substitute a new native launch.
+The ordinary selected commands below continue to serve other deliveries.
+
 ## Private model observation
 
 Follow the installed kernel’s private model observation even without a run.
@@ -49,7 +64,9 @@ separate. Link real retries with `previous`. Preparation alone records nothing.
 ## Focused advice
 
 A lane using selected assignments may ask for one read-only consultation
-per story and failing obligation. Use the originating installed
+per story and failing obligation. For approved strategies use
+`admission.dispatch_advice` with the same input and a trusted receiver.
+For other selected work use the originating installed
 `run_delivery.py consult KEY OBLIGATION WORK DIGEST` in that story's checkout.
 Reuse the delivery's pinned work id and policy digest and a stable obligation
 identifier across restarts, new candidates and returns. Off and observe keep
@@ -101,7 +118,9 @@ escalate to the lead or operator. Keep review results separate.
 On the originating installation follow the kernel's
 `$compound-delivery-kernel/references/model-policy.md`.
 Keep a review already open at adoption under its original behavior. New
-selected preparations print `review-model dispatch` and `review-model qualify`
+preparations with an approved strategy name `admission.dispatch_review`
+and the usual qualification command. Other selected preparations print
+`review-model dispatch` and `review-model qualify`
 commands for each lens instead of an unconditional prompt. The actual dispatcher,
 including a lead acting for a lane, runs them in the originating checkout.
 A preparation pins the trusted policy. A missing snapshot or mismatch requires

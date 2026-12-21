@@ -1428,10 +1428,16 @@ class Config:
     def check_lanes(self, state: dict | None = None) -> None:
         state = self.record_state() if state is None else state
         ownership = self.effective_ownership(state)
+        withheld = {item["subject"] for item in state.get("planned", [])
+                    if item["stage"] == "planned" and item["lane"] is None}
+        try:
+            if withheld and not admission.enrolled(self.delivery):
+                withheld.clear()
+        except admission.Held as error:
+            raise Stop(str(error)) from error
         for key in self.stories:
             lane = self.lane_of(key, state)
-            if lane is None and any(item["subject"] == key and item["stage"] == "planned"
-                                    and item["lane"] is None for item in state.get("planned", [])):
+            if lane is None and key in withheld:
                 # A held seed has an intended lane, and no actual lane until admission.
                 lane = self.stories[key]["lane"]
             if lane not in ownership:
@@ -2478,6 +2484,11 @@ def observation_handoff(stage, subject, n, candidate, **context):
           "Never change launch arguments, retry work or change a verdict because observation failed.")
 
 
+def review_context():
+    """The installed command, including embedders that load it without registering a module name."""
+    return sys.modules.get(__name__) or types.SimpleNamespace(**globals())
+
+
 def selection_retry(state, lenses):
     model_review.invalidate(state, lenses)
     if state.get("approval"):
@@ -2638,7 +2649,7 @@ def review_prepare(args) -> None:
                    f'that as its own commit, `git commit --allow-empty -m "{key}: <the ruling>"`, and note the ruling in '
                    "context.md's Evidence so far, so each round still has its own candidate")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
-    linked_review.prepare(sys.modules[__name__], c, key, preparation)
+    linked_review.prepare(review_context(), c, key, preparation)
     selection = model_review.prepare(folder, "story", key, preparation, previous, c.lenses, delivery=c.delivery)
     restarts = list(previous.get("restarts", [])) if previous else []
     attempts = previous.get("attempts", 0) if previous else 0
@@ -7889,7 +7900,7 @@ def handoff(args) -> None:
     if problems:
         raise Stop("the hand-off isn't complete:\n  " + "\n  ".join(problems))
     (folder / "blocked.json").write_text(json.dumps({"head": head, "blocked": blocked}, indent=2))
-    if not linked_review.verify(sys.modules[__name__], c, key, lane, head, story_lenses, folder, load_state()):
+    if not linked_review.verify(review_context(), c, key, lane, head, story_lenses, folder, load_state()):
         state_tool("capture-review", "--subject", key, "--candidate", reviewed,
                    *[x for p in rounds for x in ("--outcome", str(p))])
     conf = tracker_conf(c)
@@ -15851,7 +15862,7 @@ def accept_named(c, args) -> None:
     carried_review = None
     if item.get("runId"):
         try:
-            linked_review.verify(sys.modules[__name__], c, key, item["lane"], head, story_lenses,
+            linked_review.verify(review_context(), c, key, item["lane"], head, story_lenses,
                                  c.lane_checkout(key) / c.work / "review" / key, doc)
         except Stop as error:
             problems.append(str(error))

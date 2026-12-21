@@ -1648,6 +1648,29 @@ except admission.Held as error:
 class ApprovedAssignmentTests(CharacterizationCase):
     run_quietly = True
 
+    def test_a_queued_instruction_blocks_a_previous_seed_at_both_boundaries(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+        self.assertEqual([item["lane"] for item in example.show()["planned"]], ["lane-1", "lane-2"])
+        example.go("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane two", "--after", "FX-2")
+        self.assertIn("queued", example.go("lane-start", "FX-3", ok=False))
+        self.assertIn("queued", example.dispatch("FX-3", ok=False))
+        self.assertFalse((example.root / "lanes/FX-3").exists())
+        self.assertFalse(example.received())
+        self.assertEqual(example.show()["planned"][1]["stage"], "planned")
+        example.dispatch("FX-2")
+        self.assertEqual([item["subjects"] for item in example.received()], [["FX-2"]])
+
+        ledger = next((example.files / "approved").glob("*.json"))
+        moved = ledger.with_suffix(".missing")
+        ledger.rename(moved)
+        self.assertIn("unavailable", example.go("lane-start", "FX-2", ok=False))
+        self.assertIn("unavailable", example.dispatch("FX-2", ok=False))
+        moved.rename(ledger)
+        example.go("lane-start", "FX-2")
+        self.assertTrue((example.root / "lanes/FX-2").exists())
+
     def test_an_unassigned_launch_waits_for_independent_confirmation_of_a_free_slot(self):
         example = StrategyDelivery(self, host="claude-code", intelligence="economy")
         example.args += ["--concurrency", "1"]
@@ -1771,6 +1794,15 @@ class ApprovedAssignmentTests(CharacterizationCase):
         example.go("lead-init")
         self.assertEqual([row["lane"] for row in example.show()["planned"]], [None, None])
         self.assertEqual({row["state"] for row in example.show()["lanes"]}, {"idle"})
+        private = example.files.parent / "model-selection"
+        original = private.with_suffix(".original")
+        private.rename(original)
+        private.touch()
+        refused = example.go("lane-start", "FX-2", "--base", "feature/FX-1", ok=False)
+        self.assertIn("private writer is unavailable", refused)
+        self.assertNotIn("Traceback", refused)
+        private.unlink()
+        original.rename(private)
         self.assertIn("unassigned", example.go("lane-start", "FX-2", "--base", "feature/FX-1", ok=False))
         self.assertFalse((example.root / "lanes/FX-2").exists())
         assign = ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1"]

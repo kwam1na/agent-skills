@@ -444,10 +444,10 @@ def consultation(spec, work, delivery, story, obligation, candidate, tree, data,
     question = data["question"]
     require(isinstance(question, str) and question.strip(), "provide a focused question")
     decision = consultation_pair(spec, data["owner"], data["live"])
-    if decision is None:
-        return stop("no-stronger-pair")
     if authorize:
         authorize(decision)
+    if decision is None:
+        return stop("no-stronger-pair")
     state.update(phase="pending", attempt=uuid.uuid4().hex, candidate=candidate, decision=decision)
     prompt = (f"Read only. Advise the owner of {story} on {obligation} at {candidate}. "
               "Never edit, accept, close findings, review this work or request another consultation. "

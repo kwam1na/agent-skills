@@ -27,6 +27,7 @@
         "Selected work pauses for operator handoff when its assignment requirements cannot be met.",
         "Offline model comparisons leave defaults unchanged and report incomplete or mixed evidence as inconclusive.",
         "Strategy rehearsal is advisory. Missing authority or current evidence holds the affected decision.",
+        "Assignments under an approved strategy require the original work snapshot and matching delivery scope.",
         "Late host reports need both original IDs to add facts or dispute an attempt. Disputed reports stay out of confirmed totals."
       ],
       "dependencies": [],
@@ -245,6 +246,7 @@
         "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
         "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
         "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access.",
+        "The private comparison explains terminal approval and when the operator should keep a draft.",
         "The private decision page confirms one answer in place. Closing or refreshing a tab never confirms work."
       ],
       "dependencies": [

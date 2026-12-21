@@ -54,25 +54,38 @@ def paths(delivery):
             common / "model-selection" / ("approval-" + name + ".pin"))
 
 
+def present(path):
+    # An inaccessible file must not silently select the inherited path.
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def enrolled(delivery):
+    try:
+        return any(present(path) for path in paths(delivery))
+    except (OSError, ValueError) as error:
+        raise Held(UNAVAILABLE) from error
+
+
 @contextlib.contextmanager
 def locked(delivery, *, creating=False):
     """Serialize admission in the common repository across every worktree and lead restart."""
-    try:
-        path, marker = paths(delivery)
-    except (OSError, ValueError) as error:
-        raise Held(UNAVAILABLE) from error
-    if not creating and not os.path.lexists(path) and not os.path.lexists(marker):
+    if not creating and not enrolled(delivery):
         yield None
         return
     try:
         import decisions
+        path, marker = paths(delivery)
         decisions.private_path(path.parent.parent, directory=True)
         if creating:
             path.parent.mkdir(mode=0o700, exist_ok=True)
         decisions.private_path(path.parent, directory=True)
         with os.fdopen(os.open(path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600), "r+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if creating and not os.path.lexists(marker) and not os.path.lexists(path):
+            if creating and not present(marker) and not present(path):
                 yield None
                 return
             data = decisions.saved(path)
@@ -184,9 +197,12 @@ def accept(args, edit, context, view):
     import rehearse
     require(decisions.terminal_identity(), "Approve the proposal in the original private terminal.")
     require(args.accept == revision(view) and view["source"].get("starting") and args.delivery)
-    require(not edit.get("ambiguous") and context["policy"]["mode"] == "select"
+    require(context["policy"]["mode"] == "select",
+            "Model selection is disabled or observing. Keep inherited execution and the preview advisory.")
+    require(not edit.get("ambiguous")
             and context["installation"] == "available" and context["signIn"] == "verified"
-            and not context["setupProblem"] and not context["unknown"] and view["stories"])
+            and not context["setupProblem"] and not context["unknown"] and view["stories"],
+            "Verify this setup, installation, sign-in and current observations before approving.")
     if context["observed"].get("estimate") is not None:
         require(view["cost"]["estimate"] is not None)
     rows, choices = {}, set()
@@ -330,7 +346,8 @@ def verified(data, *, before_init=False, lead=True, integration=False, scope_onl
             state = decisions.state.read_state(directory)
             journal = decisions.state.read_journal(directory)
             require(not state["meta"].get("collab"), SHARED)
-            require(state["meta"].get("trackerParent") == pin["delivery"] and state == decisions.state.read_state(directory),
+            require(state["meta"].get("trackerParent") == pin["delivery"]
+                    and state == decisions.state.read_state(directory, for_write=True),
                     UNAVAILABLE)
         except decisions.state.StateError as error:
             raise Held(UNAVAILABLE) from error
@@ -477,6 +494,8 @@ def assigning(c, keys, lane, note, grants, answers, base, plan_root):
             require(event and event["lane"] == lane, UNCERTAIN)
             row.update(status="assigned", seeded=False, event=model.digest(event))
         save(data)
+        print("Approved strategy. Send this assignment only through admission.dispatch_lane. "
+              "If the trusted host driver is unavailable, keep it on hold.")
 
 
 def consent(delivery, lane, subject, *, waiting=False):
@@ -546,6 +565,7 @@ def reserve(data, slot, subjects, operation, decision, **payload):
     if session:
         envelope["session"] = session["session"]
     data["operations"][operation] = dict(status="pending", slot=slot, subjects=subjects, at=int(time.time()),
+                                         revisions={item["subject"]: item["revision"] for item in payload.get("assignments", [])},
                                          binding=selected["bindingDigest"], expected=decision["expected"],
                                          envelope=model.digest(envelope))
     save(data)
@@ -594,7 +614,10 @@ def release_idle(delivery, operation, inspect):
         require(session and session["operation"] == operation
                 and not any(other["status"] == "pending" and other["slot"] == slot
                             for other in data["operations"].values()), UNCERTAIN)
-        state = decisions.state.read_state(Path(data["pin"]["directory"]))
+        try:
+            state = decisions.state.read_state(Path(data["pin"]["directory"]), for_write=True)
+        except decisions.state.StateError as error:
+            raise Held(UNAVAILABLE) from error
         merged = {q["subject"] for q in state["queue"] if q["stage"] == "merged"}
         require(not any(item["stage"] not in ("settled", "merged") and item["subject"] not in merged
                         and (item["lane"] == slot or item["subject"] in op["subjects"])
@@ -647,7 +670,7 @@ def assigned(data, context, key, *, waiting=False):
     return row, assess(data, context, identity["key"])
 
 
-def dispatch_lane(delivery, lane, subjects, live, receiver, *, waiting=False):
+def dispatch_lane(delivery, lane, subjects, live, receiver=None, *, waiting=False):
     """Trusted host bridge for a new lane, an idle launch or a message to its existing session."""
     require(callable(receiver), DRIVER)
     with locked(delivery) as data:
@@ -690,7 +713,7 @@ def executor(data, context, key):
     lane = row["identity"]["lane"]
     op = data["operations"].get(row.get("operation"))
     session = data["sessions"].get(lane)
-    require(op and op["status"] == "received" and key in op["subjects"] and op["slot"] == lane
+    require(op and op["status"] == "received" and op["revisions"].get(key) == row["revision"] and op["slot"] == lane
             and session and op["receipt"]["session"] == session["session"], RECEIPT)
     return row, session, facts
 
@@ -773,7 +796,7 @@ def review_request(state, lens, short, live, replace, resume, receiver):
     return dict(deliver(envelope, receiver), attempt=operation, result=attempt["result"])
 
 
-def dispatch_review(meta, preparation, lens, live, receiver, *, resume=False, replace=None):
+def dispatch_review(meta, preparation, lens, live, receiver=None, *, resume=False, replace=None):
     """Use the original prepared lens, candidate and result destination in the trusted driver."""
     import model_review
     try:
@@ -792,7 +815,7 @@ def dispatch_review(meta, preparation, lens, live, receiver, *, resume=False, re
         raise Held("Check the current review preparation and its pending attempts in the original checkout.") from error
 
 
-def dispatch_advice(delivery, story, obligation, data, receiver):
+def dispatch_advice(delivery, story, obligation, data, receiver=None):
     """Only the current executor may ask a permitted, stronger read-only specialist."""
     import model_review
     import rehearse
@@ -814,15 +837,21 @@ def dispatch_advice(delivery, story, obligation, data, receiver):
             if data.get("event") == "return":
                 require(ledger["operations"].get(data.get("attempt"), {}).get("status") == "received", UNCERTAIN)
 
-            def authorize(decision):
+            if data.get("event") in ("design", "conflict", "repair-failed"):
                 require(callable(receiver), DRIVER)
-                require(data["owner"].get("inherited") == session["expected"])
+                require(data["owner"].get("inherited") == session["expected"]
+                        and not data["owner"]["modelControl"], "Confirm the assigned owner's current pairing.")
                 owner = model.resolve(context["spec"], dict(data["owner"], role="executor"))
                 require(owner["status"] == "selected" and owner["selected"]["bindingDigest"] == session["binding"])
                 live, binding = approved_launch(pin, [story], dict(data["live"], role="specialist"))
                 specialist = model.resolve(context["spec"], live)
-                require(specialist["status"] == "selected" and specialist["selected"]["bindingDigest"] == binding
-                        and decision["selected"]["bindingDigest"] == binding)
+                require("write" not in live["capabilities"] and specialist["status"] == "selected"
+                        and specialist["selected"]["bindingDigest"] == binding,
+                        "The approved read-only specialist is unavailable. Verify current host capabilities.")
+
+            def authorize(decision):
+                require(decision is not None and decision["selected"]["bindingDigest"] == binding,
+                        "No permitted stronger specialist is available. Ask the lead for help.")
                 available(ledger, slot)
 
             outcome = model_review.consultation(context["spec"], pin["work"], delivery, story, obligation,
