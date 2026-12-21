@@ -193,8 +193,9 @@ def brief_file(state, active):
 
 
 def compatible(active):
-    require(active["status"] not in ("conflict", "unconfirmed"),
-            "reconcile the final model and effort with the lead before continuing this reviewer")
+    import admission
+    admission.require(active["status"] not in ("conflict", "unconfirmed"),
+                      "Please reconcile the final model and effort with the lead before continuing this reviewer.")
 
 
 def stage_path(folder, meta, stage, subject, lens, identifier, legacy):

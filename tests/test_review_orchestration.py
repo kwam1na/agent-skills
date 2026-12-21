@@ -373,6 +373,13 @@ class ApprovedReviewTests(unittest.TestCase):
         self.assertIn("owner", send(dict(request, data=dict(request["data"], owner=other)), ok=False))
         absent = dict(live, capabilities=[])
         self.assertIn("unavailable", send(dict(request, data=dict(request["data"], live=absent)), ok=False))
+        plan = example.root / "docs/plan.md"
+        original = plan.read_bytes()
+        try:
+            example.driver("dispatch_advice", request, cwd=lane, change=(plan, "different plan"), ok=False)
+            self.assertEqual(plan.read_text(), "different plan")
+        finally:
+            plan.write_bytes(original)
         self.assertFalse(list(example.registration.parent.glob("consult-*.json")))
         self.assertEqual(len(example.received()), 1)
         example.consent("FX-3", waiting=True)
@@ -450,7 +457,20 @@ class ApprovedReviewTests(unittest.TestCase):
                     state, = example.registration.parent.glob("review-*.json")
                     ledger, = (example.files / "approved").glob("*.json")
                     before = (state.read_bytes(), ledger.read_bytes())
-                    for change in ("tracked", "branch", "rendered", "symlink"):
+                    with example.substitute_clone("FX-2"):
+                        self.assertIn("repository", example.driver("dispatch_review", params, ok=False))
+                    plan = example.root / "docs/plan.md"
+                    snapshot = state.parent / (json.loads(before[0])["work"] + ".json")
+                    for path, contents in ((plan, "different plan"), (snapshot, "{}")):
+                        saved = path.read_bytes()
+                        try:
+                            example.driver("dispatch_review", params, change=(path, contents), ok=False)
+                            self.assertEqual(path.read_text(), contents)
+                        finally:
+                            path.write_bytes(saved)
+                    self.assertEqual(len(example.received()), 1)
+                    self.assertEqual((state.read_bytes(), ledger.read_bytes()), before)
+                    for change in ("tracked", "branch", "rendered", "symlink", "occupied"):
                         with self.subTest(after_selection=change):
                             example.driver("dispatch_review", params, reply=change, ok=False)
                             self.assertEqual(len(example.received()), 1)
@@ -459,6 +479,9 @@ class ApprovedReviewTests(unittest.TestCase):
                                 sh("git", "restore", "src/one.txt", cwd=wt)
                             elif change == "branch":
                                 sh("git", "switch", "-q", "feature/FX-2", cwd=wt)
+                            elif change == "occupied":
+                                evidence, = folder.glob("result-*.json")
+                                self.assertEqual(evidence.read_bytes(), b"preserve this evidence")
                     # An interrupted write leaves one non-dispatchable attempt, with no host reservation.
                     example.driver("dispatch_review", params, reply="no-reservation", ok=False)
                     staged = json.loads(state.read_bytes())["active"][lens]
@@ -466,10 +489,18 @@ class ApprovedReviewTests(unittest.TestCase):
                     self.assertEqual(ledger.read_bytes(), before[1])
                     absent = ledger.rename(ledger.with_suffix(".absent"))
                     try:
-                        example.driver("dispatch_review", params, ok=False)
+                        self.assertIn("writer is unavailable", example.driver("dispatch_review", params, ok=False))
                         self.assertFalse(ledger.exists())
                     finally:
                         absent.rename(ledger)
+                    occupied = folder / f"result-{staged['attempt']}.json"
+                    occupied.write_bytes(b"existing evidence")
+                    example.driver("dispatch_review", params, ok=False)
+                    self.assertEqual(occupied.read_bytes(), b"existing evidence")
+                    self.assertEqual(json.loads(state.read_bytes())["active"][lens], staged)
+                    self.assertEqual(ledger.read_bytes(), before[1])
+                    self.assertEqual(len(example.received()), 1)
+                    occupied.unlink()
                     for denied, mode in ((params, "no-reservation"), (dict(params, live=dict(live, available=[])), "")):
                         example.driver("dispatch_review", denied, reply=mode, ok=False)
                         self.assertEqual(json.loads(state.read_bytes())["active"][lens], staged)
@@ -594,7 +625,9 @@ class ApprovedReviewTests(unittest.TestCase):
                                        data=conflict)
                 self.assertEqual(result["status"], "conflict")
                 calls = example.received()
-                example.driver("dispatch_review", dict(request, lens=lens, replace=pending["attempt"]), ok=False)
+                refused = example.driver("dispatch_review", dict(request, lens=lens, replace=pending["attempt"]), ok=False)
+                self.assertIn("reconcile the final model and effort", refused)
+                self.assertNotIn("writer is unavailable", refused)
                 self.assertEqual(example.received(), calls)
         code, out = fx.flow("review-prepare", "FX-2", "--round", "1", "--restart", cwd=lane)
         self.assertEqual(code, 2, out)

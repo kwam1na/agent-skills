@@ -71,6 +71,18 @@ def enrolled(delivery):
         raise Held(UNAVAILABLE) from error
 
 
+def approved_record(delivery):
+    """Load both private copies of the approval binding while holding its writer lock."""
+    import decisions
+    path, marker = paths(delivery)
+    data = decisions.saved(path)
+    decisions.private_path(marker)
+    pin = data["pin"]
+    require(pin["delivery"] == delivery and pin["repository"] == str(model.store().parent.resolve())
+            and model.read_json(marker, "approval") == {"digest": model.digest(pin)}, UNAVAILABLE)
+    return data
+
+
 @contextlib.contextmanager
 def locked(delivery, *, creating=False):
     """Serialize admission in the common repository across every worktree and lead restart."""
@@ -89,12 +101,7 @@ def locked(delivery, *, creating=False):
             if creating and not present(marker) and not present(path):
                 yield None
                 return
-            data = decisions.saved(path)
-            decisions.private_path(marker)
-            pin = data["pin"]
-            require(pin["delivery"] == delivery and pin["repository"] == str(model.store().parent.resolve())
-                    and model.read_json(marker, "approval") == {"digest": model.digest(pin)}, UNAVAILABLE)
-            yield data
+            yield approved_record(delivery)
     except Held:
         raise
     except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error, RecursionError) as error:
@@ -280,14 +287,34 @@ def accept(args, edit, context, view):
             os.fsync(output.fileno())
 
 
-def advanced_source(pin, state, journal, *, integration):
-    """Only a verified landing, reconciled move or final integration can change the approved base."""
-    import rehearse
-    root, source = Path(pin["root"]), pin["source"]
-
+def checkout_git(pin, root):
+    """A path, branch and commit can all match in a different clone."""
     def git(*args):
         return model.git("-C", str(root), *args).decode().strip()
 
+    require(git("rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir").splitlines()
+            == [str(root), pin["repository"]], "Restore the original linked checkout in the approved repository.")
+    return git
+
+
+def remote_heads(pin, integration):
+    git = checkout_git(pin, pin["root"])
+
+    def read(branch):
+        require(branch)
+        ref = "refs/heads/" + branch
+        head, _, name = git("ls-remote", "--refs", pin["remote"], ref).partition("\t")
+        require(head and name == ref, "Verify the current remote branch with the lead before continuing.")
+        return head
+
+    return read(pin["branch"]), read(pin["integration"]) if integration else None
+
+
+def advanced_source(pin, state, journal, heads, *, integration):
+    """Only a verified landing, reconciled move or final integration can change the approved base."""
+    import rehearse
+    root, source = Path(pin["root"]), pin["source"]
+    git = checkout_git(pin, root)
     current, head = git("branch", "--show-current"), git("rev-parse", "HEAD")
     require(current == pin["branch"] or root != Path(pin["repository"]).parent
             and current in ("", "lead/" + pin["delivery"]) and os.environ.get("RUN_DELIVERY_BASE") == pin["branch"])
@@ -296,10 +323,9 @@ def advanced_source(pin, state, journal, *, integration):
     require(not git("diff", "--name-only", source["head"], "--", *files)
             and not git("diff", "--name-only", source["head"], head, "--", *files))
     # A stale local branch is not a reading of the base from which a lane will actually start.
-    ref = "refs/heads/" + pin["branch"]
-    remote, _, name = git("ls-remote", "--refs", pin["remote"], ref).partition("\t")
+    remote, target = heads
     base = state.get("meta", {}).get("baseHead") or source["head"]
-    require(name == ref and remote == base and (integration or head == base),
+    require(remote == base and (integration or head == base),
             "The delivery base moved. Reconcile the remote branch and refresh the approved scope before continuing.")
     if head == source["head"] and not integration:
         return source
@@ -312,9 +338,7 @@ def advanced_source(pin, state, journal, *, integration):
                 and all(item["stage"] == "merged" for item in state["queue"])
                 and all(item["stage"] == "settled" or any(q["subject"] == item["subject"] for q in state["queue"])
                         for item in state.get("planned", [])))
-        ref = "refs/heads/" + step["target"]
-        target, _, name = git("ls-remote", "--refs", step["remote"], ref).partition("\t")
-        require(target and name == ref)
+        require(target)
     else:
         require(head == base)
         move = meta.get("baseMove") or {}
@@ -339,11 +363,10 @@ def scope_step(delivery, integration):
             + (" --integration" if integration else "") + " in the original checkout.")
 
 
-def verified(data, *, before_init=False, lead=True, integration=False, scope_only=False):
+def verified(data, *, before_init=False, lead=True, integration=False, scope_only=False, heads=None):
     """One current reading per admission. Registration supplies policy, never the lane's checkout."""
     import rehearse
     pin = data["pin"]
-    source = pin["source"]
     root, directory = Path(pin["root"]), Path(pin["directory"])
     if lead:
         require(root == Path.cwd(), UNAVAILABLE)
@@ -372,7 +395,9 @@ def verified(data, *, before_init=False, lead=True, integration=False, scope_onl
         except decisions.state.StateError as error:
             raise Held(UNAVAILABLE) from error
         require(not rehearse.flow.latest_close(journal), PAUSED)
-    source = advanced_source(pin, state, journal, integration=integration)
+    if heads is None:
+        heads = remote_heads(pin, integration)
+    source = advanced_source(pin, state, journal, heads, integration=integration)
     if scope_only:
         return source
     observed = fresh_observations(pin, source, integration)
@@ -396,16 +421,17 @@ def committing(data, context, *, lead=True, integration=False):
     hold that lock over a workflow command, a prompt or the external receiver.
     """
     import decisions
-    current = verified(data, lead=lead, integration=integration)
-    require(current["source"] == context["source"] and current["observed"] == context["observed"])
-    directory = Path(data["pin"]["directory"])
+    pin = data["pin"]
+    heads = remote_heads(pin, integration)
+    directory = Path(pin["directory"])
     try:
         with decisions.state.file_lock(directory / decisions.state.STATE_LOCK, shared=True):
-            require(decisions.state.read_state(directory, for_write=True) == context["state"]
-                    and decisions.state.read_journal(directory) == context["journal"],
+            # Reuse the ordinary verifier with the remote reading above. Local policy, installation,
+            # checkout, record and private observations can all change while waiting for the writer.
+            require(approved_record(pin["delivery"]) == data, UNAVAILABLE)
+            current = verified(data, lead=lead, integration=integration, heads=heads)
+            require(model.digest(current) == model.digest(context),
                     "The delivery changed during selection. Check holds, assignments and file ownership again.")
-            # A private grant can change or expire while the workflow writer owns the lock.
-            require(fresh_observations(data["pin"], current["source"], integration) == context["observed"])
             yield
     except decisions.state.StateError as error:
         raise Held(UNAVAILABLE) from error
@@ -855,6 +881,8 @@ def dispatch_lane(delivery, lane, subjects, live, receiver=None, *, waiting=Fals
                             grants=row["identity"]["grants"], note=row["identity"]["note"], base=row["identity"]["base"])
                        for key, (row, _) in zip(subjects, work)]
         with committing(data, context):
+            for key in subjects:
+                owning_checkout(pin, key)
             for row, _ in work:
                 row["operation"] = operation
             envelope = reserve(data, lane, subjects, operation, decision, lane=lane, work=pin["work"],
@@ -893,23 +921,27 @@ def starting(c, key, lane, base):
         with committing(data, context):
             require(existing == path.exists(), "The lane checkout changed during start. Check it with the lead.")
             if existing:
-                def git(*args):
-                    return model.git("-C", str(path), *args).decode().strip()
-                require(Path(git("rev-parse", "--show-toplevel")) == path.resolve()
-                        and git("branch", "--show-current") == c.branch(key)
+                git = checkout_git(data["pin"], path)
+                require(git("branch", "--show-current") == c.branch(key)
                         and git("merge-base", head, "HEAD") == head,
                         "Restore the assigned lane branch with the approved base before repeating lane-start.")
             return head
 
 
-def owning_checkout(pin, story, checkout):
+def owning_checkout(pin, story, checkout=None):
+    """Only an executor about to start may lack a checkout. Existing paths must belong to this delivery."""
     import rehearse
     own, _, _ = rehearse.settings(pin["source"]["head"])
     lane = Path(pin["repository"]).parent / rehearse.flow.expand(
         own.get("laneCheckout", ".orchestration/lanes/{key}"), key=story)
-    require(Path(checkout) == lane and model.git("-C", str(lane), "branch", "--show-current").decode().strip()
-            == own.get("branchPattern", "feature/{key}").format(key=story),
-            "Use the current owning story checkout and branch.")
+    reason = "Use the current owning story checkout and branch."
+    if checkout is None:
+        if not present(lane):
+            return
+    else:
+        require(Path(checkout) == lane, reason)
+    git = checkout_git(pin, lane)
+    require(git("branch", "--show-current") == own.get("branchPattern", "feature/{key}").format(key=story), reason)
     return lane
 
 
@@ -994,7 +1026,10 @@ def review_request(state, lens, short, live, replace, resume):
         operation = attempt["attempt"]
         with committing(data, context, integration=state["stage"] == "integration"):
             check_owner(data["pin"])
+            model_review.policy.resume(state["work"], state["policyDigest"])
             active = model_review.attempt(state, lens, operation)
+            require(not os.path.lexists(model_review.review_file(state, active)),
+                    "Review evidence already exists at the planned result path. Reconcile it before dispatch.")
             brief = model_review.brief_file(state, active)
             require(model_review.sha(model_review.read_bytes(brief)) == active["briefDigest"],
                     "Restore the exact instructions prepared for this review attempt.")
