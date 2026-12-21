@@ -2819,7 +2819,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 818
+        "seq": 819
       },
       "path": "knownFailures",
       "value": [
@@ -2850,6 +2850,15 @@
             ".*EventTests\\..*",
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*"
+          ]
+        },
+        {
+          "baseHead": "079c6a14900d11b7863e17fca366c885744f45ab",
+          "check": "hosted.browser",
+          "reason": "WebKit skeleton-bar timing; re-declared after V26-4385 landed.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "tests": [
+            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
           ]
         }
       ]
@@ -3608,19 +3617,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 787
+        "seq": 818
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T17:32:35.019053Z"
+      "value": "2026-12-21T17:50:12.156595Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 787
+        "seq": 818
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "reviewing"
+      "value": "handed"
     },
     {
       "origin": {
@@ -4388,65 +4397,6 @@
       },
       "path": "planned[subject=V26-4224]/title",
       "value": "Say a publisher has stopped wherever the lead looks, and never call it current"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 10
-      },
-      "path": "planned[subject=V26-3637]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 10
-      },
-      "path": "planned[subject=V26-3637]/after",
-      "value": [
-        "V26-3859"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 10
-      },
-      "path": "planned[subject=V26-3637]/files",
-      "value": [
-        "tests/delivery_views_page/*",
-        "tests/test_delivery_views_page.py"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 10
-      },
-      "path": "planned[subject=V26-3637]/lane",
-      "value": "lane-3"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 779
-      },
-      "path": "planned[subject=V26-3637]/stage",
-      "value": "building"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 10
-      },
-      "path": "planned[subject=V26-3637]/title",
-      "value": "Pin the Now page's integration headline against a sibling's part, and the rejoin's finish post"
     },
     {
       "origin": {
@@ -34474,6 +34424,304 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/after",
+      "value": [
+        "V26-3859"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/changeRequest",
+      "value": "https://github.com/kwam1na/agent-skills/pull/816"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/checks",
+      "value": []
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/evidence",
+      "value": [
+        {
+          "at": "2026-12-21T17:47:03.690407Z",
+          "check": "tests.test_delivery_views_page",
+          "definition": "sha256:33a768065cd9f2dd8867e581344616ca6b828ee2b7888442ab8e0885f02fc49e",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "e17c15497083167e1957f98f0b14e14faa22ff48",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-21T17:50:12.155320Z",
+          "result": "passed",
+          "seconds": 180.385,
+          "tree": "fbc1c199722955176f940f1f1274746f979ac0b4",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-21T17:42:37.159416Z",
+          "check": "tests.test_linear_qualification",
+          "definition": "sha256:0bf11f120446528b3366ef08ee860d00ae4b075ec69f4b1aef7d0f37a948eac6",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "e17c15497083167e1957f98f0b14e14faa22ff48",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-21T17:50:12.156576Z",
+          "result": "passed",
+          "seconds": 53.104,
+          "tree": "fbc1c199722955176f940f1f1274746f979ac0b4",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-21T17:43:17.924815Z",
+          "check": "tests.test_registry",
+          "definition": "sha256:47c421e535862f54df58cb1971e3ae6281d8cff257d9b3aadd77c16ff523a38d",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "e17c15497083167e1957f98f0b14e14faa22ff48",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-21T17:50:12.156582Z",
+          "result": "passed",
+          "seconds": 40.677,
+          "tree": "fbc1c199722955176f940f1f1274746f979ac0b4",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-21T17:43:19.063059Z",
+          "check": "validate-registry",
+          "definition": "sha256:8cb0ed2803a9dd77bd256c7ae6bf3a79e0041e524bf5096c69cacefd8932ac15",
+          "head": "e17c15497083167e1957f98f0b14e14faa22ff48",
+          "recordedAt": "2026-12-21T17:50:12.156586Z",
+          "result": "passed",
+          "seconds": 0.495,
+          "tree": "fbc1c199722955176f940f1f1274746f979ac0b4",
+          "where": "checkout"
+        }
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/files",
+      "value": [
+        "tests/delivery_views_page/*",
+        "tests/test_delivery_views_page.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/head",
+      "value": "e17c15497083167e1957f98f0b14e14faa22ff48"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/leadInputs",
+      "value": []
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/namedChecks",
+      "value": [
+        "tests.test_delivery_views_page"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/order",
+      "value": 19
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/pending",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/reportedRounds",
+      "value": 2
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/runId",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/stage",
+      "value": "queued"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/syncedHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "queue[subject=V26-3637]/title",
+      "value": "Pin the Now page's integration headline against a sibling's part, and the rejoin's finish post"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 687
       },
       "path": "regionsSettled",
@@ -34709,6 +34957,15 @@
         "seq": 478
       },
       "path": "planned[subject=V26-3601]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 818
+      },
+      "path": "planned[subject=V26-3637]",
       "removed": true
     },
     {
@@ -35054,5 +35311,5 @@
       "removed": true
     }
   ],
-  "through": 818
+  "through": 820
 }
