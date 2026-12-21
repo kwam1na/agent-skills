@@ -12221,6 +12221,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 390
+      },
+      "path": "queue[subject=V26-4243]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "6e59f93c5d048cf80435440e784f0f0f34c68d04",
+        "reason": "Re-handed after the queue's LeadListenerTests failure: the 'listening after' line is now printed only to a terminal, so a captured wait stays one document (approved narrowing of decision 9). Round 3 aligned; the lane ran every reader at 6e59f93c."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 294
       },
       "path": "queue[subject=V26-4243]/checks",
@@ -17619,6 +17632,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 390
+      },
+      "path": "queue[subject=V26-4008]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "5f2841a92d8e637c2c90ef2418f3a75b10c8c175",
+        "reason": "narrator.py's piece counting, two aligned rounds; every test module that reads narrator by grep, adding merge_queue, orchestration_adopter and run_delivery_supervisor to the lane's seven."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 354
       },
       "path": "queue[subject=V26-4008]/checks",
@@ -18693,15 +18719,6 @@
         "seq": 266
       },
       "path": "queue[subject=V26-4231]/pending",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 294
-      },
-      "path": "queue[subject=V26-4243]/checkSelection",
       "removed": true
     },
     {
