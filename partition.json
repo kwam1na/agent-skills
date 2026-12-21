@@ -4602,12 +4602,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 100
+        "seq": 127
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-f83321b6ed37",
-        "seq": 100
+        "seq": 127
       }
     },
     {
