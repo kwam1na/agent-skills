@@ -1135,21 +1135,48 @@ class SharedLaunchLimits(unittest.TestCase):
             return writer.dispatch_advice("A", "story", "scope", data)
 
         path, = writer.model.store().glob("consult-*.json")
+        ledger = writer.paths("A")[0]
         pending = path.read_bytes()
-        with writer.locked("A") as record:
-            session = record["sessions"].pop(slot)
-            writer.save(record)
-        for replacement in (None, dict(session, session="different"), dict(session, operation="other")):
-            if replacement:
-                with writer.locked("A") as record:
-                    record["sessions"][slot] = replacement
-                    writer.save(record)
-            with self.assertRaises(writer.Held):
-                finish()
-            self.assertEqual(pending, path.read_bytes())
-        with writer.locked("A") as record:
-            record["sessions"][slot] = session
-            writer.save(record)
+        session = writer.approved_record("A")["sessions"][slot]
+
+        def refuses_without_write(data=payload):
+            before = path.read_bytes(), ledger.read_bytes()
+            with mock.patch.object(writer, "save", wraps=writer.save) as save_record, \
+                    mock.patch.object(model_review, "atomic_json", wraps=model_review.atomic_json) as write_state:
+                with self.assertRaises(writer.Held):
+                    finish(data)
+                save_record.assert_not_called()
+                write_state.assert_not_called()
+            self.assertEqual(before, (path.read_bytes(), ledger.read_bytes()))
+
+        def conflict(keys, value):
+            original = writer.approved_record("A")
+            with writer.locked("A") as record:
+                target = record
+                for key in keys[:-1]:
+                    target = target[key]
+                if value is None:
+                    del target[keys[-1]]
+                else:
+                    target[keys[-1]] = value
+                writer.save(record)
+            try:
+                refuses_without_write()
+            finally:
+                with writer.locked("A"):
+                    writer.save(original)
+
+        operation = ("operations", attempt)
+        live = ("sessions", slot)
+        for keys, value in [
+            (live, None), ((*live, "session"), "different"), ((*live, "operation"), "other"),
+            ((*live, "binding"), "other"), ((*live, "expected"), dict(model="other")),
+            ((*operation, "slot"), "other"), ((*operation, "receipt", "operation"), "other"),
+            ((*operation, "status"), "pending"),
+        ]:
+            with self.subTest(pending=keys):
+                conflict(keys, value)
+        self.assertEqual(pending, path.read_bytes())
         with mock.patch.object(model_review, "atomic_json", side_effect=OSError()), self.assertRaises(writer.Held):
             finish()
         self.assertEqual(pending, path.read_bytes())
@@ -1158,20 +1185,44 @@ class SharedLaunchLimits(unittest.TestCase):
         closed = path.read_bytes()
         self.assertEqual("closed", json.loads(closed)["phase"])
         self.assertEqual({("A", slot)}, self.usage()["running"])
-        with self.assertRaises(writer.Held):
-            finish(dict(payload, advice=dict(payload["advice"], decision="Different")))
-        self.assertEqual(closed, path.read_bytes())
+
+        def check_replay_identity():
+            for revision in ("HEAD", "HEAD^{tree}"):
+                with self.subTest(revision=revision), mock.patch.object(
+                        writer.model, "git", lambda *args: b"changed" if args[-1] == revision else b"head"):
+                    refuses_without_write()
+            refuses_without_write(dict(payload, response=dict(status="completed", model="different")))
+            for field, value in (("decision", "Different"), ("evidence", ["other"]), ("checks", ["other"])):
+                with self.subTest(field=field):
+                    refuses_without_write(dict(payload, advice={**payload["advice"], field: value}))
+
+        check_replay_identity()
         self.assertEqual({("A", slot)}, self.usage()["running"])
         save = writer.save
+
         def interrupt(record):
             save(record)
             raise OSError()
+
         with mock.patch.object(writer, "save", interrupt), self.assertRaises(writer.Held):
             finish()
-        before = writer.approved_record("A")
-        self.assertEqual("advice", finish()["status"])
-        self.assertEqual(before, writer.approved_record("A"))
-        self.assertEqual(closed, path.read_bytes())
+        released = ledger.read_bytes()
+        for keys, value in [
+            (live, dict(session, session="new", operation="new")),
+            ((*operation, "ended", "operation"), "different"),
+            ((*operation, "ended", "evidence"), "different"),
+        ]:
+            with self.subTest(released=keys):
+                conflict(keys, value)
+        check_replay_identity()
+        expected = dict(status="advice", arguments={}, authority="owner", failures=0, attempt=attempt,
+                        candidate="head", delivery="A", story="story", obligation="scope", advice=payload["advice"])
+        with mock.patch.object(writer, "save", wraps=writer.save) as save_record, \
+                mock.patch.object(model_review, "atomic_json", wraps=model_review.atomic_json) as write_state:
+            self.assertEqual(expected, finish())
+            save_record.assert_not_called()
+            write_state.assert_not_called()
+        self.assertEqual((closed, released), (path.read_bytes(), ledger.read_bytes()))
         self.assertEqual((1, set(), 1), (self.usage()["spent"], self.usage()["running"], len(self.calls)))
 
     def test_staged_and_fenced_consultation_recovery_have_distinct_identities(self):
