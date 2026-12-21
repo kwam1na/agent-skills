@@ -254,6 +254,34 @@ class LaneChangesTests(unittest.TestCase):
                          {"docs/latin.md": "file", "docs/logo.png": "file", "src/two.js": "none"})
         self.assertEqual(self.texts(items), ["Lane 1 changed `src/two.js`, which it doesn't hold."])
 
+    def test_a_changed_name_that_isnt_utf8_is_read_back_byte_exact_with_no_lane_regions(self) -> None:
+        d = self.delivery()
+        # A name holding the byte 0xff, committed with no file on disk: some file systems refuse such a name.
+        name = b"docs/caf\xff.md"
+        environment = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                       "GIT_COMMITTER_EMAIL": "t@t"}
+        raw = lambda *argv, data=b"": subprocess.run(["git", *argv], cwd=d.lead, input=data, capture_output=True,
+                                                     check=True, env=environment).stdout
+
+        def tree_with(base_tree: str, entry: bytes) -> str:
+            """``base_tree``'s entries, with ``entry`` added or put in place of the one of its name."""
+            entries = [line for line in raw("ls-tree", "-z", base_tree).split(b"\0") if line]
+            entries = [line for line in entries if line.split(b"\t", 1)[1] != entry.split(b"\t", 1)[1]] + [entry]
+            return raw("mktree", "-z", data=b"".join(line + b"\0" for line in entries)).decode().strip()
+
+        blob = raw("hash-object", "-w", "--stdin", data=b"# Cafe\n").strip()
+        folder, leaf = name.split(b"/")
+        docs = tree_with(f"{d.base}:docs", b"100644 blob " + blob + b"\t" + leaf)
+        top = tree_with(d.base, b"040000 tree " + docs.encode() + b"\t" + folder)
+        head = raw("commit-tree", top, "-p", d.base, "-m", "a name that isn't UTF-8").strip()
+        self.assertNotIn("laneRegions", d.state)
+        with mock.patch.object(run_delivery, "_merge_queue", return_value=merge_queue):
+            changed, outside = run_delivery.candidate_ownership(d.config(), "lane-2", d.base, head.decode(), d.state)
+        # Read as file-system bytes: the path turns back into the bytes committed, not a replacement character's.
+        self.assertEqual([os.fsencode(path) for path in changed], [name])
+        # And it is judged: lane 2 holds only src/two*, so the change is named outside the lane.
+        self.assertEqual(outside, changed)
+
     def test_lines_outside_a_span_are_named_at_the_merge_base_after_an_insertion_inside_it(self) -> None:
         d = self.delivery()
         held = SHARED_LINES.index("def held():\n") + 1
