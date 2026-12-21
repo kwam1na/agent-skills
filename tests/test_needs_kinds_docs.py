@@ -22,9 +22,9 @@ PRODUCERS = (ROOT / "skills/run-delivery/scripts/run_delivery.py",
 # a literal, or one of two literals picked by a condition.
 NAMED = re.compile(r"`([a-z][A-Za-z]+)` items?\b")
 EMITTED = re.compile(r'"kind": "(\w+)"(?: if \w+ else "(\w+)")?')
-# Kinds the docs must go on naming: the operator's two, the lead's listener, one that hears nothing, and its own suite
-# run.
-CORE = {"question", "drafts", "listener", "listenerDeaf", "suiteRunning"}
+# Kinds the docs must go on naming: the operator's two, the lead's listener, one that hears nothing, a lane gone quiet,
+# and its own suite run.
+CORE = {"question", "drafts", "listener", "listenerDeaf", "laneQuiet", "suiteRunning"}
 
 
 def standing_docs(root: Path = ROOT) -> list[Path]:

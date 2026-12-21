@@ -1428,6 +1428,22 @@ A `candidate.stopped` with `requeued` true, which the queue journals when it put
 again, is a pause: it needs nothing of the lead and wakes no wait. A stop with `requeued` absent or false still wakes
 it.
 
+A "Needs you" item can stand too long. The supervisor marks a lead's item `overdue`, `{level, seconds, limit}`, once
+its `since` is older than `attention.leadSeconds` (30 minutes by default; level `lead`) or `attention.operatorSeconds`
+(an hour; level `operator`, which the hub shows the operator). Only stalls age: a stop, a broken base, a blocker, a
+held runner, an unaccepted merge, a blocked or asking lane, a failed full health run, a story ready to start, a
+stranded assignment, a quiet lane, a deaf listener and a stopped hosted watcher. Progress and holds the lead chose, a
+running health or suite run, a pause, a park, a report, a stale snapshot, open feedback, and an item with no `since`
+never do, and overdue changes no item's holding, who or text. A lane at work whose row has stood still past
+`attention.laneQuietSeconds` (an hour) is a `laneQuiet` item, aging from when it turned quiet. Each limit is 0 to turn
+its rule off.
+
+The wait reads the running supervisor's `needs-you.json` each poll while it is fresh. Each item of an attention kind
+(`listenerDeaf`, `laneQuiet`, `hostedStopped`) and each overdue item is a token, its kind, source and level, `new` for
+one not overdue. A token not seen wakes the wait once, `woke: "attention"`, its `attention` list giving each item's
+kind, text, since and level, and `restart` carries `--seen-attention=<token>` for each standing one, so an item wakes
+once at each level and again only after it clears and comes back. A stopped or stale list wakes nothing and clears nothing: an item stays seen until a fresh list no longer holds it.
+
 A live listener can still hear nothing: its lease reads as listening while its wait starts after an entry it should
 have woken for. When such an entry, one the wait wakes for, was journalled more than `attention.deafSeconds` ago (120
 by default, and 0 turns the rule off), "Needs you" has a `listenerDeaf` item, holding nothing, naming the entry, its
