@@ -72,12 +72,19 @@ async function publish(value: Record<string, unknown>): Promise<string> {
   return id;
 }
 
-/** Whether a box lies inside another, to the half pixel. */
-async function inside(page: Page, what: Locator, card: Locator, name: string) {
-  const [box, outer] = [await what.boundingBox(), await card.boundingBox()];
-  expect(box, `${name} is drawn`).not.toBeNull();
-  expect(box!.x, `${name}'s left edge`).toBeGreaterThanOrEqual(outer!.x - 0.5);
-  expect(box!.x + box!.width, `${name}'s right edge`).toBeLessThanOrEqual(outer!.x + outer!.width + 0.5);
+/**
+ * Whether an element lies inside its round card, to the half pixel: both boxes as the page lays them out, read together
+ * and again until a fold still opening or a live redraw has settled, so a box measured mid-change never decides.
+ */
+async function inside(what: Locator, name: string) {
+  await expect.poll(async () => what.evaluate((node) => {
+    const card = node.closest(".run-card");
+    if (!card) return "outside any round card";
+    const [box, outer] = [node.getBoundingClientRect(), card.getBoundingClientRect()];
+    if (!box.width || !outer.width) return "not drawn";
+    return box.left >= outer.left - 0.5 && box.right <= outer.right + 0.5 ? "inside"
+      : `from ${box.left} to ${box.right}, the card from ${outer.left} to ${outer.right}`;
+  }), { message: `${name} lies inside its round card` }).toBe("inside");
 }
 
 test("a fixed finding opened on its code and long references, beside a folded sibling, stays inside its round card", async ({ page }, info) => {
@@ -111,7 +118,13 @@ test("a fixed finding opened on its code and long references, beside a folded si
     [sibling, "the folded sibling"], [sibling.locator(":scope > summary"), "the sibling's summary, ending in its chevron"],
     [sibling.locator(".run-closure-sev"), "the sibling's severity"],
   ];
-  for (const [what, name] of parts) await inside(page, what, card, name);
+  for (const [what, name] of parts) await inside(what, name);
+  // Each code span and file reference wraps where it must: every one of them, opened, lies inside the card too.
+  const spans = fixed.locator(".prose-code, .prose-ref");
+  expect(await spans.count()).toBeGreaterThanOrEqual(6);
+  for (let index = 0; index < await spans.count(); index += 1) {
+    await inside(spans.nth(index), `the finding's code or reference ${index + 1}`);
+  }
   // The references wrap and stay whole: every character of the path is on the page.
   await expect(fixed.locator(".run-closure-fix")).toContainText(PATH);
 });
