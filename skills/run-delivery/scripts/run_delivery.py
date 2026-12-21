@@ -114,6 +114,8 @@ TOOL_NAMES = ("run_delivery.py", "flow.py")
 # The commands each shipped forge adapter answers; an adopter's own argv adapter is taken to answer all four.
 ADAPTER_COMMANDS = {name: ("find", "open", "get", "reviews", "ready", "retarget", "merge") for name in ("bitbucket", "github")}
 DEFAULT_ARCHIVE = "~/.local/share/run-delivery/archive/{repo}/{delivery}"
+# Where a repository that delivers its own work keeps its operator's guide, the credentials' place included.
+OWN_DELIVERIES_GUIDE = "docs/own-deliveries.md"
 # Adapter arguments that would carry a sign-in value into records, logs and evidence (flag name or assignment key).
 SECRET_ARGUMENT = re.compile(r"password|passwd|token|secret|api[-_]?key|credential", re.IGNORECASE)
 SEVERITIES = ("P0", "P1", "P2", "P3")
@@ -25164,7 +25166,14 @@ class Doctor:
             _,member=settings
             token=HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
             said=hosted_line(self.c) or 'hosted: pending'
-            if not token:return 'warn',said+'; '+member['tokenEnv']+' is unset; export it to start or retry publishing'
+            if not token:
+                # A repository whose own guide says where the token is kept is pointed there; the words name the
+                # guide, never a value.
+                where=("export it from where the repository's own guide keeps it (`"+OWN_DELIVERIES_GUIDE+"`, Hosted "
+                       "progress), then restart the supervisor with lead-run --resume"
+                       if getattr(self.c,'root',None) and (Path(self.c.root)/OWN_DELIVERIES_GUIDE).is_file()
+                       else 'export it to start or retry publishing')
+                return 'warn',said+'; '+member['tokenEnv']+' is unset; '+where
             hubs=hub_troubles(self.c)
             if hubs:return 'warn','; '.join([said,*hubs])
             return 'ok',said
