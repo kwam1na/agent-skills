@@ -2832,7 +2832,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 551
+        "seq": 582
       },
       "path": "laneRegions",
       "value": [
@@ -2947,6 +2947,30 @@
           "path": "tests/test_run_delivery_supervisor.py",
           "start": 6437,
           "story": "V26-4384"
+        },
+        {
+          "baseHead": "3555392e602cd991202ea724ee3110dc0e8865a9",
+          "end": 668,
+          "lane": "lane-1",
+          "path": "tests/test_lane_rows.py",
+          "start": 667,
+          "story": "V26-4236"
+        },
+        {
+          "baseHead": "3555392e602cd991202ea724ee3110dc0e8865a9",
+          "end": 672,
+          "lane": "lane-1",
+          "path": "tests/test_lane_rows.py",
+          "start": 671,
+          "story": "V26-4236"
+        },
+        {
+          "baseHead": "3555392e602cd991202ea724ee3110dc0e8865a9",
+          "end": 705,
+          "lane": "lane-1",
+          "path": "tests/test_lane_rows.py",
+          "start": 704,
+          "story": "V26-4236"
         },
         {
           "baseHead": "130f2c75fa0e7076dce54e12849a40bbffe1936c",
@@ -3069,28 +3093,12 @@
           "story": "V26-4385"
         },
         {
-          "baseHead": "3555392e602cd991202ea724ee3110dc0e8865a9",
-          "end": 668,
-          "lane": "lane-1",
-          "path": "tests/test_lane_rows.py",
-          "start": 667,
-          "story": "V26-4236"
-        },
-        {
-          "baseHead": "3555392e602cd991202ea724ee3110dc0e8865a9",
-          "end": 672,
-          "lane": "lane-1",
-          "path": "tests/test_lane_rows.py",
-          "start": 671,
-          "story": "V26-4236"
-        },
-        {
-          "baseHead": "3555392e602cd991202ea724ee3110dc0e8865a9",
-          "end": 705,
-          "lane": "lane-1",
-          "path": "tests/test_lane_rows.py",
-          "start": 704,
-          "story": "V26-4236"
+          "baseHead": "7e972095215f0928f9513c0d05958768eb4e4d49",
+          "end": 19633,
+          "lane": "lane-3",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 19597,
+          "story": "V26-3861"
         }
       ]
     },
@@ -27499,5 +27507,5 @@
       "removed": true
     }
   ],
-  "through": 582
+  "through": 583
 }
