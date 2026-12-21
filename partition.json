@@ -30902,10 +30902,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 677
+        "seq": 870
       },
       "path": "queue[subject=V26-3711]/stage",
-      "value": "stopped"
+      "value": "queued"
     },
     {
       "origin": {
@@ -36915,5 +36915,5 @@
       "removed": true
     }
   ],
-  "through": 870
+  "through": 871
 }
