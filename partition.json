@@ -2923,7 +2923,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1055
+        "seq": 1056
       },
       "path": "knownFailures",
       "value": [
@@ -2980,6 +2980,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4389",
           "tests": [
             ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
+          ]
+        },
+        {
+          "baseHead": "d3ecfb2a8598058a940a4d00c08c90845366c3e4",
+          "check": "hosted.node-test",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 1056
+          },
+          "reason": "SIGTERM-before-handler load flake; re-declared at the current base",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
+          "tests": [
+            "refuses a second instance on the data directory an idle first one holds"
           ]
         }
       ]
@@ -48222,5 +48235,5 @@
       "removed": true
     }
   ],
-  "through": 1055
+  "through": 1056
 }
