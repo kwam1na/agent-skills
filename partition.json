@@ -3822,7 +3822,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 929
+        "seq": 937
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3830,11 +3830,11 @@
           "hosted.browser": {
             "flakes": 0,
             "seconds": [
-              397,
               384,
               404,
               367,
-              376
+              376,
+              365
             ]
           },
           "hosted.browser-install": {
@@ -3850,9 +3850,9 @@
           "hosted.build": {
             "flakes": 0,
             "seconds": [
+              3,
+              3,
               4,
-              3,
-              3,
               4,
               4
             ]
@@ -3860,39 +3860,39 @@
           "hosted.conformance": {
             "flakes": 0,
             "seconds": [
-              37,
               27,
               22,
               22,
-              23
+              23,
+              22
             ]
           },
           "hosted.conformance-node": {
             "flakes": 0,
             "seconds": [
               10,
-              10,
               9,
               6,
-              10
+              10,
+              8
             ]
           },
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              2,
               3,
               3,
               3,
-              4
+              4,
+              3
             ]
           },
           "hosted.node-test": {
             "flakes": 0,
             "seconds": [
-              12,
               10,
               10,
+              9,
               9,
               9
             ]
@@ -3900,31 +3900,31 @@
           "hosted.test": {
             "flakes": 0,
             "seconds": [
-              30,
               32,
               29,
               30,
-              30
+              30,
+              28
             ]
           },
           "hosted.typecheck": {
             "flakes": 0,
             "seconds": [
-              3,
               4,
               3,
               3,
-              3
+              3,
+              2
             ]
           },
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              14,
               8,
               10,
               9,
-              10
+              10,
+              8
             ]
           },
           "tests.test_check_failures": {
@@ -3996,11 +3996,11 @@
           "tests.test_delivery_views_page": {
             "flakes": 0,
             "seconds": [
-              196,
               185,
               190,
               211,
-              261
+              261,
+              185
             ]
           },
           "tests.test_delivery_views_render": {
@@ -4009,7 +4009,8 @@
               32,
               38,
               34,
-              34
+              34,
+              32
             ]
           },
           "tests.test_delivery_views_review_projection": {
@@ -4027,7 +4028,7 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              6,
+              5,
               5,
               5,
               5,
@@ -4069,11 +4070,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              91,
               60,
               66,
               63,
-              53
+              53,
+              44
             ]
           },
           "tests.test_live_address_corpus": {
@@ -4104,8 +4105,8 @@
             "flakes": 0,
             "seconds": [
               0,
-              0,
               1,
+              0,
               0,
               0
             ]
@@ -4140,11 +4141,11 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              77,
               80,
               78,
               56,
-              42
+              42,
+              44
             ]
           },
           "tests.test_program_hub_docs": {
@@ -4163,6 +4164,7 @@
             "flakes": 0,
             "seconds": [
               2,
+              1,
               1
             ]
           },
@@ -4177,11 +4179,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              56,
               59,
               37,
               54,
-              38
+              38,
+              33
             ]
           },
           "tests.test_release_integration": {
@@ -4213,20 +4215,20 @@
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              937,
               1005,
               900,
               815,
-              981
+              981,
+              775
             ]
           },
           "tests.test_run_delivery_hosted": {
             "flakes": 0,
             "seconds": [
-              33,
               49,
               46,
               46,
+              41,
               41
             ]
           },
@@ -4247,11 +4249,11 @@
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1320,
               918,
               1086,
               1181,
-              995
+              995,
+              834
             ]
           },
           "tests.test_run_delivery_tracker": {
@@ -4273,11 +4275,11 @@
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
-              10,
               7,
               13,
               9,
-              14
+              14,
+              8
             ]
           },
           "tests.test_waits_review": {
@@ -4291,9 +4293,9 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              1,
               0,
               1,
+              0,
               0,
               0
             ]
@@ -4469,8 +4471,10 @@
             },
             {
               "expectedSeconds": 0,
+              "finishedAt": "2026-12-21T21:41:33.607135Z",
               "label": "validate-registry",
-              "state": "pending"
+              "startedAt": "2026-12-21T21:41:28.307288Z",
+              "state": "passed"
             },
             {
               "expectedSeconds": 10,
@@ -30552,8 +30556,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "pending"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -32091,8 +32127,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "pending"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -35199,8 +35267,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "pending"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -36819,8 +36919,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "pending"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
