@@ -3895,7 +3895,8 @@
             {
               "expectedSeconds": 53,
               "label": "tests.test_own_deliveries",
-              "state": "pending"
+              "startedAt": "2026-12-21T15:10:19.323847Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 7,
@@ -22948,7 +22949,7 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.install",
