@@ -1718,7 +1718,7 @@ class InstalledLifecycleTests(unittest.TestCase):
         marker=self.fx.tmp/'blocked-collector'
         (self.shim/'sitecustomize.py').write_text(self.base_shim+
             f'if "collect" in sys.argv:\n import time\n open({str(marker)!r},"w").write(str(os.getpid()))\n time.sleep(60)\n'+
-            'def budget(frame,event,arg):\n if event=="call" and frame.f_code.co_name=="finalize_hosted":\n  frame.f_globals["HOSTED_CLOSE_SECONDS"]=1\n  sys.settrace(None)\n return budget\nsys.settrace(budget)\n')
+            'def budget(frame,event,arg):\n if event=="call" and frame.f_code.co_name=="finalize_hosted":\n  frame.f_globals["HOSTED_CLOSE_SECONDS"]=6\n  sys.settrace(None)\n return budget\nsys.settrace(budget)\n')
         self.command('lead-init',supervised=True)
         self.command('lead-compound','--not-required','--why','the fixture taught nothing new')
         self.wait_for(lambda:(self.state/hosted.TERMINAL).exists())
@@ -1843,7 +1843,7 @@ class PendingFinalTests(unittest.TestCase):
         self.assertEqual(calls,[('stop',self.state)])
         calls=[];stopped='stopped'
         with mock.patch.object(flow,'hosted_call',side_effect=lambda c,operation,folder,key,**kw:calls.append((operation,folder)) or {'state':stopped}), \
-             mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume:calls.append(('retry',record,resume)) or {'state':'pending'}):
+             mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume,**kw:calls.append(('retry',record,resume)) or {'state':'pending'}):
             flow.keep_pending_final(self.c,record)
         self.assertEqual(calls,[('stop',self.state),('retry',record,True)])
         module=flow.hosted_module(ROOT)
@@ -1866,7 +1866,7 @@ class PendingFinalTests(unittest.TestCase):
         with mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
              mock.patch.object(module,'archive_status',side_effect=lambda record:{'state':states[record]}), \
              mock.patch.object(module,'locked',side_effect=lambda path:path.parent==watched), \
-             mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume:retried.append((record,resume)) or {'state':'pending'}), \
+             mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume,**kw:retried.append((record,resume)) or {'state':'pending'}), \
              contextlib.redirect_stdout(io.StringIO()) as printed:
             flow.hosted_retry(SimpleNamespace(pending=True,archive=None,resume=False))
         self.assertEqual(retried,[(self.archives/'APP-1'/'one'/'state',True)])

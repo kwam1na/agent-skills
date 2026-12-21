@@ -407,7 +407,7 @@ def retry_pending(c):
     return said or ['hosted: no pending final cut under '+str(root)]
 
 
-def retry_archive(c,record,resume):
+def retry_archive(c,record,resume,*,timeout=5):
     """The archive retry: one watcher per archive, the archive's own identity, the current checkout's settings."""
     module=hosted_module(c.release)
     owner=module.read_json(record/module.OWNER,optional=True)
@@ -440,11 +440,15 @@ def retry_archive(c,record,resume):
     from types import SimpleNamespace
     proxy=SimpleNamespace(root=c.root,state=record,release=c.release,shelf=c.shelf,
                           delivery=identity['deliveryKey'],flow_raw={'cleanup':{'archive':str(record)}},main=c.main)
-    return hosted_call(proxy,'retry',proxy.state,proxy.delivery,resume=resume)
+    return hosted_call(proxy,'retry',proxy.state,proxy.delivery,resume=resume,timeout=timeout)
 
 
 def finalize_hosted(c,archive,closed,*,seconds=HOSTED_CLOSE_SECONDS):
-    began=time.monotonic();deadline=began+min(HOSTED_CLOSE_SECONDS,max(0,seconds))
+    budget=min(HOSTED_CLOSE_SECONDS,max(0,seconds))
+    began=time.monotonic();deadline=began+budget
+    # A budget that can afford it leaves part for keeping a pending final's watcher, so the close stays within it; a
+    # short one waits it all, and keeps the watcher only with what an early end leaves.
+    waited=deadline-(min(5,budget/2) if budget>=4 else 0)
     try:
         settings=hosted_settings(c)
         if settings is None:return {'state':'disabled'}
@@ -453,24 +457,25 @@ def finalize_hosted(c,archive,closed,*,seconds=HOSTED_CLOSE_SECONDS):
         module.request_terminal(c.state,record,archive_root(c),closed['id'],document,
                                 timeout=max(0,deadline-time.monotonic()))
         if time.monotonic()<deadline:start_hosted(c,timeout=min(5,deadline-time.monotonic()))
-        while time.monotonic()<deadline:
+        while time.monotonic()<waited:
             info=hosted_info(c)
             if info.get('state')=='final-published':return info
             if info.get('code') in ('credential_invalid','writer_fenced','unauthorized'):break
-            time.sleep(min(.1,max(0,deadline-time.monotonic())))
-        keep_pending_final(c,record,timeout=min(5,max(1,deadline-time.monotonic())))
+            time.sleep(min(.1,max(0,waited-time.monotonic())))
+        keep_pending_final(c,record,deadline=deadline)
         return {'state':'final-publication-pending'}
     except (OSError,ValueError,RuntimeError,ImportError,Stop):return {'state':'final-publication-pending'}
 
 
-def keep_pending_final(c,record,*,timeout=5):
+def keep_pending_final(c,record,*,deadline=None):
     """A close that ends with its final cut pending: stop the live record's watcher, whose stop writes its last mirror
     into the archive, and only then start the archive's own, resumed, so the retry outlives lead-retire and one
     watcher at a time publishes the identity. A live watcher that couldn't be stopped in time is left to retry, and no
-    second starts."""
+    second starts. Both steps run within `deadline`, the close's own."""
+    left=lambda:5 if deadline is None else max(0,deadline-time.monotonic())
     with contextlib.suppress(OSError,ValueError,RuntimeError,ImportError,Stop,subprocess.TimeoutExpired):
-        if hosted_call(c,'stop',c.state,c.delivery,timeout=timeout).get('state') in ('stopped','not_running'):
-            retry_archive(c,record,True)
+        if left()>0 and hosted_call(c,'stop',c.state,c.delivery,timeout=left()).get('state') in ('stopped','not_running'):
+            if left()>0:retry_archive(c,record,True,timeout=left())
 
 
 def hosted_credentials_pipe(c):
