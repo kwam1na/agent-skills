@@ -3898,7 +3898,8 @@
             {
               "expectedSeconds": 10,
               "label": "hosted.conformance-node",
-              "state": "pending"
+              "startedAt": "2026-12-21T09:51:41.310638Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1056,
@@ -10107,7 +10108,7 @@
         },
         {
           "id": "hosted.conformance-node",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -14483,7 +14484,7 @@
         },
         {
           "id": "hosted.conformance-node",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -15956,7 +15957,7 @@
         },
         {
           "id": "hosted.conformance-node",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
