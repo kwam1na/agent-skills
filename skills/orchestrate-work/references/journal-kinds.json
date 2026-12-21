@@ -748,10 +748,11 @@
       }
     },
     "answerVia": {
-      "description": "Where an answer was given: in the lead's session, or by a recorded message.",
+      "description": "Where the operator answered the question.",
       "enum": [
         "session",
-        "message"
+        "message",
+        "dashboard"
       ]
     },
     "withheld": {
@@ -4245,6 +4246,10 @@
           "type": "questionOptions",
           "optional": true
         },
+        "private": {
+          "type": "flag",
+          "optional": true
+        },
         "holding": {
           "type": "flag"
         }
@@ -4306,7 +4311,8 @@
         "head": {
           "by": "via",
           "cases": {
-            "message": "{by} answered question {question} in the channel"
+            "message": "{by} answered question {question} in the channel",
+            "dashboard": "{by} answered question {question} on the paired dashboard"
           },
           "otherwise": "{by} answered question {question} in the lead's session"
         },

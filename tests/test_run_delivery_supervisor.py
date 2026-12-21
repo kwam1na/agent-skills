@@ -438,6 +438,110 @@ def alive(pid: int) -> bool:
     return True
 
 
+class PrivateQuestionRecovery(unittest.TestCase):
+    """An accepted operation is private. The locked journal is independent evidence of its only effect."""
+
+    def test_losing_the_terminal_after_acceptance_requires_the_original_authority_on_retry(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        state = decisions.state
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
+        state.init(directory, "Recovery")
+        state.append_journal(directory, kind="record.started", data={"base": {"ref": "main", "head": "b" * 40}})
+        lead = questions.private_lead(self, directory)
+        self.authority["route"] = {"sessionOnly": ["ambiguous-intent"]}
+        number = lead.ask(questions.private_question())
+        revision = lead.read(number, direct=True)["revision"]
+        before = state.read_journal(directory)
+        persist = decisions.persist
+
+        def interrupt(*args):
+            persist(*args)
+            decisions.terminal_identity.return_value = "another-terminal"
+
+        with mock.patch.object(decisions, "persist", side_effect=interrupt), self.assertRaises(decisions.Refused):
+            lead.answer(number, revision, "session", "wait")
+        with self.assertRaises(decisions.Refused):
+            lead.answer(number, revision, "session", "wait")
+        self.assertEqual(state.read_journal(directory), before)
+        decisions.terminal_identity.return_value = "originating-session"
+        pending = lead.read(number, direct=True)["receipt"]
+        self.assertEqual(pending["status"], "accepted")
+        done = lead.answer(number, revision, "session", "wait")
+        self.assertEqual(done["operation"], pending["operation"])
+        self.assertEqual(lead.answer(number, revision, "session", "wait"), done)
+        self.assertEqual(len(state.read_journal(directory)), len(before) + 1)
+
+    def test_reopen_before_and_after_the_answer_is_durable(self):
+        from tests import test_run_delivery_questions as questions
+        import decisions
+        state = decisions.state
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
+        state.init(directory, "Recovery")
+        state.append_journal(directory, kind="record.started", data={"base": {"ref": "main", "head": "b" * 40}})
+        lead = questions.private_lead(self, directory)
+        number = lead.ask(questions.private_question())
+        revision = lead.read(number)["revision"]
+        before = state.read_journal(directory)
+        with mock.patch.object(decisions, "persist", side_effect=OSError("disk interrupted")), \
+                self.assertRaises(OSError):
+            lead.answer(number, revision, "session", "wait")
+        self.assertEqual(lead.read(number)["status"], "open")
+        self.assertEqual(state.read_journal(directory), before)
+        append = state._append_journal_locked
+        with mock.patch.object(state, "_append_journal_locked", side_effect=OSError("interrupted after acceptance")), \
+                self.assertRaises(OSError):
+            lead.answer(number, revision, "session", "wait")
+        restarted = questions.private_lead(self, directory)
+        accepted = restarted.read(number)
+        self.assertEqual(accepted["status"], "accepted")
+        self.assertNotIn("effectAt", accepted["receipt"])
+        # A crash can leave part of the next line, including an incomplete character.
+        with (directory / state.JOURNAL_FILE).open("ab") as stream:
+            stream.write(b'{"kind":"question.answered","data":"\xc2')
+        self.assertEqual(state.read_journal(directory), before)
+        with self.assertRaises(decisions.Refused):
+            restarted.answer(number, revision, "session", "replan")
+        with mock.patch.dict(self.authority, head="d" * 40), self.assertRaises(decisions.Refused):
+            restarted.answer(number, revision, "session", "wait")
+        self.assertEqual(state.read_journal(directory), before)
+
+        def lost(*args, **kwargs):
+            append(*args, **kwargs)
+            raise OSError("reply lost")
+        with mock.patch.object(state, "_append_journal_locked", side_effect=lost) as called, self.assertRaises(OSError):
+            restarted.answer(number, revision, "session", "wait")
+        called.assert_called_once()
+        resumed = questions.private_lead(self, directory)
+        journal = directory / state.JOURNAL_FILE
+        original = journal.read_bytes()
+        confirmed = state.read_journal(directory)[-1]
+        with decisions.QuestionDashboard(resumed, number) as panel:
+            for change in ({"data": dict(confirmed["data"], via="dashboard")}, {"at": "2026-01-02T03:04:05Z"}):
+                disputed = dict(confirmed, **change)
+                journal.write_text("".join(json.dumps(e) + "\n" for e in [*before, disputed]))
+                self.assertEqual(state.read_journal(directory)[-1], disputed)
+                with self.assertRaises(decisions.Refused):
+                    resumed.read(number, direct=True)
+                with self.assertRaises(decisions.Refused):
+                    panel.question()
+                with self.assertRaises(decisions.Refused):
+                    resumed.answer(number, revision, "session", "wait")
+                self.assertEqual(state.read_journal(directory), [*before, disputed])
+            journal.write_bytes(original)
+            self.assertEqual(panel.question()["receipt"], resumed.read(number, direct=True)["receipt"])
+        receipt = resumed.read(number)["receipt"]
+        self.assertEqual(receipt, dict(accepted["receipt"], status="recorded",
+                                       entry=confirmed["id"], effectAt=confirmed["at"]))
+        self.assertEqual((receipt["prior"], receipt["effect"]), ("open", "Record the answer for the lead"))
+        self.assertEqual((receipt["question"], receipt["revision"], receipt["via"], receipt["choice"],
+                          receipt["delivery"], receipt["repository"], receipt["actor"]),
+                         (number, revision, confirmed["data"]["via"], "wait", "APP", "test-repository",
+                          decisions.account()))
+        self.assertEqual(resumed.answer(number, revision, "session", "wait"), receipt)
+        self.assertEqual(len(state.read_journal(directory)), len(before) + 1)
+
+
 class ModuleUnitsTests(unittest.TestCase):
     """The runner plans this module as one unit per class, and runs every class that starts supervisors on a quiet
     machine, or alone."""
@@ -3940,6 +4044,88 @@ class SupervisorPassTests(unittest.TestCase):
         self.once(fx)
         self.assertEqual([e for e in kinds(fx, "lane.assigned") if e["subject"] == "FX-4"], [])
         self.assertIn("FX-4", delivery_state.pending_assignments(record(fx)))
+
+    def test_queued_assignment_and_dispatch_both_observe_a_hold_and_a_changed_revision(self):
+        from tests.test_run_delivery import StrategyDelivery
+
+        def setup(fx):
+            path = supervised(fx)
+            value = json.loads(path.read_bytes())
+            value["stories"]["FX-2"]["inApp"] = "none"
+            path.write_text(json.dumps(value, indent=2) + "\n")
+            return path
+
+        example = StrategyDelivery(self, setup=setup)
+        fx = example.fx
+        example.accept()
+        example.go("lead-init")
+        (fx.tmp / "record").symlink_to(example.record, target_is_directory=True)
+        (fx.tmp / "flow-log").symlink_to(example.record.parent / "flow-log", target_is_directory=True)
+        queued = self.queue_after(fx)
+        hold = ["lead-hold", "FX-3"]
+        self.assertIn("unassigned", example.go("lane-start", "FX-3", ok=False))
+        self.assertFalse((example.root / "lanes/FX-3").exists())
+        example.go(*hold, "--text", "Wait for the operator")
+        self.assertIn("waits", self.once(fx)["assignments"])
+        # A real commit on the local forge. The supervisor still checks that its tree actually landed.
+        wt = fx.lane("FX-2")
+        (wt / "src/one.txt").write_text("landed\n")
+        commit(wt, "FX-2: blocker")
+        landed = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+        sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=wt)
+        state_tool(fx, "journal", "--kind", "candidate.merged", "--subject", "FX-2",
+                   "--data", json.dumps({"head": landed}))
+        # The incoming branch alone cannot authorize this new scope. Reconcile the queue's
+        # base and the lead checkout, then renew the affected grants against the landing.
+        self.assertIn("base moved", self.once(fx)["assignments"])
+        self.assertEqual(self.given(fx), [])
+        state_tool(fx, "patch", "--writer", "runner", "--version", str(example.show()["version"]),
+                   "--patch", json.dumps({"meta": {"baseHead": landed}}))
+        sh("git", "merge", "--ff-only", landed, cwd=fx.main)
+        example.refresh_grants(example.scope())
+        self.assertIn("paused", self.once(fx)["assignments"])
+        self.assertEqual(self.given(fx), [])
+        self.assertIn("FX-3", delivery_state.pending_assignments(record(fx)))
+        example.dispatch("FX-3", ok=False)
+        example.go(*hold, "--clear")
+        self.assertIn("consent", self.once(fx)["assignments"])
+        self.assertEqual(self.given(fx), [])
+        self.assertIn(landed, example.consent("FX-3"))
+        self.assertIn("assigned FX-3", self.once(fx)["assignments"])
+        [given] = self.given(fx)
+        self.assertEqual((given["answers"], given["data"]["base"]), ([queued["id"]], landed))
+        example.go(*hold, "--text", "Hold the first launch")
+        self.assertIn("paused", example.dispatch("FX-3", ok=False))
+        changed = ["lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2", "--note", "New instructions"]
+        self.assertIn("paused", example.go(*changed, ok=False))
+        example.go(*hold, "--clear")
+        self.assertIn("consent", example.dispatch("FX-3", ok=False))
+        self.assertEqual(example.received(), [])
+        self.assertIn("New instructions", example.consent("FX-3"))
+        example.go(*changed)
+        receipt = example.dispatch("FX-3")
+        self.assertEqual(example.dispatch("FX-3"), receipt)
+        self.assertEqual([row["action"] for row in example.received()], ["start"])
+        more = [*changed[:-1], "One more"]
+        example.go(*hold, "--text", "Hold a continuation")
+        self.assertIn("paused", example.go(*more, ok=False))
+        example.go(*hold, "--clear")
+        example.dispatch("FX-3", ok=False)
+        self.assertIn("Continue", example.consent("FX-3"))
+        example.go(*more)
+        example.go(*hold, "--text", "Still waiting")
+        self.assertIn("paused", example.dispatch("FX-3", ok=False))
+        self.assertEqual(len(example.received()), 1)
+        example.go(*hold, "--clear")
+        self.assertIn("unconfirmed", example.dispatch("FX-3", lose=True, ok=False))
+        self.assertIn("unconfirmed", example.dispatch("FX-3", ok=False))
+        first, second = example.received()
+        self.assertEqual([first["assignments"][0]["note"], second["assignments"][0]["note"]],
+                         ["New instructions", "One more"])
+        self.assertNotEqual(first["assignments"][0]["revision"], second["assignments"][0]["revision"])
+        self.assertEqual((second["action"], second["arguments"], second["session"]),
+                         ("message", {}, receipt["session"]))
+        self.assertNotEqual(first["operation"], second["operation"])
 
     def test_a_queued_assignment_is_given_once_its_blocker_merges_from_its_merge_commit(self) -> None:
         fx = self.fixture()
@@ -9162,3 +9348,37 @@ class LaneChangesBytesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class DispatchRecoveryTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_absence_permits_one_retry_and_a_lost_reply_can_settle_without_repeating_it(self):
+        from tests.test_run_delivery import StrategyDelivery
+        for autonomy in ("guided", "autonomous"):
+            example = StrategyDelivery(self, autonomy=autonomy)
+            example.accept()
+            example.go("lead-init")
+            example.dispatch("FX-2", lose=True, ok=False)
+            first = dict(delivery=example.delivery, operation=example.received()[0]["operation"])
+            for bad in ("other", "busy", "applied"):
+                example.driver("settle_dispatch", first, reply=bad, ok=False)
+                example.dispatch("FX-2", ok=False)
+            self.assertEqual(example.driver("settle_dispatch", first)["status"], "absent")
+            example.driver("settle_dispatch", first, ok=False)
+            if autonomy == "guided":
+                self.assertIn("approve one retry", example.dispatch("FX-2", ok=False))
+                args = ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane one"]
+                for note in (["--note", "replace"], []):
+                    example.go(*args, *note, ok=False)
+                    self.assertIn("approve one retry", example.dispatch("FX-2", ok=False))
+                self.assertEqual(example.paired("retry", "FX-2")["status"], "Confirmed")
+            self.assertEqual(len(example.received()), 1)
+            example.dispatch("FX-2", lose=True, ok=False)
+            second = dict(first, operation=example.received()[1]["operation"])
+            self.assertNotEqual(first, second)
+            example.driver("settle_dispatch", second, ok=False)
+            receipt = example.driver("settle_dispatch", second, reply="received")
+            self.assertEqual(example.dispatch("FX-2"), receipt)
+            self.assertEqual(len(example.received()), 2)

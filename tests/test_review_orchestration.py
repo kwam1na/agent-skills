@@ -5,6 +5,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -332,6 +333,308 @@ class StrategyDecisionTests(unittest.TestCase):
             self.assertEqual(decision["missing"], ["independent"])
         evidence["independent"] = proof
         self.assertTrue(self.proposal(assurance="thorough", autonomy="autonomous")["decisions"]["integration"]["eligible"])
+
+
+@unittest.skipIf(os.name == "nt", "Requires an interactive terminal.")
+class ApprovedReviewTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_approved_advice_requires_the_current_owner_and_is_independent_of_review(self):
+        from tests.test_run_delivery import StrategyDelivery, commit
+
+        example = StrategyDelivery(self, intelligence="economy")
+        facts = example.snapshot["subjects"]["FX-2"]
+        facts["task"]["required"] = ["read"]
+        facts["live"].append(dict(facts["live"][0], role="specialist", capabilities=["read"]))
+        example.save()
+        example.view = example.preview()
+        example.accept()
+        example.go("lead-init")
+        example.consent("FX-2")
+        example.go("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1")
+        lane = example.fx.lane("FX-2")
+        (lane / "src/one.txt").write_text("one\n")
+        commit(lane, "FX-2: one")
+        live = facts["live"][-1].copy()
+        live.pop("role")
+        owner = dict(facts["live"][0], modelControl=False, inherited=dict(model="sample-small", effort="normal"))
+        owner.pop("role")
+        request = dict(delivery="FX-1", story="FX-2", obligation="consistency",
+                       data=dict(caller="owner", event="design", question="Which invariant?", owner=owner, live=live))
+
+        def send(value, *, ok=True, cwd=lane):
+            return example.driver("dispatch_advice", value, ok=ok, cwd=cwd)
+
+        send(request, ok=False)
+        example.dispatch("FX-2")
+        self.assertEqual(example.paired("advice", "FX-2")["status"], "Requested")
+        send(request, cwd=example.root, ok=False)
+        send(dict(request, data=dict(request["data"], caller="reviewer")), ok=False)
+        other = dict(owner, inherited=dict(model="sample-strong", effort="maximum"))
+        self.assertIn("owner", send(dict(request, data=dict(request["data"], owner=other)), ok=False))
+        absent = dict(live, capabilities=[])
+        self.assertIn("unavailable", send(dict(request, data=dict(request["data"], live=absent)), ok=False))
+        plan = example.root / "docs/plan.md"
+        original = plan.read_bytes()
+        try:
+            example.driver("dispatch_advice", request, cwd=lane, change=(plan, "different plan"), ok=False)
+            self.assertEqual(plan.read_text(), "different plan")
+        finally:
+            plan.write_bytes(original)
+        self.assertFalse(list(example.registration.parent.glob("consult-*.json")))
+        self.assertEqual(len(example.received()), 1)
+        example.consent("FX-3", waiting=True)
+        waiting = example.dispatch("FX-3", waiting=True)
+        self.assertIn("specialist needs a separate slot", send(request, ok=False))
+        self.assertEqual(len(example.received()), 2)
+        example.driver("release_idle", dict(delivery=example.delivery, operation=waiting["operation"]))
+        reply = send(request)
+        self.assertEqual(reply["status"], "received")
+        self.assertEqual(send(request)["status"], "pending")
+        _, _, call = example.received()
+        self.assertTrue(call["readOnly"])
+        self.assertEqual(call["arguments"], dict(model="sample-careful", effort="deep"))
+        self.assertNotIn("lens", call)
+        advice = dict(decision="Compare", evidence=["Trace"], checks=["Run"])
+        outcome = send(dict(request, data=dict(caller="owner", event="return", attempt=reply["attempt"],
+                                              response=dict(status="completed", **call["arguments"]), advice=advice)))
+        self.assertEqual((outcome["status"], outcome["authority"]), ("advice", "owner"))
+        self.assertIn("Advice received", example.terminal("controls.py", "show", "--delivery", example.delivery,
+                                                         "--subject", "FX-2"))
+        self.assertFalse(any(event.get("kind", "").startswith("review.") for event in map(
+            json.loads, (example.record / "journal.jsonl").read_text().splitlines())))
+
+    def test_current_review_uses_the_delivery_choice_and_resumes_only_its_confirmed_session(self):
+        from tests.test_run_delivery import CONTEXT_TODO, SelectedRound, StrategyDelivery, commit, sh
+
+        for host, intelligence, model, effort in (("codex", "quality", "sample-strong", "maximum"),
+                                                  ("claude-code", "economy", "sample-careful", "deep")):
+            with self.subTest(host=host):
+                example = StrategyDelivery(self, host, intelligence=intelligence, autonomy="guided")
+                example.accept()
+                example.go("lead-init")
+                fx = example.fx
+                example.dispatch("FX-2")
+                self.assertEqual(example.received()[0]["arguments"]["model"],
+                                 "sample-small" if intelligence == "economy" else "sample-strong")
+                if host == "codex":
+                    other = fx.lane("FX-3")
+                    (other / "src/one.txt").write_text("one\n")
+                    commit(other, "FX-2: wrong checkout")
+                    crossed = other / ".orchestration/review/FX-2"
+                    crossed.mkdir(parents=True)
+                    (crossed / "context.md").write_text("- correct file, wrong owner\n")
+                    code, out = fx.flow("review-prepare", "FX-2", "--round", "1", cwd=other)
+                    self.assertEqual(code, 2, out)
+                    self.assertIn("owning story checkout", out)
+                    self.assertFalse((crossed / "round-1.meta.json").exists())
+                wt = fx.lane("FX-2")
+                folder = wt / ".orchestration/review/FX-2"
+                (wt / "src/one.txt").write_text("one\n")
+                commit(wt, "FX-2: one")
+                prepare = ["review-prepare", "FX-2", "--round", "1"]
+                fx.flow(*prepare, cwd=wt)
+                context = folder / "context.md"
+                context.write_text(context.read_text().replace(next(line for line in context.read_text().splitlines()
+                                                                    if line.startswith(CONTEXT_TODO)), "- evidence"))
+                rc, out = fx.flow(*prepare, cwd=wt)
+                self.assertEqual(rc, 0, out)
+                self.assertIn("dispatch_review", out)
+                review = SelectedRound(fx, folder)
+                self.assertNotIn(model, json.dumps(review.data))
+                lens = review.data["lenses"][0]
+                live = example.snapshot["subjects"]["FX-2"]["live"][1].copy()
+                live.pop("role")
+                params = dict(meta=str(review.meta), preparation=review.marker["preparation"], lens=lens, live=live)
+                review.run("dispatch", lens, data=live, error="trusted host driver")
+                example.driver("dispatch_review", dict(params, live=dict(live, available=[])), ok=False)
+                source = wt / "src/one.txt"
+                brief = folder / "brief-r1-outcome-correctness.md"
+                for path in (source, brief):
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"changed\n")
+                    example.driver("dispatch_review", params, ok=False)
+                    path.write_bytes(original)
+                self.assertEqual(len(example.received()), 1)
+                if host == "codex":
+                    state, = example.registration.parent.glob("review-*.json")
+                    ledger, = (example.files / "approved").glob("*.json")
+                    before = (state.read_bytes(), ledger.read_bytes())
+                    with example.substitute_clone("FX-2"):
+                        self.assertIn("repository", example.driver("dispatch_review", params, ok=False))
+                    plan = example.root / "docs/plan.md"
+                    snapshot = state.parent / (json.loads(before[0])["work"] + ".json")
+                    for path, contents in ((plan, "different plan"), (snapshot, "{}")):
+                        saved = path.read_bytes()
+                        try:
+                            example.driver("dispatch_review", params, change=(path, contents), ok=False)
+                            self.assertEqual(path.read_text(), contents)
+                        finally:
+                            path.write_bytes(saved)
+                    self.assertEqual(len(example.received()), 1)
+                    self.assertEqual((state.read_bytes(), ledger.read_bytes()), before)
+                    for change in ("tracked", "branch", "rendered", "symlink", "occupied"):
+                        with self.subTest(after_selection=change):
+                            example.driver("dispatch_review", params, reply=change, ok=False)
+                            self.assertEqual(len(example.received()), 1)
+                            self.assertEqual((state.read_bytes(), ledger.read_bytes()), before)
+                            if change == "tracked":
+                                sh("git", "restore", "src/one.txt", cwd=wt)
+                            elif change == "branch":
+                                sh("git", "switch", "-q", "feature/FX-2", cwd=wt)
+                            elif change == "occupied":
+                                evidence, = folder.glob("result-*.json")
+                                self.assertEqual(evidence.read_bytes(), b"preserve this evidence")
+                    # An interrupted write leaves one non-dispatchable attempt, with no host reservation.
+                    example.driver("dispatch_review", params, reply="no-reservation", ok=False)
+                    staged = json.loads(state.read_bytes())["active"][lens]
+                    self.assertEqual(staged["status"], "pending")
+                    self.assertEqual(ledger.read_bytes(), before[1])
+                    absent = ledger.rename(ledger.with_suffix(".absent"))
+                    try:
+                        self.assertIn("writer is unavailable", example.driver("dispatch_review", params, ok=False))
+                        self.assertFalse(ledger.exists())
+                    finally:
+                        absent.rename(ledger)
+                    occupied = folder / f"result-{staged['attempt']}.json"
+                    occupied.write_bytes(b"existing evidence")
+                    example.driver("dispatch_review", params, ok=False)
+                    self.assertEqual(occupied.read_bytes(), b"existing evidence")
+                    self.assertEqual(json.loads(state.read_bytes())["active"][lens], staged)
+                    self.assertEqual(ledger.read_bytes(), before[1])
+                    self.assertEqual(len(example.received()), 1)
+                    occupied.unlink()
+                    for denied, mode in ((params, "no-reservation"), (dict(params, live=dict(live, available=[])), "")):
+                        example.driver("dispatch_review", denied, reply=mode, ok=False)
+                        self.assertEqual(json.loads(state.read_bytes())["active"][lens], staged)
+                        self.assertEqual(ledger.read_bytes(), before[1])
+                    self.assertEqual(len(example.received()), 1)
+                first = example.driver("dispatch_review", params, reply="transport")
+                if host == "codex":
+                    self.assertEqual(first["attempt"], staged["attempt"])
+                received = example.received()[-1]
+                self.assertEqual((received["action"], received["host"], received["arguments"]),
+                                 ("start", host, dict(model=model, effort=effort)))
+                self.assertIn(received["result"], received["prompt"])
+                self.assertEqual(first["status"], "received")
+                Path(received["result"]).write_text(review.result(lens))
+                self.assertEqual(review.finish(lens, received, model=model, effort=effort), "qualified")
+                rc, out = fx.flow(*prepare, "--restart", cwd=wt)
+                self.assertEqual(rc, 0, out)
+                restarted = SelectedRound(fx, folder)
+                example.driver("dispatch_review", params, ok=False)
+                params.update(preparation=restarted.marker["preparation"])
+                example.driver("dispatch_review", params, ok=False)
+                params.update(resume=True)
+                sh("git", "commit", "--allow-empty", "-m", "FX-2: moved", cwd=wt)
+                example.driver("dispatch_review", params, ok=False)
+                self.assertEqual(len(example.received()), 2)
+                rc, out = fx.flow(*prepare, "--restart", cwd=wt)
+                self.assertEqual(rc, 0, out)
+                restarted = SelectedRound(fx, folder)
+                params.update(preparation=restarted.marker["preparation"])
+                # Transport alone cannot authorize continuation, even with a qualified review result.
+                example.driver("dispatch_review", params, ok=False)
+                self.assertEqual(len(example.received()), 2)
+                params["live"] = dict(live, inherited=received["arguments"])
+                example.driver("dispatch_review", params)
+                second = example.received()[-1]
+                self.assertEqual((second["action"], second["arguments"], second["session"], second["work"]),
+                                 ("message", {}, first["session"], received["work"]))
+                self.assertNotEqual(second["attempt"], received["attempt"])
+                restarted.finish(lens, received, model=model, effort=effort, error="stale")
+                if host == "codex":
+                    uncertain = dict(params, lens=restarted.data["lenses"][1], live=live, resume=False)
+                    self.assertIn("unconfirmed", example.driver("dispatch_review", uncertain, lose=True, ok=False))
+                    calls = example.received()
+                    self.assertEqual(len(calls), 4)
+                    self.assertIn("unconfirmed", example.driver("dispatch_review", uncertain, ok=False))
+                    self.assertEqual(example.received(), calls)
+                    operation = calls[-1]["operation"]
+                    self.assertEqual(json.loads(ledger.read_bytes())["operations"][operation]["status"], "pending")
+
+    def test_two_available_reviewer_slots_stay_together_and_an_invalid_first_result_can_be_replaced(self):
+        from tests.test_run_delivery import SelectedRound, StrategyDelivery, commit
+
+        example = StrategyDelivery(self, autonomy="guided")
+        self.assertEqual(example.view["concurrencyLimit"], 4)
+        example.accept()
+        example.go("lead-init")
+        fx = example.fx
+        prepared = []
+        for key, name in (("FX-2", "one"), ("FX-3", "two")):
+            example.dispatch(key)
+            wt = fx.lane(key)
+            (wt / f"src/{name}.txt").write_text("review\n")
+            commit(wt, f"{key}: candidate")
+            folder = wt / ".orchestration/review" / key
+            folder.mkdir(parents=True)
+            (folder / "context.md").write_text("- exercise both reviewers\n")
+            code, out = fx.flow("review-prepare", key, "--round", "1", cwd=wt)
+            self.assertEqual(code, 0, out)
+            review = SelectedRound(fx, folder)
+            live = example.snapshot["subjects"][key]["live"][1].copy()
+            live.pop("role")
+            prepared.append((review, dict(meta=str(review.meta), preparation=review.marker["preparation"],
+                                          lens=review.data["lenses"][0], live=live)))
+        (first, request), (_, competing) = prepared
+        first_lens, second_lens = first.data["lenses"]
+        attempt = example.driver("dispatch_review", request)
+        self.assertIn("slots", example.driver("dispatch_review", competing, ok=False))
+        other = example.driver("dispatch_review", dict(request, lens=second_lens))
+        self.assertEqual([row.get("lens") for row in example.received()], [None, None, first_lens, second_lens])
+        retry = dict(request, replace=attempt["attempt"], resume=True)
+        example.driver("dispatch_review", retry, ok=False)
+        self.assertEqual(len(example.received()), 4)
+        completed = dict(status="completed", **example.received()[2]["arguments"])
+        result = first.run("qualify", first_lens, "--attempt", attempt["attempt"], "--invalid-result", data=completed)
+        self.assertEqual(result["status"], "invalid")
+        example.driver("dispatch_review", retry, reply="no-reservation", ok=False)
+        self.assertEqual(len(example.received()), 4)
+        replacement = example.driver("dispatch_review", retry)
+        self.assertNotEqual(attempt["attempt"], replacement["attempt"])
+        self.assertNotEqual(attempt["result"], replacement["result"])
+        call = example.received()[-1]
+        self.assertEqual((call["action"], call["session"], call["arguments"]), ("message", attempt["session"], {}))
+        Path(attempt["result"]).write_text(first.result(first_lens))
+        first.finish(first_lens, attempt, error="stale", **example.received()[2]["arguments"])
+        Path(replacement["result"]).write_text(first.result(first_lens))
+        self.assertEqual(first.finish(first_lens, replacement, **example.received()[2]["arguments"]), "qualified")
+
+        other_pair = example.received()[3]["arguments"]
+        Path(other["result"]).write_text("incomplete")
+        result = first.run("qualify", second_lens, "--attempt", other["attempt"], "--invalid-result",
+                           data=dict(status="completed", **other_pair))
+        self.assertEqual(result["status"], "invalid")
+        lane = example.root / "lanes/FX-2"
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", "--restart", cwd=lane)
+        self.assertEqual(code, 0, out)
+        restarted = SelectedRound(fx, first.meta.parent)
+        request.update(preparation=restarted.marker["preparation"], resume=True)
+        corrected = example.driver("dispatch_review", dict(request, lens=second_lens))
+        self.assertNotEqual(corrected["result"], other["result"])
+        self.assertEqual(example.received()[-1]["session"], other["session"])
+        self.assertEqual(example.received()[-1]["action"], "message")
+        restarted.finish(second_lens, other, error="stale", **other_pair)
+        Path(corrected["result"]).write_text(restarted.result(second_lens))
+        self.assertEqual(restarted.finish(second_lens, corrected, **other_pair), "qualified")
+        for lens, previous, pair, field in ((first_lens, None, example.received()[2]["arguments"], "model"),
+                                           (second_lens, corrected["attempt"], other_pair, "effort")):
+            with self.subTest(conflicting=field):
+                pending = example.driver("dispatch_review", dict(request, lens=lens, replace=previous))
+                conflict = dict(status="completed", **pair)
+                conflict[field] = "different"
+                result = restarted.run("qualify", lens, "--attempt", pending["attempt"], "--invalid-result",
+                                       data=conflict)
+                self.assertEqual(result["status"], "conflict")
+                calls = example.received()
+                refused = example.driver("dispatch_review", dict(request, lens=lens, replace=pending["attempt"]), ok=False)
+                self.assertIn("reconcile the final model and effort", refused)
+                self.assertNotIn("writer is unavailable", refused)
+                self.assertEqual(example.received(), calls)
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", "--restart", cwd=lane)
+        self.assertEqual(code, 2, out)
+        self.assertIn("reconcile", out)
 
 
 class ReviewAcquisitionTests(unittest.TestCase):

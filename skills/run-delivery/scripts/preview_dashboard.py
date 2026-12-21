@@ -200,11 +200,15 @@ class Dashboard(http.server.ThreadingHTTPServer):
 
     def authorize(self, code):
         """Called only from the original operator terminal. Answer one live request once."""
+        return self._authorize(code, "read")
+
+    def _authorize(self, code, permission):
         with self.lock:
             self.prune()
             request = self.pending.get(code)
             if not request or request["answer"].is_set():
                 return False
+            request["permission"] = permission
             request["answer"].set()
             return True
 
@@ -230,8 +234,27 @@ class Dashboard(http.server.ThreadingHTTPServer):
             if not valid:
                 return STALE[1]
             grant, proof = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-            self.grants[grant] = dict(proof=proof, serial=0, until=self.clock() + SESSION_SECONDS)
+            self.grants[grant] = dict(proof=proof, serial=0, until=self.clock() + SESSION_SECONDS,
+                                      permission=request["permission"])
             return dict(status="approved", grant=grant, proof=proof, scope=self.scope, ttl=SESSION_SECONDS)
+
+    def credentials(self, body):
+        """The caller holds the pairing lock, including at the final point of action."""
+        self.prune()
+        if (not all(isinstance(body.get(k), str) for k in ("scope", "grant", "proof"))
+                or body["scope"] != self.scope):
+            return None
+        grant = self.grants.get(body["grant"])
+        if grant and grant["proof"] == body["proof"]:
+            return grant
+        return None
+
+    def reading(self, context, edit):
+        view = self.engine.compare(context, edit)
+        return dict(view=view, presentation=self.engine.presentation(view))
+
+    def present(self, response, grant):
+        return response
 
     def request(self, path, body):
         if not all(isinstance(v, str) for k, v in body.items() if k not in ("edit", "serial")):
@@ -241,16 +264,18 @@ class Dashboard(http.server.ThreadingHTTPServer):
             keys = {"grant", "proof", "scope"}
             if path == "/read":
                 keys.update(("serial", "edit"))
-            if path not in ("/read", "/access") or set(body) != keys or body["scope"] != self.scope:
+            if path not in ("/read", "/access") or set(body) != keys:
                 return DENIED
-            grant = self.grants.get(body["grant"])
-            if not grant or grant["proof"] != body["proof"]:
+            grant = self.credentials(body)
+            if not grant:
                 return DENIED
             if path == "/read":
                 serial = body["serial"]
                 edit = self.initial if body["edit"] is None else body["edit"]
                 if type(serial) is not int or not grant["serial"] < serial < 2**53 or not valid_edit(self.engine, edit):
                     return DENIED
+                # A control belongs to the display that issued it, even while the next display is loading.
+                grant.pop("controls", None)
                 grant["serial"] = serial
 
         # The pre-display check must re-read registration and observations, even for a delayed valid response.
@@ -265,17 +290,15 @@ class Dashboard(http.server.ThreadingHTTPServer):
                 self.grants.pop(body["grant"], None)
             return STALE
         if path == "/read":
-            view = self.engine.compare(context, edit)
-            response = dict(view=view, presentation=self.engine.presentation(view))
+            response = self.reading(context, edit)
         with self.lock:
-            self.prune()
-            if grant is not self.grants.get(body["grant"]):
+            if grant is not self.credentials(body):
                 return DENIED
             if path == "/access":
                 return 200, dict(ttl=max(0, grant["until"] - self.clock()), sourceRevision=context["sourceRevision"])
             if serial != grant["serial"]:
                 return DENIED
-        return 200, response
+            return 200, self.present(response, grant)
 
 
 def terminal():
