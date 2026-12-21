@@ -2878,7 +2878,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 821
+        "seq": 919
       },
       "path": "knownFailures",
       "value": [
@@ -2935,6 +2935,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4389",
           "tests": [
             ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
+          ]
+        },
+        {
+          "baseHead": "079c6a14900d11b7863e17fca366c885744f45ab",
+          "check": "hosted.node-test",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 919
+          },
+          "reason": "the idle first instance died by SIGTERM before its handler ran; the batch changes no server or node-test code",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
+          "tests": [
+            "refuses a second instance on the data directory an idle first one holds"
           ]
         }
       ]
@@ -44115,5 +44128,5 @@
       "removed": true
     }
   ],
-  "through": 918
+  "through": 919
 }
