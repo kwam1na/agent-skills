@@ -2717,113 +2717,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 429
+        "seq": 430
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "5c5765d8283baa17cf530508e5f747744efd9a88",
-            "ref": "integrate/check-evidence"
-          },
-          "startedAt": "2026-12-21T16:06:29.660550Z",
-          "steps": [
-            {
-              "label": "tests.test_run_delivery",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_orchestration_state",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_journal_shape",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 34,
-              "finishedAt": "2026-12-21T16:08:01.204146Z",
-              "label": "tests.test_merge_check",
-              "startedAt": "2026-12-21T16:07:35.305922Z",
-              "state": "passed"
-            },
-            {
-              "label": "tests.test_run_delivery_compounding",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_declared_mechanics_corpus",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_lane_ruling_corpus",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_live_address_corpus",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_review_bound_corpus",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_round_brief_template_corpus",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_event_emission_corpus",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_needs_kinds_docs",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "a857baa4d09de97386e93edc7fa375f38460e6fa",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T16:10:42.216060Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T16:10:34.597154Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 11,
-              "finishedAt": "2026-12-21T16:08:30.913659Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T16:08:08.442025Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4177",
-          "title": "Name the modules both sides of an integration merge touch, and run them under the delivery's key before the integration review"
-        }
+        "now": null
       }
     },
     {
