@@ -3390,7 +3390,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 301
+        "seq": 334
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3405,6 +3405,7 @@
             "flakes": 0,
             "seconds": [
               1,
+              1,
               1
             ]
           },
@@ -3412,7 +3413,8 @@
             "flakes": 0,
             "seconds": [
               4,
-              4
+              4,
+              8
             ]
           },
           "hosted.conformance": {
@@ -3433,7 +3435,8 @@
             "flakes": 0,
             "seconds": [
               8,
-              2
+              2,
+              17
             ]
           },
           "hosted.node-test": {
@@ -3727,163 +3730,15 @@
       "value": {
         "next": [],
         "now": {
-          "startedAt": "2026-12-21T10:02:08.879022Z",
+          "startedAt": "2026-12-21T10:10:39.093845Z",
           "steps": [
             {
-              "expectedSeconds": 33,
-              "finishedAt": "2026-12-21T10:06:12.665133Z",
-              "known": "https://linear.app/v26-technologies/issue/V26-4297",
-              "label": "tests.test_run_delivery_hosted",
-              "startedAt": "2026-12-21T10:05:12.228071Z",
-              "state": "failed"
-            },
-            {
-              "label": "tests.test_delivery_views_hosted",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_region_claims",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 46,
-              "finishedAt": "2026-12-21T10:04:58.086444Z",
-              "known": "https://linear.app/v26-technologies/issue/V26-4264",
-              "label": "tests.test_lead_wait",
-              "startedAt": "2026-12-21T10:03:57.941588Z",
-              "state": "failed"
-            },
-            {
-              "label": "tests.test_orchestration_render",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_declared_mechanics_corpus",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_lane_ruling_corpus",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_live_address_corpus",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_review_bound_corpus",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_round_brief_template_corpus",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_event_emission_corpus",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_journal_shape",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_needs_kinds_docs",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 5,
-              "finishedAt": "2026-12-21T10:08:02.785707Z",
-              "label": "hosted.install",
-              "startedAt": "2026-12-21T10:07:38.673517Z",
-              "state": "passed"
-            },
-            {
-              "label": "hosted.typecheck",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 4,
-              "finishedAt": "2026-12-21T10:09:04.428807Z",
-              "label": "hosted.build",
-              "startedAt": "2026-12-21T10:08:49.602672Z",
-              "state": "passed"
-            },
-            {
-              "label": "hosted.test",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T10:09:54.260195Z",
-              "label": "hosted.browser-install",
-              "startedAt": "2026-12-21T10:09:48.916507Z",
-              "state": "passed"
-            },
-            {
-              "label": "hosted.browser",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "hosted.conformance",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "hosted.node-test",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "hosted.conformance-node",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "validate-registry",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
-            },
-            {
-              "label": "plan-record-fixtures",
-              "reusedFrom": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765",
-              "state": "reused"
+              "label": "selecting checks",
+              "state": "running"
             }
           ],
           "subject": "V26-4204",
-          "title": "Finding the failing member, prefix of 1: V26-4204"
+          "title": "Finding the failing member, prefix of 2: V26-4204, V26-4231"
         }
       }
     },
