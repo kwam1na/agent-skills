@@ -1900,31 +1900,47 @@ class PendingFinalTests(unittest.TestCase):
         self.c=SimpleNamespace(root=self.root,main=self.root,state=self.state,release=ROOT,delivery='APP-1',
             flow_log=self.root/'flow',flow_raw={'cleanup':{'archive':str(self.archives/'{delivery}')}},
             shelf=SimpleNamespace(json=lambda name:copy.deepcopy(CFG) if name=='.agents/delivery-views.json' else {'state':{'directory':'state'}}))
+    def checkouts(self,generation='a'*40,pointed='a'*40):
+        """A main checkout, a real repository whose .agent-skills/current points at `pointed`, and a lead checkout's
+        generation `generation`: the close's config, run from the lead's."""
+        main=self.root/'main';main.mkdir(exist_ok=True)
+        if not (main/'.git').exists():
+            subprocess.run(['git','init','-q','-b','main'],cwd=main,check=True,capture_output=True);quieten(main)
+            (main/'.agents').mkdir()
+            (main/'.agents/orchestration.json').write_text(json.dumps({'schemaVersion':'orchestration-binding/1','base':{'remote':'origin','ref':'main'}}))
+            (main/'.agents/run-delivery.json').write_text(json.dumps({'schemaVersion':'delivery-flow/1'}))
+        held=main/'.agent-skills';held.mkdir(exist_ok=True);(held/'generations'/pointed).mkdir(parents=True,exist_ok=True)
+        (held/'current').unlink(missing_ok=True);(held/'current').symlink_to(held/'generations'/pointed)
+        lead=self.root/'lead/.agent-skills/generations'/generation;lead.mkdir(parents=True,exist_ok=True)
+        return SimpleNamespace(**{**vars(self.c),'main':main,'release':lead})
+    def keep(self,c,stopped,**kw):
+        calls=[];self.stop_timeouts=[]
+        def call(c,operation,folder,key,**kw):
+            calls.append((operation,folder));self.stop_timeouts.append(kw.get('timeout'));return {'state':stopped}
+        with mock.patch.object(flow,'hosted_call',side_effect=call), \
+             mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume,**kw:calls.append(('retry',c.root,c.release,record,resume)) or {'state':'pending'}):
+            flow.keep_pending_final(c,self.record,**kw)
+        return calls
     def test_a_close_ending_pending_stops_the_live_watcher_and_only_then_starts_the_archives(self):
-        record=self.archives/'APP-1'/'one'/'state'
-        calls=[];stopped='failed'
-        # A live watcher that won't stop is left to retry, and no second watcher starts.
-        with mock.patch.object(flow,'hosted_call',side_effect=lambda c,operation,folder,key,**kw:calls.append((operation,folder)) or {'state':stopped}), \
-             mock.patch.object(flow,'Config',return_value=SimpleNamespace()), \
-             mock.patch.object(flow,'retry_archive',side_effect=AssertionError('no second watcher')):
-            flow.keep_pending_final(self.c,record)
-        self.assertEqual(calls,[('stop',self.state)])
-        main=SimpleNamespace(root=self.root/'main')
-        # A live watcher stopped, or already gone: the archive's watcher starts, from the main checkout's config, whose
-        # generation lead-retire leaves.
+        self.record=record=self.archives/'APP-1'/'one'/'state'
+        c=self.checkouts()
+        # A live watcher stopped, or already gone: the archive's watcher starts from the main checkout's own generation,
+        # which lead-retire leaves, never the lead checkout's, which it removes. Config is the real one.
         for stopped in ('stopped','not_running'):
             with self.subTest(stopped=stopped):
-                calls=[]
-                with mock.patch.object(flow,'hosted_call',side_effect=lambda c,operation,folder,key,**kw:calls.append((operation,folder)) or {'state':stopped}), \
-                     mock.patch.object(flow,'Config',side_effect=lambda root,**kw:main if root==self.c.main else self.fail(root)) as made, \
-                     mock.patch.object(flow,'retry_archive',side_effect=lambda c,record,resume,**kw:calls.append(('retry',c,record,resume)) or {'state':'pending'}):
-                    flow.keep_pending_final(self.c,record)
-                self.assertEqual(calls,[('stop',self.state),('retry',main,record,True)])
-                made.assert_called_once_with(self.c.main,need_delivery=False,pick=False)
+                self.assertEqual(self.keep(c,stopped,deadline=time.monotonic()+4),
+                                 [('stop',self.state),('retry',c.main,(c.main/'.agent-skills/current').resolve(),record,True)])
+                # The stop takes at most half of what is left, leaving the rest for the archive's watcher to start.
+                self.assertLessEqual(self.stop_timeouts[0],2.0)
+        # A live watcher that won't stop is left to retry, and no second watcher starts.
+        self.assertEqual(self.keep(c,'failed'),[('stop',self.state)])
+        # A main checkout whose pointer holds another generation, or none, can't keep a watcher past retire: the live one
+        # is left to retry, and isn't stopped.
+        self.assertEqual(self.keep(self.checkouts(pointed='b'*40),'stopped'),[])
+        (c.main/'.agent-skills/current').unlink()
+        self.assertEqual(self.keep(c,'stopped'),[])
         # With too little of the close's budget left to start the archive's watcher, the live one isn't stopped.
-        calls=[]
-        with mock.patch.object(flow,'hosted_call',side_effect=AssertionError('the live watcher is left')):
-            flow.keep_pending_final(self.c,record,deadline=time.monotonic()+1)
+        self.assertEqual(self.keep(self.checkouts(),'stopped',deadline=time.monotonic()+1),[])
         module=flow.hosted_module(ROOT)
         for final,kept in (('final-publication-pending',True),('final-published',False)):
             with self.subTest(final=final),mock.patch.object(flow,'hosted_settings',return_value=(CFG,CFG['hosted'])), \

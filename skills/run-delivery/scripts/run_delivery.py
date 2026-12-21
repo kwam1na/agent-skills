@@ -477,7 +477,12 @@ def keep_pending_final(c,record,*,deadline=None):
     left=lambda:5 if deadline is None else max(0,deadline-time.monotonic())
     with contextlib.suppress(OSError,ValueError,RuntimeError,ImportError,Stop,subprocess.TimeoutExpired):
         if left()<2:return
+        # The main checkout's own pointer, holding this same generation: a watcher started from anything else dies when
+        # lead-retire removes the lead checkout, so the live one is left to retry instead.
+        pointer=c.main/'.agent-skills/current'
+        if not pointer.exists() or pointer.resolve().name!=Path(c.release).resolve().name:return
         main=Config(c.main,need_delivery=False,pick=False)
+        main.release=pointer.resolve()
         if hosted_call(c,'stop',c.state,c.delivery,timeout=left()/2).get('state') in ('stopped','not_running'):
             if left()>0:retry_archive(main,record,True,timeout=left())
 
