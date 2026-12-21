@@ -3889,7 +3889,8 @@
             {
               "expectedSeconds": 1056,
               "label": "tests.test_run_delivery_supervisor",
-              "state": "pending"
+              "startedAt": "2026-12-21T09:09:48.035321Z",
+              "state": "running"
             },
             {
               "label": "tests.test_delivery_posture_vectors",
@@ -9865,7 +9866,7 @@
         },
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_posture_vectors",
@@ -13949,7 +13950,7 @@
         },
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_posture_vectors",
@@ -15130,7 +15131,7 @@
         },
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_posture_vectors",
