@@ -396,7 +396,8 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
   // "baseBranch" and "stateDirectory" are optional overrides: the binding names the base (baseBranch must be its
   // base.ref or match its bases), and the record lives in the lead's checkout (laneCheckout with the delivery key)
   // under the binding's state.directory. Integration setup writes baseBranch and integrationTarget, the standing
-  // branch that receives the reviewed integration at close-out.
+  // branch that receives the reviewed integration at close-out. With that step recorded, check runs under the
+  // delivery's own key in the lead's checkout, keeping its records in review/<delivery>/integration/checks.jsonl.
   // "stackedOn": optional, written only by lead-setup --integration --stacked-on BRANCH: {"branch": the other epic's
   // candidate branch the base was cut from, "head": the commit it was cut at, its fetched remote tip}. A rerun resumes
   // with no --stacked-on or naming this branch, and --force keeps the field. lead-integrate merged and requested say
