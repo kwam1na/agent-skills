@@ -2905,24 +2905,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 919
+        "seq": 931
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "079c6a14900d11b7863e17fca366c885744f45ab",
-          "check": "tests.test_run_delivery_hosted",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 816
-          },
-          "reason": "Load-timing rows; re-declared after V26-4385 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
-          "tests": [
-            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
-            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
-          ]
-        },
         {
           "baseHead": "079c6a14900d11b7863e17fca366c885744f45ab",
           "check": "tests.test_lead_wait",
@@ -2975,6 +2961,20 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4391",
           "tests": [
             "refuses a second instance on the data directory an idle first one holds"
+          ]
+        },
+        {
+          "baseHead": "079c6a14900d11b7863e17fca366c885744f45ab",
+          "check": "tests.test_run_delivery_hosted",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 931
+          },
+          "reason": "Load-timing rows; re-declared after V26-4385 landed.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
+          "tests": [
+            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
+            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
           ]
         }
       ]
@@ -42743,5 +42743,5 @@
       "removed": true
     }
   ],
-  "through": 930
+  "through": 931
 }
