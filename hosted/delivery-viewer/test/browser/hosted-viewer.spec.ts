@@ -104,10 +104,13 @@ test("a v2 delivery keeps its signed-out page and deployed immutable assets", as
   snapshot.document.state.queue[0].title = "Second v2 publication";
   await publish(id, snapshot, 2, "delivery-line-map/2");
   // Read the second publication through the page's own store at once, not on its 5 s timer, which a loaded browser
-  // can stretch past the wait.
-  await page.evaluate(() =>
-    (Reflect.get(window, "deliveryStateStore") as { poll(): Promise<void> }).poll(),
-  );
+  // can stretch past the wait. A read the timer already started may predate the publish, and poll() joins it, so the
+  // second poll reads afresh.
+  await page.evaluate(async () => {
+    const store = Reflect.get(window, "deliveryStateStore") as { poll(): Promise<void> };
+    await store.poll();
+    await store.poll();
+  });
   await expect(page.locator("#app")).toContainText("Second v2 publication", { timeout: 25_000 });
   expect(page.url()).toBe(url);
 });
