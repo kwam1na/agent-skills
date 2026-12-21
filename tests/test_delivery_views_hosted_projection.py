@@ -1089,7 +1089,8 @@ class ProjectionTests(unittest.TestCase):
                 ('a run ending at character 65,000', 'w' * 64000 + ' ' + 'q' * 999 + ' ' + 'r' * 5000,
                  'w' * 64000 + ' ' + 'q' * 999 + ' ' + said(70001)),
                 # One run with no whitespace at all keeps nothing but the marker.
-                ('one run', 'v' * 70000, said(70000))):
+                ('one run', 'v' * 70000, said(70000)),
+                ('whitespace and then one run', ' ' * 10 + 'v' * 70000, said(70010))):
             with self.subTest(name):
                 self.assertEqual(public.bounded(text), cut)
         doc, runs = source()
