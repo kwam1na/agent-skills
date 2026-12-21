@@ -11544,6 +11544,89 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 206
+      },
+      "path": "queue[subject=V26-4383]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_merge_check.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_merge_check",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_merge_check.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "17fd986ddc74893919e0e10e1edfc65119e4f732",
+        "reason": "test_merge_check's refusing-hook row now sets core.hooksPath through the fixture's own GIT_CONFIG_*, outranking the runner's; the whole module passed through the runner at 17fd986d, which is the repair's proof.",
+        "recordedAt": "2026-12-21T08:26:40.750615Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 205
       },
       "path": "queue[subject=V26-4383]/namedChecks",
@@ -11835,5 +11918,5 @@
       "removed": true
     }
   ],
-  "through": 206
+  "through": 207
 }
