@@ -1915,17 +1915,30 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 197
+        "seq": 198
       },
       "path": "knownFailures",
       "value": [
         {
           "baseHead": "f6a875124d6e120ba724b6c9b62501ab2ff70bc2",
           "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-f83321b6ed37",
+            "seq": 198
+          },
           "reason": "Reads the real machine's load; re-declared after the lead's plan push moved the base. No-rerun ruling.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
             ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
+          ]
+        },
+        {
+          "baseHead": "f6a875124d6e120ba724b6c9b62501ab2ff70bc2",
+          "check": "tests.test_merge_check",
+          "reason": "Refusing-hook row poisons the runner's shared hooks directory; re-declared after the base moved. V26-4383 repairs it.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4383",
+          "tests": [
+            ".*MergeCheckCommandTests\\..*"
           ]
         }
       ]
