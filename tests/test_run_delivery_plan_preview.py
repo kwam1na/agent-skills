@@ -953,6 +953,24 @@ class ProgramViewTests(unittest.TestCase):
         # It publishes nothing itself, and writes no hub registry: the watcher it serves does the publishing.
         self.assertFalse(any((self.fx.main / ".git/agent-skills/programs").glob("*.json")))
 
+    def test_program_wait_wakes_on_the_hubs_new_item_once_and_program_wake_reads_it(self) -> None:
+        hub = self.fx.main.resolve() / ".orchestration/program/hub"
+        for name in ("program-attention.json", "program-wakes.jsonl", "program-wakes.read"):
+            self.addCleanup((hub / name).unlink, missing_ok=True)
+        done, out = self.fx.flow("program-wait", "--plan", self.PLAN, "--timeout", "0", cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        wake = json.loads(out[out.index("{"):])
+        self.assertIn({"row": 8, "key": "PH-8", "what": "Answer PH-8's question.", "since": None,
+                       "waitingOn": "operator"}, wake["items"])
+        # The same item at the next wait wakes nothing: it ends when its time runs out.
+        done, out = self.fx.flow("program-wait", "--plan", self.PLAN, "--timeout", "0", cwd=self.fx.main)
+        self.assertEqual(done, 3, out)
+        done, out = self.fx.flow("program-wake", "--plan", self.PLAN, cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        self.assertIn("- line 8 (PH-8): Answer PH-8's question; waiting on the operator", out)
+        done, out = self.fx.flow("program-wake", "--plan", self.PLAN, cwd=self.fx.main)
+        self.assertIn("program-wake: no unread wake", out)
+
     def test_each_member_is_found_where_its_delivery_is_first(self) -> None:
         out = self.program_view()
         doc = self.document()
@@ -968,7 +986,8 @@ class ProgramViewTests(unittest.TestCase):
             "repository": REPOSITORY_NAME, "state": "Needs you",
             "headline": "Line 8 needs you: Answer PH-8's question.",
             "note": "Line 7 is out of date: nothing new from it for over an hour.", "closed": [1, 8],
-            "attention": {"needs": [{"rows": [8], "text": "Answer PH-8's question.", "kind": "question", "since": None}],
+            "attention": {"needs": [{"rows": [8], "text": "Answer PH-8's question.", "kind": "question", "since": None,
+                                     "waitingOn": "operator"}],
                           "waiting": []}})
         self.assertIn("program-view: Needs you: Line 8 needs you: Answer PH-8's question.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}

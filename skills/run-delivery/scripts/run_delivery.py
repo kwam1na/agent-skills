@@ -9735,7 +9735,7 @@ def notify_digest(c, doc: dict, items: list[dict], hub: Path) -> dict | None:
               "items": [{name: item[name] for name in ("row", "key", "what", "since", "waitingOn")} for item in items]}
     try:
         done = subprocess.run(argv, input=json.dumps(digest), capture_output=True, text=True, timeout=NOTIFY_SECONDS,
-                              cwd=getattr(c, "root", None))
+                              cwd=getattr(c, "main", None))
     except subprocess.TimeoutExpired:
         return {"exit": None, "said": f"timed out after {NOTIFY_SECONDS} seconds"}
     except OSError as error:
@@ -9804,7 +9804,8 @@ def program_wake(c, plan: str, *, say=print) -> None:
         say(f"program-wake: {wake.get('program')}, at {wake.get('at')}:")
         for item in wake.get("items") or []:
             since = f", since {item['since']}" if item.get("since") else ""
-            say(f"- line {item.get('row')} ({item.get('key') or 'no key'}): {item.get('what')}{since}; "
+            what = str(item.get("what") or "").rstrip(".")
+            say(f"- line {item.get('row')} ({item.get('key') or 'no key'}): {what}{since}; "
                 f"waiting on the {item.get('waitingOn')}")
         notified = wake.get("notify")
         if isinstance(notified, dict):
@@ -9818,7 +9819,9 @@ def program_wait_command(args) -> None:
     global CFG
     c, plan = program_config(args.plan)
     CFG = c
-    code = program_wait(c, plan, poll=args.poll, timeout=args.timeout, follow=args.follow)
+    # A host reads a background command's lines as they come, so each is flushed.
+    code = program_wait(c, plan, poll=args.poll, timeout=args.timeout, follow=args.follow,
+                        say=lambda line: print(line, flush=True))
     if code:
         raise SystemExit(code)
 
