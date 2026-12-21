@@ -4337,7 +4337,8 @@
             {
               "expectedSeconds": 190,
               "label": "tests.test_delivery_views_page",
-              "state": "pending"
+              "startedAt": "2026-12-21T22:12:43.448487Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 9,
@@ -29861,7 +29862,7 @@
         },
         {
           "id": "tests.test_delivery_views_page",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_waits",
@@ -30872,7 +30873,7 @@
         },
         {
           "id": "tests.test_delivery_views_page",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_waits",
@@ -33452,7 +33453,7 @@
         },
         {
           "id": "tests.test_delivery_views_page",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_waits",
@@ -34544,7 +34545,7 @@
         },
         {
           "id": "tests.test_delivery_views_page",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_waits",
@@ -35191,7 +35192,7 @@
         },
         {
           "id": "tests.test_delivery_views_page",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_waits",
