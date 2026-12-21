@@ -1374,6 +1374,28 @@ class CharacterizationCase(unittest.TestCase):
         code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
         self.assertFalse("--checks" in brief_path.read_text(), "the brief kept --checks once the catalogue went")
 
+    def brief_says_to_run_each_touched_module_whole(self, fx: Fixture) -> None:
+        """Step 2 of the focused lane profile, in the rendered brief and the guide's template, and the `check` and
+        `handoff` rows, say to run each touched test module whole before hand-off, and that a `--tests` run is
+        partial."""
+        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
+        brief = " ".join((fx.main / "docs/lane-brief.md").read_text().split())
+        step = brief[brief.index("2. Commit, then run the gates"):brief.index("3. Run the story's in-app checks")]
+        self.assertIn(f"Before you hand off, run every test module the story touches whole through `{flow} check "
+                      f"<key>`: `{flow} check <key> --proposed` names them and ends with the command that runs the rest. "
+                      "A `check <key> <id> --tests <ids>` run is for working, and shows as partial.", step)
+        guide = " ".join((ROOT / "skills/orchestrate-work/references/orchestration-guide.md").read_text().split())
+        self.assertIn("Before hand-off, run every test module the story touches whole through run-delivery's `check "
+                      "<key>`: `check <key> --proposed` names them and ends with the command that runs the rest. A "
+                      "`check <key> <id> --tests <ids>` run is for working, and shows as partial.", guide)
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
+        check = next(line for line in skill if line.startswith("| Lane | `check <key>"))
+        handoff = next(line for line in skill if line.startswith("| Lane | `handoff <key> --pr URL"))
+        self.assertIn("Run every test module the story touches whole before you hand off; `--proposed` names them, and "
+                      "a `--tests` run is for working.", check)
+        self.assertIn("A `--checks` id whose only record is a `--tests` run counts as recorded, and shows as partial",
+                      handoff)
+
     def brief_names_format_only_when_declared(self, fx: Fixture) -> None:
         """With `format` declared, step 2 of the focused lane profile names `format <key>`; without it, the brief is
         the same bytes as before it was declared, its gate step ending where it always has."""
@@ -5582,6 +5604,7 @@ class FlowShipAndCleanupTests(CharacterizationCase):
                "the brief doesn't state the authority")
         self.brief_names_checks_only_with_a_catalogue(fx)
         self.brief_names_format_only_when_declared(fx)
+        self.brief_says_to_run_each_touched_module_whole(fx)
         wt = fx.lane("FX-2")
         (wt / "src/one.txt").write_text("one\n")
         commit(wt, "FX-2: one")
@@ -11115,6 +11138,17 @@ class LiveLeadChangesTests(unittest.TestCase):
             later = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
             self.assertEqual(fx.call("guard_lines", "FX-3", wt, later, cwd=wt, delivery="FX-1"),
                              [f"guards: no gate run at {later[:10]}"])
+            # A run of only some of the guard's tests at this tree, the latest record, is no pass of it: gate runs the
+            # guard again.
+            tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt).stdout.strip()
+            with (review / "checks.jsonl").open("a") as kept:
+                kept.write(json.dumps({**first, "head": later, "tree": tree, "only": ["guard.test_a"],
+                                       "at": "2099-01-01T00:00:00Z"})
+                           + "\n")
+            code, out = fx.flow("gate", "FX-3", cwd=wt)
+            self.assertEqual(code, 0, out)
+            self.assertRegex(out, r"guard guard: guard passed in [\d.]+s at \w+ \(runner\)")
+            self.assertNotIn("reused the pass", out)
         with self.subTest("--skip-guards without --why, or --why alone, is a usage error"):
             for argv, said in ((["--skip-guards"], "--skip-guards needs --why"),
                                (["--why", "x"], "--why goes with --skip-guards or --now")):
@@ -20512,6 +20546,46 @@ class StoryProposalTests(unittest.TestCase):
 
     def lines(self, head: str) -> list[str]:
         return self.tool.proposal_lines(self.proposal(head))
+
+    def test_a_run_of_some_tests_shows_as_partial_and_never_as_the_check_s_run(self) -> None:
+        head = self.change("tests/test_one.py")
+        tree = sh("git", "rev-parse", f"{head}^{{tree}}", cwd=self.repo).stdout.strip()
+        kept = self.repo / ".orchestration/review/FX-2/checks.jsonl"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        only = ["tests.test_one.One.test_a", "tests.test_one.One.test_b"]
+
+        def keep(result: str, second: int, partial: bool) -> dict:
+            record = {"check": "tests.test_one", "head": head, "tree": tree, "result": result,
+                      "at": f"2026-12-09T00:00:{second:02d}Z", **({"only": only} if partial else {})}
+            with kept.open("a") as stream:
+                stream.write(json.dumps(record) + "\n")
+            return record
+
+        def row() -> str:
+            return next(line for line in self.lines(head) if line.startswith("  tests.test_one:"))
+
+        # A partial pass is no pass: it says what ran, stays in the rest to run, and reads partial where unrun shows.
+        keep("passed", 1, True)
+        said = "ran only tests.test_one.One.test_a, tests.test_one.One.test_b at this tree"
+        self.assertEqual(row(), f"  tests.test_one: the story changes tests/test_one.py; {said}, not the whole check")
+        self.assertIn("tests.test_one", self.lines(head)[-1].split()[-1].split(","))
+        self.assertIn("tests.test_one (partial)", self.tool.proposal_unrun(self.proposal(head)))
+        self.assertEqual(self.proposal(head)["records"], {})
+        # A whole run that failed, then a partial one after it: the partial is the latest, and says its own result.
+        keep("failed", 2, False)
+        self.assertEqual(row(), "  tests.test_one: the story changes tests/test_one.py; failed at this tree, not passed")
+        keep("failed", 3, True)
+        self.assertEqual(row(), f"  tests.test_one: the story changes tests/test_one.py; {said} (failed), not the whole check")
+        # A whole pass after it reads passed, and a partial run after the pass doesn't undo it.
+        keep("passed", 4, False)
+        keep("failed", 5, True)
+        self.assertEqual(row(), "  tests.test_one: the story changes tests/test_one.py; passed at this tree")
+        self.assertNotIn("tests.test_one", " ".join(self.tool.proposal_unrun(self.proposal(head))))
+        # The hand-off's words for a check whose only record is partial.
+        partial = {"check": "tests.test_one", "head": head, "result": "passed", "only": only}
+        self.assertEqual(self.tool.checks_recorded(["tests.test_one"], {}, {"tests.test_one": partial}),
+                         f"tests.test_one ran only {', '.join(only)} at {head[:10]}: passed; the rest of tests.test_one "
+                         "didn't run")
 
     def test_a_reader_s_check_comes_with_its_prerequisite_and_the_guard_and_nothing_has_run(self) -> None:
         head = self.change("src/reads/a.txt")

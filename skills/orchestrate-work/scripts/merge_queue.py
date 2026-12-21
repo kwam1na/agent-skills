@@ -2404,8 +2404,12 @@ class Runner:
                                           f"{self.base}, or deliver to a base it serves (see {BASE_MISMATCH_GUIDE})")
         return binding
 
-    def run_records(self, head: str, ids: list[str]) -> list[dict]:
+    def run_records(self, head: str, ids: list[str], tests: list[str] | None = None) -> list[dict]:
         """Run checks at ``head`` the way the queue runs them, and return a record of each run: run-checks.
+
+        With ``tests``, the one check named runs only those tests through its namedTests template, after its
+        prerequisites run whole; it passes only when its report shows each ran and passed, and its record says
+        ``only``. A check that doesn't declare both namedTests and a report, or more than one check, is refused.
 
         The binding is read from the head's own tree, the one each definition is digested from, and the checks are
         its catalogue's and its own. A check's prerequisites run first, and one whose prerequisite didn't pass is
@@ -2421,6 +2425,10 @@ class Runner:
         if found.returncode != 0:
             raise Stop("ref_invalid", f"{head} is not a commit here")
         commit = found.stdout.strip()
+        if tests is not None and len(ids) != 1:
+            raise Stop("tests_refused", f"--tests runs one check's named tests, not {len(ids)} checks' ({', '.join(ids)})")
+        if tests is not None and not tests:
+            raise Stop("tests_refused", "--tests names no test")
         binding = self.read_binding(commit)
         self.binding = binding
         root = Path(binding["workRoot"])
@@ -2432,6 +2440,9 @@ class Runner:
         if unknown or not ids:
             raise Stop("check_unknown", f"the binding at {commit} has no check {', '.join(unknown)}" if unknown
                        else "name at least one check")
+        if tests is not None and not (pool[ids[0]].get("namedTests") and pool[ids[0]].get("report")):
+            raise Stop("tests_refused", f"{ids[0]} declares no namedTests and report at {commit}, so no run can name "
+                                        "its tests and show they ran")
         chosen: list[dict] = []
 
         def add(name: str, seen: tuple[str, ...]) -> None:
@@ -2513,9 +2524,17 @@ class Runner:
                 if check.get("report"):
                     # No run reads a report another run left, a committed one included.
                     check_failures.clear(checkout, check["cwd"], check["report"])
-                completed = self.run_claimed(check, checkout, context)
+                only = tests if tests is not None and check["id"] == ids[0] else None
+                completed = self.run_claimed(check, checkout, context, only)
                 assert completed is not None
                 passed = completed.returncode == 0 and not completed.timed_out
+                if only is not None:
+                    record["only"] = only
+                    # A run of some tests passes only when its own report shows each of them ran and passed.
+                    shown = self.shown(check_failures.read(checkout, check["cwd"], check["report"]), only)
+                    if passed and shown:
+                        check_failures.clear(checkout, check["cwd"], check["report"])
+                    passed = passed and shown
                 outcomes[check["id"]] = "passed" if passed else "failed"
                 record.update(result=outcomes[check["id"]], seconds=round(completed.seconds, 3), at=now(),
                               environment=self.check_environment(self.profile_environment(check), context)[1],
@@ -3842,16 +3861,18 @@ class Runner:
         re-run's context names the base's scope, so it counts the base's."""
         return check_limit(check, self.binding, scope_paths(context) if scoped(check) else 0)
 
-    def run_claimed(self, check: dict, checkout: Path, context: Context) -> Completed | None:
-        """run-checks' run of one check, inside a machine claim of its own, waiting while the machine is full unless
-        run-checks was told --now or capped its wait; a capped wait that ends unadmitted raises ``machine.GaveUp``."""
+    def run_claimed(self, check: dict, checkout: Path, context: Context,
+                    ids: list[str] | None = None) -> Completed | None:
+        """run-checks' run of one check, whole or with ``ids`` only those tests, inside a machine claim of its own,
+        waiting while the machine is full unless run-checks was told --now or capped its wait; a capped wait that ends
+        unadmitted raises ``machine.GaveUp``."""
         ledger = self.ledger()
         claim = ledger.acquire("check", check["id"], label=check["id"], slots=1, repository=self._machine_repository,
                                now_why=self.now_why, wait_seconds=self.wait_seconds)
         self.check_claim = claim
         try:
-            completed = self.run_one(check, checkout, context)
-            if completed is not None:
+            completed = self.run_one(check, checkout, context, ids)
+            if completed is not None and ids is None:
                 self.record_cost(check, completed)
             return completed
         finally:
@@ -5826,7 +5847,8 @@ def serve(
 
 
 def run_checks(repository: Path, *, remote: str, base: str, head: str, checks: list[str],
-               now_why: str | None = None, wait_seconds: float | None = None) -> list[dict]:
+               now_why: str | None = None, wait_seconds: float | None = None,
+               tests: list[str] | None = None) -> list[dict]:
     """Run checks at ``head`` the way the queue does, from any checkout, and return a record of each run.
 
     Each check claims machine slots around its run and waits while the machine is full, unless ``now_why`` steps off
@@ -5835,7 +5857,7 @@ def run_checks(repository: Path, *, remote: str, base: str, head: str, checks: l
     runner.now_why = now_why
     runner.wait_seconds = wait_seconds
     try:
-        return runner.run_records(head, checks)
+        return runner.run_records(head, checks, tests)
     finally:
         shutil.rmtree(runner._bootstrap_hooks, ignore_errors=True)
 
@@ -5876,6 +5898,8 @@ def main(argv: list[str] | None = None) -> int:
     running.add_argument("--now", action="store_true", help="run each check at once, whatever the machine holds; "
                                                             "needs --why, which is recorded")
     running.add_argument("--why", help="why the run steps off waiting for the machine")
+    running.add_argument("--tests", help="with one check that declares namedTests and a report: run only these test "
+                                         "ids, comma-separated; the record says only")
     running.add_argument("--wait-seconds", type=float, help="the most each check waits for the machine; a wait that "
                                                             "ends unadmitted exits 75 and runs nothing more")
     args = parser.parse_args(argv)
@@ -5887,7 +5911,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             records = run_checks(args.repo, remote=args.remote, base=args.base, head=args.head,
                                  checks=[name for name in args.checks.split(",") if name],
-                                 now_why=args.why if args.now else None, wait_seconds=args.wait_seconds)
+                                 now_why=args.why if args.now else None, wait_seconds=args.wait_seconds,
+                                 tests=None if args.tests is None else [name for name in args.tests.split(",") if name])
         except machine.GaveUp as error:
             # Its waiting lines and this one are on stderr; stdout carries no record.
             sys.stderr.write(f"{error}\n")

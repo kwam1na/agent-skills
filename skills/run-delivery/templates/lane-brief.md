@@ -64,7 +64,10 @@ assemble briefs, round files or records by hand, and don't edit what they write.
    something.
 2. Commit, then run the gates: `{{flow}} gate <key>`. It runs, in order:
 {{gates}}
-   and records the result against your HEAD. The hand-off needs a passing run at the head you hand off. If a gate
+   and records the result against your HEAD. The hand-off needs a passing run at the head you hand off. Before you
+   hand off, run every test module the story touches whole through `{{flow}} check <key>`:
+   `{{flow}} check <key> --proposed` names them and ends with the command that runs the rest. A
+   `check <key> <id> --tests <ids>` run is for working, and shows as partial. If a gate
    fails for a reason you can't fix in the story, run `{{flow}} gate <key> --keep-going` so every gate has a result,
    and hand off blocked on that gate (see Hand-off).{{format}}
 3. Run the story's in-app checks, if the repository declares them (see In-app checks).

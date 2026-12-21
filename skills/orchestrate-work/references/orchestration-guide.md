@@ -1016,7 +1016,10 @@ or message sessions>`.
    characterization-first as the unit says.
 2. Then run your unit's sensors only: `<sensor commands>`. Never run a full
    suite in the lane `<except: name any suite the repository says is small
-   enough to run whole>`.
+   enough to run whole>`. Before hand-off, run every test module the story
+   touches whole through run-delivery's `check <key>`: `check <key>
+   --proposed` names them and ends with the command that runs the rest. A
+   `check <key> <id> --tests <ids>` run is for working, and shows as partial.
 3. Review with two lenses as subagents, `lens.outcome-correctness` and
    `lens.adversarial-testing`. Pass them the ticket's contract and the plan
    unit, and tell them not to spawn subagents. Resume the same reviewers each

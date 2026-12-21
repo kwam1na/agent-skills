@@ -2757,6 +2757,29 @@ class HandOffNamesChecksTests(unittest.TestCase):
         checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
         self.assertIn(note, checked["data"]["notes"])
 
+    def test_a_check_run_only_in_part_is_named_partial_at_hand_off_and_by_the_lead_and_carried_as_no_evidence(self):
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
+        only = ["tests.test_two.Two.test_a"]
+
+        def ran(wt: Path, url: str) -> None:
+            # The lane's only record of tests.test_two is a run of one of its tests, at the head's tree.
+            head = sh("git", "rev-parse", "HEAD", cwd=wt).stdout.strip()
+            tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=wt).stdout.strip()
+            with (wt / ".orchestration/review/FX-2/checks.jsonl").open("a") as kept:
+                kept.write(json.dumps({"check": "tests.test_two", "head": head, "tree": tree, "result": "passed",
+                                       "only": only, "where": "runner", "at": "2026-12-09T00:00:00Z"}) + "\n")
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_two", before=ran)
+        head = self.item(fx)["head"]
+        self.assertIn(f"- checks run, as recorded: tests.test_two ran only tests.test_two.Two.test_a at {head[:10]}: "
+                      "passed; the rest of tests.test_two didn't run\n", out)
+        note = f"proposed checks not passed at {head[:10]}: tests.test_two (partial)"
+        self.assertIn(f"- {note}\n", out)
+        self.assertNotIn("tests.test_two", [entry["check"] for entry in self.item(fx).get("evidence") or []])
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_two", "--reason", "read", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"  {note}", out)
+
     def test_a_hand_off_that_ran_every_proposed_check_names_none_and_the_lead_reads_the_lane_s_records(self) -> None:
         fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
 

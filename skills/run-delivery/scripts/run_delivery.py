@@ -4202,7 +4202,8 @@ def named_gate(name: str, binding: dict | None) -> dict:
             "timeoutSeconds": check.get("timeoutSeconds", (binding or {}).get("checkTimeoutSeconds", 1800))}
 
 
-def check_runs(c, head: str, ids: list[str], now_why: str | None = None) -> tuple[list[dict], float]:
+def check_runs(c, head: str, ids: list[str], now_why: str | None = None,
+               tests: list[str] | None = None) -> tuple[list[dict], float]:
     """Run checks at `head` through the release's `merge_queue.py run-checks`, the way the queue runs them, and return
     the records it prints with the run's whole time. Its refusal stops here with its own reason. Each check claims
     machine slots there and waits while the machine is full, unless `now_why` steps off that default: what run-checks
@@ -4210,7 +4211,8 @@ def check_runs(c, head: str, ids: list[str], now_why: str | None = None) -> tupl
     as one JSON document. It inherits this process's environment, so a claim this command runs under is its too."""
     argv = [sys.executable, "-B", str(c.release / "skills/orchestrate-work/scripts/merge_queue.py"), "--repo", str(repo()),
             "--remote", c.remote, "--base", c.base_branch, "run-checks", "--head", head, "--checks", ",".join(ids),
-            *(["--now", "--why", now_why] if now_why is not None else [])]
+            *(["--now", "--why", now_why] if now_why is not None else []),
+            *(["--tests", ",".join(tests)] if tests is not None else [])]
     started = time.time()
     proc = subprocess.Popen(argv, cwd=repo(), text=True, start_new_session=True, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE)
@@ -4446,7 +4448,8 @@ def record_line(record: dict) -> str:
         said = record["result"] + (f" in {record['seconds']}s" if "seconds" in record else "")
     named = "".join(f"; {words}" for words in failure_words(record))
     log = f"; its output: {record['log']}" if record.get("log") else ""
-    return f"{record['check']} {said} at {record['head'][:10]} ({record.get('where')}){named}{log}"
+    only = f" (ran only {', '.join(record['only'])}, not the whole check)" if record.get("only") else ""
+    return f"{record['check']} {said} at {record['head'][:10]} ({record.get('where')}){only}{named}{log}"
 
 
 CHECK_RECORDS = "checks.jsonl"
@@ -4469,8 +4472,9 @@ def check(args) -> None:
     """Run checks by id at HEAD the way the queue does, and keep each record in the story's review folder."""
     c = cfg()
     ids = [name.strip() for text in args.ids for name in text.split(",") if name.strip()]
-    if args.proposed and (ids or args.now or args.why):
-        raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now or --why")
+    if args.proposed and (ids or args.now or args.why or args.tests is not None):
+        raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now, --why or "
+                   "--tests")
     key, folder = check_subject(c, args.key)
     if args.proposed:
         for line in (integration_proposal_lines(c) if key == c.delivery else
@@ -4482,7 +4486,8 @@ def check(args) -> None:
                    "brings")
     why = now_and_why(args)
     head = clean_head()
-    records, seconds = check_runs(c, head, ids, now_why=why)
+    tests = None if args.tests is None else [name.strip() for name in args.tests.split(",") if name.strip()]
+    records, seconds = check_runs(c, head, ids, now_why=why, tests=tests)
     with (folder / CHECK_RECORDS).open("a", encoding="utf-8") as kept:
         for record in records:
             kept.write(json.dumps(record, sort_keys=True) + "\n")
@@ -4716,7 +4721,8 @@ def handoff_records(key: str, head: str, also=()) -> dict[str, dict]:
     """For each check the binding defines and doesn't exclude from reuse, and each id in `also`, the latest record the
     lane keeps at `head` or its nearest ancestor, whatever its result, so a later failure replaces an earlier pass. A
     record from `check` or from a gate counts alike; one at a commit `head` doesn't hold is left out, and so is a latest
-    one that was skipped, which no evidence entry can carry. Whether a record applies is the queue's to answer."""
+    one that was skipped, which no evidence entry can carry, and a run of only some tests (`only`), which never stands
+    for the check's run. Whether a record applies is the queue's to answer."""
     c = cfg()
     records = kept_records(review_dir(key))
     excluded = {entry.get("check") for entry in ((c.binding or {}).get("reuse") or {}).get("exclude") or []
@@ -4733,7 +4739,8 @@ def handoff_records(key: str, head: str, also=()) -> dict[str, dict]:
     latest: dict[str, tuple[int, float, dict]] = {}
     for record in records:
         name = record.get("check")
-        if name not in known or not isinstance(record.get("head"), str) or behind(record["head"]) is None:
+        if (name not in known or record.get("only") or not isinstance(record.get("head"), str)
+                or behind(record["head"]) is None):
             continue
         rank = (-behind(record["head"]), recorded_at(record))
         if name not in latest or rank >= latest[name][:2]:
@@ -4816,7 +4823,7 @@ def gate_guards(c, key: str, head: str, tree: str, now_why: str | None = None) -
     with queue_reader(c) as runner:
         binding = runner.read_binding(head)
         for name in ids:
-            at_tree = [r for r in kept if r.get("check") == name and r.get("tree") == tree]
+            at_tree = [r for r in kept if r.get("check") == name and r.get("tree") == tree and not r.get("only")]
             latest = max(at_tree, key=recorded_at) if at_tree else None
             if latest is not None and not record_reasons(runner, latest, name, tree, binding):
                 reused[name] = latest
@@ -7149,12 +7156,31 @@ def checks_shown(names: list[str], added: dict[str, dict]) -> str:
     return ", ".join(f"{name} (added by this story)" if name in added else name for name in names)
 
 
-def checks_recorded(names: list[str], records: dict[str, dict]) -> str:
-    """Each named check as the lane's records show it: recorded, with its head and result, or recorded with none the
-    hand-off carries (excluded from reuse, skipped, or only at commits the head doesn't hold). A hand-off refuses a
-    named check the lane has no record of at all."""
-    return "; ".join(f"{name} recorded at {records[name]['head'][:10]}: {records[name]['result']}" if name in records
-                     else f"{name} recorded, with no record the hand-off carries" for name in names)
+def checks_recorded(names: list[str], records: dict[str, dict], partial: dict[str, dict] | None = None) -> str:
+    """Each named check as the lane's records show it: recorded, with its head and result; run only in part, from its
+    latest record of some tests (`partial`), which never counts as a pass; or recorded with none the hand-off carries
+    (excluded from reuse, skipped, or only at commits the head doesn't hold). A hand-off refuses a named check the lane
+    has no record of at all."""
+    partial = partial or {}
+
+    def said(name: str) -> str:
+        if name in records:
+            return f"{name} recorded at {records[name]['head'][:10]}: {records[name]['result']}"
+        if name in partial:
+            return (f"{name} ran only {', '.join(partial[name]['only'])} at {partial[name]['head'][:10]}: "
+                    f"{partial[name]['result']}; the rest of {name} didn't run")
+        return f"{name} recorded, with no record the hand-off carries"
+    return "; ".join(said(name) for name in names)
+
+
+def partial_records(records: list[dict]) -> dict[str, dict]:
+    """The latest record of a run of only some tests (`only`) of each check, among `records`."""
+    latest: dict[str, dict] = {}
+    for record in records:
+        name = record.get("check")
+        if record.get("only") and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
+            latest[name] = record
+    return latest
 
 
 def provider_selects(c) -> bool:
@@ -7462,19 +7488,39 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
         why.setdefault(entry["id"], f"a prerequisite of {needs[0]}" if needs and entry["id"] not in declared
                        else entry["why"])
     tree = git("rev-parse", f"{head}^{{tree}}", cwd=root)
-    latest: dict[str, dict] = {}
-    for record in kept_records(root / c.work / "review" / key):
-        name = record.get("check")
-        if record.get("tree") == tree and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
-            latest[name] = record
+    latest, partial = tree_records(kept_records(root / c.work / "review" / key), tree)
     checks = [check for check in resolved or [] if isinstance(check, dict)]
     return {"key": key, "base": base, "head": head, "tree": tree, "problem": problem, "catalogue": resolved is not None,
             "overMatched": over, "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
-            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest}}
+            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
+            "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
+
+
+def tree_records(records: list[dict], tree: str) -> tuple[dict[str, dict], dict[str, dict]]:
+    """Each check's latest whole run at `tree`, and its latest run of only some tests there, among `records`."""
+    at_tree = [record for record in records if record.get("tree") == tree]
+    latest: dict[str, dict] = {}
+    for record in at_tree:
+        name = record.get("check")
+        if not record.get("only") and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
+            latest[name] = record
+    return latest, partial_records(at_tree)
+
+
+def proposal_partial(proposal: dict, name: str) -> dict | None:
+    """The latest run of only some tests of `name` at the tree, when the check has no pass there and no whole run
+    since: what shows it as run in part."""
+    record, partial = proposal["records"].get(name), (proposal.get("partial") or {}).get(name)
+    if partial is None or (record or {}).get("result") == "passed":
+        return None
+    return partial if record is None or recorded_at(partial) >= recorded_at(record) else None
 
 
 def proposal_state(proposal: dict, name: str) -> str:
-    record = proposal["records"].get(name)
+    record, partial = proposal["records"].get(name), proposal_partial(proposal, name)
+    if partial is not None:
+        return (f"ran only {', '.join(partial['only'])} at this tree"
+                + ("" if partial.get("result") == "passed" else f" ({partial.get('result')})") + ", not the whole check")
     if record is None:
         return "not run at this tree"
     return "passed at this tree" if record.get("result") == "passed" else f"{record.get('result')} at this tree, not passed"
@@ -7521,9 +7567,11 @@ def proposal_lines(proposal: dict) -> list[str]:
 
 
 def proposal_unrun(proposal: dict) -> list[str]:
-    """The proposed checks the lane keeps no pass of at the tree, each as `<id> (not run)` or `<id> (<result>)`: a
-    record at an ancestor only is no record at the tree, and a failed one is no pass."""
-    return [f"{check['id']} ({(proposal['records'].get(check['id']) or {}).get('result') or 'not run'})"
+    """The proposed checks the lane keeps no pass of at the tree, each as `<id> (not run)`, `<id> (<result>)` or
+    `<id> (partial)`: a record at an ancestor only is no record at the tree, a failed one is no pass, and a run of only
+    some tests is no run of the check."""
+    return [f"{check['id']} (" + ("partial" if proposal_partial(proposal, check["id"]) is not None else
+                                  (proposal['records'].get(check['id']) or {}).get('result') or 'not run') + ")"
             for check in proposal["checks"]
             if (proposal["records"].get(check["id"]) or {}).get("result") != "passed"]
 
@@ -8370,7 +8418,8 @@ def handoff(args) -> None:
         f"- review lenses: {lenses_text(story_lenses, lenses_reason, requested)}",
         f"- validation: {validation}",
         *(f"- {line}" for line in guarded),
-        *([f"- checks run: {checks_shown(ran, added)}", f"- checks run, as recorded: {checks_recorded(ran, shown)}"]
+        *([f"- checks run: {checks_shown(ran, added)}",
+           f"- checks run, as recorded: {checks_recorded(ran, shown, partial_records(kept_records(folder)))}"]
           if ran else []),
         f"- check records: {records_shown(records)}",
         *([f"- {unrun_line}"] if unrun_line else []),
@@ -23458,17 +23507,14 @@ def integration_proposal(c, root: Path | None = None) -> dict | None:
         need(name, name)
     head = git("rev-parse", "HEAD", cwd=root)
     tree = git("rev-parse", "HEAD^{tree}", cwd=root)
-    latest: dict[str, dict] = {}
-    for record in kept_records(review_dir(c.delivery) / "integration"):
-        name = record.get("check")
-        if record.get("tree") == tree and (name not in latest or recorded_at(record) >= recorded_at(latest[name])):
-            latest[name] = record
+    latest, partial = tree_records(kept_records(review_dir(c.delivery) / "integration"), tree)
     checks = [entry for name, entry in catalogue.items() if name in why]
     return {"key": c.delivery, "base": base, "head": head, "tree": tree, "problem": problem,
             "catalogue": bool(catalogue), "checks": checks,
             "overMatched": ours_over + [item for item in theirs_over if item not in ours_over],
             "why": {check["id"]: why[check["id"]] for check in checks},
-            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest}}
+            "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
+            "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
 
 
 def integration_proposal_lines(c) -> list[str]:
@@ -27003,6 +27049,9 @@ def main(argv: list[str] | None = None) -> None:
                    "runs the rest; runs nothing")
     p.add_argument("--now", action="store_true", help="run at once, whatever the machine holds; needs --why")
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
+    p.add_argument("--tests", help="with one check that declares namedTests and a report: run only these test ids, "
+                   "comma-separated, after its prerequisites run whole; the record shows as partial and never counts "
+                   "as the check's run")
     p.set_defaults(fn=check)
     p = command(sub, "mutants", help="apply each listed mutant in a private copy of HEAD, run the check after -- there, "
                 "restore the copy, and keep one record of what each mutant did; the checkout is never written")

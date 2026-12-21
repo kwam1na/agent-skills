@@ -5947,6 +5947,34 @@ time.sleep(4)
                     f"{' and '.join(ids)} ran and passed"))
                 Draft202012Validator(schema("merge-queue-result")).validate(document)
 
+    def test_run_checks_with_tests_runs_only_those_and_passes_only_when_its_report_shows_each(self) -> None:
+        ids = ["test_one", "test_two"]
+        for how, result in (("pass", "passed"), ("one", "failed")):
+            with self.subTest(how=how):
+                self.fresh()
+                adopter = self.named_adopter("test_one", how)
+                head = adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
+                run("fetch", "--quiet", "origin", cwd=adopter.operator)
+                [record] = queue.run_checks(adopter.operator, remote="origin", base="main", head=head, checks=["suite"],
+                                            tests=ids)
+                # Only the named tests ran, and the record says which; a report that leaves one out fails the run.
+                self.assertEqual(self.named_runs(adopter), ["named " + " ".join(ids)])
+                self.assertEqual((record["check"], record["result"], record["only"]), ("suite", result, ids))
+        self.fresh()
+        adopter = self.named_adopter("test_one", "pass", template=False)
+        head = adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        for checks, tests, said in ((["suite"], ids, "suite declares no namedTests and report"),
+                                    (["suite", "other"], ids, "--tests runs one check"),
+                                    (["suite"], [], "--tests names no test")):
+            with self.subTest(said=said):
+                with self.assertRaises(queue.Stop) as stopped:
+                    queue.run_checks(adopter.operator, remote="origin", base="main", head=head, checks=checks,
+                                     tests=tests)
+                self.assertEqual(stopped.exception.reason, "tests_refused")
+                self.assertIn(said, stopped.exception.detail)
+        self.assertEqual(self.named_runs(adopter), [])
+
     def test_a_retry_runs_whole_without_both_declarations_or_a_complete_list(self) -> None:
         decide = queue.Runner.narrowed_ids
         check = {"id": "suite", "report": self.DIRECT, "namedTests": ["run", "{ids}"]}
