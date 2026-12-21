@@ -7,28 +7,19 @@
       "plan": {
         "approvals": [
           {
-            "state": "waiting",
-            "text": "The lead approves this plan under the operator's standing grant once its review aligns, and records that it did."
-          },
-          {
-            "state": "waiting",
-            "text": "The tracker edits above are made before `lead-setup`, and the delivery base is asked at setup."
-          },
-          {
-            "state": "waiting",
-            "text": "The wave's candidate, carrying this epic and epic 3, is cut, applied here, and promoted on the same commit (program decision 4)."
-          },
-          {
-            "state": "waiting",
-            "text": "The release-apply change carries V26-4162 (decision 20); its evidence (finish line 14) is posted on the ticket."
+            "id": "base",
+            "state": "done",
+            "text": "Base: lands on integrate/check-evidence, its own integration base, reviewed into main at close-out",
+            "who": "kwamina"
           }
         ],
         "approved": {
-          "at": "2026-12-17T04:31:49Z",
+          "at": "2026-12-21T02:42:20.809989Z",
+          "review": "taken after the delivery started · after 4 review rounds · every lens aligned",
           "snapshot": {
             "finish": [
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -38,7 +29,7 @@
                 "text": "A queue fixture check that hangs past a 3s limit is `timed_out`, its row carries `limitSeconds: 3`, `check.failed` carries `limitSeconds` and `seconds` and reads \"ran out of time at its 3s limit\", and the line map says \"timed out at its 3s limit\". A check that writes its report on `SIGTERM` has that report's `found` on its row and on `check.failed`; one that ignores `SIGTERM` is killed after the grace and its processes are gone; a check whose leader exits on `SIGTERM` while its child ignores it leaves no process behind: the child's pid is gone after the run."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -48,7 +39,7 @@
                 "text": "A diff-scoped fixture check whose run takes 4s, with `timeoutSeconds: 1` and `timeoutPerPath: 2`, passes with a two-path scope (5s) and times out with a one-path scope (3s), through both the queue and `run-checks`; a base re-run whose base scope holds fewer paths than the candidate's records the base's limit as its `limitSeconds`; a fractional `timeoutPerPath` rounds the limit up; the limit never passes `checkTimeoutCeiling`; `timeoutPerPath` on a fixed check is refused by both `binding_errors` and `selection_errors`."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -58,7 +49,7 @@
                 "text": "Of two passed ledger costs for a check, the slowest at 90% of its limit is announced on `check`'s stderr before it runs, and the queue's row carries `slowestSeconds`; with the slowest at 89%, neither."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -68,7 +59,7 @@
                 "text": "An inline gate that times out writes `gates.json` with `timedOut`, `limitSeconds`, `seconds` and a whole-output log, exits 1, and the hand-off reads it \"timed out at its Ns limit\"; its leader exits on `SIGTERM` while its child ignores it, and the child's pid is gone after the gate; with `--keep-going` the next gate runs."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -78,7 +69,7 @@
                 "text": "A failed inline gate's kept log is byte-identical to the output it printed, invalid UTF-8 included; a failed run-checks record names its failing ids from a declared report and, without one, from the failure pattern; a failed check with neither prints the one-line hint naming `report`."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -88,7 +79,7 @@
                 "text": "`run-tests.py -p test_a.py -p test_b.py` runs both modules; `--budget` with any `-p` is refused; an empty run writes no `--failures`; a run stopped by `SIGTERM` after a unit failed writes that unit's failing test id with `totals.failed` 1 and `stopped: true`, and a queue that times a run-tests check out reads that id through `check_failures.read`."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -98,7 +89,7 @@
                 "text": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's colead-style module that builds them by hand, with why; a story changing only `lead_assign`'s body proposes a module that holds `\"lead-assign\"` and names `app` but never `lead_assign`, and not a module holding a neighbouring command's quoted name; a change to a parser entry proposes a module that runs that command by its quoted name; a module that names the definition but not its file isn't proposed; `select` and the queue's selection are unchanged."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -108,7 +99,7 @@
                 "text": "After `lead-integrate merged` on a fixture where one side changes a function and the other side adds a test module that names it, in either order of sides, the printed set is exactly that module, with the `check <delivery> ...` command; `check <delivery> <id>` records under `integration/checks.jsonl`; `lead-integrate review-prepare` prints its state; the guide's integration section carries the step and a pin holds it."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -118,7 +109,7 @@
                 "text": "With an integration round prepared, `mutants <delivery> <name>` writes its record under `integration/mutants/`; without one, the delivery's key is refused and nothing is written; a story key works unchanged."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -128,7 +119,7 @@
                 "text": "A `check <key> <id> --tests <ids>` run is recorded with `only`, and fails when its report doesn't show every id ran; the hand-off, `check --proposed` and `lead-accept` show it as partial, naming what ran; the hand-off's evidence doesn't carry it; `gate` runs a guard whose only record at the tree is partial again rather than reusing it; a whole `check` run at the same tree shows as complete. The rendered lane brief carries the whole-module rule."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -138,7 +129,7 @@
                 "text": "Each pin's test fails on the mutant its ticket names: `errors=\"replace\"` for V26-3864, a dropped claim variable for V26-3706, a pass-list cost for V26-3708, a stale \"(waiting for the machine)\" for V26-3707, a `--delivery` with no delivery for V26-3709, a dropped pending branch for V26-3868, each JUnit rule changed for V26-4201, and each runner rule for V26-4196, V26-4200, V26-4202 and V26-4203. V26-3707's and V26-3709's absence assertions first assert that what they sit beside is present, so neither passes on a missing line."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -148,7 +139,7 @@
                 "text": "Every new field and kind is in the registry, the schemas and the guide, and every journal-kinds pin passes."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -158,7 +149,7 @@
                 "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
               },
               {
-                "at": "2026-12-17T04:31:49Z",
+                "at": "2026-12-21T02:42:20.809989Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -170,7 +161,24 @@
             ],
             "units": [
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4237-1",
+                    "text": "A check stopped at its limit, in the queue, check or gate, is recorded as timed out with its limit and elapsed time, and the live view says \"timed out at its N s limit\"."
+                  },
+                  {
+                    "id": "v26-4237-2",
+                    "text": "A check gets a grace to stop before it is killed, and a report it writes in that grace is read."
+                  },
+                  {
+                    "id": "v26-4237-3",
+                    "text": "A diff-scoped check may declare timeoutPerPath; its limit grows with its scope, never past checkTimeoutCeiling."
+                  },
+                  {
+                    "id": "v26-4237-4",
+                    "text": "A check whose slowest passed run reaches 90% of its limit is announced before it runs. Riding pins: V26-4199 (a check declaring a report that writes it and then hangs past its limit has found (read) on its row and on check.failed; one that never writes it has found.unread) and V26-4198 (a prepare step that writes the report's path, then a base re-run whose check fails without writing one: baseRerun.failures are the failure pattern's ids, not the prepare step's report's)."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -180,7 +188,20 @@
                 "title": "Record a check stopped at its limit as timed out, with what it reported, and let a diff check's limit follow its scope"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4238-1",
+                    "text": "A failed inline gate keeps its whole output byte for byte, and its result names the path."
+                  },
+                  {
+                    "id": "v26-4238-2",
+                    "text": "A failed run-checks record names its failing tests from a declared report (JUnit included), else the failure pattern."
+                  },
+                  {
+                    "id": "v26-4238-3",
+                    "text": "A failed check with neither gets one line naming the report declaration."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -190,7 +211,16 @@
                 "title": "Keep a failed gate's whole log, and name a failed check's failing tests or say why it can't"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4161-1",
+                    "text": "The proposal names each test module that names a definition, a direct caller or a command the story changes, with why."
+                  },
+                  {
+                    "id": "v26-4161-2",
+                    "text": "The queue's selection is unchanged."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -200,7 +230,20 @@
                 "title": "Propose the test modules that name what a story changes, including callers that build its arguments"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4177-1",
+                    "text": "The guide carries the step, and a corpus pin holds it."
+                  },
+                  {
+                    "id": "v26-4177-2",
+                    "text": "lead-integrate merged and check --proposed name exactly the modules both sides of the merge touch (the intersection, guards excluded), with the command that runs them."
+                  },
+                  {
+                    "id": "v26-4177-3",
+                    "text": "check runs them under the delivery's key and records under integration/checks.jsonl; on a record with no integration step it is refused and writes nothing."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -210,7 +253,20 @@
                 "title": "Name the modules both sides of an integration merge touch, and run them under the delivery's key before the integration review"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4207-1",
+                    "text": "With an integration round prepared, mutants runs, and writes its record under the integration folder."
+                  },
+                  {
+                    "id": "v26-4207-2",
+                    "text": "With no integration round prepared, the delivery's key is refused as today, and nothing is written."
+                  },
+                  {
+                    "id": "v26-4207-3",
+                    "text": "A story key keeps working as before."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -220,7 +276,16 @@
                 "title": "Let mutants run under a prepared integration round, under the delivery's key"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4167-1",
+                    "text": "The rendered lane brief carries the whole-module rule."
+                  },
+                  {
+                    "id": "v26-4167-2",
+                    "text": "A hand-off whose only record of a module is a partial run says so, naming what ran, and lead-accept prints it."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -230,7 +295,16 @@
                 "title": "Record a run of some of a module's tests as partial, show it so, and tell a lane to run each touched module whole"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3836-1",
+                    "text": "A repeated -p runs every pattern's modules."
+                  },
+                  {
+                    "id": "v26-3836-2",
+                    "text": "Riding with it: V26-4196 (an empty suite writes no --failures and exits 5), V26-4200 (a setUpClass and a setUpModule error, through a real run with --failures: listed under the owner's dotted id, message starting \"setUpClass failed:\" or \"setUpModule failed:\", a rerun that runs it), V26-4202 (in one run, a timed-out split unit Hang[1/2] is listed with no rerun, and a timed-out unit that isn't split keeps its rerun), V26-4203 (a crashed unit's progress failure carries its kept log under .logs/)."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -240,7 +314,20 @@
                 "title": "Honour a repeated -p in run-tests.py, and write --failures only for what ran"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4201-1",
+                    "text": "A testcase without file inside a testsuite with file takes the suite's."
+                  },
+                  {
+                    "id": "v26-4201-2",
+                    "text": "A testcase whose name starts with its classname has the id name, and one whose name doesn't has classname.name."
+                  },
+                  {
+                    "id": "v26-4201-3",
+                    "text": "Each row fails when its JUnit rule is changed (mutant proof)."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -250,7 +337,20 @@
                 "title": "Pin the JUnit reader's suite-file fallback and its classname-prefix id rule"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3706-1",
+                    "text": "lead-suite's and full-health-run's argv see AGENT_SKILLS_MACHINE_CLAIM equal to their own admitted claim's id; the pin fails on a dropped claim variable."
+                  },
+                  {
+                    "id": "v26-3706-2",
+                    "text": "V26-3707: in the admitted-run test, after admission, the next pass's fullHealth words are first asserted present, naming the admitted run, and then asserted not to end with \"(waiting for the machine)\"; it fails on a stale \"(waiting for the machine)\"."
+                  },
+                  {
+                    "id": "v26-3706-3",
+                    "text": "V26-3708: in test_extra_arguments_a_budget_exit_and_a_failure_each_exit_non_zero_with_their_line, the failing run's cost entry is in failed and not passed; and in a FullHealthRerunTests test whose run fails, its cost is in failed; it fails on a pass-list cost."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -260,7 +360,16 @@
                 "title": "Pin that lead-suite's and full-health-run's argv see their own claim, and that a failed run's cost is in the failed list"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3709-1",
+                    "text": "Each plan-review brief's claim command is asserted present, and carries no --delivery."
+                  },
+                  {
+                    "id": "v26-3709-2",
+                    "text": "The pin fails on a --delivery with no delivery, and never passes on a missing claim line."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -270,7 +379,16 @@
                 "title": "Pin that a plan-review brief's claim command carries no --delivery"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3864-1",
+                    "text": "candidate_ownership with no laneRegions returns a path that os.fsencode turns back into the committed bytes, and names it outside the lane."
+                  },
+                  {
+                    "id": "v26-3864-2",
+                    "text": "Under errors=\"replace\", the bytes differ and the row fails."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -280,7 +398,16 @@
                 "title": "Pin candidate_ownership's file-system-bytes read of a changed path with no lane regions"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3868-1",
+                    "text": "A re-queue with --repair of a row patched pending is accepted, then stops naming repair --subject FX-2, and the row carries no repair."
+                  },
+                  {
+                    "id": "v26-3868-2",
+                    "text": "The row fails on a dropped pending branch."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -296,7 +423,7 @@
         "evidence": {},
         "finish": [
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -306,7 +433,7 @@
             "text": "A queue fixture check that hangs past a 3s limit is `timed_out`, its row carries `limitSeconds: 3`, `check.failed` carries `limitSeconds` and `seconds` and reads \"ran out of time at its 3s limit\", and the line map says \"timed out at its 3s limit\". A check that writes its report on `SIGTERM` has that report's `found` on its row and on `check.failed`; one that ignores `SIGTERM` is killed after the grace and its processes are gone; a check whose leader exits on `SIGTERM` while its child ignores it leaves no process behind: the child's pid is gone after the run."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -316,7 +443,7 @@
             "text": "A diff-scoped fixture check whose run takes 4s, with `timeoutSeconds: 1` and `timeoutPerPath: 2`, passes with a two-path scope (5s) and times out with a one-path scope (3s), through both the queue and `run-checks`; a base re-run whose base scope holds fewer paths than the candidate's records the base's limit as its `limitSeconds`; a fractional `timeoutPerPath` rounds the limit up; the limit never passes `checkTimeoutCeiling`; `timeoutPerPath` on a fixed check is refused by both `binding_errors` and `selection_errors`."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -326,7 +453,7 @@
             "text": "Of two passed ledger costs for a check, the slowest at 90% of its limit is announced on `check`'s stderr before it runs, and the queue's row carries `slowestSeconds`; with the slowest at 89%, neither."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -336,7 +463,7 @@
             "text": "An inline gate that times out writes `gates.json` with `timedOut`, `limitSeconds`, `seconds` and a whole-output log, exits 1, and the hand-off reads it \"timed out at its Ns limit\"; its leader exits on `SIGTERM` while its child ignores it, and the child's pid is gone after the gate; with `--keep-going` the next gate runs."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -346,7 +473,7 @@
             "text": "A failed inline gate's kept log is byte-identical to the output it printed, invalid UTF-8 included; a failed run-checks record names its failing ids from a declared report and, without one, from the failure pattern; a failed check with neither prints the one-line hint naming `report`."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -356,7 +483,7 @@
             "text": "`run-tests.py -p test_a.py -p test_b.py` runs both modules; `--budget` with any `-p` is refused; an empty run writes no `--failures`; a run stopped by `SIGTERM` after a unit failed writes that unit's failing test id with `totals.failed` 1 and `stopped: true`, and a queue that times a run-tests check out reads that id through `check_failures.read`."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -366,7 +493,7 @@
             "text": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's colead-style module that builds them by hand, with why; a story changing only `lead_assign`'s body proposes a module that holds `\"lead-assign\"` and names `app` but never `lead_assign`, and not a module holding a neighbouring command's quoted name; a change to a parser entry proposes a module that runs that command by its quoted name; a module that names the definition but not its file isn't proposed; `select` and the queue's selection are unchanged."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -376,7 +503,7 @@
             "text": "After `lead-integrate merged` on a fixture where one side changes a function and the other side adds a test module that names it, in either order of sides, the printed set is exactly that module, with the `check <delivery> ...` command; `check <delivery> <id>` records under `integration/checks.jsonl`; `lead-integrate review-prepare` prints its state; the guide's integration section carries the step and a pin holds it."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -386,7 +513,7 @@
             "text": "With an integration round prepared, `mutants <delivery> <name>` writes its record under `integration/mutants/`; without one, the delivery's key is refused and nothing is written; a story key works unchanged."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -396,7 +523,7 @@
             "text": "A `check <key> <id> --tests <ids>` run is recorded with `only`, and fails when its report doesn't show every id ran; the hand-off, `check --proposed` and `lead-accept` show it as partial, naming what ran; the hand-off's evidence doesn't carry it; `gate` runs a guard whose only record at the tree is partial again rather than reusing it; a whole `check` run at the same tree shows as complete. The rendered lane brief carries the whole-module rule."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -406,7 +533,7 @@
             "text": "Each pin's test fails on the mutant its ticket names: `errors=\"replace\"` for V26-3864, a dropped claim variable for V26-3706, a pass-list cost for V26-3708, a stale \"(waiting for the machine)\" for V26-3707, a `--delivery` with no delivery for V26-3709, a dropped pending branch for V26-3868, each JUnit rule changed for V26-4201, and each runner rule for V26-4196, V26-4200, V26-4202 and V26-4203. V26-3707's and V26-3709's absence assertions first assert that what they sit beside is present, so neither passes on a missing line."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -416,7 +543,7 @@
             "text": "Every new field and kind is in the registry, the schemas and the guide, and every journal-kinds pin passes."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -426,7 +553,7 @@
             "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
           },
           {
-            "at": "2026-12-17T04:31:49Z",
+            "at": "2026-12-21T02:42:20.809989Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -436,19 +563,8 @@
             "text": "After the release is applied, V26-4162's binding change is on `main` with its pins, and one deliberately failing catalogue check, run with `check` in a scratch story, prints its failing ids from its report."
           }
         ],
-        "outOfScope": [
-          "Inferring readers for the queue's selection or carry (decision 9): declared readers stay the queue's.",
-          "Built-in parsers of runners' console output (decision 14).",
-          "Resuming a timed-out run (decision 8).",
-          "Limits that grow by anything but a diff check's scoped paths (decision 4); an inline gate's limit stays fixed.",
-          "Refusing a hand-off for a module not run whole (decision 16): it is shown, not enforced.",
-          "The forge snapshot's checks for the integration's change request: epic 3's V26-3859 (V26-3863 closes as its duplicate).",
-          "Athena's harness `gate` (`packages/cli`), where V26-4237 and V26-4238 were seen: the program puts Athena out of scope, and this epic delivers their outcome in this repository's `gate`, `check` and queue, as epic 2 did for V26-2073.",
-          "The queue's verdicts on a failed check (epic 2), and pushing stops to the lead (epic 3).",
-          "The suite budget's numbers and every load-flake (epic 1)."
-        ],
         "outcome": {
-          "summary": "Plan preview (agent review only): Leave evidence a failed check can be judged by, and select what a change needs - Plan",
+          "summary": "Leave evidence a failed check can be judged by, and select what a change needs",
           "text": "A failed or timed-out check leaves evidence that names what failed, and a change is checked by the tests that read it:"
         },
         "planReview": {
@@ -640,179 +756,27 @@
                 "lens.adversarial-testing": "approve",
                 "lens.outcome-correctness": "approve"
               }
+            },
+            {
+              "at": "2026-12-21T02:42:19.667160Z",
+              "candidateRef": "97fe8131ed5c47beaff077dd5c7346e996b3a1cb",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 4,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
             }
           ],
           "state": "aligned"
-        },
-        "preview": {
-          "approval": "endorsed",
-          "commit": "0c4d80431be38bf579a7c34c2ada66ef4f62d979",
-          "decisions": [
-            {
-              "body": [
-                "(program decision 4). This epic changes record shapes, so its wave goes out as a candidate."
-              ],
-              "head": "Candidate first"
-            },
-            {
-              "body": [
-                "(program decision 1)."
-              ],
-              "head": "The base is asked at setup"
-            },
-            {
-              "body": [
-                "(program decision 6), for this epic's own candidates as epic 2 delivers it: a named test an open flake ticket matches, in a module the candidate doesn't change."
-              ],
-              "head": "Known flakes proceed"
-            },
-            {
-              "body": [
-                "A pure helper in `merge_queue.py`: the check's `timeoutSeconds`, else `checkTimeoutSeconds`, plus `timeoutPerPath` times the number of paths in its scope file when the check is `scope: \"diff\"` and declares `timeoutPerPath`, never above `checkTimeoutCeiling`, rounded up to a whole second. The queue's run, its retry and its base re-run, and run-checks, all take their limit from it; the base re-run counts the base's scope. `timeoutPerPath` is a positive number of seconds; `binding_errors` and `selection_errors` refuse it on a check that isn't `scope: \"diff\"`. `check_definition` digests it, since…"
-              ],
-              "head": "One limit rule, `check_limit(check, binding, scope_paths)`."
-            },
-            {
-              "body": [
-                "On a timeout `kill_group` sends `SIGTERM` to the group, then `SIGKILL` to the group once the leader has exited and both pipes have reached end of file, or `STOP_GRACE_SECONDS` (5) pass, whatever the leader did, as `_stop_all` in `scripts/run-tests.py` does (the leader stays unreaped until then, so its group id stays reserved). A runner started by a wrapper leader (`sh -c`) that exits on `SIGTERM` keeps the grace to write its report, since it still holds the pipes. A child that ignores `SIGTERM` therefore never outlives a leader that obeyed it, and today's guarantee, that the children a check …"
-              ],
-              "head": "A check stops itself before it is killed, and nothing in its group outlives it."
-            },
-            {
-              "body": [
-                "Before starting a check, the queue and run-checks read the slowest passed run the machine ledger holds for it (`Ledger.estimate`, with epic 2's slowest figure). When that reaches 90% of `check_limit`, run-checks prints to stderr, before the run, \"<id>: its slowest passed run took Ns, P% of its Ls limit[; its scope holds K paths]; past the limit it is stopped and recorded as timed out\", which `check` and `gate` pass through; the queue sets the row's `slowestSeconds`. The ticket's \"at similar selections\" isn't kept: no history records a run's selection, and the slowest passed run is the cautiou…"
-              ],
-              "head": "A near limit is said before the run."
-            },
-            {
-              "body": [
-                {
-                  "items": [
-                    "Queue: the row gains `limitSeconds` when the check starts; a timed-out row keeps it. `check.failed` gains `limitSeconds` and `seconds`, both optional and written only when `timedOut`; its head words become \"{check} ran out of time[ at its {limitSeconds:seconds} limit]\". The line map says \"timed out at its Ns limit\" for a timed-out row with `limitSeconds`, and \"its slowest run took Ns of its Ns limit\" on a pending or running row with `slowestSeconds`. A base re-run's `baseRerun` on the row gains `limitSeconds`, the limit `check_limit` gave it from the base's scope. A report the check wrote bef…",
-                    "run-checks: a timed-out record keeps `result: failed`, so `handoff_records` and the evidence fields are unchanged, and gains `timedOut: true`, `limitSeconds`, and what decision 12 reads. `record_line` says \"timed out at its Ls limit after Ns\".",
-                    "Inline gate: `gate` runs it through a new `run_bounded_group` (beside `run_group`, which keeps raising for its other callers), which stops the group as decision 5's `kill_group` does and reads what is left of the output for at most `DRAIN_SECONDS`, and returns the code, the output so far and whether it timed out. A timed-out gate is a failed gate: its result has `exit: null`, `timedOut: true`, `limitSeconds`, `seconds`, the kept log (decision 11), and its record `result: failed`; `gates.json` is written as for any failure, and `--keep-going` goes on after it. `gates_summary` words it \"<id> ti…"
-                  ]
-                }
-              ],
-              "head": "What a timed-out run records."
-            },
-            {
-              "body": [
-                "A rerun that skipped units the timed-out run passed would need the check to say what passed, which `check-failures/1` doesn't carry, and a partial pass is no evidence of a whole run under the queue's reuse rules. The record says what ran instead; the ticket's resume bullet is removed."
-              ],
-              "head": "Resuming a timed-out run is declined."
-            },
-            {
-              "body": [
-                "The queue's `select`, `resolve_selection` and the base-move carry read only declared readers, as the 2026-11-08 note settled. A new helper in `run_delivery.py`, `caller_modules(c, base, head, root, read_at=None)`, adds to the lane's and lead's proposal only:",
-                {
-                  "items": [
-                    "For each `.py` file the diff changes outside the test folders, it parses the file at `base` and at `head` with `ast` and takes the changed definitions: each top-level function or class, and each method, whose source differs, or that was added or removed; each module-level name whose assigned value differs; and, one level up, each definition in the same file whose body names one of those (a direct caller).",
-                    "In a changed definition that builds an `argparse` parser, each changed line is attributed to the nearest earlier `add_parser` call, or a call that wraps it, whose first string argument names a sub-command; that command is changed. A changed definition whose name is a command's name with `-` for `_` (`lead_assign` for `lead-assign`) changes that command too.",
-                    "A test module at `head` reads a change when its text names the changed file (its module stem, as in `run_delivery`, or its path) and either names a changed definition as a whole word, or holds a changed command as a quoted string. `git grep` at `head` finds them without a checkout. `main` and dunder names are never matched. A `read_at` argument, `head` by default, names the commit whose test modules are read; for an integration it is the merged head, while the changed definitions come from one side (decision 10).",
-                    "Each module maps to a catalogue id as `proposed_checks` already maps a changed test file (`tests/test_x.py` to `tests.test_x`), and is proposed with why: \"names lead_assign, which the story changes in skills/run-delivery/scripts/run_delivery.py\". A name that more than 25 test modules match isn't proposed module by module; the proposal says so, naming it and the count.",
-                    "Only Python sources are read this way. Other languages keep their declared readers (Risks)."
-                  ]
-                }
-              ],
-              "head": "Callers are proposed, never selected by the queue."
-            },
-            {
-              "body": [
-                "`integration_proposal(c, merge)` computes, for each parent of the latest `integration.merged` head, its touched set from the merge base: the test modules it changes, the declared readers' checks of the paths it changes (guards left out), and `caller_modules`. Each side's `caller_modules` reads that side's changed definitions and commands (merge base to that parent) and matches them against the test modules at the merged head, never at the parent's head, so a test module the other side added that names a definition this side changed is in this side's set. The set to run is the intersection: a …"
-              ],
-              "head": "The modules both sides touch."
-            },
-            {
-              "body": [
-                "`check` accepts the delivery's key when the record has an integration step (`record_integration()`) and it runs in the lead's checkout (`require_lead_checkout`); its records go to `integration/checks.jsonl`. `mutants` accepts it only while an integration round is prepared: a `round-N.meta.json` in `integration_dir(c)` with no reduced `round-N.json`; its record goes to `integration/mutants/<name>.json`, and its copy is `<work>/mutants/<delivery>`. Otherwise the delivery's key is refused as today, writing nothing, with words that say when it is accepted. A story key works as before. The integra…"
-              ],
-              "head": "The delivery's key under an integration step."
-            },
-            {
-              "body": [
-                "`run_records` reads a declared report of a failed or timed-out run the way `run_checks` does (clear before, read after, clear after) and records `found`; it records `failures`, the ids `Runner.reported` gives (the report's, else the failure pattern's), bounded at `STOP_FAILURES` with `more`. A failed run that names none and declares no report gets `hint: \"no-report\"`. `record_line` prints the failing ids (the first five, then \"and N more\"), the report's totals when read, and for `no-report`: \"<id> names no failing test and declares no report, so a flake or a known failure can't be matched to …"
-              ],
-              "head": "What run-checks reads of a failed run."
-            },
-            {
-              "body": [
-                "`gate` captures an inline gate's merged stdout and stderr as bytes and keeps them whole, byte for byte, at `review/<key>/gate-logs/<head>-<id>.log`, for a failed or timed-out gate; the result's `log` names it, and the printed result names it after the tail. Failures are named from the binding's `checkOutput.failurePattern` when it declares one; an inline gate has no report. `tail` stays, from the decoded output."
-              ],
-              "head": "An inline gate's log."
-            },
-            {
-              "body": [
-                "V26-4238's extraction from jest, pytest or go test output is not built: each runner writes JUnit (`jest-junit`, `--junitxml`, `go-junit-report`), which `check_failures.py` already reads through a declared `report`, and console formats vary by version and reporter. The hint (decision 12) points at the declaration. The ticket is rewritten to that."
-              ],
-              "head": "Console parsers are declined."
-            },
-            {
-              "body": [
-                "`check <key> <id> --tests <ids>` runs one catalogue check's `namedTests` with the given test ids through `run-checks --tests`. run-checks refuses it for a check that doesn't declare both `namedTests` and `report`, and for more than one check. The check's prerequisites run whole first. The run passes only when its report shows each id ran and passed (`Runner.shown`). Its record gains `only: [ids]`. A record with `only`:",
-                {
-                  "items": [
-                    "never counts as the check's run: `handoff_records`, `gate_guards`' reuse and `story_proposal`'s `records` leave it out, so the queue is never handed a partial pass as evidence;",
-                    "shows as partial: `story_proposal` keeps the latest partial record per check under `partial`; `proposal_state` says \"ran only <ids> at this tree, not the whole check\"; `proposal_unrun` marks it `(partial)`, which the hand-off and `lead-accept` print; `checks_recorded` says \"<id> ran only <ids> at <head>: <result>; the rest of <id> didn't run\". Naming each class or test the run left out would need discovery, which only the runner can do; the record names what ran and that the rest didn't. `handoff` passes `checks_recorded` the latest partial record per check, from `kept_records`, beside `hando…"
-                  ]
-                }
-              ],
-              "head": "A partial run."
-            },
-            {
-              "body": [
-                "The lane brief template's focused lane profile, step 2, says to run every test module the story touches whole through `check` before hand-off, that `check <key> --proposed` names them and ends with the command that runs the rest, and that a `--tests` run is for working and shows as partial. `skills/run-delivery/SKILL.md`'s `check` and `handoff` rows say the same. Nothing refuses a hand-off for it."
-              ],
-              "head": "The whole-module rule is said where lanes read."
-            },
-            {
-              "body": [
-                "`-p` takes `action=\"append\"`; discovery runs once per pattern and the units are merged by name, each unit once, in the order discovered. With no `-p`, the default `test_*.py`. `--budget` refuses any `-p`."
-              ],
-              "head": "`run-tests.py`'s `-p` is honoured."
-            },
-            {
-              "body": [
-                "Nothing when no test ran (exit 5), as on a pass. On an interrupt (`SIGINT` or `SIGTERM`), what the units that finished found, with `totals` over those units and `\"stopped\": true`, written before the run returns 130; nothing when no unit finished. `check_failures.read` ignores the unknown key, so a stopped run's report reads as an incomplete list (its totals say what ran). `run_suite` keeps its combined result reachable on an interrupt so `_discover_and_run` can write it. The docstring says both."
-              ],
-              "head": "What `--failures` writes."
-            },
-            {
-              "body": [
-                "V26-3706 to V26-3709, V26-3864, V26-3868 and V26-4201 change no product code. Each pin is an assertion added to an existing test where one reaches the state, or a row in an existing class on its fixture; no class is added."
-              ],
-              "head": "The pins are tests."
-            },
-            {
-              "body": [
-                "The integration recipe restores the target's binding and carries back only the hosted additions, so a binding edit on this epic's base would be dropped. The ticket's own note says the same (\"do this in the change that applies the release\"). The lead makes it in the change that applies the wave-3 release here:",
-                {
-                  "items": [
-                    "each catalogue, `alwaysRun` and `fallback` entry whose argv runs `scripts/run-tests.py` adds `--failures .failures-<id>.json` to its argv, declares `report: {\"path\": \".failures-<id>.json\", \"format\": \"check-failures/1\"}` and `namedTests: [\".venv/bin/python\", \"-B\", \"scripts/run-tests.py\", \"--workers\", \"4\", \"--failures\", \".failures-<id>.json\", \"{ids}\"]`;",
-                    "`.gitignore` gains `.failures-*.json`. The reports sit at the checkout's root because `run-tests.py --failures` doesn't create folders, and a fresh run-checks checkout has no `.orchestration/`;",
-                    "`fullHealthReports` is not set. A whole-suite report would name one check for every module's failures, while epic 2's known-flake judgement reads a full run's check from the failure id's catalogue prefix only when the run names none. The failure pattern already names every failure this runner prints (`FullHealthRerunMember`);",
-                    "`tests/test_own_deliveries.py` moves its argv pins with it and pins the report paths and templates, and `FullHealthRerunMember`'s runner run adds `--failures` and reads it through `check_failures.read` with the binding's declared report, so the declaration is proved to read with no new process."
-                  ]
-                }
-              ],
-              "head": "V26-4162 is done in the release-apply change, on `main`."
-            },
-            {
-              "body": [
-                "Lane 1 owns a check's run and record: `run_process`, `kill_group`, `run_one`, `run_checks`, `run_records`, `record_rerun`, `check_limit`, the limit keys, `gate`, `run_bounded_group`, `record_line` and `gates_summary`. Lane 2 owns selection and the delivery key: `caller_modules`, `story_proposal`, `proposed_checks`, the proposal printers, `integration_proposal`, `check`, `mutants_cmd`, `lead_integrate`'s `merged` branch, `integration_review_prepare`'s print, `handoff_records`, `handoff`'s partial records, `checks_recorded`, `kept_records`' callers, and, in tier 2 after lane 1's stories merge, …"
-              ],
-              "head": "Three lanes."
-            }
-          ],
-          "endorsements": [
-            {
-              "commit": "0c4d80431be38bf579a7c34c2ada66ef4f62d979",
-              "label": "Kwamina",
-              "seat": "s-f83321b6ed37"
-            }
-          ],
-          "layout": "delivery",
-          "plan": "docs/plans/workflow-hardening/check-evidence.md"
         },
         "proofKinds": [
           {
@@ -835,7 +799,24 @@
         "schemaVersion": "delivery-plan/1",
         "units": [
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4237-1",
+                "text": "A check stopped at its limit, in the queue, check or gate, is recorded as timed out with its limit and elapsed time, and the live view says \"timed out at its N s limit\"."
+              },
+              {
+                "id": "v26-4237-2",
+                "text": "A check gets a grace to stop before it is killed, and a report it writes in that grace is read."
+              },
+              {
+                "id": "v26-4237-3",
+                "text": "A diff-scoped check may declare timeoutPerPath; its limit grows with its scope, never past checkTimeoutCeiling."
+              },
+              {
+                "id": "v26-4237-4",
+                "text": "A check whose slowest passed run reaches 90% of its limit is announced before it runs. Riding pins: V26-4199 (a check declaring a report that writes it and then hangs past its limit has found (read) on its row and on check.failed; one that never writes it has found.unread) and V26-4198 (a prepare step that writes the report's path, then a base re-run whose check fails without writing one: baseRerun.failures are the failure pattern's ids, not the prepare step's report's)."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -845,7 +826,20 @@
             "title": "Record a check stopped at its limit as timed out, with what it reported, and let a diff check's limit follow its scope"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4238-1",
+                "text": "A failed inline gate keeps its whole output byte for byte, and its result names the path."
+              },
+              {
+                "id": "v26-4238-2",
+                "text": "A failed run-checks record names its failing tests from a declared report (JUnit included), else the failure pattern."
+              },
+              {
+                "id": "v26-4238-3",
+                "text": "A failed check with neither gets one line naming the report declaration."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -855,7 +849,16 @@
             "title": "Keep a failed gate's whole log, and name a failed check's failing tests or say why it can't"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4161-1",
+                "text": "The proposal names each test module that names a definition, a direct caller or a command the story changes, with why."
+              },
+              {
+                "id": "v26-4161-2",
+                "text": "The queue's selection is unchanged."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -865,7 +868,20 @@
             "title": "Propose the test modules that name what a story changes, including callers that build its arguments"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4177-1",
+                "text": "The guide carries the step, and a corpus pin holds it."
+              },
+              {
+                "id": "v26-4177-2",
+                "text": "lead-integrate merged and check --proposed name exactly the modules both sides of the merge touch (the intersection, guards excluded), with the command that runs them."
+              },
+              {
+                "id": "v26-4177-3",
+                "text": "check runs them under the delivery's key and records under integration/checks.jsonl; on a record with no integration step it is refused and writes nothing."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -875,7 +891,20 @@
             "title": "Name the modules both sides of an integration merge touch, and run them under the delivery's key before the integration review"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4207-1",
+                "text": "With an integration round prepared, mutants runs, and writes its record under the integration folder."
+              },
+              {
+                "id": "v26-4207-2",
+                "text": "With no integration round prepared, the delivery's key is refused as today, and nothing is written."
+              },
+              {
+                "id": "v26-4207-3",
+                "text": "A story key keeps working as before."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -885,7 +914,16 @@
             "title": "Let mutants run under a prepared integration round, under the delivery's key"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4167-1",
+                "text": "The rendered lane brief carries the whole-module rule."
+              },
+              {
+                "id": "v26-4167-2",
+                "text": "A hand-off whose only record of a module is a partial run says so, naming what ran, and lead-accept prints it."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -895,7 +933,16 @@
             "title": "Record a run of some of a module's tests as partial, show it so, and tell a lane to run each touched module whole"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3836-1",
+                "text": "A repeated -p runs every pattern's modules."
+              },
+              {
+                "id": "v26-3836-2",
+                "text": "Riding with it: V26-4196 (an empty suite writes no --failures and exits 5), V26-4200 (a setUpClass and a setUpModule error, through a real run with --failures: listed under the owner's dotted id, message starting \"setUpClass failed:\" or \"setUpModule failed:\", a rerun that runs it), V26-4202 (in one run, a timed-out split unit Hang[1/2] is listed with no rerun, and a timed-out unit that isn't split keeps its rerun), V26-4203 (a crashed unit's progress failure carries its kept log under .logs/)."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -905,7 +952,20 @@
             "title": "Honour a repeated -p in run-tests.py, and write --failures only for what ran"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4201-1",
+                "text": "A testcase without file inside a testsuite with file takes the suite's."
+              },
+              {
+                "id": "v26-4201-2",
+                "text": "A testcase whose name starts with its classname has the id name, and one whose name doesn't has classname.name."
+              },
+              {
+                "id": "v26-4201-3",
+                "text": "Each row fails when its JUnit rule is changed (mutant proof)."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -915,7 +975,20 @@
             "title": "Pin the JUnit reader's suite-file fallback and its classname-prefix id rule"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3706-1",
+                "text": "lead-suite's and full-health-run's argv see AGENT_SKILLS_MACHINE_CLAIM equal to their own admitted claim's id; the pin fails on a dropped claim variable."
+              },
+              {
+                "id": "v26-3706-2",
+                "text": "V26-3707: in the admitted-run test, after admission, the next pass's fullHealth words are first asserted present, naming the admitted run, and then asserted not to end with \"(waiting for the machine)\"; it fails on a stale \"(waiting for the machine)\"."
+              },
+              {
+                "id": "v26-3706-3",
+                "text": "V26-3708: in test_extra_arguments_a_budget_exit_and_a_failure_each_exit_non_zero_with_their_line, the failing run's cost entry is in failed and not passed; and in a FullHealthRerunTests test whose run fails, its cost is in failed; it fails on a pass-list cost."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -925,7 +998,16 @@
             "title": "Pin that lead-suite's and full-health-run's argv see their own claim, and that a failed run's cost is in the failed list"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3709-1",
+                "text": "Each plan-review brief's claim command is asserted present, and carries no --delivery."
+              },
+              {
+                "id": "v26-3709-2",
+                "text": "The pin fails on a --delivery with no delivery, and never passes on a missing claim line."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -935,7 +1017,16 @@
             "title": "Pin that a plan-review brief's claim command carries no --delivery"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3864-1",
+                "text": "candidate_ownership with no laneRegions returns a path that os.fsencode turns back into the committed bytes, and names it outside the lane."
+              },
+              {
+                "id": "v26-3864-2",
+                "text": "Under errors=\"replace\", the bytes differ and the row fails."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -945,7 +1036,16 @@
             "title": "Pin candidate_ownership's file-system-bytes read of a changed path with no lane regions"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3868-1",
+                "text": "A re-queue with --repair of a row patched pending is accepted, then stops naming repair --subject FX-2, and the row carries no repair."
+              },
+              {
+                "id": "v26-3868-2",
+                "text": "The row fails on a dropped pending branch."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -955,7 +1055,7 @@
             "title": "Pin accept_story's refusal for a repair accepted while its row is pending"
           }
         ],
-        "updated": "2026-12-21T02:40:40.300593Z"
+        "updated": "2026-12-21T02:42:30.337665Z"
       }
     }
   },
@@ -985,6 +1085,384 @@
     {
       "origin": {
         "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-1]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-1]/text",
+      "value": "A queue fixture check that hangs past a 3s limit is `timed_out`, its row carries `limitSeconds: 3`, `check.failed` carries `limitSeconds` and `seconds` and reads \"ran out of time at its 3s limit\", and the line map says \"timed out at its 3s limit\". A check that writes its report on `SIGTERM` has that report's `found` on its row and on `check.failed`; one that ignores `SIGTERM` is killed after the grace and its processes are gone; a check whose leader exits on `SIGTERM` while its child ignores it leaves no process behind: the child's pid is gone after the run."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-2]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-2]/text",
+      "value": "A diff-scoped fixture check whose run takes 4s, with `timeoutSeconds: 1` and `timeoutPerPath: 2`, passes with a two-path scope (5s) and times out with a one-path scope (3s), through both the queue and `run-checks`; a base re-run whose base scope holds fewer paths than the candidate's records the base's limit as its `limitSeconds`; a fractional `timeoutPerPath` rounds the limit up; the limit never passes `checkTimeoutCeiling`; `timeoutPerPath` on a fixed check is refused by both `binding_errors` and `selection_errors`."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-3]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-3]/text",
+      "value": "Of two passed ledger costs for a check, the slowest at 90% of its limit is announced on `check`'s stderr before it runs, and the queue's row carries `slowestSeconds`; with the slowest at 89%, neither."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-4]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-4]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-4]/text",
+      "value": "An inline gate that times out writes `gates.json` with `timedOut`, `limitSeconds`, `seconds` and a whole-output log, exits 1, and the hand-off reads it \"timed out at its Ns limit\"; its leader exits on `SIGTERM` while its child ignores it, and the child's pid is gone after the gate; with `--keep-going` the next gate runs."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-5]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-5]/text",
+      "value": "A failed inline gate's kept log is byte-identical to the output it printed, invalid UTF-8 included; a failed run-checks record names its failing ids from a declared report and, without one, from the failure pattern; a failed check with neither prints the one-line hint naming `report`."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-6]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-6]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-6]/text",
+      "value": "`run-tests.py -p test_a.py -p test_b.py` runs both modules; `--budget` with any `-p` is refused; an empty run writes no `--failures`; a run stopped by `SIGTERM` after a unit failed writes that unit's failing test id with `totals.failed` 1 and `stopped: true`, and a queue that times a run-tests check out reads that id through `check_failures.read`."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-7]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-7]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-7]/text",
+      "value": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's colead-style module that builds them by hand, with why; a story changing only `lead_assign`'s body proposes a module that holds `\"lead-assign\"` and names `app` but never `lead_assign`, and not a module holding a neighbouring command's quoted name; a change to a parser entry proposes a module that runs that command by its quoted name; a module that names the definition but not its file isn't proposed; `select` and the queue's selection are unchanged."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-8]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-8]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-8]/text",
+      "value": "After `lead-integrate merged` on a fixture where one side changes a function and the other side adds a test module that names it, in either order of sides, the printed set is exactly that module, with the `check <delivery> ...` command; `check <delivery> <id>` records under `integration/checks.jsonl`; `lead-integrate review-prepare` prints its state; the guide's integration section carries the step and a pin holds it."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-9]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-9]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-9]/text",
+      "value": "With an integration round prepared, `mutants <delivery> <name>` writes its record under `integration/mutants/`; without one, the delivery's key is refused and nothing is written; a story key works unchanged."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-10]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-10]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-10]/text",
+      "value": "A `check <key> <id> --tests <ids>` run is recorded with `only`, and fails when its report doesn't show every id ran; the hand-off, `check --proposed` and `lead-accept` show it as partial, naming what ran; the hand-off's evidence doesn't carry it; `gate` runs a guard whose only record at the tree is partial again rather than reusing it; a whole `check` run at the same tree shows as complete. The rendered lane brief carries the whole-module rule."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-11]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-11]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-11]/text",
+      "value": "Each pin's test fails on the mutant its ticket names: `errors=\"replace\"` for V26-3864, a dropped claim variable for V26-3706, a pass-list cost for V26-3708, a stale \"(waiting for the machine)\" for V26-3707, a `--delivery` with no delivery for V26-3709, a dropped pending branch for V26-3868, each JUnit rule changed for V26-4201, and each runner rule for V26-4196, V26-4200, V26-4202 and V26-4203. V26-3707's and V26-3709's absence assertions first assert that what they sit beside is present, so neither passes on a missing line."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-12]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-12]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-12]/text",
+      "value": "Every new field and kind is in the registry, the schemas and the guide, and every journal-kinds pin passes."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-13]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-13]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-13]/text",
+      "value": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-14]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-14]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-14]/text",
+      "value": "After the release is applied, V26-4162's binding change is on `main` with its pins, and one deliberately failing catalogue check, run with `check` in a scratch story, prints its failing ids from its report."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
         "seq": 1
       },
       "path": "followups[]",
@@ -993,10 +1471,231 @@
     {
       "origin": {
         "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "laneOwnership",
+      "value": {
+        "lane-1": [
+          "skills/orchestrate-work/scripts/merge_queue.py",
+          "skills/orchestrate-work/scripts/delivery_state.py",
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/orchestrate-work/references/schemas.json",
+          "skills/delivery-views/assets/line-map.js",
+          "tests/test_merge_queue.py",
+          "tests/test_journal_kinds.py",
+          "tests/fixtures/journal-kinds/vectors.json",
+          "tests/delivery_views_page/line-map-failures.test.mjs"
+        ],
+        "lane-2": [
+          "tests/test_run_delivery_mutants.py"
+        ],
+        "lane-3": [
+          "scripts/run-tests.py",
+          "tests/test_run_tests.py",
+          "tests/test_check_failures.py",
+          "tests/test_run_delivery_supervisor.py",
+          "tests/test_run_delivery_plan_review.py",
+          "tests/test_lane_changes.py"
+        ]
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
         "seq": 1
       },
       "path": "lanes[]",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/focus",
+      "value": "assigned V26-4237"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/focusAt",
+      "value": "2026-12-21T02:42:29.644532Z"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/since",
+      "value": "2026-12-21T02:42:27.180080Z"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/title",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/focus",
+      "value": "assigned V26-4161"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/focusAt",
+      "value": "2026-12-21T02:42:29.644806Z"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/since",
+      "value": "2026-12-21T02:42:27.180080Z"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/title",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/focus",
+      "value": "assigned V26-3836"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/focusAt",
+      "value": "2026-12-21T02:42:29.644811Z"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/since",
+      "value": "2026-12-21T02:42:27.180080Z"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/title",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/waitingOn",
+      "value": null
     },
     {
       "origin": {
@@ -1028,6 +1727,15 @@
     {
       "origin": {
         "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "meta/handoffsNeedAcceptance",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
         "seq": 1
       },
       "path": "meta/headline",
@@ -1036,10 +1744,24 @@
     {
       "origin": {
         "seat": "s-f83321b6ed37",
-        "seq": 1
+        "seen": {},
+        "seq": 10
+      },
+      "path": "meta/integration",
+      "value": {
+        "base": "integrate/check-evidence",
+        "remote": "origin",
+        "target": "main"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
       },
       "path": "meta/phase",
-      "value": "planning"
+      "value": "delivery"
     },
     {
       "origin": {
@@ -1061,11 +1783,753 @@
     {
       "origin": {
         "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "meta/trackerParent",
+      "value": "V26-4251"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 7
+      },
+      "path": "planned[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4237]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4237]/files",
+      "value": [
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/schemas.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/run-delivery/references/config.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/delivery-views/assets/line-map.js",
+        "tests/test_merge_queue.py",
+        "tests/test_run_delivery.py",
+        "tests/test_journal_kinds.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/delivery_views_page/line-map-failures.test.mjs",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4237]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4237]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4237]/title",
+      "value": "Record a check stopped at its limit as timed out, with what it reported, and let a diff check's limit follow its scope"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4238]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4238]/after",
+      "value": [
+        "V26-4237"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4238]/files",
+      "value": [
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/references/config.md",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_merge_queue.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4238]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4238]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4238]/title",
+      "value": "Keep a failed gate's whole log, and name a failed check's failing tests or say why it can't"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4161]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4161]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4161]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4161]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4161]/title",
+      "value": "Propose the test modules that name what a story changes, including callers that build its arguments"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4177]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4177]/after",
+      "value": [
+        "V26-4161"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4177]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4177]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4177]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4177]/title",
+      "value": "Name the modules both sides of an integration merge touch, and run them under the delivery's key before the integration review"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4207]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4207]/after",
+      "value": [
+        "V26-4177"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4207]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery_mutants.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4207]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4207]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4207]/title",
+      "value": "Let mutants run under a prepared integration round, under the delivery's key"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4167]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4167]/after",
+      "value": [
+        "V26-4207",
+        "V26-4238"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4167]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/scripts/merge_queue.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery.py",
+        "tests/test_merge_queue.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4167]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4167]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4167]/title",
+      "value": "Record a run of some of a module's tests as partial, show it so, and tell a lane to run each touched module whole"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3836]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3836]/after",
+      "value": [
+        "V26-3868",
+        "V26-4237"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3836]/files",
+      "value": [
+        "scripts/run-tests.py",
+        "tests/test_run_tests.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3836]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3836]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3836]/title",
+      "value": "Honour a repeated -p in run-tests.py, and write --failures only for what ran"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4201]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4201]/files",
+      "value": [
+        "tests/test_check_failures.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4201]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4201]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4201]/title",
+      "value": "Pin the JUnit reader's suite-file fallback and its classname-prefix id rule"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3706]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3706]/after",
+      "value": [
+        "V26-4201"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3706]/files",
+      "value": [
+        "tests/test_run_delivery_supervisor.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3706]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3706]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3706]/title",
+      "value": "Pin that lead-suite's and full-health-run's argv see their own claim, and that a failed run's cost is in the failed list"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3709]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3709]/after",
+      "value": [
+        "V26-3706"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3709]/files",
+      "value": [
+        "tests/test_run_delivery_plan_review.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3709]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3709]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3709]/title",
+      "value": "Pin that a plan-review brief's claim command carries no --delivery"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3864]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3864]/after",
+      "value": [
+        "V26-3709"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3864]/files",
+      "value": [
+        "tests/test_lane_changes.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3864]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3864]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3864]/title",
+      "value": "Pin candidate_ownership's file-system-bytes read of a changed path with no lane regions"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3868]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3868]/after",
+      "value": [
+        "V26-3864"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3868]/files",
+      "value": [
+        "tests/test_run_delivery_supervisor.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3868]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3868]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3868]/title",
+      "value": "Pin accept_story's refusal for a repair accepted while its row is pending"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
         "seq": 1
       },
       "path": "queue[]",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "regionsSettled",
+      "value": 0
     }
   ],
-  "through": 7
+  "through": 14
 }
