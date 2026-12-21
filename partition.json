@@ -41821,10 +41821,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 885
+        "seq": 954
       },
       "path": "queue[subject=V26-4262]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
