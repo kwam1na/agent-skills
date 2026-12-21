@@ -2647,7 +2647,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "5166aa4d93f490c4ca9d98fed14d43ea70b1823f",
+            "ref": "integrate/check-evidence"
+          },
+          "startedAt": "2026-12-21T10:52:35.601776Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3868",
+          "title": "Pin accept_story's refusal for a repair accepted while its row is pending"
+        }
       }
     },
     {
@@ -15642,5 +15656,5 @@
       "removed": true
     }
   ],
-  "through": 310
+  "through": 311
 }
