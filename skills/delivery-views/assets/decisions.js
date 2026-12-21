@@ -35,7 +35,7 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
             ({absent: "No notification route.", failed: "Notification failed.", held: "Notification thread unverified.",
               sent: "Posted · Recipient confirmation unknown."})[question.notice] || "Notification unconfirmed.",
             "Question " + question.number + " · Check " + reference + " in the original delivery.",
-            question.private ? "In the member’s terminal run python3 -I -B .agent-skills/current/skills/run-delivery/scripts/decisions.py --delivery " +
+            view.membershipIncomplete ? null : question.private ? "In the member’s terminal run python3 -I -B .agent-skills/current/skills/run-delivery/scripts/decisions.py --delivery " +
               key + " --question " + question.number : "Return to the member’s lead to answer.",
           ]);
           panel.append(destination);
@@ -164,9 +164,10 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     if (view.members) {
       for (const item of view.members) {
         const row = element("li", "step" + (["Eligible", "Confirmed"].includes(item.status) ? " active" : ""));
-        row.append(element("h3", "", item.key + " · " + item.status), paragraph(item.reason));
+        row.append(element("h3", "", item.key + " · " + item.status));
+        if (item.reason) row.append(paragraph(item.reason));
         if (item.report) row.append(paragraph("Report · " + at(item.report)));
-        if (item.history && /^http:\/\/127[.]0[.]0[.]1:[0-9]{1,5}\/$/.test(item.history)) {
+        if (!view.membershipIncomplete && item.history && /^http:\/\/127[.]0[.]0[.]1:[0-9]{1,5}\/$/.test(item.history)) {
           const link = element("a", "link", "Open " + item.key + " history");
           link.href = item.history;
           link.target = "_blank";

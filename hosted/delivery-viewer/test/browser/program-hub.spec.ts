@@ -256,18 +256,19 @@ for (const theme of ["light", "dark"] as const) {
     const url = "http://127.0.0.1:7890";
     const view = {
       control: true, parties: { Finance: ["A"] }, sourceRevision: "one", source: { delivery: "shop" },
-      current: "1 open question", title: "Shop", headline: "Members", text: "Program decisions", number: 1,
+      current: "1 of 1 report available · 1 open question", title: "Shop", headline: "Members", text: "Program decisions", number: 1,
       members: [{ key: "A", status: "Report", lead: ["Check integration"], reason: "History unavailable",
         questions: [{ reference: "Q-ABC", number: 12, since: "2026-12-01T12:00:00Z", private: true, notice: "failed" }] }],
       restricted: true, unavailable: "Read only", options: [{id: "inspect"}], controls: {}, effect: "Answer with the lead.",
     };
+    let report = view;
     await page.route(url + "/**", async route => {
       const path = new URL(route.request().url()).pathname;
       if (path === "/pair") {
         const grant = {status: "approved", grant: "test", proof: "test", ttl: 300, scope: "test"};
         return route.fulfill({body: JSON.stringify({code: "AAAA-BBBB"}) + "\n" + JSON.stringify(grant) + "\n"});
       }
-      if (path === "/read") return route.fulfill({json: {view}});
+      if (path === "/read") return route.fulfill({json: {view: report}});
       if (path === "/access") return route.fulfill({json: {ttl: 300, sourceRevision: "one"}});
       const name = path === "/" ? "decisions.html" : path === "/tokens.css" ? "line-map.css" : path.slice(1);
       if (!/^(decisions|preview|page|line-map)\.(html|css|js)$/.test(name)) return route.abort();
@@ -277,6 +278,7 @@ for (const theme of ["light", "dark"] as const) {
     });
     await page.goto(url);
     await page.locator("#pair").press("Enter");
+    await expect(page.locator("#decision .status")).toHaveText(view.current);
     const question = page.locator("#decision summary");
     await expect(question).toContainText("Q-ABC");
     await question.press("Enter");
@@ -285,5 +287,20 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByText("Notification failed.", {exact:true})).toBeVisible();
     await expect(page.locator("#refresh")).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+
+    const missing = {key: "B", status: "Unavailable", reason: "", lead: [], questions: []};
+    for (const available of [0, 1]) {
+      report = {...view, members: [available ? view.members[0] : {...missing, key: "A"}, missing],
+        current: available ? "1 of 2 reports available · 1 open question in available reports · Program total unknown"
+                           : "0 of 2 reports available · Open question count unknown",
+        effect: "Refresh missing reports and renew inspect permission in each affected member’s terminal."};
+      await page.reload();
+      await page.locator("#pair").press("Enter");
+      await expect(page.locator("#decision .status")).toHaveText(report.current);
+      await expect(page.locator("#decision")).toContainText("Refresh missing reports");
+      await expect(page.locator("#decision summary")).toHaveCount(available);
+      await expect(page.locator("#confirm")).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    }
   });
 }

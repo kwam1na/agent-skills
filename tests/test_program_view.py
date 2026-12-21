@@ -1027,6 +1027,64 @@ class PrivateProgramDeskTests(unittest.TestCase):
                 ledger.return_value *= 2
                 self.assertEqual("unconfirmed", status())
 
+    def test_inspection_reports_coverage_before_decisions_in_the_terminal_and_paired_tab(self):
+        from contextlib import redirect_stdout
+        import io
+        from unittest.mock import patch
+        import program_controls as pc
+
+        members = {"A": "a.md", "B": "b.md"}
+        grant = dict(plan=PLAN, members=members, actions=["inspect"])
+        rows = [dict(key=k, plan=v, current=True, stage="running", revision="1", identity=k)
+                for k, v in members.items()]
+        allowed = set()
+
+        def member(program, row):
+            if row["key"] not in allowed:
+                raise pc.writer.Held("unavailable")
+            journal = self.questions[:1] if row["key"] == "A" else []
+            return row["identity"], Path.cwd(), self.desk.agenda(row["key"], journal, self.state, self.report, NOW)
+
+        def compare(expected, mismatch=False):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(0, pc.main())
+            self.assertEqual(out.getvalue().splitlines()[0], expected)
+            with pc.decisions.QuestionDashboard(self.desk.Desk("shop"), 1) as panel:
+                code, request = panel.begin()
+                self.assertTrue(panel.authorize(code))
+                issued = panel.complete(code, request)
+                body = {k: issued[k] for k in ("scope", "grant", "proof")}
+                status, result = panel.request("/read", dict(body, serial=1, edit=None))
+                self.assertEqual(status, 200)
+                view = result["view"]
+                self.assertEqual(view["current"], expected)
+                self.assertIn(view["effect"], out.getvalue())
+                self.assertFalse(view["controls"])
+                self.assertEqual(view["membershipIncomplete"], mismatch)
+                self.assertNotIn("UNLISTED", json.dumps(view))
+                if not allowed:
+                    self.assertNotIn("answer", view["effect"])
+                    self.assertIn("inspect", view["effect"])
+                    self.assertNotIn("0 open", out.getvalue())
+
+        with patch.object(self.desk.decisions, "terminal_identity", return_value="terminal"), \
+             patch.object(pc, "authority", return_value=grant), patch.object(pc, "observe", return_value=rows), \
+             patch.object(self.desk, "authorized_member", side_effect=member), \
+             patch.object(sys, "argv", ["program_controls.py", "shop", "inspect"]):
+            compare("0 of 2 reports available · Open question count unknown")
+            allowed.add("A")
+            compare("1 of 2 reports available · 1 open question in available reports · Program total unknown")
+            allowed.add("B")
+            compare("2 of 2 reports available · 1 open question")
+            rows.append(dict(rows[0], key="UNLISTED", identity="peer"))
+            compare("1 unlisted row · 2 of 2 reports available · 1 open question in available reports · Program total unknown", True)
+            rows.pop()
+            rows.pop()
+            compare("1 member unverified · 1 of 2 reports available · 1 open question in available reports · Program total unknown", True)
+            members.pop("B")
+            compare("1 of 1 report available · 1 open question")
+
     def test_history_needs_both_grants_and_the_original_live_program_tab(self):
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -1036,7 +1094,8 @@ class PrivateProgramDeskTests(unittest.TestCase):
         member = dict(key=self.key, plan="work.md")
         history = desk.History.__new__(desk.History)
         history.grant, history.key = grant, self.key
-        history.desk = SimpleNamespace(scope=lambda: (grant, {self.key: member}), program="shop")
+        gaps = []
+        history.desk = SimpleNamespace(scope=lambda: (grant, {self.key: member}, gaps), program="shop")
         history.directory = Path.cwd()
         history.binding = "approved"
         history.reader = SimpleNamespace(record=Path.cwd, read=lambda: "private-history")
@@ -1044,6 +1103,10 @@ class PrivateProgramDeskTests(unittest.TestCase):
         history.parent = SimpleNamespace(lock=contextlib.nullcontext(), prune=lambda: None, grants={"a": history.tab})
         with patch.object(desk, "authorized_member", return_value=("approved", Path.cwd(), {})) as read:
             self.assertEqual("private-history", history.read())
+            gaps.append("1 unlisted row")
+            with self.assertRaises(desk.writer.Held):
+                history.read()
+            gaps.clear()
             read.return_value = ("revoked", Path.cwd(), {})
             with self.assertRaises(desk.writer.Held):
                 history.read()

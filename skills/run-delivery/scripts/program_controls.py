@@ -513,10 +513,11 @@ def main():
             with program_desk.connected(desk, args.history):
                 view = desk.read()
                 print(view["current"])
+                print(view["effect"])
                 for member in view["members"]:
-                    print(writer.label(member["key"]), member["reason"])
+                    print(writer.label(member["key"]), member["status"], member.get("reason", ""))
                     for question in member.get("questions", []):
-                        print(question["reference"], "· Notification", question["notice"], "· Check question", question["number"], "with the lead.")
+                        print(question["reference"], "· Notification", question["notice"], "· Question", question["number"])
                     for item in member.get("lead", []):
                         print("Lead ·", item)
                 for party, keys in view["parties"].items():

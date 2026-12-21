@@ -1,4 +1,5 @@
 """Read authorized program questions without forwarding answers, history or credentials."""
+from collections import Counter
 import contextlib
 import datetime
 from pathlib import Path
@@ -99,6 +100,26 @@ def authorized_member(program, row):
             return digest([permission, pin, journal[0]]), directory, view
 
 
+def summary(members, available, gaps):
+    expected = len(members)
+    count = sum(len(m.get("questions", [])) for m in members)
+    coverage = f"{available} of {expected} report" + ("s" if expected != 1 else "") + " available"
+    questions = f"{count} open question" + ("s" if count != 1 else "")
+    if not available:
+        questions = "Open question count unknown"
+    elif gaps or available != expected:
+        questions += " in available reports · Program total unknown"
+    if gaps:
+        guidance = "Compare the registered roster with the plan links. Refresh the member reports and check inspect permission."
+    elif available != expected:
+        guidance = "Refresh missing reports and renew inspect permission in each affected member’s terminal."
+    elif count:
+        guidance = "Use the member’s original terminal to answer."
+    else:
+        guidance = "Check outside waits and lead tasks below."
+    return " · ".join([*gaps, coverage, questions]), guidance
+
+
 class Desk:
     action = "inspect"
 
@@ -114,18 +135,26 @@ class Desk:
         require("inspect" in grant["actions"])
         rows = pc.observe(grant["plan"]) or []
         current = {}
+        identities = Counter(row.get("identity") for row in rows)
+        unlisted = sum(r["key"] not in grant["members"] for r in rows)
         for key, plan in grant["members"].items():
             found = [r for r in rows if r["key"] == key]
-            if len(found) == 1 and pc.matches(found[0], plan):
+            if len(found) == 1 and pc.matches(found[0], plan) and identities[found[0]["identity"]] == 1:
                 current[key] = found[0]
-        return grant, current
+        missing = len(grant["members"]) - len(current)
+        gaps = []
+        if unlisted:
+            gaps.append(f"{unlisted} unlisted row" + ("s" if unlisted != 1 else ""))
+        if missing:
+            gaps.append(f"{missing} member" + ("s" if missing != 1 else "") + " unverified")
+        return grant, current, gaps
 
     def read(self, number=1):
-        grant, current = self.scope()
+        grant, current, gaps = self.scope()
         members, bindings = [], []
         parties = {}
         for key in grant["members"]:
-            member = dict(key=key, status="Unavailable", reason="Check membership and member permission")
+            member = dict(key=key, status="Unavailable")
             members.append(member)
             if key not in current:
                 continue
@@ -137,16 +166,15 @@ class Desk:
             for wait in view.pop("waiting"):
                 parties.setdefault(wait["party"], []).append(key)
             member.update(view, status="Report", reason="History unavailable")
-            if self.history and key == self.history.key and binding == self.history.binding:
+            if not gaps and self.history and key == self.history.key and binding == self.history.binding:
                 member.update(history=self.history.panel.origin + "/", reason="Pair separately to read history")
-        require((grant, current) == self.scope())
+        require((grant, current, gaps) == self.scope())
         revision = digest([self.program, grant, bindings])
-        count = sum(len(m.get("questions", [])) for m in members)
+        status, guidance = summary(members, len(bindings), gaps)
         source = dict(delivery=self.program, action="inspect")
         return dict(source=source, sourceRevision=revision, revision=revision, number=1, control=True,
                     title=self.program, headline="Member reports", text="Program decisions",
-                    current=f"{count} open questions · {len(bindings)} of {len(members)} reports available",
-                    effect="Use the member’s original terminal to answer.", members=members, parties=parties,
+                    current=status, effect=guidance, membershipIncomplete=bool(gaps), members=members, parties=parties,
                     restricted=True, unavailable="Read only", receipt=None, status="open", continues=[], waiting=[],
                     subject=None, options=[dict(id="inspect", label="Read only")])
 
@@ -158,8 +186,8 @@ class History:
         import retrospective
         self.desk, self.key = desk, key
         self.parent = self.tab = None
-        self.grant, rows = desk.scope()
-        require(key in rows)
+        self.grant, rows, gaps = desk.scope()
+        require(not gaps and key in rows)
         self.binding, directory, _ = authorized_member(desk.program, rows[key])
         self.reader = retrospective.Reader(retrospective.arguments([key, "--dashboard"]))
         require(self.reader.record().resolve() == directory.resolve())
@@ -171,8 +199,8 @@ class History:
             with self.parent.lock:
                 self.parent.prune()
                 require(any(tab is self.tab for tab in self.parent.grants.values()))
-        grant, rows = self.desk.scope()
-        require(grant == self.grant and self.key in rows)
+        grant, rows, gaps = self.desk.scope()
+        require(not gaps and grant == self.grant and self.key in rows)
         binding, directory, _ = authorized_member(self.desk.program, rows[self.key])
         require(binding == self.binding and directory == self.directory and self.reader.record().resolve() == directory.resolve())
 

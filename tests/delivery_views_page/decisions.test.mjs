@@ -298,3 +298,31 @@ test("Program inspection groups decisions, waits and lead tasks, with separate m
   assert.deepEqual([...app.querySelectorAll("a")].map(link => link.href), ["http://127.0.0.1:5829/"]);
   assert.equal(get("confirm"), null);
 });
+
+test("Private inspection starts with coverage and never offers a member action on a roster mismatch", async t => {
+  const client = await tab(t);
+  const {view, get} = client;
+  const missing = key => ({key, status: "Unavailable"});
+  const result = {key: "A", status: "Report", history: "http://127.0.0.1:5829/",
+    questions: [{reference: "Q-12", number: 12, private: true, since: view.at}]};
+  Object.assign(view, {control: true, text: "Program decisions", parties: {}, restricted: true, controls: {}});
+  async function show(current, members, effect, membershipIncomplete = false) {
+    Object.assign(view, {current, members, effect, membershipIncomplete});
+    await client.refresh();
+    await tick();
+    assert.equal(get("decision").firstElementChild.textContent, current);
+    assert.ok(get("decision").textContent.includes(effect));
+    assert.equal(get("confirm"), null);
+    assert.doesNotMatch(get("app").textContent, /undefined|null/);
+  }
+  await show("0 of 2 reports available · Open question count unknown", [missing("A"), missing("B")], "Renew inspect permission.");
+  assert.doesNotMatch(get("decision").textContent, /answer|0 open/);
+  await show("1 of 2 reports available · 1 open question in available reports · Program total unknown",
+    [result, missing("B")], "Refresh the missing report.");
+  await show("1 of 1 report available · 1 open question", [result], "Open the member’s terminal.");
+  assert.equal(get("app").querySelectorAll("a").length, 1);
+  await show("1 unlisted row · 1 of 1 report available · 1 open question in available reports · Program total unknown",
+    [result], "Check the registered roster.", true);
+  assert.equal(get("app").querySelectorAll("a").length, 0);
+  assert.doesNotMatch(get("app").textContent, /--question|Return to the member/);
+});
