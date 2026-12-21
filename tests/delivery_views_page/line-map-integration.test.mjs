@@ -604,9 +604,19 @@ test("with a sibling's part still open, Now says the rejoin's own sentence until
   expect([count(closed), acrossOf(closed)]).toEqual(["Delivered Oct 30: 2 stories into main.", "web still holds 2 pieces."]);
 });
 
+/** A delivery of `count` landed stories rejoining its target: enough stories move the ticks, and the bar after them. */
+function many(count, steps) {
+  const subjects = Array.from({ length: count }, (_, index) => `S${index + 1}`);
+  const entries = journal([...subjects.flatMap((subject, index) => landed(subject, 10 + index * 3)), ...steps]);
+  entries.forEach((entry) => { if (entry.subject === KEY) entry.lane = null; });
+  return record({ queue: subjects.map((subject) => item(subject, "merged")), journal: entries,
+    meta: { trackerParent: KEY, baseHead: headOf("base"), integration: INTEGRATION } });
+}
+
 test("the rejoin's finish post stands past its last step stop, wherever the ticks end", async () => {
-  for (const steps of [[], [merged(30, M)], [merged(30, M), suite(31, M), round(32, M), requested(33, M)]]) {
-    const app = await shown(delivery(steps));
+  const later = (at) => [merged(at, M), suite(at + 1, M), round(at + 2, M), requested(at + 3, M)];
+  for (const document of [delivery([]), delivery([merged(30, M)]), delivery(later(30)), many(30, [merged(200, M)]), many(30, later(200))]) {
+    const app = await shown(document);
     const post = Number(/^M([\d.]+) /.exec(app.querySelector("#line .mg-post").getAttribute("d"))[1]);
     const ends = [...app.querySelectorAll("#line .mg-step")].map((stop) => Number(stop.getAttribute("x")) + Number(stop.getAttribute("width")));
     expect(ends.length).toBe(4);
