@@ -2510,10 +2510,25 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 194
+        "seq": 199
       },
       "path": "knownFailures",
-      "value": []
+      "value": [
+        {
+          "baseHead": "130f2c75fa0e7076dce54e12849a40bbffe1936c",
+          "check": "tests.test_run_delivery_hosted",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 199
+          },
+          "reason": "Load-timing rows; the base fails them in the runner (V26-4169's comparison, and a V26-4204 reviewer saw it fail on the base's own code); V26-4204's module passed whole at 4b64ed78. Re-declared after the base moved. No-rerun ruling.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
+          "tests": [
+            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
+            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
+          ]
+        }
+      ]
     },
     {
       "origin": {
@@ -10600,5 +10615,5 @@
       "removed": true
     }
   ],
-  "through": 198
+  "through": 199
 }
