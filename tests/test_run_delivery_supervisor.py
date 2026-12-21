@@ -6253,6 +6253,11 @@ class NeedsSummaryHolderTests(unittest.TestCase):
         items = [{"holding": True, "who": None}, {"holding": False, "who": ""}, {"holding": False}, {"holding": False, "who": "lead"}]
         release = types.SimpleNamespace(release=Path(__file__).resolve().parents[1])
         self.assertEqual(module.needs_summary(release, items), "4 things need the lead, and 1 of them is holding up the finish.")
+        # On a shared record, read by the seat that holds them, the same items are that seat's lead's.
+        seats = {"labels": {"s-aaaaaaaaaaaa": "Ama"}}
+        held = [{**item, "seat": "s-aaaaaaaaaaaa"} for item in items]
+        self.assertEqual(module.needs_summary(release, held, seats, "s-aaaaaaaaaaaa"),
+                         "4 things need the lead, and 1 of them is holding up the finish.")
 
 
 class SuiteAtTests(unittest.TestCase):
