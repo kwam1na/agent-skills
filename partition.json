@@ -20373,12 +20373,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 423
+        "seq": 449
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-5771b023a7ae",
-        "seq": 409
+        "seq": 413
       }
     },
     {
@@ -20764,5 +20764,5 @@
       "removed": true
     }
   ],
-  "through": 444
+  "through": 449
 }
