@@ -440,11 +440,12 @@ def consultation(spec, work, delivery, story, obligation, candidate, tree, data,
     excluded = ("credential", "infrastructure", "permission", "incomplete", "passed")
     policy.enum(event, (*endings, *excluded, "repair-failed", "design", "conflict", "status"), "event")
 
-    def result(status, **fields):
+    def result(status, *, replay=False, **fields):
         # Later exhausted requests must not rewrite the first terminal disposition.
-        if state["phase"] == "closed" and status in ("advice", "handoff") and fields.get("reason") != "exhausted":
-            state.update(outcome=fields.get("reason", status), endedAt=time.time_ns() // 1000000)
-        atomic_json(path, state)
+        if not replay:
+            if state["phase"] == "closed" and status in ("advice", "handoff") and fields.get("reason") != "exhausted":
+                state.update(outcome=fields.get("reason", status), endedAt=time.time_ns() // 1000000)
+            atomic_json(path, state)
         return dict(dict(status=status, arguments={}, authority="owner", failures=len(state["repairs"]),
                          attempt=state.get("attempt"), candidate=state.get("candidate"), **identity), **fields)
 
@@ -453,6 +454,12 @@ def consultation(spec, work, delivery, story, obligation, candidate, tree, data,
         return result("handoff", reason=reason, to="lead")
 
     if state["phase"] == "closed":
+        if operations is not None and event == "return" and state.get("outcome") == "advice":
+            # Closure can outlive a crash before the session release. Bind
+            # recovery to the qualified response without retaining advice text.
+            require(state.get("completion") == policy.digest([candidate, tree, data]),
+                    "restore the original consultation response")
+            return result("advice", replay=True, advice=data["advice"])
         return stop("exhausted")
     if event in endings:
         require(state["phase"] == "pending" and state["attempt"] == data.get("attempt"),
@@ -479,6 +486,8 @@ def consultation(spec, work, delivery, story, obligation, candidate, tree, data,
         advice = consultation_result(state["decision"], data)
         if advice is None:
             return stop("unqualified")
+        if operations is not None:
+            state["completion"] = policy.digest([candidate, tree, data])
         state["phase"] = "closed"
         return result("advice", advice=advice)
     if event in excluded or event == "status":

@@ -1105,6 +1105,75 @@ class SharedLaunchLimits(unittest.TestCase):
             data["sessions"].clear()
             self.writer.save(data)
 
+    def test_advice_return_requires_original_session_and_survives_interrupted_completion(self):
+        writer = self.writer
+        with mock.patch.object(sys, "path", [str(ROOT / "skills/run-delivery/scripts"), *sys.path]):
+            import model_review
+        decision = dict(selected=dict(bindingDigest="test"), arguments={})
+        spec = dict(mode="select")
+        for obj, name, replacement in [
+            (model_review.policy, "store", writer.model.store),
+            (model_review.policy, "disposition", lambda *args: "qualified"),
+            (model_review, "consultation_pair", lambda *args: decision),
+            (writer, "verified", lambda *a, **kw: dict(spec=spec)),
+            (writer, "executor", lambda *a: (dict(revision="one"), {}, None)),
+            (writer, "owning_checkout", lambda *a: Path.cwd()),
+            (writer.model, "git", lambda *a: b"head"),
+            (writer, "check_candidate", lambda *a: None),
+        ]:
+            self.enterContext(mock.patch.object(obj, name, replacement))
+        slot = "advice:" + writer.model.digest(["story", "scope"])
+        with model_review.lock():
+            staged = model_review.consultation(spec, "A", "A", "story", "scope", "head", "head",
+                dict(caller="owner", event="design", question="What holds?", owner={}, live={}),
+                assignment="one", authorize=lambda d: None, operations={})
+        attempt = staged["attempt"]
+        self.send(self.reserve("A", attempt, slot))
+        payload = dict(caller="owner", event="return", attempt=attempt, response=dict(status="completed"),
+                       advice=dict(decision="Keep", evidence=["trace"], checks=["test"]))
+        def finish(data=payload):
+            return writer.dispatch_advice("A", "story", "scope", data)
+
+        path, = writer.model.store().glob("consult-*.json")
+        pending = path.read_bytes()
+        with writer.locked("A") as record:
+            session = record["sessions"].pop(slot)
+            writer.save(record)
+        for replacement in (None, dict(session, session="different"), dict(session, operation="other")):
+            if replacement:
+                with writer.locked("A") as record:
+                    record["sessions"][slot] = replacement
+                    writer.save(record)
+            with self.assertRaises(writer.Held):
+                finish()
+            self.assertEqual(pending, path.read_bytes())
+        with writer.locked("A") as record:
+            record["sessions"][slot] = session
+            writer.save(record)
+        with mock.patch.object(model_review, "atomic_json", side_effect=OSError()), self.assertRaises(writer.Held):
+            finish()
+        self.assertEqual(pending, path.read_bytes())
+        with mock.patch.object(writer, "save", side_effect=OSError()), self.assertRaises(writer.Held):
+            finish()
+        closed = path.read_bytes()
+        self.assertEqual("closed", json.loads(closed)["phase"])
+        self.assertEqual({("A", slot)}, self.usage()["running"])
+        with self.assertRaises(writer.Held):
+            finish(dict(payload, advice=dict(payload["advice"], decision="Different")))
+        self.assertEqual(closed, path.read_bytes())
+        self.assertEqual({("A", slot)}, self.usage()["running"])
+        save = writer.save
+        def interrupt(record):
+            save(record)
+            raise OSError()
+        with mock.patch.object(writer, "save", interrupt), self.assertRaises(writer.Held):
+            finish()
+        before = writer.approved_record("A")
+        self.assertEqual("advice", finish()["status"])
+        self.assertEqual(before, writer.approved_record("A"))
+        self.assertEqual(closed, path.read_bytes())
+        self.assertEqual((1, set(), 1), (self.usage()["spent"], self.usage()["running"], len(self.calls)))
+
     def test_staged_and_fenced_consultation_recovery_have_distinct_identities(self):
         with mock.patch.object(sys, "path", [str(ROOT / "skills/run-delivery/scripts"), *sys.path]):
             import model_review
@@ -1112,12 +1181,12 @@ class SharedLaunchLimits(unittest.TestCase):
         decision = dict(selected=dict(bindingDigest="specialist"), arguments={})
         self.enterContext(mock.patch.object(model_review, "consultation_pair", return_value=decision))
         operations, authorizations = {}, []
-        def request(**extra):
+        def request(tree="tree", obligation="scope", **extra):
             payload = dict(caller="owner", event="design", question="What holds?", owner={}, live={})
             payload.update(extra)
             with model_review.lock():
-                return model_review.consultation(dict(mode="select"), "work", "A", "story", "scope",
-                                                 "head", "tree", payload, assignment="one",
+                return model_review.consultation(dict(mode="select"), "work", "A", "story", obligation,
+                                                 "head", tree, payload, assignment="one",
                                                  authorize=authorizations.append, operations=operations)
 
         staged = request()["attempt"]
@@ -1135,6 +1204,22 @@ class SharedLaunchLimits(unittest.TestCase):
         operations[fresh["attempt"]] = dict(status="received")
         self.assertEqual("pending", request(attempt=staged)["status"])
         self.assertEqual(3, len(authorizations))
+
+        repair = dict(event="repair-failed", obligation="fix", repair="first")
+        self.assertEqual("continue", request(**repair)["status"])
+        repair.update(tree="tree2", repair="second")
+        staged = request(**repair)
+        self.assertEqual(("launch", 2), (staged["status"], staged["failures"]))
+        changed = dict(decision, arguments=dict(model="changed"))
+        with mock.patch.object(model_review, "consultation_pair", return_value=changed):
+            with self.assertRaisesRegex(model_review.Refusal, "original consultation decision"):
+                request(**repair)
+        same = request(**repair)
+        self.assertEqual(("launch", 2, staged["attempt"]), (same["status"], same["failures"], same["attempt"]))
+        operations[same["attempt"]] = dict(status="absent", ended=dict(evidence="host"))
+        fresh = request(attempt=same["attempt"], **repair)
+        self.assertEqual(("launch", 2), (fresh["status"], fresh["failures"]))
+        self.assertNotEqual(same["attempt"], fresh["attempt"])
 
     def test_selected_budget_for_both_members_and_closed_accounting_renewal(self):
         pc = self.pc
@@ -1157,6 +1242,12 @@ class SharedLaunchLimits(unittest.TestCase):
                 mock.patch.object(pc.decisions.state, "file_lock", return_value=contextlib.nullcontext()), \
                 mock.patch.object(pc.decisions.state, "read_journal", return_value=[dict(id=1, kind="delivery.closed")]), \
                 mock.patch.object(pc.decisions, "source", return_value=dict(directory="state")):
+            self.rows[0]["stage"] = "running"
+            with self.assertRaises(self.writer.Held):
+                pc.member_permission("shop", "A", ["inspect", "budget"])
+            with self.writer.locked("A") as record:
+                self.assertEqual(0, record["programGrants"]["shop"]["expires"])
+            self.rows[0]["stage"] = "closed"
             pc.member_permission("shop", "A", ["inspect", "budget"])
         with self.assertRaises(self.writer.Held):
             self.reserve("A", "closed", "lane")
@@ -1173,36 +1264,61 @@ class SharedLaunchLimits(unittest.TestCase):
         lens = "lens.outcome-correctness"
         meta.write_text(json.dumps(dict(selection=dict(preparation="prep", stage="story", subject="story"),
                                         lenses=[lens], round=1)))
-        brief = folder / "brief-attempt.md"
+        brief = folder / "brief-r1-short.md"
         brief.write_bytes(b"review")
         state = dict(approval=dict(delivery="A", source={}, revision="1", assignments=dict(story="1"), checkout="lane"),
                      folder=str(folder), consumed=None, active={}, shorts={lens: "short"}, work="review", stage="story",
-                     subject="story", identity=dict(candidate="head", tree="tree", lenses=[lens, "lens.adversarial-testing"]),
-                     policyDigest=writer.model.digest({}))
+                     subject="story", identity=dict(round=1, candidate="head", tree="tree", lenses=[lens, "lens.adversarial-testing"]),
+                     policyDigest=writer.model.digest({}), floors={}, reviewers={}, continuations=[], history=[],
+                     briefs={lens: model_review.sha(brief.read_bytes())})
 
-        def prepare(*args, **kwargs):
-            state["active"][lens] = dict(attempt="attempt", briefDigest=model_review.sha(brief.read_bytes()))
-            return dict(attempt="attempt", prompt="review", result="result", arguments={}, expected={},
+        decision = dict(status="selected", arguments={}, expected={},
                         selected=dict(bindingDigest="review", host="local", surface="local"))
-
+        live = dict(host="local", surface="local", fresh=True, modelControl=True,
+                    effortControl=True, capabilities=["read"], available=[])
         for obj, name, replacement in [
             (writer, "verified", lambda *a, **kw: dict(source={}, spec={})),
             (writer, "review_scope", lambda *a: dict(story="1")),
             (writer, "owning_checkout", lambda *a: None), (writer, "check_candidate", lambda *a: None),
             (writer, "committing", lambda *a, **kw: contextlib.nullcontext()),
-            (model_review, "current", lambda *a: state), (model_review, "prepare_attempt", prepare),
+            (model_review, "current", lambda *a: state), (writer, "approved_launch", lambda *a: (live, "review")),
+            (model_review.policy, "resolve", lambda *a: decision),
             (model_review, "write", lambda *a: None), (model_review.policy, "resume", lambda *a: None),
         ]:
             self.enterContext(mock.patch.object(obj, name, replacement))
-        self.receiver.return_value = dict(status="received", operation="attempt", session="session")
-        writer.dispatch_review(meta, "prep", lens, {}, self.receiver)
+        def launch(previous=None):
+            return writer.dispatch_review(meta, "prep", lens, live, self.receiver, replace=previous)
+
+        self.receiver.side_effect = TimeoutError
+        with self.assertRaises(writer.Held):
+            launch()
+        failed = self.receiver.call_args.args[0]
+        self.settle(failed, received=False)
+        previous = failed["operation"]
+        self.receiver.reset_mock()
+        self.receiver.side_effect = lambda envelope: dict(status="received", operation=envelope["operation"], session="session")
+        conflict = Path(failed["result"])
+        conflict.write_text("late result")
+        with self.assertRaises(writer.Held):
+            launch(previous)
+        self.receiver.assert_not_called()
+        self.assertEqual(0, self.usage()["spent"])
+        conflict.unlink()
+        blocked = self.reserve("B", "pending", "lane")
+        with self.assertRaisesRegex(writer.Held, "slots"):
+            launch(previous)
+        staged = state["active"][lens]["attempt"]
+        self.assertNotEqual(previous, staged)
+        self.receiver.assert_not_called()
+        self.settle(blocked, received=False)
+        self.assertEqual(staged, launch(previous)["attempt"])
         self.receiver.assert_called_once()
         self.assertEqual((1, 2), (self.usage()["spent"], len(self.usage()["running"])))
         with self.assertRaises(self.writer.Held):
             self.reserve("B", "blocked", "lane")
         group = self.usage()["running"]
         with writer.locked("A") as data:
-            slot = data["operations"]["attempt"]["slot"]
+            slot = data["operations"][staged]["slot"]
             decision = dict(selected=dict(bindingDigest="review", host="local", surface="local"), arguments={}, expected={})
             request = writer.reserve(data, slot, ["story"], "resume", decision, receiver=self.receiver,
                                      group=[other for _, other in group])
@@ -1221,11 +1337,21 @@ class SharedLaunchLimits(unittest.TestCase):
         self.send(self.reserve("A", "first", "lane"))
         self.send(self.reserve("A", "message", "lane"))
         with self.writer.locked("A") as data:
-            data["sessions"].clear()
+            session = data["sessions"].pop("lane")
             self.writer.save(data)
-        with self.assertRaises(self.writer.Held):
-            self.reserve("B", "new", "lane")
-        self.assertNotIn("free", self.pc.launch_summary("shop", self.policy))
+        for replacement in (None, dict(session, session="different")):
+            if replacement:
+                with self.writer.locked("A") as data:
+                    data["sessions"]["lane"] = replacement
+                    self.writer.save(data)
+            with self.assertRaises(self.writer.Held):
+                self.reserve("B", "new", "lane")
+            self.assertNotIn("free", self.pc.launch_summary("shop", self.policy))
+        with self.writer.locked("A") as data:
+            data["sessions"]["lane"] = session
+            self.writer.save(data)
+        self.send(self.reserve("B", "new", "lane"))
+        self.assertEqual(2, self.usage()["spent"])
 
     def test_message_after_exhaustion_and_replaced_driver(self):
         self.initialize(1)

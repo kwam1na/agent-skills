@@ -1172,8 +1172,25 @@ def dispatch_advice(delivery, story, obligation, data, receiver=None):
             tree = model.git("rev-parse", "HEAD^{tree}").decode().strip()
             check_candidate(str(lane), candidate, tree)
             slot = "advice:" + model.digest([story, obligation])
+            completed = False
             if data.get("event") == "return":
-                require(ledger["operations"].get(data.get("attempt"), {}).get("status") == "received", UNCERTAIN)
+                attempt = data.get("attempt")
+                operation = ledger["operations"].get(attempt, {})
+                require(operation.get("status") == "received", UNCERTAIN)
+                if pin.get("budget"):
+                    # Never close the consultation on an orphaned receipt.
+                    # After a lost reply only the identical completion may replay.
+                    specialist = ledger["sessions"].get(slot)
+                    require(operation["slot"] == slot and operation["receipt"]["operation"] == attempt, UNCERTAIN)
+                    completed = "ended" in operation
+                    if completed:
+                        require(not specialist and operation["ended"]["operation"] == attempt
+                                and operation["ended"]["evidence"] == model.digest(data), UNCERTAIN)
+                    else:
+                        require(specialist and specialist["operation"] == attempt
+                                and specialist["session"] == operation["receipt"]["session"]
+                                and specialist["binding"] == operation["binding"]
+                                and specialist["expected"] == operation["expected"], UNCERTAIN)
 
             if data.get("event") in ("design", "conflict", "repair-failed"):
                 require(callable(receiver), DRIVER)
@@ -1202,10 +1219,10 @@ def dispatch_advice(delivery, story, obligation, data, receiver=None):
                                                 operations=ledger["operations"] if pin.get("budget") else None)
             if outcome["status"] != "launch":
                 if outcome["status"] == "advice":
+                    if completed:
+                        return outcome
                     if pin.get("budget"):
-                        attempt = data["attempt"]
-                        require(ledger["sessions"][slot]["operation"] == attempt, UNCERTAIN)
-                        ledger["operations"][attempt]["ended"] = dict(
+                        operation["ended"] = dict(
                             status="ended", operation=attempt, at=int(time.time()), evidence=model.digest(data))
                     ledger["sessions"].pop(slot, None)
                     request = ledger.get("controls", {}).get(story, {}).get("advice")
