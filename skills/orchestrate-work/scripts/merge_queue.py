@@ -2060,6 +2060,27 @@ class Runner:
             return pattern
         return [{"id": failure["id"], "message": failure.get("message", "")} for failure in found["failures"]]
 
+    def named_failures(self, check: dict, checkout: Path, completed: Completed) -> dict:
+        """What a failed run-checks record says of its failing tests, read as the queue reads them: its declared
+        report's ``found`` (read, then cleared), the ``failures`` ``reported`` gives as ids, at most STOP_FAILURES,
+        with ``more`` counting the rest, or, when it names none and declares no report, ``hint: "no-report"``."""
+        found = None
+        if check.get("report"):
+            found = check_failures.read(checkout, check["cwd"], check["report"])
+            check_failures.clear(checkout, check["cwd"], check["report"])
+        ids = [failure["id"] for failure in self.reported(found, self.failures(completed))]
+        # A read report counts the failures past its own list.
+        beyond = found.get("more", 0) if found is not None and "unread" not in found else 0
+        said: dict = {"found": found} if found is not None else {}
+        if ids:
+            said["failures"] = ids[:STOP_FAILURES]
+            rest = max(0, len(ids) - STOP_FAILURES) + beyond
+            if rest > 0:
+                said["more"] = rest
+        elif found is None:
+            said["hint"] = "no-report"
+        return said
+
     @staticmethod
     def narrowed_ids(check: dict, entry: dict) -> list[str] | None:
         """The failing test ids a declared flake's retry on the candidate runs alone, or None to run it whole.
@@ -2489,6 +2510,9 @@ class Runner:
                     print(f"{check['id']}: its slowest passed run took {slowest:g}s, {round(100 * slowest / limit)}% of "
                           f"its {limit}s limit{paths}; past the limit it is stopped and recorded as timed out",
                           file=sys.stderr, flush=True)
+                if check.get("report"):
+                    # No run reads a report another run left, a committed one included.
+                    check_failures.clear(checkout, check["cwd"], check["report"])
                 completed = self.run_claimed(check, checkout, context)
                 assert completed is not None
                 passed = completed.returncode == 0 and not completed.timed_out
@@ -2502,6 +2526,7 @@ class Runner:
                         record.update(timedOut=True, limitSeconds=limit)
                         completed.stderr += (f"\nmerge-queue: stopped at its {limit}s limit, after "
                                              f"{round(completed.seconds)} seconds\n")
+                    record.update(self.named_failures(check, checkout, completed))
                     record["log"] = str(runs / self.save_log(check["id"], completed))
                 records.append(record)
             return records

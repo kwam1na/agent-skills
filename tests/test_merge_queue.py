@@ -5762,6 +5762,56 @@ time.sleep(4)
         self.assertEqual(self.seen(adopter), ["suite 1 False", "suite 2 False"])
         Draft202012Validator(schema("merge-queue-result")).validate(document)
 
+    def test_a_run_checks_record_names_its_failing_tests_from_its_report_else_the_pattern_else_says_why(self) -> None:
+        many = [f"test_{n:02d}" for n in range(12)]
+        adopter = self.visible_adopter([
+            check_entry("suite", "--junit", "reports/suite.xml", "xml", "test_alpha", "test_beta", report=self.REPORT),
+            check_entry("named", "--fail-with", *many), check_entry("silent", "--always-fail"), check_entry("fine"),
+            check_entry("unwritten", "--junit", "reports/unwritten.xml", "none",
+                        report={"path": "reports/unwritten.xml", "format": "junit"})])
+        # The head carries a report from some earlier run: run-checks clears it before the check runs.
+        head = adopter.lane_commit("feature", {"src/app.txt": "app two\n", "reports/suite.xml": "<testsuite/>\n"})
+        done = subprocess.run([PY, "-B", str(SCRIPTS / "merge_queue.py"), "--repo", str(adopter.lane), "--remote",
+                               "origin", "--base", "main", "run-checks", "--head", head, "--checks",
+                               "suite,named,silent,fine,unwritten"], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        records = json.loads(done.stdout)
+        suite, named, silent, fine, unwritten = records
+        self.assertEqual(self.seen(adopter), ["suite 1 False", "unwritten 1 False"])
+        # The report's ids, never the pattern's, with what it found.
+        self.assertEqual((suite["result"], suite["failures"], suite["found"]["totals"]),
+                         ("failed", ["suite.test_alpha", "suite.test_beta"], {"ran": 3, "failed": 2, "skipped": 0}))
+        self.assertNotIn("more", suite)
+        self.assertNotIn("hint", suite)
+        # No report: the pattern's, the first ten, and how many more.
+        self.assertEqual((named["failures"], named["more"]), (many[:10], 2))
+        self.assertNotIn("found", named)
+        self.assertNotIn("hint", named)
+        # Neither: nothing to name, and the record says why.
+        self.assertEqual((silent["result"], silent["hint"]), ("failed", "no-report"))
+        self.assertNotIn("failures", silent)
+        # A passing check reads no report and names nothing.
+        self.assertEqual(fine["result"], "passed")
+        self.assertFalse({"failures", "found", "more", "hint"} & set(fine))
+        # A declared report it never wrote names nothing, yet it declares one: unread, and no hint.
+        self.assertEqual((unwritten["result"], set(unwritten["found"])), ("failed", {"failures", "unread"}))
+        self.assertFalse({"failures", "hint"} & set(unwritten))
+
+    def test_a_run_checks_record_counts_a_reports_own_more(self) -> None:
+        # A report that bounds its own list: three listed and five more, which the record counts though it lists
+        # fewer than ten.
+        checkout = Path(tempfile.mkdtemp(prefix="mq-named-failures-"))
+        self.addCleanup(shutil.rmtree, checkout, True)
+        report = {"path": "reports/failures.json", "format": "check-failures/1"}
+        (checkout / "reports").mkdir()
+        (checkout / "reports/failures.json").write_text(json.dumps(
+            {"version": "check-failures/1", "failures": [{"id": name} for name in ("a", "b", "c")], "more": 5}))
+        runner = mock.Mock(failures=lambda completed: [], reported=queue.Runner.reported)
+        completed = queue.Completed(1, "", "", False, 1.0)
+        said = queue.Runner.named_failures(runner, {"cwd": ".", "report": report}, checkout, completed)
+        self.assertEqual((said["failures"], said["more"]), (["a", "b", "c"], 5))
+        self.assertFalse((checkout / "reports/failures.json").exists())
+
     def test_a_declared_report_that_is_unread_keeps_the_pattern_s_ids_and_the_verdict(self) -> None:
         # A report left at the path before the run, here by a prepare step, is removed and never read.
         stale = ("import pathlib; pathlib.Path('reports').mkdir(exist_ok=True); pathlib.Path('reports/suite.xml')"
@@ -10731,7 +10781,9 @@ class ReusedCheckTests(MergeQueueTestCase):
                                  {"definition": queue.check_definition(checks[record["check"]], binding), "head": head,
                                   "tree": tree, "result": result, "where": "runner"})
                 self.assertGreaterEqual(record["seconds"], 0)
-                self.assertEqual(state_tool.evidence_errors([{key: value for key, value in record.items() if key != "log"}]), [])
+                # What a failed run adds of its output and failing tests stays out of a hand-off's evidence.
+                self.assertEqual(state_tool.evidence_errors([{key: value for key, value in record.items()
+                                                              if key not in ("log", "hint", "failures", "more", "found")}]), [])
                 names = record["environment"]["names"]
                 self.assertTrue({"PATH", "HOME", "MQ_LOG", "MQ_REMOTE", "GIT_AUTHOR_NAME"} <= set(names), names)
                 self.assertNotIn("MQ_PLANTED", names)
