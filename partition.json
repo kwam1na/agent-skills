@@ -2613,7 +2613,8 @@
             },
             {
               "label": "hosted.install",
-              "state": "pending"
+              "startedAt": "2026-12-21T08:19:54.172264Z",
+              "state": "running"
             },
             {
               "label": "hosted.typecheck",
@@ -5451,7 +5452,7 @@
         },
         {
           "id": "hosted.install",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
@@ -9949,7 +9950,7 @@
         },
         {
           "id": "hosted.install",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
