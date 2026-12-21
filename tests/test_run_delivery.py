@@ -22330,27 +22330,52 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(kept.read_text(), records)
 
     def test_an_integration_merge_names_a_change_too_many_modules_name_with_its_count(self):
-        fx = self.fixture()
-        m = fx.main
-        self.landed(fx)
-        bound = m / ".agents/orchestration.json"
-        binding = json.loads(bound.read_text())
-        binding["selection"] = {"lead": True, "guards": [], "catalogue": [
-            {"id": "tests.test_caller_0", "argv": ["true"], "cwd": ".", "reasons": ["the fixture's"], "prerequisites": []}]}
-        bound.write_text(json.dumps(binding, indent=2))
-        commit(m, "FX-1: a catalogue")
-        self.move_target(fx, "tools/app.py", "def run_setup():\n    pass\n")
-        self.merge_target(fx)
-        (m / "tests").mkdir(exist_ok=True)
-        for n in range(26):
-            (m / f"tests/test_caller_{n}.py").write_text("from tools import app\n\napp.run_setup()\n")
-        commit(m, "FX-1: 26 modules naming run_setup")
-        self.move_target(fx, "tools/app.py", "def run_setup():\n    return 1\n")
-        merge = self.merge_target(fx)
-        code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
-        self.assertEqual(code, 0, out)
-        self.assertIn(f"proposed checks at {merge[:10]}: none for this diff\n"
-                      "not proposed module by module: run_setup, which 26 test modules name", out)
+        callers = {f"tests/test_caller_{n}.py": "from tools import app\n\napp.run_setup()\n" for n in range(26)}
+        callee = {"tools/app.py": "def run_setup():\n    return 1\n"}
+        for callee_ours, both in ((True, False), (False, False), (True, True)):
+            with self.subTest(callee="feature/FX-1" if callee_ours else "main", both=both):
+                fx = self.fixture()
+                m = fx.main
+                self.landed(fx)
+                bound = m / ".agents/orchestration.json"
+                binding = json.loads(bound.read_text())
+                entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": ["the fixture's"],
+                                      "prerequisites": []}
+                # With `both`, a reader of tools/app.py runs tests.test_both, which the callers' side also changes.
+                binding["selection"] = {"lead": True, "guards": [], "catalogue": [entry("tests.test_caller_0"),
+                                                                                  entry("tests.test_both")],
+                                        "readers": [{"paths": ["tools/app.py"], "checks": ["tests.test_both"]}] if both
+                                        else []}
+                bound.write_text(json.dumps(binding, indent=2))
+                commit(m, "FX-1: a catalogue")
+                self.move_target(fx, "tools/app.py", "def run_setup():\n    pass\n")
+                self.move_target(fx, "tests/test_both.py", "# both\n")
+                self.merge_target(fx)
+                calling = {**callers, **({"tests/test_both.py": "# both, changed\n"} if both else {})}
+                ours, theirs = (callee, calling) if callee_ours else (calling, callee)
+                for name, text in ours.items():
+                    (m / name).parent.mkdir(parents=True, exist_ok=True)
+                    (m / name).write_text(text)
+                commit(m, "FX-1: our side")
+                elsewhere = fx.tmp / "elsewhere-theirs"
+                sh("git", "clone", "-q", "--branch", "main", fx.origin, elsewhere)
+                quieten(elsewhere)
+                for name, text in theirs.items():
+                    (elsewhere / name).parent.mkdir(parents=True, exist_ok=True)
+                    (elsewhere / name).write_text(text)
+                commit(elsewhere, "Work on the target: their side")
+                sh("git", "push", "-q", "origin", "HEAD:main", cwd=elsewhere)
+                merge = self.merge_target(fx)
+                code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
+                self.assertEqual(code, 0, out)
+                over = "not proposed module by module: run_setup, which 26 test modules name"
+                self.assertEqual(out.count(over), 1, out)
+                if both:
+                    self.assertEqual([line for line in out.splitlines() if line.startswith("  ")],
+                                     ["  tests.test_both: feature/FX-1 reads tools/app.py; main changes "
+                                      "tests/test_both.py; not run at this tree"])
+                else:
+                    self.assertIn(f"proposed checks at {merge[:10]}: none for this diff\n{over}", out)
 
 
 if __name__ == "__main__":
