@@ -27121,10 +27121,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 570
+        "seq": 597
       },
       "path": "queue[subject=V26-4236]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
