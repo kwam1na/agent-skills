@@ -3300,91 +3300,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 193
+        "seq": 194
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "afb813135eeea18569dfca1b4074154e8e76187f",
-            "ref": "integrate/push-stops"
-          },
-          "startedAt": "2026-12-21T05:59:46.128379Z",
-          "steps": [
-            {
-              "expectedSeconds": 1044,
-              "finishedAt": "2026-12-21T06:20:16.584346Z",
-              "label": "tests.test_run_delivery_supervisor",
-              "startedAt": "2026-12-21T06:02:24.731473Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T06:23:56.433029Z",
-              "label": "tests.test_run_delivery_hosted",
-              "startedAt": "2026-12-21T06:23:20.549646Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 88,
-              "finishedAt": "2026-12-21T06:21:47.221793Z",
-              "label": "tests.test_collab_colead_runtime",
-              "startedAt": "2026-12-21T06:20:21.048654Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 67,
-              "finishedAt": "2026-12-21T06:01:23.294036Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-21T06:00:07.206552Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 54,
-              "finishedAt": "2026-12-21T06:02:21.226802Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-21T06:01:27.126893Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-21T06:23:04.682095Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-21T06:22:56.837469Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T06:23:10.828794Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-21T06:23:07.565690Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 59,
-              "finishedAt": "2026-12-21T06:22:39.289094Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-21T06:21:50.393054Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T06:23:17.338971Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T06:23:13.807745Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 12,
-              "finishedAt": "2026-12-21T06:22:53.875700Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T06:22:42.542529Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4169",
-          "title": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one"
-        }
+        "now": null
       }
     },
     {
@@ -9326,10 +9247,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 182
+        "seq": 193
       },
       "path": "queue[subject=V26-4169]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
@@ -9555,5 +9476,5 @@
       "removed": true
     }
   ],
-  "through": 193
+  "through": 194
 }
