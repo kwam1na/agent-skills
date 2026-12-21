@@ -3744,168 +3744,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 278
+        "seq": 280
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "130f2c75fa0e7076dce54e12849a40bbffe1936c",
-            "ref": "integrate/push-stops"
-          },
-          "startedAt": "2026-12-21T07:48:35.724809Z",
-          "steps": [
-            {
-              "expectedSeconds": 46,
-              "finishedAt": "2026-12-21T08:33:54.946176Z",
-              "label": "tests.test_lead_wait",
-              "startedAt": "2026-12-21T08:32:55.444131Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 15,
-              "finishedAt": "2026-12-21T08:34:45.370514Z",
-              "label": "tests.test_waits",
-              "startedAt": "2026-12-21T08:34:30.188691Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T08:36:42.767551Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-21T08:36:37.147207Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1037,
-              "finishedAt": "2026-12-21T08:28:42.892471Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-21T08:12:58.007781Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1056,
-              "finishedAt": "2026-12-21T08:12:50.118399Z",
-              "label": "tests.test_run_delivery_supervisor",
-              "startedAt": "2026-12-21T07:51:44.594201Z",
-              "state": "failed"
-            },
-            {
-              "expectedSeconds": 20,
-              "finishedAt": "2026-12-21T08:34:25.321666Z",
-              "label": "tests.test_run_delivery_messaging",
-              "startedAt": "2026-12-21T08:33:59.596944Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 74,
-              "finishedAt": "2026-12-21T08:31:37.795033Z",
-              "label": "tests.test_orchestration_state",
-              "startedAt": "2026-12-21T08:30:21.525198Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-21T08:35:18.683157Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-21T08:35:06.151877Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 84,
-              "finishedAt": "2026-12-21T08:30:17.611207Z",
-              "label": "tests.test_collab_colead_runtime",
-              "startedAt": "2026-12-21T08:28:46.161635Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T08:38:10.338061Z",
-              "label": "tests.test_waits_review",
-              "startedAt": "2026-12-21T08:37:15.255429Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 73,
-              "finishedAt": "2026-12-21T07:50:44.445429Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-21T07:49:06.241224Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 54,
-              "finishedAt": "2026-12-21T07:51:41.112023Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-21T07:50:48.288318Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 4,
-              "finishedAt": "2026-12-21T08:35:50.587547Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-21T08:35:41.652145Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T08:36:18.185266Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-21T08:36:11.140394Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T08:36:56.055892Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-21T08:36:49.519892Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T08:37:10.048782Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-21T08:37:03.973406Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 3,
-              "finishedAt": "2026-12-21T08:36:04.992971Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-21T08:35:56.250375Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-21T08:35:35.785287Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-21T08:35:23.088624Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 59,
-              "finishedAt": "2026-12-21T08:32:51.093305Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-21T08:31:42.854875Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T08:36:31.683350Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T08:36:24.252263Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 12,
-              "finishedAt": "2026-12-21T08:35:02.445546Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T08:34:49.022000Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4243",
-          "title": "Hear every stop: start from what the lead last saw, say when a listener ends, and name a deaf one"
-        }
+        "now": null
       }
     },
     {
@@ -17310,5 +17154,5 @@
       "removed": true
     }
   ],
-  "through": 279
+  "through": 280
 }
