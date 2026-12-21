@@ -3030,19 +3030,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 173
+        "seq": 178
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T05:55:08.477490Z"
+      "value": "2026-12-21T05:56:14.510154Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 173
+        "seq": 178
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -3057,10 +3057,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 10
+        "seq": 178
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4169"
     },
     {
       "origin": {
@@ -8074,6 +8074,18 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 178
+      },
+      "path": "queue[subject=V26-4169]/acceptedRegionPaths",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_run_delivery_supervisor.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 173
       },
       "path": "queue[subject=V26-4169]/changeRequest",
@@ -8617,6 +8629,161 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 175
+      },
+      "path": "queue[subject=V26-4169]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_supervisor.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_supervisor",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_supervisor.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_hosted.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_hosted",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_hosted.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_collab_colead_runtime.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_colead_runtime",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_colead_runtime.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_journal_shape.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_journal_shape",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_journal_shape.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_needs_kinds_docs.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_needs_kinds_docs",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_needs_kinds_docs.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "bad437352848b6ee311e9c4f272f80c5fcdbb31f",
+        "reason": "copy_latest swapped in under the state lock; its readers (test_run_delivery_supervisor, test_run_delivery_hosted, test_collab_colead_runtime) by grep. Hosted's two OwnedProcessTests timing rows are known failures under V26-4297.",
+        "recordedAt": "2026-12-21T05:56:12.225854Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 173
       },
       "path": "queue[subject=V26-4169]/namedChecks",
@@ -8641,15 +8808,6 @@
       },
       "path": "queue[subject=V26-4169]/order",
       "value": 4
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 173
-      },
-      "path": "queue[subject=V26-4169]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -8878,6 +9036,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 178
+      },
+      "path": "queue[subject=V26-4169]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 105
       },
       "path": "queue[subject=V26-4189]/pending",
@@ -8893,5 +9060,5 @@
       "removed": true
     }
   ],
-  "through": 175
+  "through": 178
 }
