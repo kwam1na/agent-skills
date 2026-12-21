@@ -2254,7 +2254,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "97fe8131ed5c47beaff077dd5c7346e996b3a1cb",
+            "ref": "integrate/check-evidence"
+          },
+          "startedAt": "2026-12-21T05:12:26.779735Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3836",
+          "title": "Honour a repeated -p in run-tests.py, and write --failures only for what ran"
+        }
       }
     },
     {
@@ -3735,5 +3749,5 @@
       "removed": true
     }
   ],
-  "through": 91
+  "through": 92
 }
