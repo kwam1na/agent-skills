@@ -2699,12 +2699,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 423
+        "seq": 524
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "5a80c3fce43ddda43c1b7a36ab766cea52c29c98",
+          "baseHead": "fb1b14b7cba59c413e8593c75c97eb70fa5170dd",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -2718,7 +2718,7 @@
           ]
         },
         {
-          "baseHead": "5a80c3fce43ddda43c1b7a36ab766cea52c29c98",
+          "baseHead": "fb1b14b7cba59c413e8593c75c97eb70fa5170dd",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -2733,7 +2733,7 @@
           ]
         },
         {
-          "baseHead": "5a80c3fce43ddda43c1b7a36ab766cea52c29c98",
+          "baseHead": "fb1b14b7cba59c413e8593c75c97eb70fa5170dd",
           "check": "hosted.browser",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -3337,10 +3337,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 484
+        "seq": 524
       },
       "path": "meta/baseHead",
-      "value": "5a80c3fce43ddda43c1b7a36ab766cea52c29c98"
+      "value": "fb1b14b7cba59c413e8593c75c97eb70fa5170dd"
     },
     {
       "origin": {
@@ -22041,6 +22041,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 523
+      },
+      "path": "queue[subject=V26-3601]/landedSha",
+      "value": "fb1b14b7cba59c413e8593c75c97eb70fa5170dd"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 478
       },
       "path": "queue[subject=V26-3601]/lane",
@@ -22516,10 +22525,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 522
+        "seq": 523
       },
       "path": "queue[subject=V26-3601]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -24657,5 +24666,5 @@
       "removed": true
     }
   ],
-  "through": 523
+  "through": 524
 }
