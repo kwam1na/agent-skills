@@ -1,0 +1,166 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4348",
+  "headline": "Steer several deliveries together",
+  "outcome": {
+    "summary": "Steer several deliveries together",
+    "text": "An operator can prioritize decisions across deliveries and change only eligible members, with honest coverage and enforced launch limits."
+  },
+  "baseBranch": "integrate/operator-programs",
+  "integrationTarget": "main",
+  "plan": "docs/plans/operator-experience/programs.md",
+  "laneBrief": "docs/plans/operator-experience/programs.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/operator-experience/programs.lane-notes.md"
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/delivery-views/*",
+        "skills/run-delivery/*",
+        "skills/orchestrate-work/*",
+        "tests/test_delivery_views_plan.py",
+        "tests/test_run_delivery_questions.py",
+        "tests/test_collab_two_machines.py",
+        "tests/test_collab_scopes.py",
+        "tests/test_run_delivery_messaging.py",
+        "tests/test_delivery_views_history.py",
+        "tests/test_orchestration_state.py",
+        "tests/test_review_orchestration.py",
+        "tests/test_workflow_observation.py",
+        "skills/obtain-review/*",
+        "skills/execute-work/*",
+        "tests/test_program_view.py",
+        "tests/test_program_state.py",
+        "tests/test_delivery_views_page.py",
+        "tests/test_run_delivery_hosted.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_registry.py",
+        "tests/test_release_integration.py",
+        "tests/test_core_boundary.py",
+        "tests/test_profile_inventory.py",
+        "tests/test_catalog.py",
+        "docs/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json",
+        "tests/delivery_views_page/*",
+        "hosted/delivery-viewer/*",
+        "tests/test_delivery_views_snapshots.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/*",
+        "skills/compound-delivery-kernel/*",
+        "tests/test_machine.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_run_delivery.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4349": {
+      "title": "Prioritize program decisions and preview scoped changes",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4349-1",
+          "text": "Extend the hub with one decision per affected outcome, trustworthy membership and age, and private batch previews for defaults, pause and limits. Explain excluded members and partial effects."
+        },
+        {
+          "id": "v26-4349-2",
+          "text": "Stale, unknown or changed membership cannot be silently included. A member grant cannot authorize program changes. Each member result is recoverable exactly once."
+        }
+      ]
+    },
+    "V26-4350": {
+      "title": "Enforce shared launch limits and reconcile uncertain work",
+      "lane": "lane-1",
+      "after": [
+        "V26-4349"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4350-1",
+          "text": "Make launch counts and concurrent capacity enforceable through one authoritative ledger, including retries and consultations. Provide threshold warnings, clear holds and honest monitoring-only coverage."
+        },
+        {
+          "id": "v26-4350-2",
+          "text": "A last-slot race admits one eligible launch. Unavailable authority holds new covered work. Missing meters never produce a monetary promise or an invented balance."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "See which deliveries need you and check who a program change will affect before committing to it.",
+      "covers": {
+        "criteria": [
+          "v26-4349-1",
+          "v26-4349-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "The hub shows who needs to act",
+      "generatedLabel": "The hub shows who needs to act"
+    },
+    {
+      "id": "finish-2",
+      "text": "Set a shared limit and see what can start, what has to wait and what cannot yet be measured.",
+      "covers": {
+        "criteria": [
+          "v26-4350-1",
+          "v26-4350-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Limits hold across deliveries",
+      "generatedLabel": "Shared limits hold across deliveries"
+    },
+    {
+      "id": "finish-3",
+      "text": "An operator can prioritize decisions across deliveries and change only eligible members, with honest coverage and enforced launch limits. The lead confirms this on the installed product and records any unavailable paths.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Program changes reach only eligible work",
+      "generatedLabel": "The installed delivery retains inherited behavior and each permitted path meets…"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized delivery at plan alignment",
+    "grantedOn": "2026-12-20"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/operator-programs, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Delivery lead under the operator approved independent program"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "No change to hardening ownership, mandatory approvals or inherited defaults. No paid pilot, release from a lane or remote administration."
+  ]
+}
