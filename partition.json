@@ -3552,37 +3552,37 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 784
+        "seq": 808
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4224: started"
+      "value": "V26-4224 review round 1"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 784
+        "seq": 808
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-21T17:24:03.746464Z"
+      "value": "2026-12-21T17:47:33.977126Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 784
+        "seq": 808
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T17:24:03.742509Z"
+      "value": "2026-12-21T17:47:33.966839Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 784
+        "seq": 808
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -3710,7 +3710,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 673
+        "seq": 808
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3721,7 +3721,8 @@
               414,
               388,
               397,
-              384
+              384,
+              404
             ]
           },
           "hosted.browser-install": {
@@ -3737,81 +3738,81 @@
           "hosted.build": {
             "flakes": 0,
             "seconds": [
-              4,
               8,
               8,
               4,
+              3,
               3
             ]
           },
           "hosted.conformance": {
             "flakes": 0,
             "seconds": [
-              48,
               34,
               85,
               37,
-              27
+              27,
+              22
             ]
           },
           "hosted.conformance-node": {
             "flakes": 0,
             "seconds": [
               10,
-              10,
               15,
               10,
-              10
+              10,
+              9
             ]
           },
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              2,
               17,
               7,
               2,
+              3,
               3
             ]
           },
           "hosted.node-test": {
             "flakes": 0,
             "seconds": [
-              16,
               11,
               12,
               10,
-              10
+              10,
+              9
             ]
           },
           "hosted.test": {
             "flakes": 0,
             "seconds": [
-              39,
               33,
               47,
               30,
-              32
+              32,
+              29
             ]
           },
           "hosted.typecheck": {
             "flakes": 0,
             "seconds": [
-              5,
               6,
               4,
               3,
-              4
+              4,
+              3
             ]
           },
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              12,
               10,
               12,
               14,
-              8
+              8,
+              10
             ]
           },
           "tests.test_check_failures": {
@@ -3823,11 +3824,11 @@
           "tests.test_collab_colead_runtime": {
             "flakes": 0,
             "seconds": [
-              92,
               82,
               87,
               78,
-              95
+              95,
+              102
             ]
           },
           "tests.test_collab_join": {
@@ -3863,11 +3864,11 @@
           "tests.test_delivery_views_hosted": {
             "flakes": 0,
             "seconds": [
-              14,
               13,
               13,
               12,
-              13
+              13,
+              12
             ]
           },
           "tests.test_delivery_views_hosted_projection": {
@@ -3883,13 +3884,15 @@
             "flakes": 0,
             "seconds": [
               196,
-              185
+              185,
+              190
             ]
           },
           "tests.test_delivery_views_render": {
             "flakes": 0,
             "seconds": [
-              32
+              32,
+              38
             ]
           },
           "tests.test_delivery_views_review_projection": {
@@ -3907,10 +3910,10 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              6,
               5,
               5,
               6,
+              5,
               5
             ]
           },
@@ -3949,11 +3952,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              92,
               76,
               114,
               91,
-              60
+              60,
+              66
             ]
           },
           "tests.test_live_address_corpus": {
@@ -3987,7 +3990,7 @@
               0,
               0,
               0,
-              0
+              1
             ]
           },
           "tests.test_orchestration_adopter": {
@@ -4020,11 +4023,11 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              53,
               42,
               59,
               77,
-              80
+              80,
+              78
             ]
           },
           "tests.test_region_claims": {
@@ -4038,11 +4041,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              67,
               55,
               69,
               56,
-              59
+              59,
+              37
             ]
           },
           "tests.test_release_integration": {
@@ -4074,11 +4077,11 @@
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              875,
               1069,
               1070,
               937,
-              1005
+              1005,
+              900
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -4086,6 +4089,7 @@
             "seconds": [
               33,
               49,
+              46,
               46
             ]
           },
@@ -4100,11 +4104,11 @@
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1226,
               1122,
               1497,
               1320,
-              918
+              918,
+              1086
             ]
           },
           "tests.test_run_delivery_tracker": {
@@ -4129,7 +4133,8 @@
               15,
               11,
               10,
-              7
+              7,
+              13
             ]
           },
           "tests.test_waits_review": {
@@ -4143,20 +4148,20 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              0,
               1,
               0,
               1,
-              0
+              0,
+              1
             ]
           }
         },
         "runs": [
-          4071,
           4346,
           2075,
           1770,
-          2541
+          2541,
+          3302
         ]
       }
     },
@@ -4164,7 +4169,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 807
+        "seq": 808
       },
       "path": "meta/checking",
       "value": {
@@ -4328,9 +4333,10 @@
             },
             {
               "expectedSeconds": 0,
+              "finishedAt": "2026-12-21T17:47:34.698584Z",
               "label": "validate-registry",
               "startedAt": "2026-12-21T17:47:28.034344Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 12,
@@ -28228,7 +28234,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 807
+        "seq": 808
       },
       "path": "queue[subject=V26-4385]/checks",
       "value": [
@@ -29017,8 +29023,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -29932,7 +29970,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 807
+        "seq": 808
       },
       "path": "queue[subject=V26-3861]/checks",
       "value": [
@@ -30721,8 +30759,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
@@ -35174,5 +35244,5 @@
       "removed": true
     }
   ],
-  "through": 807
+  "through": 808
 }
