@@ -4253,7 +4253,8 @@
             {
               "expectedSeconds": 10,
               "label": "tests.test_waits",
-              "state": "pending"
+              "startedAt": "2026-12-21T17:37:33.269508Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -28597,7 +28598,7 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
@@ -29956,7 +29957,7 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
@@ -34412,5 +34413,5 @@
       "removed": true
     }
   ],
-  "through": 794
+  "through": 795
 }
