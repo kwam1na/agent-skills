@@ -232,8 +232,10 @@ export function renderProgramRaw(doc, { records = {}, servers = {}, text } = {})
         writeFileSync(path.join(folder, "state.json"), JSON.stringify(held.state));
         writeFileSync(path.join(folder, "journal.jsonl"), held.journal.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
         if (held.needs) writeFileSync(path.join(folder, "needs-you.json"), JSON.stringify(held.needs));
-        // What else its folder holds beside the record, such as its hosted publisher's files.
-        for (const [name, value] of Object.entries(held.files ?? {})) writeFileSync(path.join(folder, name), JSON.stringify(value));
+        // What else its folder holds beside the record, such as its hosted publisher's files. A hosted copy holds when
+        // its page last confirmed the cut, as program-view keeps it: a minute ago, unless told otherwise.
+        const confirmed = line.found?.source === "hosted" ? { "hosted-current.json": { sourceConfirmedAt: Date.parse(NOW) - 60000 } } : {};
+        for (const [name, value] of Object.entries({ ...confirmed, ...(held.files ?? {}) })) writeFileSync(path.join(folder, name), JSON.stringify(value));
       }
       if (line.found && line.found.path) line.found.path = folder;
       delete line.needs; // the fixture's words for its record's item, never a member of program.json

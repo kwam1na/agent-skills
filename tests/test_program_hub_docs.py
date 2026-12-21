@@ -82,6 +82,16 @@ class ProgramHubDocsTests(unittest.TestCase):
             RUN_DELIVERY,
             "## Program hubs",
             "| Any | `program-view --plan P` |",
+            # The program session's wait, its wakes and its notifier.
+            "| Any | `program-wait --plan P [--follow] [--poll S] [--timeout S]` |",
+            "It wakes once for each item of the hub's attention it hasn't seen, by token `row@kind@since@level`: an "
+            "operator's item, a lead's item overdue at the operator's level, and each line's `listener` and `page` "
+            "marks.",
+            "It holds no lease and no delivery's stop. A host that can't keep a background command running runs it "
+            "without `--follow`, as it does `lead-wait`.",
+            "| Any | `program-wake --plan P` |",
+            "A viewer deployed before the `page` mark refuses a hub cut that carries one, so redeploy the hosted viewer "
+            "before applying a release that marks pages.",
             "Refuses a plan with no Epics table, a key two program plans name, and a plan that would replace the hub "
             "of another program plan in a folder of the same name.",
             # Members are read from this machine only (decision 234).
@@ -112,6 +122,16 @@ class ProgramHubDocsTests(unittest.TestCase):
             "hosted viewer before applying a release that publishes hubs.",
         )
 
+    def test_the_binding_documents_the_program_notifier_and_its_digest(self) -> None:
+        self.assertPinned(
+            ROOT / "skills/run-delivery/references/config.md",
+            '"program": { // optional: the program session\'s wait (program-wait)',
+            # The comment runs over lines that each start with //, so each fragment is one line of it.
+            "with a `program-digest/1` document on standard input, under 30 s:",
+            "key, what, since, waitingOn}]}, waitingOn `lead` or `operator`. Its",
+            "exit and last line of output go into the wake; a failure is said,",
+            "never retried, and the item comes again only if its level changes.")
+
     def test_delivery_views_documents_the_hub_page(self) -> None:
         quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.STALE_SECONDS
         self.assertEqual(stale_seconds, 3600, "the guide says 'over an hour'; reword it with the threshold")
@@ -127,10 +147,18 @@ class ProgramHubDocsTests(unittest.TestCase):
             "last built from it, stale unless it closed; one never built is plan-side and stale.",
             "**listener:** the lead isn't listening: its not-listening item is on the line's list.",
             "A running line also carries health marks, which never change its state or reach the attention list",
-            "A closed line is final: it needs nothing, waits on nobody and carries no mark. Its open ship pull request "
-            "is the one thing it still adds, as a need to merge it.",
-            "Only an item addressed to the operator (`who: operator`) is a line's need. An item for the lead or a "
+            "A closed line is final: it needs nothing, waits on nobody and carries no mark but `page`, while its final "
+            "cut isn't published. Its open ship pull request is the one thing it still adds, as a need to merge it.",
+            "Only an item addressed to the operator (`who: operator`) is a line's need, and a lead's item the "
+            "supervisor marked overdue at the operator's level, worded \"The lead hasn't acted on this since {since}: "
+            "{headline}\", since only the operator can move a lead who isn't acting. Any other item for the lead or a "
             "lane, or one with no `who`, is not.",
+            "**page:** its hosted page has fallen behind, with `why`, worded \"page out of date since 14:02\".",
+            "while its status says `current`, `pending` or `retrying` and its watcher no longer runs (`owner_gone`)",
+            "It keeps its items: they are true locally whatever its page says.",
+            "A member from another repository is behind once its page's viewer hasn't confirmed the cut the hub read "
+            "for over an hour (`unconfirmed`); then none of its copy's items are listed, and its state is read without "
+            "them.",
             "The hub never infers a wait.",
             "A Ready, Planning or Proposed line is dashed, and so is any line whose integration branch doesn't exist "
             "yet.",

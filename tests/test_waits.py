@@ -1654,7 +1654,10 @@ class TableTests(unittest.TestCase):
                                                              "waiting"})
         self.assertEqual(set(table["needsYou"]["templates"]), {"count", "free", "stopped", "headline", "why", "clears", "who",
                                                                "whom", "part", "more", "shared", "summary", "heading",
-                                                               "holding", "age", "overdue", "leftOpen"})
+                                                               "holding", "age", "overdue", "leadOverdue", "leftOpen"})
+        self.assertEqual(state_tool.wait_said(table, "needsYou", "leadOverdue",
+                                              {"since": "2026-12-03T08:00:00Z", "headline": "FX-2 was stopped"}),
+                         "The lead hasn't acted on this since 2026-12-03T08:00:00Z: FX-2 was stopped")
         self.assertEqual(state_tool.wait_said(table, "needsYou", "count", {"count": 1}), "1 piece waits on it.")
         self.assertEqual(state_tool.wait_said(table, "needsYou", "count", {"count": 3}), "3 pieces wait on it.")
 

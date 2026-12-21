@@ -12,6 +12,8 @@ import datetime
 import importlib.util
 import json
 import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -903,3 +905,148 @@ class ContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+_FLOW: list = []
+
+
+def flow():
+    """run-delivery's own run_delivery.py, loaded once without writing bytecode beside it: program-wait's home."""
+    if not _FLOW:
+        spec = importlib.util.spec_from_file_location("run_delivery_program_wait",
+                                                      PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        module = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = previous
+        _FLOW.append(module)
+    return _FLOW[0]
+
+
+class ProgramWaitTests(unittest.TestCase):
+    """`program-wait`: it reads the hub as program-view builds it, each poll, and wakes once for each item of its
+    attention that it hasn't seen (an operator's item, a lead's item overdue at the operator's level, a `listener` or
+    `page` mark), logging each wake beside the hub and running the configured notifier once with the new items. The
+    refresh, the clock and the sleep are stood in for: each poll reads the next document the Repository builds."""
+
+    QUESTION = {"text": "Approve the base merge", "kind": "question", "since": "2026-12-03T09:00:00Z",
+                "waitingOn": "operator"}
+    ESCALATED = {"text": "The lead hasn't acted on this since 2026-12-03T08:00:00Z: PH-3 was stopped", "kind": "stopped",
+                 "since": "2026-12-03T08:00:00Z", "waitingOn": "lead"}
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.c = types.SimpleNamespace(main=self.root, root=self.root, work=".work", flow_raw={})
+        self.hub = self.root / ".work" / "program" / "data-layer"
+        self.hub.mkdir(parents=True)
+
+    def doc(self, **records: dict) -> dict:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
+                           f"{FOLDER}/PH-3-infinite.md": "# Three\n"},
+                          {key: {"source": "record", "path": f"/r/{key}"} for key in ("PH-1", "PH-2", "PH-3")})
+        repo.records = {key: facts(live=True, **given) for key, given in records.items()}
+        return repo.build()
+
+    def wait(self, docs: list[dict], *, follow: bool = False, timeout: float = 600) -> tuple[int | None, list[str]]:
+        """program_wait over `docs`, one a poll; a follow wait ends when the documents run out."""
+        said: list[str] = []
+        polls = iter(docs)
+        clock = [1_800_000_000.0]
+
+        def refresh() -> dict:
+            try:
+                return next(polls)
+            except StopIteration:
+                raise KeyboardInterrupt from None
+
+        def sleep(seconds: float) -> None:
+            clock[0] += seconds
+        try:
+            code = flow().program_wait(self.c, PLAN, poll=60, timeout=timeout, follow=follow, refresh=refresh,
+                                       clock=lambda: clock[0], sleep=sleep, say=said.append)
+        except KeyboardInterrupt:
+            code = None
+        return code, said
+
+    def logged(self) -> list[dict]:
+        path = self.hub / "program-wakes.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_the_attention_tokens_of_a_hub(self) -> None:
+        doc = self.doc(**{"PH-1": {"listener": True, "page": {"kind": "page", "since": AT, "why": "failed"}},
+                          "PH-2": {"needs": [self.QUESTION]}, "PH-3": {"needs": [self.ESCALATED]}})
+        tokens = flow().attention_tokens(doc)
+        self.assertEqual(sorted(tokens), sorted([
+            "2@question@2026-12-03T09:00:00Z@operator", "3@stopped@2026-12-03T08:00:00Z@lead",
+            "1@listener@@mark", f"1@page@{AT}@mark"]))
+        self.assertEqual(tokens["3@stopped@2026-12-03T08:00:00Z@lead"],
+                         {"row": 3, "key": "PH-3", "what": self.ESCALATED["text"], "since": "2026-12-03T08:00:00Z",
+                          "waitingOn": "lead"})
+        self.assertEqual(tokens[f"1@page@{AT}@mark"]["waitingOn"], "lead")
+
+    def test_a_new_item_wakes_once_logged_and_printed_under_follow(self) -> None:
+        quiet, asking = self.doc(), self.doc(**{"PH-2": {"needs": [self.QUESTION]}})
+        code, said = self.wait([quiet, asking, asking, asking], follow=True)
+        self.assertIsNone(code)
+        [wake] = self.logged()
+        self.assertEqual([json.loads(line) for line in said], [wake])
+        self.assertEqual((wake["spec"], wake["items"]), ("program-wake/1", [{
+            "row": 2, "key": "PH-2", "what": "Approve the base merge", "since": "2026-12-03T09:00:00Z",
+            "waitingOn": "operator"}]))
+        self.assertNotIn("notify", wake)
+        # Cleared, it is forgotten; back, it wakes again.
+        code, said = self.wait([quiet, asking], follow=True)
+        self.assertEqual(len(self.logged()), 2)
+
+    def test_a_one_shot_wait_ends_with_its_wake_or_when_its_time_runs_out(self) -> None:
+        asking = self.doc(**{"PH-2": {"needs": [self.QUESTION]}})
+        code, said = self.wait([asking])
+        self.assertEqual((code, json.loads(said[0])["items"][0]["row"]), (0, 2))
+        # The next one-shot wait has seen it: the same item wakes nothing, and the wait ends when its time runs out.
+        code, said = self.wait([asking] * 20, timeout=300)
+        self.assertEqual((code, len(self.logged())), (3, 1))
+        self.assertIn("nothing new", said[-1])
+
+    def test_program_wake_prints_each_unread_wake_and_marks_it_read(self) -> None:
+        self.wait([self.doc(**{"PH-3": {"needs": [self.ESCALATED]}})])
+        said: list[str] = []
+        flow().program_wake(self.c, PLAN, say=said.append)
+        self.assertIn("line 3 (PH-3): " + self.ESCALATED["text"], "\n".join(said))
+        self.assertIn("waiting on the lead", "\n".join(said))
+        said.clear()
+        flow().program_wake(self.c, PLAN, say=said.append)
+        self.assertEqual(said, ["program-wake: no unread wake"])
+
+    def notifier(self, exit_code: int) -> Path:
+        received = self.root / "digest.json"
+        script = self.root / "notify.py"
+        script.write_text("import sys, pathlib\n"
+                          f"pathlib.Path({str(received)!r}).write_text(sys.stdin.read())\n"
+                          "print('first line')\nprint('sent to the operator')\n"
+                          f"sys.exit({exit_code})\n")
+        self.c.flow_raw = {"program": {"notify": [sys.executable, "-I", str(script)]}}
+        return received
+
+    def test_the_notifier_gets_one_digest_of_the_new_items(self) -> None:
+        received = self.notifier(0)
+        self.wait([self.doc(**{"PH-2": {"needs": [self.QUESTION]}, "PH-3": {"needs": [self.ESCALATED]}})])
+        digest = json.loads(received.read_text())
+        self.assertEqual((digest["spec"], digest["program"], digest["hub"]), ("program-digest/1", "Data layer: one way to load server data", None))
+        self.assertEqual([(item["row"], item["key"], item["waitingOn"]) for item in digest["items"]],
+                         [(2, "PH-2", "operator"), (3, "PH-3", "lead")])
+        self.assertEqual(set(digest["items"][1]), {"row", "key", "what", "since", "waitingOn"})
+        self.assertEqual(self.logged()[0]["notify"], {"exit": 0, "said": "sent to the operator"})
+
+    def test_a_notifier_that_fails_is_said_in_the_wake_and_none_runs_without_one(self) -> None:
+        self.notifier(1)
+        self.wait([self.doc(**{"PH-2": {"needs": [self.QUESTION]}})])
+        self.assertEqual(self.logged()[0]["notify"], {"exit": 1, "said": "sent to the operator"})
+        said: list[str] = []
+        flow().program_wake(self.c, PLAN, say=said.append)
+        self.assertIn("the notifier exited 1: sent to the operator", "\n".join(said))
+

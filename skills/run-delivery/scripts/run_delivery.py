@@ -9678,6 +9678,159 @@ def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[
     return doc, target, wrote, warning
 
 
+# The program session's wait: like the lead's, it polls and wakes on what changed, but over the hub as program-view
+# builds it, so it needs no hosted hub, and it holds no lease and no delivery's stop. Each item of the hub's attention
+# has a token, and one not seen before is a wake, logged beside the hub; the configured notifier hears the new items.
+PROGRAM_WAKES = "program-wakes.jsonl"
+PROGRAM_WAKES_READ = "program-wakes.read"
+PROGRAM_SEEN = "program-attention.json"
+PROGRAM_WAIT_POLL = 60
+PROGRAM_WAIT_TIMEOUT = 3600
+NOTIFY_SECONDS = 30
+MARK_WORDS = {"listener": "The lead isn't listening", "page": "Its hosted page is out of date"}
+
+
+def attention_tokens(doc: dict) -> dict[str, dict]:
+    """The hub's attention by token `row@kind@since@level`, each {row, key, what, since, waitingOn}: every need of its
+    attention list, once for each row it names, at the level of whom it waits on (`lead` for a lead's item overdue at
+    the operator's level, else `operator`), and each line's `listener` and `page` marks, at `mark`, which wait on the
+    lead. Pure."""
+    keys = {line.get("row"): line.get("key") for line in doc.get("lines") or [] if isinstance(line, dict)}
+    attention = (doc.get("program") or {}).get("attention") if isinstance(doc.get("program"), dict) else None
+    found: dict[str, dict] = {}
+    for need in (attention or {}).get("needs") or []:
+        waiting = "lead" if need.get("waitingOn") == "lead" else "operator"
+        for row in need.get("rows") or []:
+            found.setdefault(f"{row}@{need.get('kind') or ''}@{need.get('since') or ''}@{waiting}", {
+                "row": row, "key": keys.get(row), "what": need.get("text"), "since": need.get("since"),
+                "waitingOn": waiting})
+    for line in doc.get("lines") or []:
+        for mark in line.get("marks") or [] if isinstance(line, dict) else []:
+            if not isinstance(mark, dict) or mark.get("kind") not in MARK_WORDS:
+                continue
+            why = f" ({mark['why']})" if isinstance(mark.get("why"), str) else ""
+            found.setdefault(f"{line['row']}@{mark['kind']}@{mark.get('since') or ''}@mark", {
+                "row": line["row"], "key": line.get("key"), "what": MARK_WORDS[mark["kind"]] + why,
+                "since": mark.get("since"), "waitingOn": "lead"})
+    return found
+
+
+def hub_hosted_page(hub: Path) -> str | None:
+    """The hub's hosted page, when its publisher holds a hosted identity for it."""
+    identity = load_json_quietly(hub / "hosted-identity.json") or {}
+    origin, public = identity.get("origin"), identity.get("publicId")
+    if isinstance(origin, str) and isinstance(public, str) and re.fullmatch(r"[a-f0-9]{64}", public):
+        return origin.rstrip("/") + "/p/" + public
+    return None
+
+
+def notify_digest(c, doc: dict, items: list[dict], hub: Path) -> dict | None:
+    """Run `program.notify`, an argv in the binding, once with a `program-digest/1` document on standard input naming
+    the program, its hosted hub and the new `items`, under NOTIFY_SECONDS. Its exit and its last line of output, or
+    why it couldn't run. None, and nothing runs, without one. A failure is said, never retried."""
+    argv = ((getattr(c, "flow_raw", None) or {}).get("program") or {}).get("notify")
+    if not (isinstance(argv, list) and argv and all(isinstance(word, str) and word for word in argv)):
+        return None
+    digest = {"spec": "program-digest/1", "program": doc["program"]["name"], "hub": hub_hosted_page(hub),
+              "items": [{name: item[name] for name in ("row", "key", "what", "since", "waitingOn")} for item in items]}
+    try:
+        done = subprocess.run(argv, input=json.dumps(digest), capture_output=True, text=True, timeout=NOTIFY_SECONDS,
+                              cwd=getattr(c, "root", None))
+    except subprocess.TimeoutExpired:
+        return {"exit": None, "said": f"timed out after {NOTIFY_SECONDS} seconds"}
+    except OSError as error:
+        return {"exit": None, "said": f"couldn't run: {error.strerror or type(error).__name__}"}
+    lines = [line.strip() for line in (done.stdout or done.stderr or "").splitlines() if line.strip()]
+    return {"exit": done.returncode, "said": lines[-1][:200] if lines else None}
+
+
+def program_wait(c, plan: str, *, poll: float, timeout: float, follow: bool, refresh=None, clock=time.time,
+                 sleep=time.sleep, say=print) -> int:
+    """Read the hub every `poll` seconds (`refresh`: program_refresh with the hub watcher's forge spacing) and wake on
+    each token of its attention not seen before: log the wake to PROGRAM_WAKES beside the hub, run the notifier with
+    the new items, and print it, as one JSON line a wake under `follow`, which runs until stopped, else as the one
+    document of a wait that ends with it. What it has seen is kept beside the hub, so the next wait goes on from there,
+    and a token gone from the hub is forgotten. A wait with no wake ends after `timeout` seconds, with WAIT_EXPIRED."""
+    hub = hub_folder(c, plan)
+    hub.mkdir(parents=True, exist_ok=True)
+    refresh = refresh or (lambda: program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)[0])
+    started = clock()
+    seen = set((load_json_quietly(hub / PROGRAM_SEEN) or {}).get("seen") or [])
+    while True:
+        doc = refresh()
+        tokens = attention_tokens(doc)
+        new = [item for token, item in tokens.items() if token not in seen]
+        seen = set(tokens)
+        temporary = hub / f".{PROGRAM_SEEN}.{os.getpid()}"
+        temporary.write_text(json.dumps({"spec": "program-attention/1", "seen": sorted(seen)}, indent=2) + "\n",
+                             encoding="utf-8")
+        os.replace(temporary, hub / PROGRAM_SEEN)
+        if new:
+            wake = {"spec": "program-wake/1", "at": utc_stamp(clock()), "program": doc["program"]["name"], "items": new}
+            notified = notify_digest(c, doc, new, hub)
+            if notified is not None:
+                wake["notify"] = notified
+            with open(hub / PROGRAM_WAKES, "a", encoding="utf-8") as log:
+                log.write(json.dumps(wake, separators=(",", ":")) + "\n")
+            say(json.dumps(wake, separators=(",", ":")) if follow else json.dumps(wake, indent=2))
+            if not follow:
+                return 0
+        elif not follow and clock() - started >= timeout:
+            say(f"program-wait: nothing new needs the program's attention in {round(clock() - started)} seconds")
+            return WAIT_EXPIRED
+        sleep(poll)
+
+
+def program_wake(c, plan: str, *, say=print) -> None:
+    """Print each wake of program-wait not yet read, oldest first, in words, and mark the last one shown read."""
+    hub = hub_folder(c, plan)
+    try:
+        lines = (hub / PROGRAM_WAKES).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    try:
+        read = int((hub / PROGRAM_WAKES_READ).read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        read = 0
+    unread = lines[read:]
+    if not unread:
+        say("program-wake: no unread wake")
+        return
+    for text in unread:
+        try:
+            wake = json.loads(text)
+        except ValueError:
+            continue
+        say(f"program-wake: {wake.get('program')}, at {wake.get('at')}:")
+        for item in wake.get("items") or []:
+            since = f", since {item['since']}" if item.get("since") else ""
+            say(f"- line {item.get('row')} ({item.get('key') or 'no key'}): {item.get('what')}{since}; "
+                f"waiting on the {item.get('waitingOn')}")
+        notified = wake.get("notify")
+        if isinstance(notified, dict):
+            ran = f"exited {notified['exit']}" if notified.get("exit") is not None else "didn't finish"
+            say(f"- the notifier {ran}" + (f": {notified['said']}" if notified.get("said") else ""))
+    (hub / PROGRAM_WAKES_READ).write_text(f"{len(lines)}\n", encoding="utf-8")
+
+
+def program_wait_command(args) -> None:
+    """`program-wait --plan PATH [--follow]`: program_wait over the program's hub, with no delivery."""
+    global CFG
+    c, plan = program_config(args.plan)
+    CFG = c
+    code = program_wait(c, plan, poll=args.poll, timeout=args.timeout, follow=args.follow)
+    if code:
+        raise SystemExit(code)
+
+
+def program_wake_command(args) -> None:
+    """`program-wake --plan PATH`: the program wait's unread wakes, then marked read."""
+    global CFG
+    c, plan = program_config(args.plan)
+    CFG = c
+    program_wake(c, plan)
+
+
 # The program hub on the hosted viewer. The hub publishes from its own folder, beside program.json, under the key
 # `program.<folder>`, through the same publisher a delivery's record uses, in its program kind; its watcher re-reads the
 # program on every pass through `program-cut` and stops once its Complete cut is published. A member's hosted page is
@@ -26833,6 +26986,18 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--plan", required=True, help="the program plan; its Epics table, and its members' plan files and "
                    "review records, are read from the working tree that holds it")
     p.set_defaults(fn=program_view_command)
+    p = command(sub, "program-wait", help="wait on the program's hub, as program-view builds it, and wake once for each "
+                "new item of its attention: an operator's item, a lead's item past the operator's limit, a lead not "
+                "listening or a page out of date")
+    p.add_argument("--plan", required=True, help="the program plan, as program-view takes it")
+    p.add_argument("--follow", action="store_true", help="keep waiting, one JSON line a wake, until stopped")
+    p.add_argument("--poll", type=float, default=PROGRAM_WAIT_POLL, help="seconds between reads of the hub")
+    p.add_argument("--timeout", type=float, default=PROGRAM_WAIT_TIMEOUT, help="without --follow, the seconds a wait "
+                   "with no wake runs before it ends, with exit 3")
+    p.set_defaults(fn=program_wait_command)
+    p = command(sub, "program-wake", help="print the program wait's unread wakes and mark them read")
+    p.add_argument("--plan", required=True, help="the program plan, as program-view takes it")
+    p.set_defaults(fn=program_wake_command)
     p = command(sub, "program-cut", help=argparse.SUPPRESS)
     p.add_argument("--plan", required=True)
     p.set_defaults(fn=program_cut_command)
