@@ -38833,10 +38833,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 885
+        "seq": 948
       },
       "path": "queue[subject=V26-3637]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
