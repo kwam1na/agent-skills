@@ -2570,7 +2570,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 251
+        "seq": 252
       },
       "path": "meta/checking",
       "value": {
@@ -2579,8 +2579,100 @@
           "startedAt": "2026-12-21T09:51:08.015659Z",
           "steps": [
             {
-              "label": "selecting checks",
+              "expectedSeconds": 1221,
+              "label": "tests.test_run_delivery_supervisor",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 93,
+              "label": "tests.test_linear_qualification",
+              "startedAt": "2026-12-21T09:51:25.701434Z",
               "state": "running"
+            },
+            {
+              "expectedSeconds": 60,
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 54,
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_delivery_plan_review",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_merge_check",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_lane_changes",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 1029,
+              "label": "tests.test_run_delivery",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_delivery_peers",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_region_claims",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 3,
+              "label": "tests.test_declared_mechanics_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 1,
+              "label": "tests.test_lane_ruling_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_live_address_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_review_bound_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 3,
+              "label": "tests.test_round_brief_template_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 9,
+              "label": "tests.test_run_event_emission_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 10,
+              "label": "tests.test_journal_shape",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_needs_kinds_docs",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 1,
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 12,
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-3706",
@@ -7567,10 +7659,91 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 138
+        "seq": 252
       },
       "path": "queue[subject=V26-4161]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_review",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_merge_check",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_changes",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_peers",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_region_claims",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -9401,10 +9574,91 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 221
+        "seq": 252
       },
       "path": "queue[subject=V26-3706]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_review",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_merge_check",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_changes",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_peers",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_region_claims",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -9830,10 +10084,91 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 189
+        "seq": 252
       },
       "path": "queue[subject=V26-3709]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_review",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_merge_check",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_changes",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_peers",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_region_claims",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -10270,10 +10605,91 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 205
+        "seq": 252
       },
       "path": "queue[subject=V26-4383]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_review",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_merge_check",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_changes",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_peers",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_region_claims",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -10855,10 +11271,91 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 214
+        "seq": 252
       },
       "path": "queue[subject=V26-3864]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_review",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_merge_check",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_changes",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_peers",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_region_claims",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
