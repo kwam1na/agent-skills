@@ -387,9 +387,10 @@ def hosted_retry(args):
     # One watcher per archive: while one runs, a retry says where it stands and starts nothing, unless --resume finds
     # it failed or stopped, when start stops it by its owner record and starts another.
     if module.locked(record/module.LOCK):
-        info=module.archive_status(record)
-        if not (args.resume and info.get('state') in ('failed','stopped')):
-            print(json.dumps(info));return
+        # The watcher's own state decides, since the archive's status reads a pending final over a failed watcher.
+        watcher=(module.read_json(record/module.STATUS,optional=True) or {}).get('state')
+        if not (args.resume and watcher in ('failed','stopped')):
+            print(json.dumps(module.archive_status(record)));return
     identity=module.read_json(record/module.IDENTITY)
     settings=hosted_settings(c)
     if settings is None:raise Stop('hosted: not_configured')
@@ -4288,8 +4289,9 @@ def claim(args) -> None:
     """Claim machine slots for argv, waiting while the machine is full unless --now steps off with --why, then run it
     under the claim, measure it into the machine's cost record and release the claim, whatever happens to the run.
     The claim names this delivery and the story whose checkout it runs in."""
+    global CFG
     # A delivery that can be told is the claim's; with none, the claim is unattributed, labelled by --label alone.
-    c = cfg() if DELIVERY_ARG or setting("RUN_DELIVERY_DELIVERY") else Config(repo(), need_delivery=False)
+    c = cfg() if DELIVERY_ARG or setting("RUN_DELIVERY_DELIVERY") else (CFG := Config(repo(), need_delivery=False))
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:
         raise Stop("give the command to run after --")

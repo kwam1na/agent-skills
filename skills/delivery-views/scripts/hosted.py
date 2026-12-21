@@ -635,17 +635,19 @@ def terminal_step(publisher,collect_terminal,approved_root,*,resume=False):
             atomic(directory/TERMINAL,intent)
         # A cut an earlier attempt froze that the viewer already holds is final, whatever the local pending state said:
         # nothing is sent again. A lapsed lease still lets reconcile adopt what the viewer holds.
-        held=None
+        held=lapsed=None
         if frozen_before:
             try:publisher.reconcile(resume=resume)
             except PublishError as error:
                 if error.code!='resume_required':raise
+                lapsed=error
             held=publisher.identity['receipt']
         if held and held['digest']==intent['digest'] and held['sourceFingerprint']==intent['sourceFingerprint']:
             intent['state']='published';atomic(directory/TERMINAL,intent)
             result={'state':'final-published','sourceConfirmedAt':held['sourceConfirmedAt'],'receipt':held}
             atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result})
             return result
+        if lapsed is not None:raise lapsed
         data=regular(directory/(TERMINAL_BODY_PREFIX+intent['digest']+'.json'),public.MAX_BYTES)
         if data is None or hashlib.sha256(data).hexdigest()!=intent['digest']:raise PublishError('terminal_corrupt')
         value=json.loads(data)

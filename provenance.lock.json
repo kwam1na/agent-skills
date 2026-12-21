@@ -298,7 +298,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "bc341d0bf88ed9127a743bfb693d2f440c1822e4c9c647d81b26f17b161e6eac"
+          "sha256": "0f9d489514a8241d8d2cb03f5c1f1059bf33a60032bfcb3541a00f11e1af554d"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -1255,7 +1255,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "d41dec278c0576110f3c238cf069632a97c5280974b2d649bc03aab60c978158"
+          "sha256": "f9c92925f6fc69614af85ef40c684466429fa9347568a253dd912e40b6cb3a9a"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

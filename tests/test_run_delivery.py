@@ -11600,6 +11600,12 @@ class LiveLeadChangesTests(unittest.TestCase):
             self.assertIn("no delivery: the claim is unattributed", out)
             self.assertEqual([(e["delivery"], e.get("story")) for e in history()
                               if e.get("label") == "nodelivery" and e["event"] == "admitted"], [(None, None)])
+            # --now with no delivery: the machine's history alone records the override, and nothing is journalled.
+            code, out = fx.flow("claim", "--now", "--why", "w", "--label", "nodelivery-now", "--", "true", cwd=bare)
+            self.assertEqual(code, 0, out)
+            self.assertEqual([(e["delivery"], e["why"]) for e in history()
+                              if e.get("label") == "nodelivery-now" and e["event"] == "override"], [(None, "w")])
+            self.assertEqual(sorted(path.name for path in bare.iterdir()), [".agents", ".git"])
 
     def held_check(self, failures: list[str]):
         from tests.test_run_delivery_supervisor import hand_off, record, supervised
