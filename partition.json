@@ -2037,7 +2037,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 302
+        "seq": 311
       },
       "path": "laneRegions",
       "value": [
@@ -2144,6 +2144,14 @@
           "path": "skills/run-delivery/SKILL.md",
           "start": 456,
           "story": "V26-4238"
+        },
+        {
+          "baseHead": "5166aa4d93f490c4ca9d98fed14d43ea70b1823f",
+          "end": 966,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 950,
+          "story": "V26-4177"
         }
       ]
     },
@@ -2306,37 +2314,37 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 282
+        "seq": 313
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4382: started"
+      "value": "V26-4382 review round 1"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 282
+        "seq": 313
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T10:17:45.558616Z"
+      "value": "2026-12-21T10:54:40.003768Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 282
+        "seq": 313
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T10:17:45.548985Z"
+      "value": "2026-12-21T10:54:40.001394Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 282
+        "seq": 313
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -15755,5 +15763,5 @@
       "removed": true
     }
   ],
-  "through": 311
+  "through": 313
 }
