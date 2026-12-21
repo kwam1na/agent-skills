@@ -2923,7 +2923,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1053
+        "seq": 1054
       },
       "path": "knownFailures",
       "value": [
@@ -2954,6 +2954,19 @@
             ".*EventTests\\..*",
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*"
+          ]
+        },
+        {
+          "baseHead": "d3ecfb2a8598058a940a4d00c08c90845366c3e4",
+          "check": "hosted.browser",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 1054
+          },
+          "reason": "WebKit skeleton-bar timing; re-declared after V26-4385 landed.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "tests": [
+            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
           ]
         }
       ]
@@ -48196,5 +48209,5 @@
       "removed": true
     }
   ],
-  "through": 1053
+  "through": 1054
 }
