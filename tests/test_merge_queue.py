@@ -5947,6 +5947,61 @@ time.sleep(4)
                     f"{' and '.join(ids)} ran and passed"))
                 Draft202012Validator(schema("merge-queue-result")).validate(document)
 
+    def test_run_checks_with_tests_runs_only_those_and_passes_only_when_its_report_shows_each(self) -> None:
+        ids = ["test_one", "test_two"]
+        argv = ["--named", "reports/suite.json", "test_one"]
+
+        def adopter_with_prep(how: str) -> Adopter:
+            """The named check, with a prerequisite that fails on what notes/prep.txt lists."""
+            suite = check_entry("suite", *argv, how, report=self.DIRECT, prerequisites=["prep"],
+                                namedTests=[PY, "tools/check.py", "suite", *argv, how, "{ids}"])
+            adopter = self.visible_adopter([check_entry("prep", "--fails-listed"), suite])
+            adopter.advance_base({".gitignore": "reports/\n"})
+            return adopter
+
+        def costs(name: str) -> list:
+            return [entry for entry in queue.machine.Ledger().costs()["entries"] if entry["subject"] == name]
+
+        for how, result in (("pass", "passed"), ("one", "failed")):
+            with self.subTest(how=how):
+                self.fresh()
+                adopter = adopter_with_prep(how)
+                head = adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
+                run("fetch", "--quiet", "origin", cwd=adopter.operator)
+                prep, record = queue.run_checks(adopter.operator, remote="origin", base="main", head=head,
+                                                checks=["suite"], tests=ids)
+                # Only the named tests ran, and the record says which; a report that leaves one out fails the run.
+                self.assertEqual(self.named_runs(adopter), ["named " + " ".join(ids)])
+                self.assertEqual((record["check"], record["result"], record["only"]), ("suite", result, ids))
+                # The prerequisite ran whole, and only its run is a cost of the machine's: a run of some tests says
+                # nothing of what the whole check costs.
+                self.assertEqual((prep["check"], prep["result"], "only" in prep), ("prep", "passed", False))
+                self.assertTrue(costs("prep"))
+                self.assertEqual(costs("suite"), [])
+        # A prerequisite that fails skips the named check, and its skip is still a run of only those tests.
+        self.fresh()
+        adopter = adopter_with_prep("pass")
+        head = adopter.lane_commit("feature", {"notes/prep.txt": "test_prep\n"})
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        prep, record = queue.run_checks(adopter.operator, remote="origin", base="main", head=head, checks=["suite"],
+                                        tests=ids)
+        self.assertEqual((prep["result"], record["result"], record["only"]), ("failed", "skipped", ids))
+        self.assertEqual(self.named_runs(adopter), [])
+        self.fresh()
+        adopter = self.named_adopter("test_one", "pass", template=False)
+        head = adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        for checks, tests, said in ((["suite"], ids, "suite declares no namedTests and report"),
+                                    (["suite", "other"], ids, "--tests runs one check"),
+                                    (["suite"], [], "--tests names no test")):
+            with self.subTest(said=said):
+                with self.assertRaises(queue.Stop) as stopped:
+                    queue.run_checks(adopter.operator, remote="origin", base="main", head=head, checks=checks,
+                                     tests=tests)
+                self.assertEqual(stopped.exception.reason, "tests_refused")
+                self.assertIn(said, stopped.exception.detail)
+        self.assertEqual(self.named_runs(adopter), [])
+
     def test_a_retry_runs_whole_without_both_declarations_or_a_complete_list(self) -> None:
         decide = queue.Runner.narrowed_ids
         check = {"id": "suite", "report": self.DIRECT, "namedTests": ["run", "{ids}"]}

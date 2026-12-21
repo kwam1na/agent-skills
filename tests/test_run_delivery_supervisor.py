@@ -2757,6 +2757,40 @@ class HandOffNamesChecksTests(unittest.TestCase):
         checked = [e for e in kinds(fx, "handoff.checked") if e.get("subject") == "FX-2"][-1]
         self.assertIn(note, checked["data"]["notes"])
 
+    def test_a_check_run_only_in_part_is_named_partial_at_hand_off_and_by_the_lead_and_carried_as_no_evidence(self):
+        # tests.test_odd names its tests through a template, whose run writes a report of each id it ran.
+        named = ("import json, pathlib, sys; pathlib.Path('reports').mkdir(exist_ok=True); "
+                 "pathlib.Path('reports/odd.json').write_text(json.dumps({'version': 'check-failures/1', 'failures': [], "
+                 "'totals': {'ran': len(sys.argv) - 1, 'failed': 0, 'skipped': 0}}))")
+        fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_odd"]}], catalogue_extra={
+            "namedTests": [sys.executable, "-B", "-c", named, "{ids}"],
+            "report": {"path": "reports/odd.json", "format": "check-failures/1"}})
+        shown = {}
+
+        def ran(wt: Path, url: str) -> None:
+            # The lane's only record of tests.test_odd is a run of one of its tests.
+            code, shown["check"] = fx.flow("check", "FX-2", "tests.test_odd", "--tests", "Odd.test_a", cwd=wt)
+            self.assertEqual(code, 0, shown["check"])
+            code, shown["refused"] = fx.flow("check", "FX-2", "--proposed", "--tests", "Odd.test_a", cwd=wt)
+            self.assertEqual(code, 2, shown["refused"])
+            shown["kept"] = [json.loads(line) for line in
+                             (wt / ".orchestration/review/FX-2/checks.jsonl").read_text().splitlines()]
+
+        out = hand_off(fx, "FX-2", "lane-1", checks="tests.test_odd", before=ran)
+        head = self.item(fx)["head"]
+        self.assertIn("(ran only Odd.test_a, not the whole check)", shown["check"])
+        self.assertIn("it takes no ids, --now, --why or --tests", shown["refused"])
+        self.assertEqual([(r["check"], r["result"], r.get("only")) for r in shown["kept"]],
+                         [("tests.test_odd", "passed", ["Odd.test_a"])])
+        self.assertIn(f"- checks run, as recorded: tests.test_odd ran only Odd.test_a at {head[:10]}: passed; the rest "
+                      "of tests.test_odd didn't run\n", out)
+        note = f"proposed checks not passed at {head[:10]}: tests.test_odd (partial)"
+        self.assertIn(f"- {note}\n", out)
+        self.assertNotIn("tests.test_odd", [entry["check"] for entry in self.item(fx).get("evidence") or []])
+        code, out = fx.flow("lead-accept", "FX-2", "--checks", "tests.test_odd", "--reason", "read", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"  {note}", out)
+
     def test_a_hand_off_that_ran_every_proposed_check_names_none_and_the_lead_reads_the_lane_s_records(self) -> None:
         fx = self.fixture(readers=[{"paths": ["src/one.txt"], "checks": ["tests.test_two"]}])
 
