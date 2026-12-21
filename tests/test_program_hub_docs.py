@@ -129,7 +129,9 @@ class ProgramHubDocsTests(unittest.TestCase):
             # The comment runs over lines that each start with //, so each fragment is one line of it.
             "with a `program-digest/1` document on standard input, under 30 s:",
             "key, what, since, waitingOn, token}]}, waitingOn `lead` or `operator`,",
-            "token the item's `row@kind@since@level`, as program-wait compares. Its",
+            "token the wake key, `row@kind@since@level`, as program-wait",
+            "compares: it says this line's attention changed, and isn't a",
+            "question's identity (two can share one; an escalation changes it). Its",
             "exit and last line of output go into the wake; a failure is said,",
             "never retried, and the item comes again only if its level changes.")
 
