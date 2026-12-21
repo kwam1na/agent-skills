@@ -2735,64 +2735,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 326
+        "seq": 327
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "5166aa4d93f490c4ca9d98fed14d43ea70b1823f",
-            "ref": "integrate/check-evidence"
-          },
-          "startedAt": "2026-12-21T10:52:35.601776Z",
-          "steps": [
-            {
-              "expectedSeconds": 1173,
-              "finishedAt": "2026-12-21T11:10:50.339290Z",
-              "label": "tests.test_run_delivery_supervisor",
-              "startedAt": "2026-12-21T10:55:25.019659Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 88,
-              "finishedAt": "2026-12-21T10:54:03.728374Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-21T10:53:04.007912Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 59,
-              "finishedAt": "2026-12-21T10:55:20.421734Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-21T10:54:08.561070Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 51,
-              "finishedAt": "2026-12-21T11:11:37.674093Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-21T11:10:53.460754Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-21T11:12:01.477789Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T11:11:57.762173Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 11,
-              "finishedAt": "2026-12-21T11:11:54.252237Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T11:11:40.817796Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-3868",
-          "title": "Pin accept_story's refusal for a repair accepted while its row is pending"
-        }
+        "now": null
       }
     },
     {
