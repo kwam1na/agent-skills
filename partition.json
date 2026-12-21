@@ -2027,7 +2027,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 267
+        "seq": 268
       },
       "path": "laneRegions",
       "value": [
@@ -2185,7 +2185,7 @@
         },
         {
           "baseHead": "3f6073fda678d6a052880e2fcd1165845b528b01",
-          "end": 20003,
+          "end": 20005,
           "lane": "lane-1",
           "path": "tests/test_run_delivery.py",
           "start": 20001,
@@ -12428,5 +12428,5 @@
       "removed": true
     }
   ],
-  "through": 268
+  "through": 269
 }
