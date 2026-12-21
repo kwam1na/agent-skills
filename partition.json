@@ -45257,10 +45257,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 893
+        "seq": 959
       },
       "path": "queue[subject=V26-4224]/stage",
-      "value": "queued"
+      "value": "stopped"
     },
     {
       "origin": {
