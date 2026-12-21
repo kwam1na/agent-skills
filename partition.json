@@ -2622,19 +2622,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 14
+        "seq": 21
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4169: started"
+      "value": "V26-4169: gates pass at d6e187d4; asking the lead for two regions, running checks"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 14
+        "seq": 21
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T02:45:13.044530Z"
+      "value": "2026-12-21T02:54:23.567975Z"
     },
     {
       "origin": {
