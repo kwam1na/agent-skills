@@ -2638,37 +2638,37 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 54
+        "seq": 56
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4030: how to pass configured secrets to the collect child (reserved collect lines)"
+      "value": "V26-4030 review round 3"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 54
+        "seq": 56
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-21T03:14:43.983312Z"
+      "value": "2026-12-21T03:18:52.042577Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 54
+        "seq": 56
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T03:14:43.981450Z"
+      "value": "2026-12-21T03:18:52.042231Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 54
+        "seq": 56
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "blocked"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -4928,5 +4928,5 @@
       "removed": true
     }
   ],
-  "through": 55
+  "through": 56
 }
