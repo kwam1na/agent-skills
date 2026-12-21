@@ -6244,6 +6244,17 @@ def fix_criteria(path: Path) -> None:
     path.write_text(json.dumps(d, indent=2))
 
 
+class NeedsSummaryHolderTests(unittest.TestCase):
+    """An item with no holder, or a null or empty one, is the lead's, as render.needs_summary counts it: the same
+    items say the same sentence (tests/test_delivery_views_render.py's NeedsSummaryTests)."""
+
+    def test_an_item_with_no_holder_is_the_leads(self) -> None:
+        module = loaded_run_delivery(self, "run_delivery_for_needs_holder")
+        items = [{"holding": True, "who": None}, {"holding": False, "who": ""}, {"holding": False}, {"holding": False, "who": "lead"}]
+        release = types.SimpleNamespace(release=Path(__file__).resolve().parents[1])
+        self.assertEqual(module.needs_summary(release, items), "4 things need the lead, and 1 of them is holding up the finish.")
+
+
 class SuiteAtTests(unittest.TestCase):
     """suite_at: the latest lead-suite run whose commit is the head, or whose tree is the head's tree."""
 
