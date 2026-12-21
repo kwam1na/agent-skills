@@ -789,11 +789,19 @@ class ScopedControlTests(unittest.TestCase):
             path.write_text(json.dumps(doc, indent=2) + "\n")
             return path
         example = StrategyDelivery(self, autonomy="guided", setup=setup)
+        example.snapshot["subjects"]["FX-2"]["capacity"].remove("human")
+        example.save()
+        example.view = example.preview()
         example.accept()
         example.go("lead-init")
         example.dispatch("FX-2")
         start = ["lane-start", "FX-2", "--base", "feature/FX-1"]
         example.go(*start)
+        self.assertIn("human", example.terminal("controls.py", "critical", "--delivery", example.delivery, ok=False))
+        update = ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "First", "--note"]
+        example.go(*update, "Additional work")
+        example.dispatch("FX-2")
+        self.assertEqual(example.received()[-1]["action"], "message")
         driver = """
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -818,6 +826,12 @@ with dashboard("pause") as first, dashboard("cancel") as second:
     assert first.request("/answer", stop)[0] == 200
     assert first.request("/answer", stop)[0] == 403
     assert second.request("/answer", cancel)[0] == 409
+"""
+        done = sh(sys.executable, "-I", "-B", "-c", driver, example.scripts, cwd=example.root,
+                  env=example.fx.env, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("paused", example.go(*update, "Intercepted draft", ok=False))
+        driver = driver.split('with dashboard("pause")')[0] + """
 with dashboard("reassign") as panel:
     assert panel.request("/answer", pair(panel))[0] == 200
     assert panel.question()["receipt"]["status"] == "Waiting for evidence"
@@ -831,7 +845,7 @@ with dashboard("reassign") as panel:
         self.assertIn("reconcile", example.go(*assign, ok=False))
         proof = dict(delivery=example.delivery, subject="FX-2")
         example.driver("reconcile", proof)
-        example.terminal(*resume)
+        example.paired("resume", "FX-2")
         self.assertIn("lead-assign", example.dispatch("FX-2", ok=False))
         self.assertIn("consent", example.go(*assign, ok=False))
         wrong = [*assign[:3], "lane-1", *assign[4:]]
@@ -840,17 +854,21 @@ with dashboard("reassign") as panel:
                          "--lane", "lane-3")
         example.go(*assign)
         self.assertEqual(example.show()["planned"][0]["lane"], "lane-3")
-        self.assertEqual(len(example.received()), 1)
+        self.assertEqual(len(example.received()), 2)
 
         example.story["FX-2"]["lane"] = "lane-3"
         example.dispatch("FX-2")
         example.go(*start)
-        example.terminal("controls.py", "restart", "--delivery", example.delivery, "--subject", "FX-2")
+        example.paired("restart", "FX-2")
         example.driver("reconcile", proof)
         self.assertIn("consent", example.go(*assign, ok=False))
         self.assertIn("successor", example.go(*wrong, ok=False))
         example.consent("FX-2")
         example.go(*assign)
         example.dispatch("FX-2")
-        self.assertEqual(len(example.received()), 3)
-        self.assertEqual(len({row["operation"] for row in example.received()}), 3)
+        self.assertEqual(len(example.received()), 4)
+        self.assertEqual(len({row["operation"] for row in example.received()}), 4)
+        self.assertEqual(example.paired("cancel", "FX-2")["status"], "Waiting for evidence")
+        self.assertIn("Waiting for evidence", example.terminal("controls.py", "show", "--delivery", example.delivery,
+                                                              "--subject", "FX-2"))
+        self.assertEqual(len(example.received()), 4)

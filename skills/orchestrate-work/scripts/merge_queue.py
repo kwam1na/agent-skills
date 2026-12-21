@@ -2653,7 +2653,7 @@ class Runner:
             raise Stop("ref_invalid", f"{subject} resolved to the base branch")
         return branch, resolved["head"]
 
-    def conditional_step(self, step, context):
+    def conditional_step(self, step, context, *, resume_only=False):
         """Inherited deliveries keep their forge commands. An enrolled one never falls back to argv."""
         delivery = delivery_state.read_state(self.state_directory)["meta"].get("trackerParent")
         if not delivery:
@@ -2682,7 +2682,8 @@ class Runner:
             try:
                 controls.integrate(delivery, self.conditional, step, values["expectedHead"], values["baseHead"],
                                    subject=values["candidate"], branch=values["branch"], handed=values["handed"],
-                                   directory=self.state_directory, base=self.base, remote=self.remote)
+                                   directory=self.state_directory, base=self.base, remote=self.remote,
+                                   resume_only=resume_only)
             except controls.writer.Held as error:
                 raise Stop("merge_refused", str(error)) from None
             return Completed(0, "", "", False, 0)
@@ -4478,7 +4479,8 @@ class Runner:
         self.seam("before_merge", subject)
         branch, head = self.resolve(subject, context, anchor)
         result.head = head
-        if head != handed:
+        resumed = head != handed
+        if resumed and (head != synced or not self.conditional):
             raise Stop("candidate_moved", f"{subject} moved from its handed head {handed} to {head}")
         if self.fetch_queued(subject) != synced:
             raise Stop("candidate_moved", f"{self.queue_ref(subject)} is no longer at {subject}'s checked head {synced}")
@@ -4508,7 +4510,9 @@ class Runner:
             self.journal("review.gate.carried", subject,
                          data={"from": handed, "to": synced, "base": {"ref": self.base, "head": base_head}})
         # The forge merges a branch and a review gate reads the branch's head, so the branch holds the synced head now.
-        conditional = self.conditional_step("move", context)
+        conditional = self.conditional_step("move", context, resume_only=resumed)
+        if resumed and conditional is None:
+            raise Stop("candidate_moved", f"{subject} moved from its handed head {handed} to {head}")
         moved = conditional or self.move_branch(branch, handed, synced)
         if moved.returncode != 0:
             if self.remote_ref(f"refs/heads/{branch}") != handed:

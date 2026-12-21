@@ -40,6 +40,36 @@ def admission(data, key, *, starting=False):
             require(not state.get("paused"), writer.PAUSED)
 
 
+def stop_scope(data, context, key):
+    row = data.get("issued", {}).get(key, data["requests"].get(key, {}))
+    operation = row.get("operation")
+    op = data["operations"].get(operation)
+    require(op and op["status"] in ("pending", "received") and "ended" not in op,
+            "Choose an issued assignment.")
+    lane = op["slot"]
+    session = data["sessions"].get(lane)
+    attempts = {k: v for k, v in data["operations"].items() if v["slot"] == lane and "ended" not in v}
+    require(op["revisions"] == {key: row["revision"]} and op["subjects"] == [key]
+            and all(r["subjects"] in ([], [key]) and (k == operation or r["status"] == "received"
+                    and session and r["receipt"]["session"] == session["session"]) for k, r in attempts.items())
+            and (op["status"] == "pending" or session and session["operation"] == operation)
+            and not any(item["subject"] == key for item in context["state"]["queue"]),
+            "The lead must resolve shared sessions and queued work before requesting a stop.")
+    return dict(delivery=data["pin"]["delivery"], subject=key, revision=row["revision"], operation=operation,
+                attempts=sorted(attempts), session=session and session["session"], lane=lane,
+                ownership=digest([context["state"]["laneOwnership"], context["state"].get("laneRegions")]))
+
+
+def assurance_request(pin, context, key, level):
+    choice = pin["rows"][key]["choices"]
+    request = dict(version=1, delivery=context["source"]["delivery"], outcome=pin["rows"][key]["title"], **pin["edit"])
+    if level != choice["assurance"]["value"]:
+        request.pop("useRepositorySettings", None)
+        request["preferences"] = dict(request.get("preferences", {}), assurance=level,
+                                      autonomy=choice["autonomy"]["value"], intelligence=choice["intelligence"]["value"])
+    return request
+
+
 class Control:
     """A pairing can issue only the action, subject and value selected in the terminal."""
 
@@ -47,7 +77,22 @@ class Control:
         self.delivery, self.action, self.subject, self.slots = delivery, action, subject, slots
         self.scope = subject or "*"
         self.original = None
+        self.integration = None
         self.terminal = decisions.terminal_identity()
+
+    def context(self, data):
+        if self.integration is None:
+            try:
+                current = writer.verified(data)
+            except writer.Held:
+                if not data["pin"]["integration"] or self.action not in ("show", "hold", "release", "critical", "thorough"):
+                    raise
+                current = writer.verified(data, integration=True)
+                self.integration = True
+            else:
+                self.integration = False
+            return current
+        return writer.verified(data, integration=self.integration)
 
     def describe(self, data, context):
         pin, key, action = data["pin"], self.subject, self.action
@@ -71,9 +116,16 @@ class Control:
             require("specialist" in pin["rows"][key]["roles"] and request.get("operation"),
                     "No approved specialist or active executor. Ask the lead to review the plan.")
         if action in RECOVERY and not receipt:
-            require(request.get("operation") and not state.get("cancelled") and request["status"] == "assigned",
-                    "Choose an issued assignment.")
+            stop_scope(data, context, key)
             require(not state.get("recovery"), "A stop is already pending. Ask the lead to reconcile the original request.")
+        if action in ("thorough", "critical") and not receipt:
+            for subject in [key] if key else pin["rows"]:
+                facts = writer.assess(data, context, subject)
+                proposal = writer.strategy.resolve(assurance_request(pin, context, subject, action), facts,
+                                                   context["policy"], context["strategy"], context["source"]["policyCommit"])
+                roles = [r for r in ("reviewer", "adversarial", "human") if "capacity:" + r in proposal.get("issues", [])]
+                require(not roles, "Missing review capacity for " + ", ".join(roles) + ". Keep the current level.")
+                require(proposal.get("status") == "eligible", "Review the proposed assurance with the lead.")
         title = pin["rows"][key]["title"] if key else context["state"]["meta"]["headline"]
         label, effect = ACTIONS[action]
         if self.slots:
@@ -134,7 +186,7 @@ class Control:
     def read(self, number=1):
         with writer.locked(self.delivery) as data:
             require(data and self.terminal and decisions.terminal_identity() == self.terminal, writer.UNAVAILABLE)
-            view = self.describe(data, writer.verified(data))
+            view = self.describe(data, self.context(data))
             if self.original is None:
                 self.original = view["revision"]
             return view
@@ -144,12 +196,12 @@ class Control:
             with writer.locked(self.delivery) as data:
                 require(self.terminal and decisions.terminal_identity() == self.terminal, decisions.RESTRICTED)
                 require(data and choice == self.action != "show" and revision == self.original)
-                context = writer.verified(data)
+                context = self.context(data)
                 view = self.describe(data, context)
                 if view["receipt"]:
                     return view["receipt"]
                 require(view["revision"] == revision)
-                with writer.committing(data, context), authorize():
+                with writer.committing(data, context, integration=self.integration), authorize():
                     row = data.setdefault("controls", {}).setdefault(self.scope, {})
                     action = self.action
                     status = "Confirmed"
@@ -232,17 +284,12 @@ def reconcile(delivery, subject, inspect):
     with writer.locked(delivery) as data:
         require(data, writer.UNAVAILABLE)
         context = writer.verified(data)
-        row = data["requests"][subject]
-        operation = row["operation"]
-        op = data["operations"][operation]
-        lane = op["slot"]
         request = data["controls"][subject]["recovery"]
-        identity = dict(delivery=delivery, subject=subject, revision=row["revision"], operation=operation,
-                        request=request, session=op.get("receipt", {}).get("session"), lane=lane,
-                        ownership=digest([context["state"]["laneOwnership"], context["state"].get("laneRegions")]))
+        identity = dict(stop_scope(data, context, subject), request=request)
+        lane = identity["lane"]
         previous = digest([data, context])
     try:
-        proof = inspect(identity.copy())
+        proof = inspect(copy.deepcopy(identity))
     except Exception as error:
         raise writer.Held(writer.UNCERTAIN) from error
     with writer.locked(delivery) as data:
@@ -250,21 +297,15 @@ def reconcile(delivery, subject, inspect):
         require(digest([data, context]) == previous)
         control = data["controls"][subject]
         receipt = data["history"][request]
-        session = data["sessions"].get(lane)
         require(isinstance(proof, dict) and proof.get("identity") == identity and proof.get("acknowledged") is True
                 and all(proof.get(k) is True for k in ("work", "files", "effects", "ownership", "claimCleared"))
                 and writer.strategy.reference(proof.get("evidence")), writer.UNCERTAIN)
-        require(op["subjects"] == [subject] and op["revisions"] == {subject: row["revision"]}
-                and (not session or session["operation"] == operation)
-                and not any(other["slot"] == lane and attempt != operation and other["status"] == "pending"
-                            for attempt, other in data["operations"].items())
-                and not any(other.get("operation") and other["status"] != "ended" and other["identity"]["lane"] == lane
-                            for key, other in data["requests"].items() if key != subject and not key.startswith("waiting:"))
-                and not any(item["subject"] == subject for item in context["state"]["queue"]),
-                "Reconcile every shared session and queued claim with the lead before changing the assignment.")
+        require(identity == dict(stop_scope(data, context, subject), request=request))
         with writer.committing(data, context):
-            ended = dict(status="ended", evidence=digest(proof), at=int(time.time()), operation=operation)
-            data["operations"][operation].update(status="ended", ended=ended)
+            ended = dict(status="ended", evidence=digest(proof), at=int(time.time()))
+            for attempt in identity["attempts"]:
+                data["operations"][attempt].update(status="ended", ended=dict(ended, operation=attempt))
+            data.get("issued", {}).pop(subject, None)
             data["sessions"].pop(lane, None)
             data["requests"][subject]["status"] = "ended"
             del control["recovery"]
@@ -316,14 +357,14 @@ def settle_dispatch(delivery, operation, inspect):
             return dict(status="absent", operation=operation)
 
 
-def clear_for_merge(journal, subjects):
+def clear_for_merge(journal, subjects, directory):
     """The hardening writer owns both the wait reduction and the file/journal consistency verdict."""
     held = getattr(decisions.state, "merge_held", None)
     consistent = getattr(decisions.state, "approvals_current", None)
     require(callable(held) and callable(consistent),
             "Approval checks unavailable. Ask the lead to verify current sign-offs before any manual merge.")
     waiting = held(journal)
-    require(isinstance(waiting, set) and consistent(journal) is True, "Verify approvals against the delivery file.")
+    require(isinstance(waiting, set) and consistent(journal, directory) is True, "Verify approvals against the delivery file.")
     require(not waiting.intersection(subjects), "A merge decision is outstanding. Ask the named reviewer to clear it.")
 
 
@@ -347,11 +388,7 @@ def obligations(data, context, key, scope, facts):
         return {**{k: v for k, v in row.items() if k not in ("scope", "grant", "evidence", "decisions")},
                 "grant": {k: v for k, v in row["grant"].items() if k != "scope"}}
     require(stable(facts) == stable(original))
-    request = dict(version=1, delivery=context["source"]["delivery"], outcome=pin["rows"][key]["title"], **pin["edit"])
-    if level != choice["assurance"]["value"]:
-        request.pop("useRepositorySettings", None)
-        request["preferences"] = dict(request.get("preferences", {}), assurance=level,
-                                      autonomy=choice["autonomy"]["value"], intelligence=choice["intelligence"]["value"])
+    request = assurance_request(pin, context, key, level)
     proposal = writer.strategy.resolve(request, facts, context["policy"], context["strategy"],
                                        context["source"]["policyCommit"])
     require(proposal.get("status") == "eligible", "The lead must verify current authority and capacity.")
@@ -362,7 +399,7 @@ def obligations(data, context, key, scope, facts):
 
 
 def integrate(delivery, adapter, step, candidate, target, *, subject=None, branch=None, handed=None,
-              directory=None, base=None, remote=None):
+              directory=None, base=None, remote=None, resume_only=False):
     """Trusted driver only. A receiver prepares outside locks, then asks to commit its conditional transaction."""
     final = step == "promote"
     require(step in ("move", "ready", "merge", "promote"))
@@ -382,7 +419,7 @@ def integrate(delivery, adapter, step, candidate, target, *, subject=None, branc
             require(any(item["subject"] == subject and item["stage"] == "merging" and item["head"] == handed
                         and item.get("syncedHead") == candidate for item in context["state"]["queue"]),
                     "Verify the exact checked queue candidate before merging.")
-        clear_for_merge(context["journal"], keys)
+        clear_for_merge(context["journal"], keys, Path(pin["directory"]))
         scopes = {k: dict(delivery=context["source"]["delivery"], subject=k, candidate=candidate, target=target,
                           revision=context["source"]["version"]) for k in keys}
         request = dict(delivery=delivery, step=step, scopes=scopes, remote=remote, base=base, branch=branch,
@@ -394,7 +431,10 @@ def integrate(delivery, adapter, step, candidate, target, *, subject=None, branc
         failed = [k for k, row in operations.items() if row["request"] == request and row["status"] == "absent"]
         require(len(failed) <= 1, "Stop and review the failed integration with the lead.")
         operation = digest([pin["work"], request, failed])
-        require(operation not in operations, "This forge operation already ran. Check its receipt with the lead.")
+        previous = operations.get(operation)
+        require(not previous or step in ("move", "ready") and previous["status"] == "applied"
+                and previous["request"] == request, "This forge operation already ran. Check its receipt with the lead.")
+        require(previous or not resume_only, "The checked branch moved without a confirmed receipt.")
     try:
         report = adapter.inspect(copy.deepcopy(request))
     except Exception as error:
@@ -403,6 +443,14 @@ def integrate(delivery, adapter, step, candidate, target, *, subject=None, branc
             and report.get("review") is True and report.get("authority") is True, CONDITIONAL)
     require(isinstance(report.get("facts"), dict) and all(isinstance(report["facts"].get(k), dict) for k in keys), CONDITIONAL)
     evidence = {key: obligations(data, context, key, scopes[key], report["facts"][key]) for key in keys}
+    if previous:
+        # Never infer the step from a receipt alone. A fresh independent reading must still
+        # see the exact refs and the requested step at the receiver.
+        observed = report.get("applied")
+        require(isinstance(observed, dict) and observed.get("operation") == operation
+                and observed.get("candidate") == candidate and observed.get("target") == target
+                and observed.get("step") == step and writer.strategy.reference(observed.get("evidence")),
+                "Verify the original branch move or draft status at both current heads before continuing.")
     committed = False
 
     def authorize():
@@ -411,14 +459,18 @@ def integrate(delivery, adapter, step, candidate, target, *, subject=None, branc
             live = writer.verified(current, integration=final)
             require(not committed and digest([current, live]) == prior)
             with writer.committing(current, live, integration=final):
-                clear_for_merge(live["journal"], keys)
+                clear_for_merge(live["journal"], keys, Path(pin["directory"]))
                 require(report.get("expiresAt", 0) > time.time(), "Refresh the forge evidence and approvals.")
+                if previous:
+                    return operation
                 current.setdefault("integrations", {})[operation] = dict(
                     request=request, evidence=evidence, status="pending", at=int(time.time()))
                 writer.save(current)
                 committed = True
                 return operation
 
+    if previous:
+        return authorize()
     try:
         reply = adapter.apply(copy.deepcopy(request), digest(report), authorize)
     except writer.Held:

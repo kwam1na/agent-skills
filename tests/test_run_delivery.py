@@ -1594,6 +1594,40 @@ class StrategyDelivery:
             os.close(reader)
             os.close(writer)
 
+    def paired(self, action, subject=None, slots=None):
+        """Drive the installed private writer. Refuse a stale token before trying the current one."""
+        code = """
+import sys,json
+sys.path.insert(0, sys.argv[1])
+import controls, decisions
+decisions.terminal_identity = lambda: "test terminal"
+control = controls.Control(**json.loads(sys.argv[2]))
+with decisions.QuestionDashboard(control, 1) as panel:
+    code, pending = panel.begin()
+    assert panel.authorize_answer(code)
+    grant = panel.complete(code, pending)
+    auth = {k: grant[k] for k in ("grant", "scope", "proof")}
+    def read(serial):
+        status, result = panel.request("/read", dict(auth, serial=serial, edit=None))
+        assert status == 200
+        view = result["view"]
+        key, = view["controls"]
+        return dict(auth, serial=serial, question=1, choice=key, revision=view["revision"], confirmation=view["controls"][key])
+    stale, current = read(1), read(2)
+    assert panel.request("/answer", dict(current, confirmation=stale["confirmation"]))[0] == 403
+    assert panel.question()["receipt"] is None
+    assert panel.request("/answer", current)[0] == 200
+    assert panel.request("/answer", current)[0] == 403
+    receipt = panel.question()["receipt"]
+    assert receipt["choice"] == control.action and receipt["via"] == "dashboard"
+    print(json.dumps(receipt))
+"""
+        params = dict(delivery=self.delivery, action=action, subject=subject, slots=slots)
+        done = sh(sys.executable, "-I", "-B", "-c", code, self.scripts, json.dumps(params),
+                  cwd=self.root, env=self.fx.env, check=False)
+        self.case.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
     def accept(self, ok=True, answer="approve"):
         return self.terminal("rehearse.py", *self.args, "--accept", self.view["approvalRevision"], ok=ok, answer=answer)
 
@@ -1757,7 +1791,7 @@ try:
                             session="observed", request=action)
             if mode == "other":
                 query["operation"] = "not-this-one"
-            return dict(identity=query, evidence="host", status="temporary", noEffect=True, fenced=mode != "busy")
+            return dict(identity=query, evidence="host", status="temporary", noEffect=mode != "applied", fenced=mode != "busy")
         print(json.dumps(controls.settle_dispatch(inspect=inspect, **params)))
     elif sys.argv[4] == "reconcile":
         import controls
@@ -1810,6 +1844,12 @@ class ApprovedAssignmentTests(CharacterizationCase):
             return example.terminal("controls.py", action, "--delivery", example.delivery, *args, ok=ok)
 
         one = ("--subject", "FX-2")
+        self.assertEqual(example.paired("limit", slots=1)["status"], "Confirmed")
+        example.dispatch("FX-2", ok=False)
+        self.assertEqual(example.paired("limit", slots=example.view["concurrencyLimit"])["status"], "Confirmed")
+        for level in ("thorough", "critical"):
+            example.paired(level)
+            self.assertIn(level.capitalize() + " review", change("show"))
         self.assertIn("Confirmed", change("pause", *one))
         self.assertIn("paused", example.dispatch("FX-2", ok=False))
         example.dispatch("FX-3")
@@ -1829,6 +1869,13 @@ class ApprovedAssignmentTests(CharacterizationCase):
         self.assertEqual(example.driver("reconcile", params)["status"], "Stop confirmed")
         self.assertIn("Cancelled", change("show", *one))
         example.dispatch("FX-2", ok=False)
+        state = example.show()
+        state["planned"] = [item for item in state["planned"] if item["subject"] != "FX-3"]
+        state["queue"] = [dict(order=0, subject="FX-3", title="Work", lane="lane-2", stage="queued",
+                               head=example.head, syncedHead=None, leadInputs=[], reportedRounds=2, runId=None, checks=[])]
+        (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        self.assertIn("queued work", change("cancel", "--subject", "FX-3", ok=False))
+        self.assertNotIn("Stop requested", change("show", "--subject", "FX-3"))
         self.assertEqual(len(example.received()), 2)
 
     def test_a_new_executor_requires_the_complete_compatible_batch(self):
@@ -1856,6 +1903,9 @@ class ApprovedAssignmentTests(CharacterizationCase):
                     self.assertIn("Split the work", response)
                     self.assertFalse(example.received())
                 else:
+                    denied = example.terminal("controls.py", "cancel", "--delivery", example.delivery,
+                                              "--subject", "FX-2", ok=False)
+                    self.assertIn("shared sessions", denied)
                     example.go("lead-assign", "FX-3", "--lane", "lane-1", "--title", "First", "--note", "Update")
                     example.dispatch("FX-3")
                     first, second = example.received()

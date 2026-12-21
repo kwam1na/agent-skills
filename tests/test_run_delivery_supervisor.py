@@ -9362,14 +9362,18 @@ class DispatchRecoveryTests(unittest.TestCase):
             example.go("lead-init")
             example.dispatch("FX-2", lose=True, ok=False)
             first = dict(delivery=example.delivery, operation=example.received()[0]["operation"])
-            for bad in ("other", "busy"):
+            for bad in ("other", "busy", "applied"):
                 example.driver("settle_dispatch", first, reply=bad, ok=False)
                 example.dispatch("FX-2", ok=False)
             self.assertEqual(example.driver("settle_dispatch", first)["status"], "absent")
             example.driver("settle_dispatch", first, ok=False)
             if autonomy == "guided":
                 self.assertIn("approve one retry", example.dispatch("FX-2", ok=False))
-                example.terminal("controls.py", "retry", "--delivery", example.delivery, "--subject", "FX-2")
+                args = ["lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane one"]
+                for note in (["--note", "replace"], []):
+                    example.go(*args, *note, ok=False)
+                    self.assertIn("approve one retry", example.dispatch("FX-2", ok=False))
+                self.assertEqual(example.paired("retry", "FX-2")["status"], "Confirmed")
             self.assertEqual(len(example.received()), 1)
             example.dispatch("FX-2", lose=True, ok=False)
             second = dict(first, operation=example.received()[1]["operation"])

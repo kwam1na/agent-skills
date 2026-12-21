@@ -1,7 +1,7 @@
 // This renderer receives the latest authorized projection. It never handles a pairing credential.
 "use strict";
 window.privateDecision = function ({app, element, paragraph, button, details, say, submit}) {
-  let choice = null, last = null;
+  let choice = null, last = null, control = false;
   const at = stamp => new Date(stamp).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
   const via = {session: "original session", dashboard: "paired dashboard", message: "roster message"};
   const next = "The lead will record this answer. Starting or changing work requires a separate action.";
@@ -171,6 +171,7 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
   }
 
   function draw(view, why, serial) {
+    control = !!view.control;
     if (view.status === "recorded" || !Object.hasOwn(view.controls, choice)) choice = null;
     const prior = document.activeElement, inQuestion = prior?.closest("#decision, #receipt");
     const intro = element("div", "intro");
@@ -200,6 +201,7 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
   }
 
   function reason(kind) {
+    if (kind === "stale" && control) return "The decision changed. Ask the lead to reopen the latest work controls.";
     if (kind === "stale") return "The decision changed. Ask the lead to reopen the latest question in the original terminal.";
     if (kind === "denied") return "Access ended or was refused. Pair this tab again in the original terminal.";
     return "The lead’s record is unavailable. Check the answer in your conversation before trying again.";

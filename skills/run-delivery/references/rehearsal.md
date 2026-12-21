@@ -198,6 +198,7 @@ python3 -I -B .agent-skills/current/skills/run-delivery/scripts/controls.py limi
 - After a lost reply use `show` and the trusted reader below. A confirmed
   temporary failure with no effect permits one more attempt. Use `retry` on
   that story for fresh consent unless Autonomous delegation still applies.
+  Keep the original assignment and note until the retry has been resolved.
   Dispatch through the same driver. An unknown outcome never permits retry.
 
 Import `controls` from the installed scripts beside `admission`. Use an independent
@@ -206,7 +207,8 @@ status reader. Each reader receives a query and returns the exact query as
 on the page. Keep the original operation id at the receiver.
 
 - Call `controls.reconcile(delivery, subject, inspect)` after the host confirms
-  a stop. The reader must verify `acknowledged`, `work`, `files`, `effects`,
+  a stop. Check every operation in `attempts` for the named session, including
+  its initial launch and subsequent messages. The reader must verify `acknowledged`, `work`, `files`, `effects`,
   `ownership` and `claimCleared` separately and return true for each.
 - Call `controls.settle_dispatch(delivery, operation, inspect)` for an uncertain
   assignment. Return the received host receipt with the original envelope as
@@ -252,6 +254,13 @@ candidate. For later actions compare the candidate and base. Return `operation`,
 Use `controls.reconcile_forge(delivery, operation, inspect)` on a lost reply.
 Return `status="applied"` or, only for a fenced non-effect, `status="absent"`
 and `fenced=True`. Recheck all evidence before any new attempt.
+
+If the branch moved or the draft became ready before a later refusal, run
+`runner.run_command("run", [story])` again after clearing the refusal.
+Recheck the candidate and target. For a completed step include `applied` in
+the inspection result with `operation`, `step`, the observed `candidate` and
+`target` heads, and an independent `evidence` reference for its current state.
+The queue can then skip that confirmed step while checking the next one afresh.
 
 For manual integration the lead checks both exact heads, ownership, all
 holds, current checks, required reviewers and applicable human decisions again

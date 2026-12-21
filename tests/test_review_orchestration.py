@@ -367,8 +367,7 @@ class ApprovedReviewTests(unittest.TestCase):
 
         send(request, ok=False)
         example.dispatch("FX-2")
-        self.assertIn("Requested", example.terminal("controls.py", "advice", "--delivery", example.delivery,
-                                                   "--subject", "FX-2"))
+        self.assertEqual(example.paired("advice", "FX-2")["status"], "Requested")
         send(request, cwd=example.root, ok=False)
         send(dict(request, data=dict(request["data"], caller="reviewer")), ok=False)
         other = dict(owner, inherited=dict(model="sample-strong", effort="maximum"))

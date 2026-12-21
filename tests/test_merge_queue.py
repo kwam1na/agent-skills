@@ -12654,6 +12654,12 @@ class ConditionalIntegrationTests(unittest.TestCase):
     run_quietly = True
 
     def test_direct_and_final_require_current_decisions_and_both_heads(self):
+        self.exercise_integration(resume=False)
+
+    def test_resume_confirmed_preparation_and_verify_durable_merge_receipts(self):
+        self.exercise_integration(resume=True)
+
+    def exercise_integration(self, *, resume):
         from tests.test_run_delivery import StrategyDelivery, setup_delivery, sh
 
         for final in (False, True):
@@ -12677,14 +12683,19 @@ class ConditionalIntegrationTests(unittest.TestCase):
             else:
                 candidate = sh("git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "checked",
                                cwd=example.root).stdout.strip()
-                sh("git", "push", "-q", "origin", f"{candidate}:refs/heads/story", cwd=example.root)
+                handed = example.head if resume else candidate
+                sh("git", "push", "-q", "origin", f"{handed}:refs/heads/story", cwd=example.root)
                 state["planned"] = [item for item in state["planned"] if item["subject"] != "FX-2"]
                 state["queue"] = [dict(order=0, subject="FX-2", title="Work", lane="lane-1", stage="merging",
-                                       head=candidate, syncedHead=candidate, leadInputs=[], reportedRounds=2,
+                                       head=handed, syncedHead=candidate, leadInputs=[], reportedRounds=2,
                                        runId=None, checks=[])]
             (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
             if final:
                 example.refresh_grants(example.scope(integration=True))
+            hold = ["--delivery", example.delivery]
+            if not resume:
+                example.terminal("controls.py", "hold", *hold)
+                self.assertIn("Integration held", example.terminal("controls.py", "show", *hold))
             driver = r"""
 import copy, json, sys, time, subprocess
 from pathlib import Path
@@ -12706,6 +12717,7 @@ class Conditional:
     conditional_heads = True
     omit = None
     calls = 0
+    applied = {}
     def inspect(self, request):
         rows = {}
         for key, scope in request["scopes"].items():
@@ -12726,15 +12738,37 @@ class Conditional:
             if self.omit in ("target","candidate"):
                 facts["decisions"]["human"]["scope"] = dict(scope, **{self.omit: "stale"})
             rows[key] = facts
-        return dict(request=request, facts=rows, authority=True, checks=True, review=True, expiresAt=time.time()+60)
+        result = dict(request=request, facts=rows, authority=True, checks=True, review=True, expiresAt=time.time()+60)
+        if self.omit in ("checks", "review", "authority"):
+            result[self.omit] = False
+        elif self.omit == "echo":
+            result["request"] = dict(request, branch="other")
+        elif self.omit == "expire":
+            result["expiresAt"] = time.time()+0.1
+        step = request["step"]
+        if step in self.applied and self.omit != "confirmation":
+            result["applied"] = dict(step=step, operation=self.applied[step], evidence="live refs",
+                                     target=git("rev-parse", request["base"]), candidate=git("rev-parse", request["branch"]))
+        return result
     def apply(self, request, digest, authorize):
         if self.omit == "late hold":
             state.merge_held = lambda journal: {"FX-2"}
+        if self.omit == "expire":
+            time.sleep(0.12)
         operation = authorize()
         self.operation = operation
         self.calls += 1
-        git("update-ref", "--stdin", stdin="start\nverify refs/heads/{branch} {candidate}\nupdate refs/heads/{base} {candidate} {target}\nprepare\ncommit\n".format(**request))
-        raise OSError("lost forge receipt")
+        step = request["step"]
+        action = dict(move="update refs/heads/{branch} {candidate} {handed}\nverify refs/heads/{base} {target}",
+                      ready="verify refs/heads/{branch} {candidate}\nverify refs/heads/{base} {target}").get(
+                      step, "verify refs/heads/{branch} {candidate}\nupdate refs/heads/{base} {candidate} {target}")
+        git("update-ref", "--stdin", stdin=("start\n"+action+"\nprepare\ncommit\n").format(**request))
+        self.applied[step] = operation
+        if self.omit == "after "+step:
+            state.merge_held = lambda journal: {"FX-2"}
+        if self.omit == "lost":
+            raise OSError("lost forge receipt")
+        return dict(status="applied", operation=operation, evidence="local transaction")
 adapter = Conditional()
 if final:
     target = "main"
@@ -12743,7 +12777,7 @@ if final:
         controls.promote(delivery, adapter)
 else:
     target = pin["branch"]
-    candidate = context["state"]["queue"][0]["head"]
+    candidate = context["state"]["queue"][0]["syncedHead"]
     runner = queue.Runner(Path.cwd(), directory, remote="origin", base=target, conditional=adapter)
     values = runner.context("FX-2", context["source"]["head"]).with_values(expectedHead=candidate, handed=candidate, branch="story")
     def attempt():
@@ -12753,13 +12787,67 @@ def refused():
         attempt()
     except (writer.Held, queue.Stop) as error:
         assert adapter.calls == 0, error
+        with writer.locked(delivery) as current:
+            assert not current.get("integrations")
         return str(error)
     raise AssertionError("unexpected promotion")
+if sys.argv[3] == "resume":
+    state.approvals_current = lambda entries, record: record == directory
+    state.merge_held = lambda journal: set()
+    if final:
+        attempt()
+        assert list(adapter.applied) == ["promote"]
+    else:
+        # The fixture already has a checked pair. Use the real runner and remote,
+        # substituting only the binding lookup, staging checkout and candidate reader.
+        runner.binding = dict(checkTimeoutSeconds=10, ready=["unreachable"], merge=["unreachable"])
+        runner.load = lambda: git("rev-parse", target)
+        runner.checkout = lambda *args, **kwargs: Path.cwd()
+        runner.resolve = lambda *args: ("story", git("rev-parse", "story"))
+        runner.render = lambda: None
+        runner.push(candidate, "FX-2")
+        def merge():
+            runner.set_item("FX-2", stage="checked")
+            result = queue.Result("merge", "FX-2")
+            runner.merge("FX-2", result)
+            assert result.outcome == "merged"
+        for after in ("move", "ready"):
+            adapter.omit = "after "+after
+            try:
+                merge()
+                raise AssertionError("a late hold did not stop the next step")
+            except queue.Stop as error:
+                assert "outstanding" in str(error), error
+            state.merge_held = lambda journal: set()
+            count = adapter.calls
+            adapter.omit = "confirmation"
+            try:
+                merge()
+                raise AssertionError("continued without independent proof")
+            except queue.Stop as error:
+                assert "original branch" in str(error) and adapter.calls == count, error
+        adapter.omit = None
+        merge()
+        assert list(adapter.applied) == ["move","ready","merge"]
+    assert adapter.calls == len(adapter.applied)
+    with writer.locked(delivery) as current:
+        assert git("rev-parse", target) == candidate
+        assert all(current["integrations"][op]["status"] == "applied" for op in adapter.applied.values())
+    print("confirmed")
+    sys.exit(0)
 adapter.conditional_heads = False
 assert "unavailable" in refused()
 adapter.conditional_heads = True
 assert "Approval checks unavailable" in refused()
-state.approvals_current = lambda journal: True
+state.approvals_current = lambda entries, record: record == directory
+state.merge_held = lambda journal: set()
+if sys.argv[3] == "held":
+    assert "Integration held" in refused()
+    print("held")
+    sys.exit(0)
+state.approvals_current = lambda entries, record: False
+assert "Verify approvals" in refused()
+state.approvals_current = lambda entries, record: record == directory
 state.merge_held = lambda journal: {"FX-2"}
 assert "outstanding" in refused()
 state.merge_held = lambda journal: set()
@@ -12767,6 +12855,10 @@ for item in ("target", "candidate", "tests", "smoke", "independent", "adversaria
     adapter.omit = item
     reason = refused()
     assert "human decisions" in reason, (item, reason)
+for item in ("checks", "review", "authority", "echo", "expire"):
+    adapter.omit = item
+    reason = refused()
+    assert ("Refresh" if item == "expire" else "unavailable") in reason, (item, reason)
 adapter.omit = "late hold"
 assert "outstanding" in refused()
 state.merge_held = lambda journal: set()
@@ -12776,6 +12868,7 @@ assert original != candidate
 git("update-ref", "refs/heads/"+target, candidate, original)
 refused()
 git("update-ref", "refs/heads/"+target, original, candidate)
+adapter.omit = "lost"
 try:
     attempt()
 except (writer.Held, queue.Stop) as error:
@@ -12786,12 +12879,38 @@ try:
     attempt()
 except (writer.Held, queue.Stop):
     pass
+for bad in ("identity", "evidence"):
+    def inspect(identity):
+        if bad == "identity":
+            identity["operation"] = "different"
+        return dict(status="applied", identity=identity, evidence="" if bad == "evidence" else "another attempt")
+    try:
+        controls.reconcile_forge(delivery, adapter.operation, inspect)
+        raise AssertionError("settled without the exact proof")
+    except writer.Held:
+        with writer.locked(delivery) as current:
+            assert current["integrations"][adapter.operation]["status"] == "pending"
 assert controls.reconcile_forge(delivery, adapter.operation, lambda identity:
     dict(identity=identity, evidence="forge record", status="applied")) == "applied"
 assert git("rev-parse", target) == candidate and adapter.calls == 1
 print("landed")
 """
-            done = sh(PY, "-I", "-B", "-c", driver, example.scripts, final, cwd=example.root, env=example.fx.env,
+            def exercise(mode, script=driver):
+                return sh(PY, "-I", "-B", "-c", script, example.scripts, final, mode, cwd=example.root,
+                          env=example.fx.env, check=False)
+            if resume:
+                done = exercise("resume")
+                self.assertEqual(done.returncode, 0, done.stderr[-1800:])
+                self.assertEqual(done.stdout.strip(), "confirmed")
+                continue
+            done = exercise("held")
+            self.assertEqual(done.returncode, 0, done.stderr[-1800:])
+            self.assertEqual(done.stdout.strip(), "held")
+            example.terminal("controls.py", "release", *hold)
+            example.paired("hold")
+            example.paired("release")
+            self.assertNotIn("Integration held", example.terminal("controls.py", "show", *hold))
+            done = sh(PY, "-I", "-B", "-c", driver, example.scripts, final, "released", cwd=example.root, env=example.fx.env,
                       check=False)
             self.assertEqual(done.returncode, 0, done.stderr[-1800:])
             self.assertEqual(done.stdout.strip(), "landed")

@@ -477,6 +477,8 @@ def request(data, key, lane, *, source, note=None, grants=(), queued=None, base=
     controls.admission(data, key)
     if not old or old["identity"] != identity or old["status"] == "ended":
         require(not old or old["status"] != "pending", UNCERTAIN)
+        require(not old or not old.get("retryOf") or old.get("operation"),
+                "A failed assignment awaits its one retry. Keep the original revision and confirm it first.")
         # A draft may replace a request, never the existing executor's claim on the subject.
         require(not any(key in op["revisions"] and op["slot"] != lane and "ended" not in op
                         for op in data["operations"].values()),
@@ -497,6 +499,9 @@ def request(data, key, lane, *, source, note=None, grants=(), queued=None, base=
 
 
 def available(data, lane, *, group=()):
+    require(not any(control.get("recovery") and data.get("issued", data["requests"])[key]["identity"]["lane"] == lane
+                    for key, control in data.get("controls", {}).items()),
+            "This lane is waiting for a confirmed stop. Reconcile the existing session first.")
     running = {row["slot"] for row in data["operations"].values() if row["status"] == "pending"}
     require(lane not in running, UNCERTAIN)
     running.update(data["sessions"])
@@ -913,6 +918,9 @@ def dispatch_lane(delivery, lane, subjects, live, receiver=None, *, waiting=Fals
                 data.get("controls", {}).get(key, {}).pop("successor", None)
             for row, _ in work:
                 row["operation"] = operation
+                if not waiting:
+                    # A later assignment draft is not evidence that the running session ended.
+                    data.setdefault("issued", {})[row["identity"]["key"]] = row.copy()
             envelope = reserve(data, lane, subjects, operation, decision, lane=lane, work=pin["work"],
                                assignments=assignments, waiting=waiting)
     return deliver(envelope, receiver)

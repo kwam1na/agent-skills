@@ -55,6 +55,7 @@ async function tab(t) {
     }
     if (path === "/read") {
       if (view.controls.wait) view.controls.wait = token + "-" + body.serial;
+      if (view.controls.pause) view.controls.pause = token + "-" + body.serial;
       const reply = Response.json({view});
       if (state.delay) await state.delay;
       return reply;
@@ -252,7 +253,8 @@ test("A scoped pause shows consequences in place and reads back after a lost rep
   await client.click("confirm");
   await tick();
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].choice, "pause");
+  assert.deepEqual(requests[0], {grant: approval.grant, proof: approval.proof, scope: approval.scope,
+    serial: 3, choice: "pause", question: 2, revision: "revision1", confirmation: token + "-3"});
   assert.match(get("receipt").textContent, /Confirmed.*Starts paused/);
   assert.equal(get("confirm"), null);
 });
