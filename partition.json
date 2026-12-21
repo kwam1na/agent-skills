@@ -17550,10 +17550,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 379
+        "seq": 380
       },
       "path": "queue[subject=V26-4381]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
