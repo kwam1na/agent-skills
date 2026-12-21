@@ -3295,7 +3295,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 204
+        "seq": 205
       },
       "path": "meta/checking",
       "value": {
@@ -3308,8 +3308,134 @@
           "startedAt": "2026-12-21T07:01:24.660663Z",
           "steps": [
             {
-              "label": "selecting checks",
+              "expectedSeconds": 33,
+              "label": "tests.test_run_delivery_hosted",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 13,
+              "label": "tests.test_delivery_views_hosted",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 1000,
+              "label": "tests.test_run_delivery",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_region_claims",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 46,
+              "label": "tests.test_lead_wait",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_orchestration_render",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 70,
+              "label": "tests.test_linear_qualification",
+              "startedAt": "2026-12-21T07:01:47.459501Z",
               "state": "running"
+            },
+            {
+              "expectedSeconds": 52,
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 4,
+              "label": "tests.test_declared_mechanics_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 1,
+              "label": "tests.test_lane_ruling_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_live_address_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_review_bound_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 3,
+              "label": "tests.test_round_brief_template_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 9,
+              "label": "tests.test_run_event_emission_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 7,
+              "label": "tests.test_journal_shape",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_needs_kinds_docs",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 57,
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.install",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.typecheck",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.build",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.test",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.browser-install",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.browser",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.conformance",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.node-test",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.conformance-node",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 1,
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 12,
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-4204",
@@ -9268,10 +9394,136 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 197
+        "seq": 205
+      },
+      "path": "queue[subject=V26-4204]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "ccf9f3f2b4a792619c0a6bb8397647156b94c3f4",
+        "reason": "Archive final-cut republish once, one watcher per archive, post-close re-cut, watch log, claim outside a delivery. Readers of hosted_retry/claim by grep plus the hosted modules; the hosted viewer checks passed at 4b64ed78. Hosted's load-timing row is a known failure under V26-4297."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 205
       },
       "path": "queue[subject=V26-4204]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_hosted",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_hosted",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_region_claims",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lead_wait",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_orchestration_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.typecheck",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.build",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser-install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.node-test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance-node",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
