@@ -8112,10 +8112,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 143
+        "seq": 144
       },
       "path": "queue[subject=V26-4189]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
