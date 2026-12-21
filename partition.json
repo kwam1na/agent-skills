@@ -2380,7 +2380,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "850c5b7f1b92766d0a19da9dbf8b172235392e39",
+            "ref": "integrate/check-evidence"
+          },
+          "startedAt": "2026-12-21T06:19:53.446572Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4237",
+          "title": "Record a check stopped at its limit as timed out, with what it reported, and let a diff check's limit follow its scope"
+        }
       }
     },
     {
@@ -6529,5 +6543,5 @@
       "removed": true
     }
   ],
-  "through": 132
+  "through": 133
 }
