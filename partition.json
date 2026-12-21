@@ -21624,10 +21624,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 483
+        "seq": 484
       },
       "path": "queue[subject=V26-3601]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
