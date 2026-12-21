@@ -1853,7 +1853,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 10
+        "seq": 139
       },
       "path": "laneOwnership",
       "value": {
@@ -1866,7 +1866,8 @@
           "tests/test_merge_queue.py",
           "tests/test_journal_kinds.py",
           "tests/fixtures/journal-kinds/vectors.json",
-          "tests/delivery_views_page/line-map-failures.test.mjs"
+          "tests/delivery_views_page/line-map-failures.test.mjs",
+          "tests/fixtures/delivery-views/line-map/plan-records/handed.json"
         ],
         "lane-2": [
           "tests/test_run_delivery_mutants.py"
@@ -8548,5 +8549,5 @@
       "removed": true
     }
   ],
-  "through": 139
+  "through": 140
 }
