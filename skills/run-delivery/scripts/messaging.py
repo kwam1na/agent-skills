@@ -360,17 +360,17 @@ def process_started(pid: int) -> str | None:
 
 
 def parent_gone(parent: object) -> bool:
-    """Whether the lease's starting process is gone, as run_delivery's parent_gone says: re-parented to pid 1, ended,
-    or its pid now naming a process that started at another time. A lease without one, from an older generation, has
-    none to lose."""
+    """Whether the lease's starting process is gone, as run_delivery's parent_gone says: re-parented to pid 1 (unless
+    the lease says pid 1 started it, when its start time judges it), ended, or its pid now naming a process that
+    started at another time. A lease without one, from an older generation, has none to lose."""
     if not isinstance(parent, dict):
         return False
     pid = parent.get("pid")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid < 1:
         return False
-    if pid == 1:
-        return True
     started = parent.get("started")
+    if pid == 1:
+        return parent.get("starter") is not True or (isinstance(started, str) and process_started(1) != started)
     return not pid_alive(pid) if not isinstance(started, str) else process_started(pid) != started
 
 
