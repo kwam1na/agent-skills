@@ -2668,18 +2668,18 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 412
+        "seq": 422
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "a40a8bf2f1b19a7a50cce18f2f13170aeff4a47e",
+          "baseHead": "5a80c3fce43ddda43c1b7a36ab766cea52c29c98",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-5771b023a7ae",
-            "seq": 383
+            "seq": 421
           },
-          "reason": "Load-timing rows; re-declared after V26-4381 landed.",
+          "reason": "Load-timing rows; re-declared after the lead's plan push.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4297",
           "tests": [
             ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
@@ -2687,16 +2687,18 @@
           ]
         },
         {
-          "baseHead": "a40a8bf2f1b19a7a50cce18f2f13170aeff4a47e",
-          "check": "hosted.browser",
+          "baseHead": "5a80c3fce43ddda43c1b7a36ab766cea52c29c98",
+          "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-5771b023a7ae",
-            "seq": 385
+            "seq": 422
           },
-          "reason": "WebKit skeleton-bar timing; re-declared after V26-4381 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "reason": "Load-timing rows; re-declared after the lead's plan push.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
           "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*"
           ]
         }
       ]
@@ -20957,5 +20959,5 @@
       "removed": true
     }
   ],
-  "through": 420
+  "through": 422
 }
