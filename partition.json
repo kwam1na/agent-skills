@@ -2559,37 +2559,37 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 18
+        "seq": 20
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4030: asking for insertion grants in the two hosted test files"
+      "value": "V26-4030: review round 1"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 18
+        "seq": 20
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-21T02:48:45.991497Z"
+      "value": "2026-12-21T02:50:42.760314Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 18
+        "seq": 20
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T02:48:45.991016Z"
+      "value": "2026-12-21T02:50:42.757364Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 18
+        "seq": 20
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "blocked"
+      "value": "working"
     },
     {
       "origin": {
@@ -2604,19 +2604,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 18
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 18
+        "seq": 20
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -4166,6 +4157,15 @@
         "seq": 14
       },
       "path": "followups[id=V26-4356]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 20
+      },
+      "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
     }
   ],
