@@ -633,3 +633,4 @@
 {"at":"2026-12-21T16:31:12.138424Z","data":{"candidateRef":"ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc","digest":"9df58462bf93989f97ddcbf8377bc1a449cc22680d5ba4a345c13901ff1845ff"},"kind":"review.recorded","lane":"lane-2","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":633},"subject":"V26-3711"}
 {"at":"2026-12-21T16:31:14.619205Z","data":{"path":"tests/delivery_views_page/line-map-seats.test.mjs"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":634},"subject":null}
 {"at":"2026-12-21T16:31:20.751598Z","data":{"path":"tests/delivery_views_page/now-fixtures.mjs"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":635},"subject":null}
+{"at":"2026-12-21T16:31:28.254166Z","data":{"path":"tests/fixtures/delivery-views/hosted/valid-full-record.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":636},"subject":null}

@@ -2830,7 +2830,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 634
+        "seq": 636
       },
       "path": "laneOwnership",
       "value": {
@@ -2876,7 +2876,9 @@
           "skills/delivery-views/scripts/render.py",
           "tests/delivery_views_page/line-map-integration.test.mjs",
           "tests/delivery_views_page/line-map-seats.test.mjs",
-          "tests/delivery_views_page/now-fixtures.mjs"
+          "tests/delivery_views_page/now-fixtures.mjs",
+          "tests/fixtures/delivery-views/hosted/valid-full-record.json",
+          "tests/test_delivery_views_hosted.py"
         ]
       }
     },
@@ -29573,5 +29575,5 @@
       "removed": true
     }
   ],
-  "through": 635
+  "through": 636
 }
