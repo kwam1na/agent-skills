@@ -4094,6 +4094,53 @@
     {
       "origin": {
         "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 83
+      },
+      "path": "planned[subject=V26-4381]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 83
+      },
+      "path": "planned[subject=V26-4381]/after",
+      "value": [
+        "V26-4030"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 83
+      },
+      "path": "planned[subject=V26-4381]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 83
+      },
+      "path": "planned[subject=V26-4381]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 83
+      },
+      "path": "planned[subject=V26-4381]/title",
+      "value": "Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
         "seq": 1
       },
       "path": "queue[]",
@@ -5579,5 +5626,5 @@
       "removed": true
     }
   ],
-  "through": 82
+  "through": 85
 }
