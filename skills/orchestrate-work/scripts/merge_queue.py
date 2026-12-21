@@ -2074,8 +2074,9 @@ class Runner:
         said: dict = {"found": found} if found is not None else {}
         if ids:
             said["failures"] = ids[:STOP_FAILURES]
-            if len(ids) - STOP_FAILURES + beyond > 0:
-                said["more"] = max(0, len(ids) - STOP_FAILURES) + beyond
+            rest = max(0, len(ids) - STOP_FAILURES) + beyond
+            if rest > 0:
+                said["more"] = rest
         elif found is None:
             said["hint"] = "no-report"
         return said

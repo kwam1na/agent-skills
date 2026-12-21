@@ -5792,6 +5792,21 @@ time.sleep(4)
         self.assertEqual(fine["result"], "passed")
         self.assertFalse({"failures", "found", "more", "hint"} & set(fine))
 
+    def test_a_run_checks_record_counts_a_reports_own_more(self) -> None:
+        # A report that bounds its own list: three listed and five more, which the record counts though it lists
+        # fewer than ten.
+        checkout = Path(tempfile.mkdtemp(prefix="mq-named-failures-"))
+        self.addCleanup(shutil.rmtree, checkout, True)
+        report = {"path": "reports/failures.json", "format": "check-failures/1"}
+        (checkout / "reports").mkdir()
+        (checkout / "reports/failures.json").write_text(json.dumps(
+            {"version": "check-failures/1", "failures": [{"id": name} for name in ("a", "b", "c")], "more": 5}))
+        runner = mock.Mock(failures=lambda completed: [], reported=queue.Runner.reported)
+        completed = queue.Completed(1, "", "", False, 1.0)
+        said = queue.Runner.named_failures(runner, {"cwd": ".", "report": report}, checkout, completed)
+        self.assertEqual((said["failures"], said["more"]), (["a", "b", "c"], 5))
+        self.assertFalse((checkout / "reports/failures.json").exists())
+
     def test_a_declared_report_that_is_unread_keeps_the_pattern_s_ids_and_the_verdict(self) -> None:
         # A report left at the path before the run, here by a prepare step, is removed and never read.
         stale = ("import pathlib; pathlib.Path('reports').mkdir(exist_ok=True); pathlib.Path('reports/suite.xml')"
