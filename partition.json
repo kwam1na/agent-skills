@@ -1979,12 +1979,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 300
+        "seq": 327
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "5166aa4d93f490c4ca9d98fed14d43ea70b1823f",
+          "baseHead": "b199f131f163ce7be087ccc59cf70f9de8c75e19",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-f83321b6ed37",
@@ -2456,10 +2456,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 300
+        "seq": 327
       },
       "path": "meta/baseHead",
-      "value": "5166aa4d93f490c4ca9d98fed14d43ea70b1823f"
+      "value": "b199f131f163ce7be087ccc59cf70f9de8c75e19"
     },
     {
       "origin": {
@@ -15491,6 +15491,15 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 327
+      },
+      "path": "queue[subject=V26-3868]/landedSha",
+      "value": "b199f131f163ce7be087ccc59cf70f9de8c75e19"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 278
       },
       "path": "queue[subject=V26-3868]/lane",
@@ -15636,7 +15645,7 @@
         "seq": 327
       },
       "path": "queue[subject=V26-3868]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
