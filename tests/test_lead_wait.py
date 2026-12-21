@@ -415,6 +415,65 @@ class FailureTests(RecordCase):
                 self.assertEqual(json.loads(done.stdout)["code"], "wait_invalid")
 
 
+class AttentionWakeTests(RecordCase):
+    """A wait wakes once for each attention item in the running supervisor's fresh "Needs you": an item of an attention
+    kind, or one marked overdue, at each level. A stopped or stale list wakes nothing."""
+
+    def needs(self, *items: dict, running: bool = True, fresh: float = 600) -> None:
+        stale = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + fresh))
+        (self.record.directory / "needs-you.json").write_text(json.dumps(
+            {"spec": "delivery-needs-you/1", "running": running, "staleAfter": stale, "items": list(items)}))
+
+    @staticmethod
+    def item(kind: str, source: str, level: str | None = None, since: str = "2026-12-21T00:00:00Z") -> dict:
+        return {"kind": kind, "source": source, "text": f"{kind} at {source}", "since": since, "who": "lead",
+                "holding": False, **({"overdue": {"level": level, "seconds": 4000, "limit": 3600}} if level else {})}
+
+    def test_an_attention_item_wakes_once_and_again_when_it_comes_back(self) -> None:
+        self.needs(self.item("hostedStopped", "the watcher"))
+        code, result = self.record.wait()
+        self.assertEqual((code, result["woke"]), (0, "attention"))
+        self.assertEqual(result["attention"], [{"kind": "hostedStopped", "text": "hostedStopped at the watcher",
+                                                "since": "2026-12-21T00:00:00Z", "level": "new"}])
+        self.assertIn("--seen-attention=hostedStopped@the watcher@new", result["restart"])
+        code, again = self.record.wait(*result["restart"])
+        self.assertEqual((code, again["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+        # Cleared, it is forgotten; raised again, it wakes again.
+        self.needs()
+        code, cleared = self.record.wait(*again["restart"])
+        self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+        self.assertFalse([word for word in cleared["restart"] if word.startswith("--seen-attention")])
+        self.needs(self.item("hostedStopped", "the watcher", since="2026-12-21T01:00:00Z"))
+        code, back = self.record.wait(*cleared["restart"])
+        self.assertEqual((code, back["woke"], [item["since"] for item in back["attention"]]),
+                         (0, "attention", ["2026-12-21T01:00:00Z"]))
+
+    def test_a_stopped_or_stale_list_wakes_nothing(self) -> None:
+        for running, fresh in ((False, 600), (True, -60)):
+            with self.subTest(running=running, fresh=fresh):
+                self.needs(self.item("hostedStopped", "the watcher"), running=running, fresh=fresh)
+                code, result = self.record.wait()
+                self.assertEqual((code, result["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+
+    def test_only_attention_kinds_and_overdue_items_wake_once_at_each_level(self) -> None:
+        self.needs(self.item("stopped", "entry 4"), self.item("healthRunning", "fullHealth"))
+        code, result = self.record.wait()
+        self.assertEqual((code, result["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+        self.needs(self.item("stopped", "entry 4"), self.item("laneQuiet", "lane-1's row"))
+        code, result = self.record.wait(*result["restart"])
+        self.assertEqual([item["kind"] for item in result["attention"]], ["laneQuiet"])
+        restart = result["restart"]
+        for level in ("lead", "operator"):
+            with self.subTest(level=level):
+                self.needs(self.item("stopped", "entry 4", level), self.item("laneQuiet", "lane-1's row"))
+                code, result = self.record.wait(*restart)
+                self.assertEqual((code, [(item["kind"], item["level"]) for item in result["attention"]]),
+                                 (0, [("stopped", level)]))
+                restart = result["restart"]
+        code, result = self.record.wait(*restart)
+        self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+
+
 class OutputTests(RecordCase):
     """One wait run is one JSON document. A host that runs it in the background captures stdout and adds lines of its
     own, such as an exit trailer, so the lead reads --output, which holds that one document alone."""
@@ -1713,7 +1772,22 @@ class StandingTextTests(unittest.TestCase):
             "is the supervisor's `listenerDeaf` item",
             "before it exits it logs a `listener_ended` wake saying why",
         )
-        self.assert_phrases(ROOT / "skills/run-delivery/references/config.md", '"attention": { "deafSeconds": 120 }')
+        self.assert_phrases(ROOT / "skills/run-delivery/references/config.md", '"deafSeconds": 120')
+
+    def test_the_guide_and_the_skills_say_what_ages_what_wakes_and_that_a_pause_doesnt(self) -> None:
+        self.assert_phrases(
+            GUIDE,
+            "The supervisor marks a lead's item `overdue`, `{level, seconds, limit}`, once its `since` is older than "
+            "`attention.leadSeconds`",
+            "is a `laneQuiet` item, aging from when it turned quiet",
+            "A token not seen wakes the wait once, `woke: \"attention\"`",
+            "A stopped or stale list wakes nothing",
+        )
+        self.assert_phrases(SKILL, "A stall is a \"Needs you\" item that stood too long",
+                            "a candidate put back in the queue is a pause and wakes nothing")
+        self.assert_phrases(RUN_DELIVERY_SKILL, "wakes once for each such item at each level, as `attention`")
+        self.assert_phrases(ROOT / "skills/run-delivery/references/config.md", '"leadSeconds": 1800',
+                            '"operatorSeconds": 3600', '"laneQuietSeconds": 3600')
 
     def test_lead_wait_is_named_where_the_lead_reads_the_rule(self) -> None:
         wake = self.section(GUIDE, "### The lead's wake")
@@ -2428,6 +2502,97 @@ class OneListenerTests(unittest.TestCase):
             flow.main(["--delivery", "FX-1", "lead-wait", "--after", "3", "--follow", "--poll", "1"])
             flow.main(["lead-wait", "--after", "3"])
         self.assertEqual(taken, [(["--after", "3", "--poll", "1"], True), (["--after", "3"], False)])
+
+
+class AttentionTests(unittest.TestCase):
+    """A lead's item that stood too long is marked overdue, a lane gone quiet is an item, and the limits read as their
+    defaults whenever they are bad, which doctor reports."""
+
+    NOW = 1_800_000_000.0
+    LIMITS = {"leadSeconds": 1800, "operatorSeconds": 3600, "laneQuietSeconds": 3600, "deafSeconds": 120}
+
+    def item(self, kind: str = "stopped", ago: float | None = None, who: str = "lead") -> dict:
+        return {"kind": kind, "who": who, "text": kind, "holding": False,
+                **({"since": flow.utc_stamp(self.NOW - ago)} if ago is not None else {})}
+
+    def overdue(self, item: dict, **limits) -> dict | None:
+        [marked] = flow.mark_overdue([item], self.NOW, {**self.LIMITS, **limits})
+        return marked.get("overdue")
+
+    def test_a_lead_item_that_stood_too_long_is_overdue_at_the_lead_then_the_operator(self) -> None:
+        self.assertIsNone(self.overdue(self.item(ago=29 * 60)))
+        self.assertEqual(self.overdue(self.item(ago=31 * 60)), {"level": "lead", "seconds": 31 * 60, "limit": 1800})
+        self.assertEqual(self.overdue(self.item(ago=61 * 60)), {"level": "operator", "seconds": 61 * 60, "limit": 3600})
+        self.assertIsNone(self.overdue(self.item(ago=61 * 60), leadSeconds=0, operatorSeconds=0))
+        self.assertIsNone(self.overdue(self.item(ago=31 * 60), leadSeconds=0))
+        self.assertEqual(self.overdue(self.item(ago=61 * 60), operatorSeconds=0)["level"], "lead")
+        # Overdue changes nothing else about the item.
+        item = self.item(ago=61 * 60)
+        [marked] = flow.mark_overdue([item], self.NOW, self.LIMITS)
+        self.assertEqual({key: value for key, value in marked.items() if key != "overdue"}, item)
+
+    def test_progress_holds_the_lead_chose_items_with_no_since_and_the_operators_never_age(self) -> None:
+        for kind in ("healthRunning", "suiteRunning", "paused", "parked", "report", "stale", "feedbackOpen", "listener"):
+            with self.subTest(kind=kind):
+                self.assertIsNone(self.overdue(self.item(kind, ago=5 * 3600)))
+        self.assertIsNone(self.overdue(self.item(ago=None)))
+        self.assertIsNone(self.overdue(self.item(ago=5 * 3600, who="operator")))
+        self.assertEqual(flow.OVERDUE_KINDS, {
+            "stopped", "baseBroken", "baseHealth", "blocker", "runnerHold", "unaccepted", "laneBlocked", "laneAsks",
+            "healthFailed", "readyToStart", "assignmentStranded", "laneQuiet", "listenerDeaf", "hostedStopped"})
+
+    def quiet(self, state: str, unmoved: float, limit: object = None) -> list[dict]:
+        moved = flow.utc_stamp(self.NOW - unmoved)
+        doc = {"state": {"lanes": [{"id": "lane-1", "title": "lane-1", "state": state, "focus": "on the API",
+                                    "waitingOn": None, "since": moved, "focusAt": moved}]}}
+        c = types.SimpleNamespace(release=ROOT, flow_raw={} if limit is None else {"attention": {"laneQuietSeconds": limit}})
+        return flow.quiet_lane_needs(c, doc, self.NOW)
+
+    def test_a_lane_at_work_unmoved_past_the_limit_is_one_item_aging_from_when_it_turned_quiet(self) -> None:
+        [item] = self.quiet("working", 61 * 60)
+        self.assertEqual((item["kind"], item["who"], item["holding"], item["lane"]), ("laneQuiet", "lead", False, "lane-1"))
+        self.assertEqual(flow.stamp_seconds(item["since"]), self.NOW - 61 * 60 + 3600)
+        self.assertIn("lane-1 (working) hasn't moved for 61 minutes: on the API", item["text"])
+        for state, unmoved, limit in (("working", 59 * 60, None), ("working", 61 * 60, 0), ("idle", 5 * 3600, None)):
+            with self.subTest(state=state, unmoved=unmoved, limit=limit):
+                self.assertEqual(self.quiet(state, unmoved, limit), [])
+        self.assertEqual([item["lane"] for item in self.quiet("reviewing", 11 * 60, 600)], ["lane-1"])
+
+    def test_a_bad_limit_reads_as_its_default_and_doctor_reports_it(self) -> None:
+        for bad in ("abc", 90000, -1, 1.5, True):
+            with self.subTest(bad=bad):
+                c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": bad}})
+                self.assertEqual(flow.attention_limits(c)["leadSeconds"], 1800)
+        doctor = flow.Doctor.__new__(flow.Doctor)
+        for raw, said in (({"attention": {"operatorSeconds": 600, "leadSeconds": 1800}}, "below `attention.leadSeconds`"),
+                          ({"attention": {"leadSeconds": -1}}, "`attention.leadSeconds` is -1"),
+                          ({"attention": {"deafSeconds": "abc"}}, '`attention.deafSeconds` is "abc"')):
+            with self.subTest(raw=raw):
+                doctor.c = types.SimpleNamespace(flow_raw=raw)
+                status, detail = doctor.attention()
+                self.assertEqual(status, "warn", detail)
+                self.assertIn(said, detail)
+        doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": 600, "operatorSeconds": 0}})
+        self.assertEqual(doctor.attention(),
+                         ("ok", "leadSeconds 600, operatorSeconds 0, laneQuietSeconds 3600, deafSeconds 120"))
+
+    def test_a_parked_delivery_stays_parked_while_its_lead_items_age(self) -> None:
+        doc = {"state": {"queue": [], "lanes": []}}
+        items = [{"holding": True, "who": "operator", "kind": "question", "text": "Ship it?"},
+                 {"holding": False, "who": "lead", "kind": "hostedStopped", "text": "The hosted watcher stopped",
+                  "since": flow.utc_stamp(self.NOW - 2 * 3600)}]
+        marked = flow.mark_overdue(items, self.NOW, self.LIMITS)
+        self.assertEqual(flow.parked_by(doc, marked), ["Ship it?"])
+        self.assertEqual(marked[1]["overdue"]["level"], "operator")
+
+    def test_a_wake_says_each_attention_item_and_how_long_an_overdue_one_has_stood(self) -> None:
+        lines = flow.wake_words({"wake": 3, "ok": True, "woke": "attention", "through": 9, "attention": [
+            {"kind": "laneQuiet", "text": "lane-1 (working) hasn't moved for 61 minutes", "since": None, "level": "new"},
+            {"kind": "stopped", "text": "FX-2 was stopped", "since": flow.utc_stamp(time.time() - 61 * 60),
+             "level": "operator"}]})
+        self.assertEqual(lines[1:], ["- laneQuiet: lane-1 (working) hasn't moved for 61 minutes",
+                                     "- stopped: FX-2 was stopped. Has stood for 61 minutes, past the lead's limit and "
+                                     "the operator's"])
 
 
 class DeafListenerTests(unittest.TestCase):

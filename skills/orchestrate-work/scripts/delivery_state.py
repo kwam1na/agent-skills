@@ -7282,8 +7282,9 @@ def _delivery_names(state: dict, directory: Path) -> set[str]:
             if isinstance(name, str) and name}
 
 
-def _quiet_lanes(state: dict, limit: float, at: float) -> dict[str, dict]:
-    """The active lanes whose row hasn't moved for more than ``limit`` seconds, by stretch, with how long."""
+def quiet_lanes(state: dict, limit: float, at: float) -> dict[str, dict]:
+    """The active lanes whose row hasn't moved for more than ``limit`` seconds at ``at``, by stretch, with how long.
+    Pure: the wait and the supervisor's "Needs you" read the same lanes as quiet."""
     quiet = {}
     for lane in state["lanes"]:
         if lane["state"] not in ("assigned", "working", "reviewing"):
@@ -7297,6 +7298,40 @@ def _quiet_lanes(state: dict, limit: float, at: float) -> dict[str, dict]:
             quiet[_quiet_token(lane)] = {"id": lane["id"], "focus": lane["focus"], "state": lane["state"],
                                          "waitingOn": lane["waitingOn"], "quietSeconds": int(at - moved)}
     return quiet
+
+
+# The "Needs you" kinds that are attention in themselves, beside every item the supervisor marked overdue.
+ATTENTION_KINDS = ("listenerDeaf", "laneQuiet", "hostedStopped")
+
+
+def attention_items(directory: Path, at: float) -> dict[str, dict]:
+    """The attention items in the record's "Needs you", by token `kind@source@level`, level the item's overdue level or
+    `new`: each item of an attention kind, and each the supervisor marked overdue. Only the running supervisor's list
+    while it is fresh: a stopped or stale list says nothing about what stands now."""
+    try:
+        needs = json.loads((Path(directory) / "needs-you.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(needs, dict) or needs.get("running") is not True or not isinstance(needs.get("items"), list):
+        return {}
+    try:
+        stale = datetime.datetime.strptime(needs["staleAfter"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return {}
+    if stale < at:
+        return {}
+    found = {}
+    for item in needs["items"]:
+        if not isinstance(item, dict):
+            continue
+        overdue = item.get("overdue") if isinstance(item.get("overdue"), dict) else None
+        if item.get("kind") not in ATTENTION_KINDS and overdue is None:
+            continue
+        level = overdue.get("level") if overdue else "new"
+        token = f"{item.get('kind')}@{item.get('source')}@{level}"
+        found[token] = {"kind": item.get("kind"), "text": item.get("text"), "since": item.get("since"), "level": level}
+    return found
 
 
 def wait_for_lead(
@@ -7316,6 +7351,7 @@ def wait_for_lead(
     seen_claims: list[str] | None = None,
     claim_wait_seconds: float = WAIT_CLAIM_SECONDS,
     seen_breaks: list[str] | None = None,
+    seen_attention: list[str] | None = None,
     read_machine: Callable[[Path], dict] = machine_reading,
     read_ledger: Callable[[], dict] = ledger_reading,
     clock: Callable[[], float] = time.monotonic,
@@ -7327,13 +7363,15 @@ def wait_for_lead(
     A condition the lead has already seen stays quiet while it holds and is forgotten once it clears, so a restart
     doesn't wake on it again and its return does. The result's ``restart`` carries that across waits, with this
     wait's own limits. A quiet lane is information: it ends no wait, and rides on whatever does, once a stretch. A
-    standing break, a base.broken with no base.repaired after it, is such a condition, named by its entry's id.
+    standing break, a base.broken with no base.repaired after it, is such a condition, named by its entry's id. So is
+    an attention item in the running supervisor's fresh "Needs you", named by its token.
     """
     deadline = clock() + timeout
     held_blocked = set(seen_blocked or ())
     held_pressure = set(seen_pressure or ())
     held_claims = set(seen_claims or ())
     held_breaks = set(seen_breaks or ())
+    held_attention = set(seen_attention or ())
     repository = None
     with contextlib.suppress(Exception):
         repository = _machine_module().repository_identity(directory)
@@ -7396,17 +7434,22 @@ def wait_for_lead(
         newly_long = sorted(set(long_claims) - held_claims)
         held_claims = set(long_claims)
 
+        # What the supervisor says has stood too long, or newly needs the lead's attention, from its list.
+        attention = attention_items(directory, wall())
+        newly_attention = sorted(set(attention) - held_attention)
+        held_attention = set(attention)
+
         remaining = deadline - clock()
-        if events or newly_blocked or newly_broken or pressure or newly_long or remaining <= 0:
+        if events or newly_blocked or newly_broken or pressure or newly_long or newly_attention or remaining <= 0:
             woke = ("event" if events or newly_blocked or newly_broken else "pressure" if pressure else "claim" if newly_long
-                    else "expired")
+                    else "attention" if newly_attention else "expired")
             restart = ["--after", str(through), "--timeout", repr(timeout), "--poll", repr(poll),
                        "--load-multiple", repr(load_multiple), "--min-free-bytes", str(min_free_bytes),
                        "--swap-growth-bytes", str(swap_growth_bytes)]
             # The joined form, so a lane id starting with a dash still parses.
             restart += [f"--seen-blocked={token}" for token in sorted(held_blocked)]
             restart += [f"--seen-pressure={name}" for name in sorted(held_pressure)]
-            quiet = _quiet_lanes(state, quiet_seconds, time.time())
+            quiet = quiet_lanes(state, quiet_seconds, time.time())
             restart += ["--quiet-seconds", repr(quiet_seconds)]
             restart += [f"--seen-quiet={token}" for token in sorted(quiet)]
             if baseline is not None:
@@ -7414,6 +7457,7 @@ def wait_for_lead(
             restart += ["--claim-wait-seconds", repr(claim_wait_seconds)]
             restart += [f"--seen-claim={claim}" for claim in sorted(held_claims)]
             restart += [f"--seen-break={entry}" for entry in sorted(held_breaks)]
+            restart += [f"--seen-attention={token}" for token in sorted(held_attention)]
             return (WAIT_EXPIRED_EXIT if woke == "expired" else 0), {
                 "ok": True,
                 "woke": woke,
@@ -7422,6 +7466,7 @@ def wait_for_lead(
                 "pressure": pressure,
                 "quietLanes": [quiet[token] for token in sorted(set(quiet) - set(seen_quiet or ()))],
                 "claimWaits": [long_claims[claim] for claim in newly_long],
+                "attention": [attention[token] for token in newly_attention],
                 "baseBroken": ({"entry": standing["id"], "data": standing["data"], "repair": list(BREAK_REPAIRS)}
                                if newly_broken else None),
                 "machine": {**reading, **ledger},
@@ -7444,6 +7489,7 @@ def _add_wait_arguments(parser: argparse.ArgumentParser) -> None:
                         help="how long one of this delivery's machine claims may wait before the lead is woken for it")
     parser.add_argument("--seen-claim", action="append", metavar="CLAIM", help="a long claim wait the lead already knows of, as restart prints it")
     parser.add_argument("--seen-break", action="append", metavar="ENTRY", help="a standing break the lead already knows of, by its base.broken entry's id, as restart prints it")
+    parser.add_argument("--seen-attention", action="append", metavar="TOKEN", help="an attention item the lead already knows of, as restart prints it")
     parser.add_argument("--swap-baseline", type=int, metavar="BYTES", help="swap in use to measure growth from")
     parser.add_argument("--load-multiple", type=float, default=WAIT_LOAD_MULTIPLE, help="five-minute load, as a multiple of the cores")
     parser.add_argument("--min-free-bytes", type=int, default=WAIT_MIN_FREE_BYTES, help="free disk under the state directory")
@@ -7501,6 +7547,7 @@ def _wait_command(args: argparse.Namespace) -> tuple[int, dict]:
         seen_claims=args.seen_claim,
         claim_wait_seconds=args.claim_wait_seconds,
         seen_breaks=args.seen_break,
+        seen_attention=args.seen_attention,
     )
 
 

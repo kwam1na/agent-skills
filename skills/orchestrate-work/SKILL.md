@@ -297,6 +297,11 @@ wake carries the machine ledger in `machine`.
 A lane whose row has stood still past `--quiet-seconds`, an hour by default, is
 information, not a reason to return: `quietLanes` names it when the wait next ends,
 once a quiet stretch, and it may be waiting on a long review for good reason.
+A stall is a "Needs you" item that stood too long: with run-delivery's supervisor
+running, a lead's item standing past `attention.leadSeconds` is marked overdue, a
+lane quiet past `attention.laneQuietSeconds` is a `laneQuiet` item, and the wait
+returns once for each, as `attention`; a candidate put back in the queue is a
+pause and wakes nothing.
 Whenever a wait names pressure, whatever else woke it, the lead finds what is
 loading the machine before taking more work, and reduces this delivery's own
 load first, such as by capping test workers. It reports what it can't reduce to

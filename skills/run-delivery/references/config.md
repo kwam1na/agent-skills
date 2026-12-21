@@ -188,10 +188,17 @@ checks may need no file at all.
   "supervisor": { "passSeconds": 60 },        // optional: how long the supervisor waits between passes
   "leadWait": { "graceSeconds": 120 },        // optional: how long after a one-shot lead-wait wakes the views still
                                               // count the lead as listening, until its next lease (default 120)
-  "attention": { "deafSeconds": 120 },        // optional: how long a live lead-wait may sit behind an entry it
-                                              // should have woken for before "Needs you" names it, as its
-                                              // `listenerDeaf` item; a whole number from 0 to 86400, 0 turning it
-                                              // off, anything else read as the default 120
+  "attention": {                              // optional: how long what needs the lead may stand. Each a whole
+                                              // number of seconds from 0 to 86400, 0 turning its rule off;
+                                              // anything else is read as its default, and doctor reports it
+    "leadSeconds": 1800,                      // a lead's item standing longer is marked overdue at the lead's
+                                              // level, and wakes the lead's wait once
+    "operatorSeconds": 3600,                  // longer still, overdue at the operator's level, for the hub;
+                                              // doctor reports one below leadSeconds
+    "laneQuietSeconds": 3600,                 // a lane at work whose row stood still longer is a `laneQuiet` item
+    "deafSeconds": 120                        // a live lead-wait sitting behind an entry it should have woken for
+                                              // longer is its `listenerDeaf` item
+  },
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2
     "autoGrant": false                        // true: the delivery holder's supervisor grants a requested
