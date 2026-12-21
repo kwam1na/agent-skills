@@ -153,7 +153,13 @@ receipt = admission.dispatch_lane(delivery, lane, ["SHOP-12", "SHOP-13"], live, 
   with the printed `review-model qualify` command after checking the exact file.
   For a completed response without a valid result, qualify with `--invalid-result`.
   Resume the same confirmed reviewer with `resume=True, replace=attempt` for
-  a fresh result path. Keep the previous bytes and leave pending attempts alone.
+  a fresh result path. Keep the previous bytes. After a preparation restart,
+  resume the reviewer with the new preparation and omit `replace`. A conflicting
+  final model or effort still holds the review. Reconcile it with the lead.
+  If storage failed before reservation, restore the original files and repeat
+  the exact driver request. Only an intact record showing no reservation lets
+  the driver finish that attempt. A missing host reply always requires
+  reconciliation before further work.
 - From the owning story checkout use
   `dispatch_advice(delivery, story, obligation, data, receiver)` with the
   consultation fields in the skill guide. The approved specialist must be

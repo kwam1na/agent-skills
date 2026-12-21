@@ -1612,16 +1612,62 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import admission
 params = json.load(sys.stdin)
-if sys.argv[3] == "hold":
+mode = sys.argv[3]
+if mode in ("hold", "revoke", "late-revoke", "meter", "expire"):
+    import decisions
+    def change_observations():
+        path = Path(sys.argv[5])
+        facts = json.loads(path.read_bytes())
+        if mode == "meter":
+            facts["meter"]["value"] += 1
+        elif mode == "expire":
+            facts["expiresAt"] = facts["observedAt"]
+        else:
+            facts["subjects"][params["subjects"][0]]["grant"]["fresh"] = False
+        path.write_text(json.dumps(facts))
     original = admission.model.assignment
     def hold_after_selection(*args, **kwargs):
         selected = original(*args, **kwargs)
-        subprocess.run([sys.executable, "-I", "-B", str(Path(sys.argv[1]) / "run_delivery.py"),
-                        "--delivery", params["delivery"], "lead-hold", params["subjects"][0], "--text", "Pause"],
-                       check=True, capture_output=True, timeout=15)
+        if mode == "hold":
+            subprocess.run([sys.executable, "-I", "-B", str(Path(sys.argv[1]) / "run_delivery.py"),
+                            "--delivery", params["delivery"], "lead-hold", params["subjects"][0], "--text", "Pause"],
+                           check=True, capture_output=True, timeout=15)
+        elif mode == "revoke":
+            change_observations()
+        else:
+            lock = decisions.state.file_lock
+            def before_lock(path, **options):
+                if path.name == decisions.state.STATE_LOCK and options.get("shared"):
+                    change_observations()
+                return lock(path, **options)
+            decisions.state.file_lock = before_lock
         return selected
     admission.model.assignment = hold_after_selection
-def receive(request):
+if mode in ("branch", "tracked", "rendered", "symlink"):
+    import model_review
+    prepare = model_review.prepare_attempt
+    def after_preparation(*args, **kwargs):
+        value = prepare(*args, **kwargs)
+        lane = Path(args[0]["approval"]["checkout"])
+        if mode == "branch":
+            subprocess.run(["git", "switch", "-q", "-c", "other"], cwd=lane, check=True)
+        elif mode == "tracked":
+            (lane / "src/one.txt").write_text("changed")
+        else:
+            brief = Path(value["result"]).with_name("brief-" + value["attempt"] + ".md")
+            if mode == "symlink":
+                original = brief.with_suffix(".copy")
+                brief.rename(original)
+                brief.symlink_to(original)
+            else:
+                brief.write_text("Review FX-3 instead.")
+        return value
+    model_review.prepare_attempt = after_preparation
+if mode == "no-reservation":
+    def fail(data):
+        raise OSError("no reservation written")
+    admission.save = fail
+def unlocked(request):
     # A synchronous receiver may call the installed status commands before acknowledging.
     # The dispatcher must release its locks after durable reservation and before the call.
     locks = [admission.paths(request["delivery"])[0].with_suffix(".lock")]
@@ -1630,6 +1676,8 @@ def receive(request):
     for lock in locks:
         with lock.open("r+") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+def receive(request):
+    unlocked(request)
     with open(sys.argv[2], 'a') as log:
         print(json.dumps(request), file=log)
     if sys.argv[3] == 'lose':
@@ -1645,6 +1693,7 @@ def receive(request):
 try:
     if sys.argv[4] == "release_idle":
         def inspect(query):
+            unlocked(query)
             status = "unconfirmed" if sys.argv[3] == "lose" else "ended"
             return dict(query, status=status, evidence="host-record")
         print(json.dumps(admission.release_idle(inspect=inspect, **params)))
@@ -1655,6 +1704,7 @@ except admission.Held as error:
     sys.exit(1)
 """
         done = sh(sys.executable, "-I", "-B", "-c", driver, self.scripts, self.calls, "lose" if lose else reply, action,
+                  self.observed,
                   cwd=cwd or self.root, env=self.fx.env, input=json.dumps(params), check=False)
         self.case.assertEqual(done.returncode, 0 if ok else 1, done)
         self.case.assertEqual(done.stderr, "")
@@ -1736,6 +1786,14 @@ flow.main(["--delivery", "FX-1", "lead-init"])
         self.assertIn("changed during selection", example.dispatch("FX-2", reply="hold", ok=False))
         self.assertFalse(example.received())
         example.go("lead-hold", "FX-2", "--clear")
+        for mode in ("revoke", "late-revoke", "meter", "expire"):
+            with self.subTest(change=mode):
+                refusal = example.dispatch("FX-2", reply=mode, ok=False)
+                self.assertTrue(json.loads(example.observed.read_bytes()) != example.snapshot, refusal)
+                example.save()
+                self.assertFalse(example.received())
+                ledger = json.loads(next((example.files / "approved").glob("*.json")).read_bytes())
+                self.assertFalse(ledger["operations"])
         example.dispatch("FX-2")
         self.assertEqual(len(example.received()), 1)
         self.assertIn("unconfirmed", example.dispatch("FX-3", reply="other", ok=False))
@@ -1758,6 +1816,30 @@ flow.main(["--delivery", "FX-1", "lead-init"])
         self.assertIn("base moved", example.dispatch("FX-3", ok=False))
         self.assertIn("base moved", example.go("lane-start", "FX-2", ok=False))
         self.assertFalse((example.root / "lanes/FX-2").exists())
+        self.assertEqual(len(example.received()), 1)
+
+    def test_repeated_lane_start_requires_the_owning_branch_and_an_approved_ancestor_before_session_or_prepare(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+        example.dispatch("FX-2")
+        start = ("lane-start", "FX-2")
+        example.go(*start)
+        example.go(*start)
+        lane = example.root / "lanes/FX-2"
+        (lane / "src/one.txt").write_text("story work\n")
+        commit(lane, "FX-2: story work")
+        example.go(*start)
+        prepared = Path(sh("git", "rev-parse", "--git-path", "run-delivery/prepared", cwd=lane).stdout.strip())
+        (lane / prepared).unlink()
+        example.fx.env["CLAUDE_CODE_SESSION_ID"] = "new-owner"
+        sessions = example.record / "sessions.json"
+        before = sessions.read_bytes() if sessions.exists() else None
+        for branch, revision in (("other", example.head), ("feature/FX-2", example.head + "^")):
+            sh("git", "switch", "-C", branch, revision, cwd=lane)
+            self.assertIn("approved base", example.go(*start, ok=False))
+            self.assertEqual(sessions.read_bytes() if sessions.exists() else None, before)
+            self.assertFalse((lane / prepared).exists())
         self.assertEqual(len(example.received()), 1)
 
     def test_grants_are_current_at_dispatch_and_start_and_a_refusal_with_no_write_can_be_corrected(self):
@@ -2047,6 +2129,11 @@ class ReleaseInstallTests(CharacterizationCase):
             return result.stdout if args[0] == "emit" else json.loads(result.stdout)
 
         setup_delivery(fx)
+        policy = json.loads((root / ".agents/run-delivery.json").read_bytes())
+        policy["review"]["bound"] = 1
+        own = fx.tmp / "review-bound.json"
+        own.write_text(json.dumps(policy, indent=2) + "\n")
+        fx.env["RUN_DELIVERY_CONFIG"] = str(own)
         command("lead-init")
         command("lead-assign", subject, "--lane", "lane-2", "--title", "Lane 2")
         lane = fx.lane(subject)
@@ -2055,8 +2142,6 @@ class ReleaseInstallTests(CharacterizationCase):
         folder = lane / ".orchestration/review" / subject
         folder.mkdir(parents=True)
         (folder / "context.md").write_text("- local verification\n")
-        command("gate", subject, cwd=lane)
-        command("app-check", subject, "page", "--mode", "loaded", "--path", "/two", "--eval", "true", cwd=lane)
         origin = json.loads((root / ".agent-skills/active.json").read_text())["release"]
         workflow = {key: origin[key] for key in ("releaseId", "profile")}
         harness("emit", "run.started", "--version", 2, "--event-id", "start", "--json",
@@ -2066,38 +2151,50 @@ class ReleaseInstallTests(CharacterizationCase):
         run_id, = [row["runId"] for row in inventory["runs"]]
         sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
            "--dir", record, "bind-run", "--subject", subject, "--lane", "lane-2", "--run", run_id, cwd=root)
-        command("review-prepare", subject, "--round", 1, cwd=lane)
-        meta = json.loads((folder / "round-1.meta.json").read_bytes())
         lenses = fx.lenses(lane)
-        ref = dict(round=1, roundId="round-one", candidateTreeSha=meta["tree"])
 
         def emit(kind, identifier, **data):
-            harness("emit", kind, "--run", run_id, "--event-id", identifier, "--json", json.dumps(ref | data))
-
-        emit("review.round.opened", "open", lenses=meta["lenses"], bound=3)
-        write_results(folder, 1, subject, lenses)
-        command("review-reduce", subject, "--round", 1, cwd=lane)
-        command("push", subject, cwd=lane)
-        body = fx.tmp / "body.md"
-        body.write_text("Summary\n")
-        command("open-pr", subject, "--title", "FX-3: two", "--body-file", body, cwd=lane)
-        handoff = ("handoff", subject, "--pr", "https://forge.test/pr/1")
-        self.assertIn("review", command(*handoff, cwd=lane, ok=False))
-        self.assertFalse(self.shown(record)["state"]["queue"])
+            harness("emit", kind, "--run", run_id, "--event-id", f"{identifier}-{n}", "--json", json.dumps(ref | data))
 
         def refer(name, role, path, **scope):
             data = path.read_bytes()
-            identity = dict(activityId=name, attemptId=name + "-1", artifactId=name + "-bytes", **scope)
+            identity = dict(activityId=name, attemptId=f"{name}-{n}", artifactId=f"{name}-{n}-bytes", **scope)
             emit("artifact.referenced", name + "-bytes", **identity, digest=hashlib.sha256(data).hexdigest(),
                  sizeBytes=len(data), mediaType="application/json", producer="fixture")
-            emit("report.referenced", name + "-report", **identity, reportId=name, availability="referenced", role=role)
+            emit("report.referenced", name + "-report", **identity, reportId=f"{name}-{n}",
+                 availability="referenced", role=role)
 
-        for lens, (short, _) in lenses:
-            result = folder / f"result-r1-{short}.json"
-            refer(short, "review", result, lensId=lens)
-        refer("reducer", "reduction", folder / "round-1.json")
-        emit("review.round.closed", "close", outcome="aligned", findings={f"P{n}": 0 for n in range(4)},
-             cost=dict(coverage="unreported", reportedBy="fixture"))
+        for n in (1, 2, 3):
+            if n == 3:
+                command("lead-grant-round", subject, "--from", meta["candidate"], "--why", "Verify the revision")
+            if n > 1:
+                (lane / "src/two.txt").write_text(f"revision {n}\n")
+                commit(lane, f"FX-3: revision {n}")
+            command("review-prepare", subject, "--round", n, *(["--grace"] if n == 2 else []), cwd=lane)
+            meta = json.loads((folder / f"round-{n}.meta.json").read_bytes())
+            ref = dict(round=n, roundId=f"round-{n}", candidateTreeSha=meta["tree"])
+            emit("review.round.opened", "open", lenses=meta["lenses"], bound=1, grace=n == 2)
+            primary = lenses[0][1][0]
+            findings = [dict(id=f"{primary}-r{n}-1", severity="P1", summary="Try again")] if n < 3 else []
+            resolved = [dict(id=f"{primary}-r{k}-1", state="fixed", resolution="Corrected") for k in range(1, n)]
+            write_results(folder, n, subject, lenses, findings=findings, resolved=resolved)
+            command("review-reduce", subject, "--round", n, cwd=lane)
+            if n == 3:
+                command("gate", subject, cwd=lane)
+                command("app-check", subject, "page", "--mode", "loaded", "--path", "/two", "--eval", "true", cwd=lane)
+                command("push", subject, cwd=lane)
+                body = fx.tmp / "body.md"
+                body.write_text("Summary\n")
+                command("open-pr", subject, "--title", "FX-3: two", "--body-file", body, cwd=lane)
+                handoff = ("handoff", subject, "--pr", "https://forge.test/pr/1")
+                self.assertIn("review", command(*handoff, cwd=lane, ok=False))
+                self.assertFalse(self.shown(record)["state"]["queue"])
+            for lens, (short, _) in lenses:
+                result = folder / f"result-r{n}-{short}.json"
+                refer(short, "review", result, lensId=lens)
+            refer("reducer", "reduction", folder / f"round-{n}.json")
+            emit("review.round.closed", "close", outcome="aligned" if n == 3 else "blocked",
+                 findings=dict(P0=0, P1=len(findings), P2=0, P3=0), cost=dict(coverage="unreported", reportedBy="fixture"))
         # Exercise the real reader at both boundaries. Change just one field in memory
         # after the product has verified the export. Retain the original journal and attachments.
         def checked(*args, cwd):
@@ -2106,13 +2203,27 @@ import copy, sys
 sys.path.insert(0, sys.argv[1])
 import run_delivery as flow
 reader = flow.linked_review
+verify = reader.verified_files
+def require_grant(flow, c, key, lane, head, lenses, folder, doc, binding):
+    args = flow, c, key, lane, head, lenses, folder
+    rounds = verify(*args, doc, binding)
+    without = dict(doc, journal=[e for e in doc["journal"] if e["kind"] != flow.GRANT_KIND])
+    try:
+        verify(*args, without, binding)
+    except reader.Invalid as error:
+        assert "lead grant" in str(error), error
+    else:
+        raise AssertionError("missing grant was accepted")
+    print("Checked lead grant")
+    return rounds
+reader.verified_files = require_grant
 check = reader.check_reports
 def check_openings(events, rounds):
     check(events, rounds)
-    for field, value in (("bound", None), ("grace", True), ("reopensRoundId", "round-one"),
+    for field, value in (("bound", None), ("grace", True), ("reopensRoundId", "round-1"),
                          ("reopensRoundId", "absent")):
         altered = copy.deepcopy(events)
-        opening, = [e["payload"] for e in altered if e["kind"] == "review.round.opened"]
+        opening = next(e["payload"] for e in altered if e["kind"] == "review.round.opened")
         if value is None:
             del opening[field]
         else:
@@ -2128,6 +2239,7 @@ flow.main(sys.argv[2:])
 """
             out = sh(sys.executable, "-I", "-B", "-c", probe, fx.tool.parent, *args, cwd=cwd, env=fx.env).stdout
             self.assertIn("Checked opening variants", out)
+            self.assertIn("Checked lead grant", out)
             return out
 
         summary = checked(*handoff, cwd=lane)

@@ -39,7 +39,8 @@ class WorkflowObservationTests(unittest.TestCase):
             counts = dict(P0=0, P1=int(number != 3), P2=0, P3=0)
             files = {}
             rounds.append(dict(tree=tree, verdicts=verdicts, bound=2, outcome=outcome, findings=counts, files=files))
-            events.append(dict(kind="review.round.opened", payload=dict(scope, lenses=list(verdicts))))
+            events.append(dict(kind="review.round.opened", payload=dict(scope, lenses=list(verdicts),
+                                                                         bound=2, grace=number == 3)))
             for lens in [*verdicts, None]:
                 name = f"x{number}-{lens}"
                 digest, length = files[lens] = reader.fingerprint(name.encode())
@@ -61,7 +62,8 @@ class WorkflowObservationTests(unittest.TestCase):
                                   (2, "round", 2), (2, "activityId", "other"), (2, "role", "reduction"),
                                   (2, "lensId", "other"), (2, "artifactId", "absent"), (2, "attemptId", "lost"),
                                   (7, "outcome", "aligned"), (9, "roundId", "review-1"), (15, "outcome", "unresolved"),
-                                  (16, "candidateTreeSha", "f"*40), (23, "findings", counts | {"P1": 2})]:
+                                  (16, "candidateTreeSha", "f"*40), (16, "grace", False),
+                                  (23, "findings", counts | {"P1": 2})]:
             with self.subTest(index=index, field=key), self.assertRaises(reader.Invalid):
                 wrong = deepcopy(events)
                 wrong[index]["payload"][key] = value

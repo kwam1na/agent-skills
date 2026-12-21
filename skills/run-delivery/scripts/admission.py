@@ -375,11 +375,17 @@ def verified(data, *, before_init=False, lead=True, integration=False, scope_onl
     source = advanced_source(pin, state, journal, integration=integration)
     if scope_only:
         return source
+    observed = fresh_observations(pin, source, integration)
+    return dict(source=source, observed=observed, unknown=None, policy=policy, strategy=rules,
+                state=state, journal=journal, spec=spec)
+
+
+def fresh_observations(pin, source, integration):
+    import rehearse
     observed, missing = rehearse.observations(source, int(time.time()))
     require(observed and not missing, scope_step(pin["delivery"], integration))
     require(material(observed) == pin["inputs"])
-    return dict(source=source, observed=observed, unknown=None, policy=policy, strategy=rules,
-                state=state, journal=journal, spec=spec)
+    return observed
 
 
 @contextlib.contextmanager
@@ -398,6 +404,8 @@ def committing(data, context, *, lead=True, integration=False):
             require(decisions.state.read_state(directory, for_write=True) == context["state"]
                     and decisions.state.read_journal(directory) == context["journal"],
                     "The delivery changed during selection. Check holds, assignments and file ownership again.")
+            # A private grant can change or expire while the workflow writer owns the lock.
+            require(fresh_observations(data["pin"], current["source"], integration) == context["observed"])
             yield
     except decisions.state.StateError as error:
         raise Held(UNAVAILABLE) from error
@@ -728,12 +736,13 @@ def release_idle(delivery, operation, inspect):
     """A trusted status read can release an ended idle session. No cancellation or retry is attempted."""
     import decisions
     require(callable(inspect), DRIVER)
-    with locked(delivery) as data:
+
+    def idle(data):
         require(data, UNAVAILABLE)
         op = data["operations"].get(operation)
         require(op and op["status"] == "received", UNCERTAIN)
         if "ended" in op:
-            return op["ended"]
+            return op, None
         slot = op["slot"]
         session = data["sessions"].get(slot)
         require(session and session["operation"] == operation
@@ -748,16 +757,27 @@ def release_idle(delivery, operation, inspect):
                         and (item["lane"] == slot or item["subject"] in op["subjects"])
                         for item in [*state.get("planned", []), *state["queue"]]),
                 "The session still has open work. Keep its slot until the lead confirms completion.")
-        try:
-            proof = inspect(dict(delivery=delivery, operation=operation, session=session["session"]))
-        except Exception as error:
-            raise Held(UNCERTAIN) from error
+        return op, session
+
+    with locked(delivery) as data:
+        op, original = idle(data)
+        if original is None:
+            return op["ended"]
+    try:
+        proof = inspect(dict(delivery=delivery, operation=operation, session=original["session"]))
+    except Exception as error:
+        raise Held(UNCERTAIN) from error
+    with locked(delivery) as data:
+        op, session = idle(data)
+        if session is None:
+            return op["ended"]
+        require(session == original, UNCERTAIN)
         require(isinstance(proof, dict) and proof.get("operation") == operation
                 and proof.get("session") == session["session"] and proof.get("status") == "ended"
                 and isinstance(proof.get("evidence"), str) and proof["evidence"].strip(), UNCERTAIN)
         op["ended"] = dict(status="ended", operation=operation, evidence=model.digest(proof["evidence"]),
                            at=int(time.time()))
-        del data["sessions"][slot]
+        del data["sessions"][op["slot"]]
         for row in data["requests"].values():
             if row.get("operation") == operation:
                 row["status"] = "ended"
@@ -864,11 +884,21 @@ def starting(c, key, lane, base):
         row, _, _ = executor(data, context, key)
         require(row["identity"]["lane"] == lane)
         head = context["source"]["head"]
-        if not c.lane_checkout(key).exists():
+        path = c.lane_checkout(key)
+        existing = path.exists()
+        if not existing:
             model.git("-C", str(c.main), "fetch", "-q", "--no-tags", c.remote, "refs/heads/" + base)
             require(model.git("-C", str(c.main), "rev-parse", "FETCH_HEAD").decode().strip() == head,
                     "The fetched base changed. Reconcile the delivery before starting the checkout.")
         with committing(data, context):
+            require(existing == path.exists(), "The lane checkout changed during start. Check it with the lead.")
+            if existing:
+                def git(*args):
+                    return model.git("-C", str(path), *args).decode().strip()
+                require(Path(git("rev-parse", "--show-toplevel")) == path.resolve()
+                        and git("branch", "--show-current") == c.branch(key)
+                        and git("merge-base", head, "HEAD") == head,
+                        "Restore the assigned lane branch with the approved base before repeating lane-start.")
             return head
 
 
@@ -931,6 +961,14 @@ def check_candidate(checkout, candidate, tree):
 def review_request(state, lens, short, live, replace, resume):
     import model_review
     approval = state["approval"]
+
+    def check_owner(pin):
+        if state["stage"] == "story":
+            owning_checkout(pin, state["subject"], approval["checkout"])
+        else:
+            require(approval["checkout"] == pin["root"])
+        check_candidate(approval["checkout"], state["identity"]["candidate"], state["identity"]["tree"])
+
     with locked(approval["delivery"]) as data:
         require(data and data["pin"]["revision"] == approval["revision"])
         context = verified(data, integration=state["stage"] == "integration")
@@ -938,24 +976,30 @@ def review_request(state, lens, short, live, replace, resume):
         keys = list(approval["assignments"])
         require(review_scope(data, context, state["stage"], keys) == approval["assignments"]
                 and model.digest(context["spec"]) == state["policyDigest"])
-        if state["stage"] == "story":
-            owning_checkout(data["pin"], state["subject"], approval["checkout"])
-        else:
-            require(approval["checkout"] == data["pin"]["root"])
-        check_candidate(approval["checkout"], state["identity"]["candidate"], state["identity"]["tree"])
+        check_owner(data["pin"])
         slots = {name: "review:" + model.digest([state["work"], name]) for name in state["identity"]["lenses"]}
         slot = slots[lens]
         session = data["sessions"].get(slot)
         require(bool(session) == resume, "Resume the same reviewer or return to the lead for a replan.")
         require(not replace or session and session["operation"] == replace, "Name the current review attempt.")
         available(data, slot, group=slots.values())
+        active = state["active"].get(lens)
+        recover = bool(active and active["status"] == "pending")
+        if recover:
+            # Both writers are locked. Only absence of this exact reservation proves no call was possible.
+            require(active["attempt"] not in data["operations"], UNCERTAIN)
         attempt = model_review.prepare_attempt(
-            state, lens, short, live, replace, resume,
+            state, lens, short, live, replace, resume, recover=recover,
             authorized=lambda launch: approved_launch(data["pin"], keys, launch, session))
         operation = attempt["attempt"]
         with committing(data, context, integration=state["stage"] == "integration"):
-            check_candidate(approval["checkout"], state["identity"]["candidate"], state["identity"]["tree"])
-            model_review.write(state)
+            check_owner(data["pin"])
+            active = model_review.attempt(state, lens, operation)
+            brief = model_review.brief_file(state, active)
+            require(model_review.sha(model_review.read_bytes(brief)) == active["briefDigest"],
+                    "Restore the exact instructions prepared for this review attempt.")
+            if not recover:
+                model_review.write(state)
             return reserve(data, slot, keys, operation, attempt, group=slots.values(), work=state["work"], attempt=operation,
                            lens=lens, prompt=attempt["prompt"], result=attempt["result"])
 
@@ -1014,6 +1058,7 @@ def dispatch_advice(delivery, story, obligation, data, receiver=None):
                         "No permitted stronger specialist is available. Ask the lead for help.")
                 available(ledger, slot)
                 guard.enter_context(committing(ledger, context, lead=False))
+                owning_checkout(pin, story, lane)
                 check_candidate(str(lane), candidate, tree)
 
             outcome = model_review.consultation(context["spec"], pin["work"], delivery, story, obligation,

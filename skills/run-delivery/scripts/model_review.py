@@ -136,6 +136,9 @@ def prepare(folder, stage, subject, meta, previous, lenses, *, delivery=None, ta
         state.pop("verdict", None)
         require(all(a["status"] not in ("pending", "interrupted") for a in state["active"].values()),
                 "reconcile pending launches before restarting")
+        if state.get("approval"):
+            for active in state["active"].values():
+                compatible(active)
         state["history"].append(dict(identity=state["identity"], active=state["active"],
                                      consumed=state["consumed"]))
         if state.get("approval"):
@@ -185,6 +188,15 @@ def review_file(state, active):
     return Path(state["folder"]) / f"result-{active['attempt']}.json"
 
 
+def brief_file(state, active):
+    return Path(state["folder"]) / f"brief-{active['attempt']}.md"
+
+
+def compatible(active):
+    require(active["status"] not in ("conflict", "unconfirmed"),
+            "reconcile the final model and effort with the lead before continuing this reviewer")
+
+
 def stage_path(folder, meta, stage, subject, lens, identifier, legacy):
     state = current(meta, stage, subject)
     if state is None:
@@ -210,11 +222,21 @@ def dispatch(state, lens, short, live, replace, resume):
     return prepare_attempt(state, lens, short, live, replace, resume)
 
 
-def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=None):
+def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=None, recover=False):
     previous = state["active"].get(lens)
+    if recover:
+        # Only the admission writer can prove this pending attempt never reached reservation.
+        staged = previous
+        require(authorized and staged and staged["status"] == "pending" and staged["previous"] == replace
+                and not os.path.lexists(review_file(state, staged)), "reconcile the staged attempt first")
+        previous = next((row["active"][lens] for row in reversed(state["history"])
+                         if row["identity"] == state["identity"]
+                         and row["active"].get(lens, {}).get("attempt") == replace), None) if replace else None
     if previous:
-        attempt(state, lens, replace)
+        require(previous["attempt"] == replace, "stale or missing attempt")
         require(previous["status"] not in ("pending", "interrupted"), "reconcile the pending attempt first")
+        if state.get("approval"):
+            compatible(previous)
     else:
         require(not replace, "stale replacement")
     spec = policy.resume(state["work"], state["policyDigest"])
@@ -224,12 +246,8 @@ def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=Non
     if lens in state["floors"]:
         live["floor"] = max(state["floors"][lens], live.get("floor", "fast"), key=policy.CLASSES.index)
     if resume:
-        if state.get("approval") and previous and previous["status"] == "invalid":
-            # The driver checks the exact session and its pairing. Its invalid result never qualifies.
-            live["resume"] = previous["decision"]["selected"]["bindingDigest"]
-        else:
-            require(lens in state["reviewers"], "no previous reviewer to resume")
-            live["resume"] = state["reviewers"][lens]
+        require(lens in state["reviewers"], "no previous reviewer to resume")
+        live["resume"] = state["reviewers"][lens]
     elif lens in state["continuations"]:
         raise Refusal("resume the same reviewer or hand off")
     if previous and previous["status"] == "refused":
@@ -244,23 +262,30 @@ def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=Non
                 "The approved reviewer is unavailable. Hold this review for a fresh preview.")
     if decision["status"] != "selected":
         return decision
-    active = dict(attempt=uuid.uuid4().hex, decision=decision, status="pending",
+    active = dict(attempt=staged["attempt"] if recover else uuid.uuid4().hex, decision=decision, status="pending",
                   retry=bool(previous and previous["status"] == "refused"),
                   previous=previous["attempt"] if previous else None)
-    if previous:
-        state["history"].append(dict(identity=state["identity"], active={lens: previous}))
-    state["active"][lens] = active
     folder, n = Path(state["folder"]), state["identity"]["round"]
     result = review_file(state, active)
     brief = folder / f"brief-r{n}-{short}.md"
-    selected = folder / f"brief-{active['attempt']}.md"
+    selected = brief_file(state, active)
     raw = read_bytes(brief)
     if state.get("approval"):
         require(sha(raw) == state["briefs"][lens], "Restore the original prepared review brief.")
     text = raw.decode()
     # Only the result destination in the generated instructions changes. Preserve the charter.
     legacy = str(folder / f"result-r{n}-{short}.json")
-    selected.write_text(str(result).join(text.rsplit(legacy, 1)))
+    rendered = str(result).join(text.rsplit(legacy, 1)).encode()
+    if state.get("approval"):
+        active["briefDigest"] = sha(rendered)
+    if recover:
+        require(active == staged, "restore the original review decision before retrying")
+    else:
+        with selected.open("xb") as output:
+            output.write(rendered)
+        if previous:
+            state["history"].append(dict(identity=state["identity"], active={lens: previous}))
+        state["active"][lens] = active
     prompt = f"Read {selected} and follow it exactly. "
     if state["stage"] == "plan":
         prompt += "Your final message is only the JSON it asks for."
@@ -293,7 +318,12 @@ def qualify(state, lens, identifier, response, invalid=False):
         active["digest"] = expected
     if invalid:
         require(response["status"] == "completed", "only a completed response can lack a valid result")
-        status = "invalid"
+        # A matching host disposition preserves continuity even if no result qualified.
+        # A conflicting disposition cannot fall back to an earlier session confirmation.
+        if state.get("approval") and status == "qualified":
+            state["reviewers"][lens] = decision["selected"]["bindingDigest"]
+        if not state.get("approval") or status == "qualified":
+            status = "invalid"
     if status == "refused":
         require(not os.path.lexists(review_file(state, active)), "result exists: reconcile the launch")
     if status == "qualified":

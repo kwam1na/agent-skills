@@ -446,7 +446,38 @@ class ApprovedReviewTests(unittest.TestCase):
                     example.driver("dispatch_review", params, ok=False)
                     path.write_bytes(original)
                 self.assertEqual(len(example.received()), 1)
+                if host == "codex":
+                    state, = example.registration.parent.glob("review-*.json")
+                    ledger, = (example.files / "approved").glob("*.json")
+                    before = (state.read_bytes(), ledger.read_bytes())
+                    for change in ("tracked", "branch", "rendered", "symlink"):
+                        with self.subTest(after_selection=change):
+                            example.driver("dispatch_review", params, reply=change, ok=False)
+                            self.assertEqual(len(example.received()), 1)
+                            self.assertEqual((state.read_bytes(), ledger.read_bytes()), before)
+                            if change == "tracked":
+                                sh("git", "restore", "src/one.txt", cwd=wt)
+                            elif change == "branch":
+                                sh("git", "switch", "-q", "feature/FX-2", cwd=wt)
+                    # An interrupted write leaves one non-dispatchable attempt, with no host reservation.
+                    example.driver("dispatch_review", params, reply="no-reservation", ok=False)
+                    staged = json.loads(state.read_bytes())["active"][lens]
+                    self.assertEqual(staged["status"], "pending")
+                    self.assertEqual(ledger.read_bytes(), before[1])
+                    absent = ledger.rename(ledger.with_suffix(".absent"))
+                    try:
+                        example.driver("dispatch_review", params, ok=False)
+                        self.assertFalse(ledger.exists())
+                    finally:
+                        absent.rename(ledger)
+                    for denied, mode in ((params, "no-reservation"), (dict(params, live=dict(live, available=[])), "")):
+                        example.driver("dispatch_review", denied, reply=mode, ok=False)
+                        self.assertEqual(json.loads(state.read_bytes())["active"][lens], staged)
+                        self.assertEqual(ledger.read_bytes(), before[1])
+                    self.assertEqual(len(example.received()), 1)
                 first = example.driver("dispatch_review", params, reply="transport")
+                if host == "codex":
+                    self.assertEqual(first["attempt"], staged["attempt"])
                 received = example.received()[-1]
                 self.assertEqual((received["action"], received["host"], received["arguments"]),
                                  ("start", host, dict(model=model, effort=effort)))
@@ -478,6 +509,15 @@ class ApprovedReviewTests(unittest.TestCase):
                                  ("message", {}, first["session"], received["work"]))
                 self.assertNotEqual(second["attempt"], received["attempt"])
                 restarted.finish(lens, received, model=model, effort=effort, error="stale")
+                if host == "codex":
+                    uncertain = dict(params, lens=restarted.data["lenses"][1], live=live, resume=False)
+                    self.assertIn("unconfirmed", example.driver("dispatch_review", uncertain, lose=True, ok=False))
+                    calls = example.received()
+                    self.assertEqual(len(calls), 4)
+                    self.assertIn("unconfirmed", example.driver("dispatch_review", uncertain, ok=False))
+                    self.assertEqual(example.received(), calls)
+                    operation = calls[-1]["operation"]
+                    self.assertEqual(json.loads(ledger.read_bytes())["operations"][operation]["status"], "pending")
 
     def test_two_available_reviewer_slots_stay_together_and_an_invalid_first_result_can_be_replaced(self):
         from tests.test_run_delivery import SelectedRound, StrategyDelivery, commit
@@ -507,7 +547,7 @@ class ApprovedReviewTests(unittest.TestCase):
         first_lens, second_lens = first.data["lenses"]
         attempt = example.driver("dispatch_review", request)
         self.assertIn("slots", example.driver("dispatch_review", competing, ok=False))
-        example.driver("dispatch_review", dict(request, lens=second_lens))
+        other = example.driver("dispatch_review", dict(request, lens=second_lens))
         self.assertEqual([row.get("lens") for row in example.received()], [None, None, first_lens, second_lens])
         retry = dict(request, replace=attempt["attempt"], resume=True)
         example.driver("dispatch_review", retry, ok=False)
@@ -515,6 +555,8 @@ class ApprovedReviewTests(unittest.TestCase):
         completed = dict(status="completed", **example.received()[2]["arguments"])
         result = first.run("qualify", first_lens, "--attempt", attempt["attempt"], "--invalid-result", data=completed)
         self.assertEqual(result["status"], "invalid")
+        example.driver("dispatch_review", retry, reply="no-reservation", ok=False)
+        self.assertEqual(len(example.received()), 4)
         replacement = example.driver("dispatch_review", retry)
         self.assertNotEqual(attempt["attempt"], replacement["attempt"])
         self.assertNotEqual(attempt["result"], replacement["result"])
@@ -524,6 +566,39 @@ class ApprovedReviewTests(unittest.TestCase):
         first.finish(first_lens, attempt, error="stale", **example.received()[2]["arguments"])
         Path(replacement["result"]).write_text(first.result(first_lens))
         self.assertEqual(first.finish(first_lens, replacement, **example.received()[2]["arguments"]), "qualified")
+
+        other_pair = example.received()[3]["arguments"]
+        Path(other["result"]).write_text("incomplete")
+        result = first.run("qualify", second_lens, "--attempt", other["attempt"], "--invalid-result",
+                           data=dict(status="completed", **other_pair))
+        self.assertEqual(result["status"], "invalid")
+        lane = example.root / "lanes/FX-2"
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", "--restart", cwd=lane)
+        self.assertEqual(code, 0, out)
+        restarted = SelectedRound(fx, first.meta.parent)
+        request.update(preparation=restarted.marker["preparation"], resume=True)
+        corrected = example.driver("dispatch_review", dict(request, lens=second_lens))
+        self.assertNotEqual(corrected["result"], other["result"])
+        self.assertEqual(example.received()[-1]["session"], other["session"])
+        self.assertEqual(example.received()[-1]["action"], "message")
+        restarted.finish(second_lens, other, error="stale", **other_pair)
+        Path(corrected["result"]).write_text(restarted.result(second_lens))
+        self.assertEqual(restarted.finish(second_lens, corrected, **other_pair), "qualified")
+        for lens, previous, pair, field in ((first_lens, None, example.received()[2]["arguments"], "model"),
+                                           (second_lens, corrected["attempt"], other_pair, "effort")):
+            with self.subTest(conflicting=field):
+                pending = example.driver("dispatch_review", dict(request, lens=lens, replace=previous))
+                conflict = dict(status="completed", **pair)
+                conflict[field] = "different"
+                result = restarted.run("qualify", lens, "--attempt", pending["attempt"], "--invalid-result",
+                                       data=conflict)
+                self.assertEqual(result["status"], "conflict")
+                calls = example.received()
+                example.driver("dispatch_review", dict(request, lens=lens, replace=pending["attempt"]), ok=False)
+                self.assertEqual(example.received(), calls)
+        code, out = fx.flow("review-prepare", "FX-2", "--round", "1", "--restart", cwd=lane)
+        self.assertEqual(code, 2, out)
+        self.assertIn("reconcile", out)
 
 
 class ReviewAcquisitionTests(unittest.TestCase):
