@@ -2,6 +2,7 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
+        "V26-4008",
         "V26-4204",
         "V26-4243",
         "V26-4381"
@@ -923,6 +924,32 @@
             ],
             "title": "Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one",
             "why": "V26-4030's bounded cut keeps no part of a whitespace-free secret; review (outcome-correctness-r3-1, P2) found a spaced or multi-line secret such as a PEM key straddling the cut would publish its leading lines."
+          },
+          {
+            "at": "2026-12-21T12:55:11.633009Z",
+            "by": "kwamina-lead",
+            "id": "c3",
+            "kind": "added",
+            "ref": "https://linear.app/v26-technologies/issue/V26-4384",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4384"
+            ],
+            "title": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed",
+            "why": "Found in V26-4231's review (adversarial r2): at gate posture an over-budget all-passing lead suite holds the close with no run to repair."
+          },
+          {
+            "at": "2026-12-21T12:55:20.085363Z",
+            "by": "kwamina-lead",
+            "id": "c4",
+            "kind": "added",
+            "ref": "https://linear.app/v26-technologies/issue/V26-4385",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4385"
+            ],
+            "title": "Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log",
+            "why": "V26-4381's review (outcome-correctness-r1-1, P2) and its hand-off: the lead sees 'unavailable' and never learns which variable to fix."
           }
         ],
         "evidence": {},
@@ -1895,9 +1922,39 @@
             ],
             "subject": "V26-4381",
             "title": "Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one"
+          },
+          {
+            "criteria": [
+              {
+                "id": "v26-4384-1",
+                "text": "At full_health_step, a recorded lead-suite result over budget with every test passed reads as passing, as exit 3 does for the suite itself; the close isn't held and the overrun stays visible."
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4384",
+            "title": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed"
+          },
+          {
+            "criteria": [
+              {
+                "id": "v26-4385-1",
+                "text": "hosted_call passes a safe-set refusal's code and variable name (never the value) through instead of publisher_unavailable, and a watcher halted on a refusal writes one hosted-watch.log line naming them."
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4385",
+            "title": "Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log"
           }
         ],
-        "updated": "2026-12-21T04:10:38.638302Z"
+        "updated": "2026-12-21T12:55:22.219426Z"
       }
     }
   },
