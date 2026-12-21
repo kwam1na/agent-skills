@@ -789,7 +789,7 @@ class CollectionTests(unittest.TestCase):
         (self.state/'journal.jsonl').write_text('\n'.join(lines)+'\n')
 
     def test_a_diagnostic_past_the_bound_then_a_merge_and_a_close_publish_each_cut_as_the_local_view_reads_them(self):
-        arguments=self.prepare_watch();api=FakeAPI();diagnostic=''.join(str(n%10) for n in range(164896));pairs=[]
+        arguments=self.prepare_watch();api=FakeAPI();diagnostic=('abcd '*40000)[:164896];pairs=[]
         def step(published):
             if published is None:return
             pairs.append((published,self.local()))
@@ -809,7 +809,7 @@ class CollectionTests(unittest.TestCase):
                              hosted.public.bounded(local))
         last=pairs[-1][0]['document']
         self.assertEqual([entry['kind'] for entry in last['journal']],['candidate.stopped','candidate.merged','delivery.closed'])
-        self.assertEqual(last['journal'][0]['data']['detail'],diagnostic[:65000]+' … (164,896 characters; the record holds them whole)')
+        self.assertEqual(last['journal'][0]['data']['detail'],diagnostic[:64999]+' … (164,896 characters; the record holds them whole)')
         self.assertEqual((last['state']['queue'][0]['stage'],last['state']['queue'][0]['head'],last['journal'][1]['data']['head']),('merged','c'*40,'c'*40))
         self.assertEqual(json.loads((self.state/'journal.jsonl').read_text().splitlines()[0])['data']['detail'],diagnostic)
 
@@ -838,8 +838,21 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(states[-1]['state'],'current')
         self.assertEqual(states[-1]['url'],first['url'])
         last=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots'][-1]
-        self.assertEqual(last['document']['journal'][-1]['data']['detail'],'d'*65000+' … (164,896 characters; the record holds them whole)')
+        self.assertEqual(last['document']['journal'][-1]['data']['detail'],'… (164,896 characters; the record holds them whole)')
         self.assertEqual((self.state/'journal.jsonl').read_bytes(),journal)
+
+    def test_a_publishing_token_the_cut_would_split_never_reaches_the_hosted_page_in_part(self):
+        arguments=self.prepare_watch();api=FakeAPI();states=[]
+        def step(published):
+            if published is not None and not states:
+                states.append(published)
+                self.journal('candidate.stopped',{'reason':'sync_step_failed','detail':'x '*32495+TOKEN+' x'*50000})
+            elif published is not None:states.append(published);(self.state/'state.json').unlink()
+        self.watched(arguments,api,step)
+        bodies=[call[2].decode() if isinstance(call[2],bytes) else call[2] for call in api.calls if call[1]=='snapshots']
+        self.assertEqual(len(bodies),2)
+        self.assertTrue(all(TOKEN[:4] not in body for body in bodies))
+        self.assertIn('characters; the record holds them whole)',bodies[-1])
 
     def test_permanent_remote_error_halts_ordinary_network_retries(self):
         arguments=self.prepare_watch();api=FakeAPI();api.code='unauthorized';clock=[0.0]

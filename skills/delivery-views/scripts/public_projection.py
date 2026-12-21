@@ -154,11 +154,19 @@ def _file_links(links: dict) -> dict:
 
 def bounded(value):
     """`value` with each text past the schema's bound cut to its first `TEXT_KEPT` characters, saying how long the
-    record's is. Keys stay whole: one past its own bound still refuses the cut."""
+    record's is. Keys stay whole: one past its own bound still refuses the cut.
+
+    The cut never ends inside a run of non-whitespace: a run the cut would split goes whole, so a configured secret,
+    which has no whitespace in it, is never kept in part, and the publisher's check on whole secrets covers the rest."""
     if isinstance(value, str):
         if len(value) <= TEXT_BOUND:
             return value
-        return f'{value[:TEXT_KEPT]} … ({len(value):,} characters; the record holds them whole)'
+        end = TEXT_KEPT
+        while end and not value[end].isspace() and not value[end - 1].isspace():
+            end -= 1
+        kept = value[:end]
+        said = f'… ({len(value):,} characters; the record holds them whole)'
+        return f'{kept.rstrip()} {said}' if kept.strip() else said
     if isinstance(value, dict):
         return {key: bounded(entry) for key, entry in value.items()}
     if isinstance(value, list):
@@ -633,13 +641,9 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     if program is not None:
         kept = {name: program[name] for name in ('name', 'href', 'previous', 'next', 'members') if name in program}
         data = {**data, 'view': {**data['view'], 'program': copy.deepcopy(kept)}}
-    whole = {'schemaVersion': SCHEMA['properties']['schemaVersion']['const'], 'sourceFingerprint': source_fingerprint,
-             **copy.deepcopy(data)}
-    # A configured secret is looked for in the whole text, so one the cut below would split still refuses it.
-    if any(secret and secret in text for text in _strings(whole) for secret in secret_values):
-        raise ProjectionError('snapshot.configured_secret')
     # A diagnostic past the bound would refuse every later cut, so the cut says how long it is; the record keeps it.
-    value = bounded(whole)
+    value = bounded({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
+                     'sourceFingerprint': source_fingerprint, **copy.deepcopy(data)})
     validate(value, secret_values=secret_values)
     return value
 
