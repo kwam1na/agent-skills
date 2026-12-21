@@ -854,6 +854,12 @@ test("decision identity, member route and keyboard return survive refresh and re
       }
     }
     routes(3);
+    for (const selector of [".attention-row", ".program-routes a"]) {
+      const second = () => window.document.querySelectorAll(selector)[1];
+      second().focus();
+      window.__push(doc, lines);
+      expect(window.document.activeElement).toBe(second());
+    }
     find().focus();
     window.__push(doc, lines);
     expect(window.document.activeElement).toBe(find());

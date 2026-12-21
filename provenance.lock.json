@@ -1275,11 +1275,11 @@
         },
         {
           "path": "skills/run-delivery/scripts/program_controls.py",
-          "sha256": "d0862c6c2892b469202658bc132d1979b8e3e085817ef52e2837ab784e871d34"
+          "sha256": "446f1d63da5db415308573851a112d5a71c03796007fc03519bdaf2923b82c81"
         },
         {
           "path": "skills/run-delivery/scripts/program_desk.py",
-          "sha256": "f72bc8e851ade46a01233b080c74dca9cab68ec83d6c1601e9f044c2a5ef0723"
+          "sha256": "01d2c1697817967e2eaf4af9bf28b472c33e0440f2cf7c6ff8d5af45347e7f90"
         },
         {
           "path": "skills/run-delivery/scripts/rehearsal.py",

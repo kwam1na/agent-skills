@@ -184,10 +184,13 @@ class Desk:
         require((grant, current, gaps) == self.scope())
         attention.sort(key=priority)
         parties = dict(sorted(parties.items(), key=lambda pair: priority(dict(since=since[pair[0]]))))
-        revision = digest([self.program, grant, bindings, attention, parties, since])
+        # The paired tab may refresh the same reports. A changed enrollment,
+        # membership cut or member permission requires a new pairing.
+        scope = digest([self.program, grant, current, gaps, bindings])
+        revision = digest([scope, members, attention, parties, since])
         status, guidance = summary(members, len(bindings), gaps)
         source = dict(delivery=self.program, action="inspect")
-        return dict(source=source, sourceRevision=revision, revision=revision, number=1, control=True,
+        return dict(source=source, sourceRevision=scope, revision=revision, number=1, control=True,
                     title=self.program, headline="Member reports", text="Program decisions",
                     current=status, effect=guidance, membershipIncomplete=bool(gaps), members=members, parties=parties,
                     attention=attention, waitSince=since,

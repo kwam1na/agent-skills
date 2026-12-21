@@ -1031,10 +1031,17 @@ class PrivateProgramDeskTests(unittest.TestCase):
         report = dict(at=AT, items=[dict(kind="trackerLag", who="lead", holding=False, text="secret")])
         self.questions[0]["data"]["holding"] = False
         self.state["lanes"][0]["since"] = AT
+        older = "2026-12-03T09:30:00Z"
+        self.questions[1]["at"] = older
+        earlier = copy.deepcopy(self.state)
+        earlier["lanes"][0]["since"] = older
+        self.state["lanes"].append(dict(id="two", state="waiting", waitingOn="Purchasing",
+                                        since="2026-12-03T11:00:00Z"))
         def member(program, row):
             key = row["key"]
             events = [self.questions[0 if key == "A" else 1]]
-            view = self.desk.agenda(key, events, self.state, report if key == "A" else self.report, NOW)
+            view = self.desk.agenda(key, events, self.state if key == "A" else earlier,
+                                    report if key == "A" else self.report, NOW)
             return key, Path.cwd(), view
         rows = {k: dict(key=k, source="record") for k in ("A", "B")}
         grant = dict(members={"A": "a.md", "B": "b.md"})
@@ -1045,22 +1052,78 @@ class PrivateProgramDeskTests(unittest.TestCase):
             before = desk.read()
             self.assertEqual([19, 12], [q["number"] for q in before["attention"]])
             self.assertEqual([], before["members"][0]["lead"])
-            self.assertEqual({"Finance": AT}, before["waitSince"])
+            self.assertEqual(["Finance", "Purchasing"], list(before["parties"]))
+            self.assertEqual(["A", "B"], before["parties"]["Finance"])
+            self.assertEqual(older, before["waitSince"]["Finance"])
             report["items"][0].update(who="operator", kind="drafts", subject="PH-16",
-                                      holding=True, since="2020-01-01T00:00:00Z")
+                                      holding=True, since=AT)
             after = desk.read()
-            self.assertEqual(["PH-16", "PH-13", "PH-13"], [q["subject"] for q in after["attention"]])
+            self.assertEqual(["PH-13", "PH-16", "PH-13"], [q["subject"] for q in after["attention"]])
             self.assertEqual([True, True, False], [q["holding"] for q in after["attention"]])
             self.assertNotIn("secret", json.dumps(after))
             output = io.StringIO()
             with redirect_stdout(output):
                 self.assertEqual(0, pc.main())
             lines = output.getvalue()
-            self.assertLess(lines.index("Check draft changes"), lines.index("Question 19"))
-            self.assertLess(lines.index("Question 19"), lines.index("Question 12"))
-            self.assertIn("Since " + AT, lines)
+            self.assertLess(lines.index("Question 19"), lines.index("Check draft changes"))
+            self.assertLess(lines.index("Check draft changes"), lines.index("Question 12"))
+            self.assertLess(lines.index("Finance"), lines.index("Purchasing"))
+            self.assertIn("Since " + older, lines)
             report["running"] = False
             self.assertEqual(before["attention"], desk.read()["attention"])
+
+    def test_paired_refresh_keeps_display_changes_but_rejects_scope_changes(self):
+        from unittest.mock import patch
+        import program_controls as pc
+        for drift in ("program", "permission", "revision", "coverage", "additional"):
+            with self.subTest(drift=drift):
+                journal = self.questions.copy()
+                state = copy.deepcopy(self.state)
+                rows = {"A": dict(key="A", source="record", revision="v1")}
+                grant = dict(members={"A": "a.md", "B": "b.md"}, owner="one")
+                bindings = {"A": "permission"}
+                gaps = ["1 member unverified"]
+                def member(program, row):
+                    return (bindings[row["key"]], Path.cwd(),
+                            self.desk.agenda(row["key"], journal, state, self.report, NOW))
+                with patch.object(pc.decisions, "terminal_identity", return_value="terminal"), \
+                     patch.object(self.desk.Desk, "scope", return_value=(grant, rows, gaps)), \
+                     patch.object(self.desk, "authorized_member", side_effect=member), \
+                     pc.decisions.QuestionDashboard(self.desk.Desk("shop"), 1) as panel:
+                    code, request = panel.begin()
+                    self.assertTrue(panel.authorize(code))
+                    issued = panel.complete(code, request)
+                    body = {k: issued[k] for k in ("scope", "grant", "proof")}
+                    def read(serial):
+                        return panel.request("/read", dict(body, serial=serial, edit=None))
+                    first = read(1)[1]["view"]
+                    self.assertEqual([12, 19], [q["number"] for q in first["attention"]])
+                    journal.append(dict(kind="question.answered", data=dict(question=12)))
+                    status, response = read(2)
+                    self.assertEqual(200, status)
+                    second = response["view"]
+                    self.assertEqual([19], [q["number"] for q in second["attention"]])
+                    self.assertEqual(first["sourceRevision"], second["sourceRevision"])
+                    self.assertNotEqual(first["revision"], second["revision"])
+                    state["lanes"][0]["waitingOn"] = "Supplier"
+                    status, response = read(3)
+                    self.assertEqual(200, status)
+                    self.assertNotEqual(second["revision"], response["view"]["revision"])
+                    self.assertEqual({"Supplier": ["A"]}, response["view"]["parties"])
+                    if drift == "program":
+                        grant["owner"] = "two"
+                    elif drift == "permission":
+                        bindings["A"] = "renewed"
+                    elif drift == "revision":
+                        rows["A"]["revision"] = "v2"
+                    elif drift == "coverage":
+                        gaps.clear()
+                    else:
+                        rows["B"] = dict(key="B", source="record", revision="v1")
+                        bindings["B"] = "other"
+                        gaps.clear()
+                    self.assertEqual(409, read(4)[0])
+                    self.assertEqual(403, read(5)[0])
 
     def test_disabled_failed_and_posted_routes_use_the_original_question_receipt(self):
         from unittest.mock import patch

@@ -735,13 +735,14 @@ class ProgramChanges(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.directory = Path(self.tmp.name)
         self.policy = dict(plan="docs/p.md", members={k: k + ".md" for k in ("A", "B")},
-                           actions=["pause", "default"], expires=4000)
+                           actions=["pause", "default"], expires=10**11)
         self.rows = [dict(key=k, plan=p, slug=k, revision="1", source="record", marks=[],
                           stage="running") for k, p in self.policy["members"].items()]
         self.complete, self.problems = True, []
         self.effects = []
         self.grants = {"A", "B"}
         self.lost = False
+        self.deadline = 10**11
         test = self
 
         class Member:
@@ -757,8 +758,10 @@ class ProgramChanges(unittest.TestCase):
                 return token in test.effects
 
             def apply(self, program, row, token, via, authorize):
+                if test.lost == "refused":
+                    raise pc.writer.Held("Before the write")
                 if token not in test.effects:
-                    with authorize():
+                    with authorize(test.deadline):
                         if test.lost == "before":
                             raise OSError()
                         test.effects.append(token)
@@ -853,6 +856,20 @@ class ProgramChanges(unittest.TestCase):
         later.recover()
         self.assertEqual(["initial-A", "initial-B"], self.effects)
 
+    def test_elapsed_permission_during_membership_recheck_never_reaches_the_write(self):
+        change = self.change()
+        self.deadline = 1
+        change.answer(1, change.read()["revision"], "terminal", "pause")
+        self.assertEqual(["Held", "Accepted"], [m["status"] for m in change.read()["members"]])
+        self.assertFalse(self.effects)
+        self.deadline = 10**11
+        self.policy["expires"] = 1
+        change.recover()
+        self.assertFalse(self.effects)
+        self.policy["expires"] = 10**11
+        change.recover()
+        self.assertEqual(["initial-A", "initial-B"], self.effects)
+
     def test_unknown_needs_original_receipt_or_unchanged_retry(self):
         change = self.change()
         self.lost = "before"
@@ -866,6 +883,12 @@ class ProgramChanges(unittest.TestCase):
         with self.assertRaises(self.pc.writer.Held):
             change.retire()
         self.rows[0]["revision"] = "1"
+        self.lost = "refused"
+        change.recover()
+        self.assertEqual("Unknown", change.read()["members"][0]["status"])
+        with self.assertRaises(self.pc.writer.Held):
+            change.retire()
+        self.lost = False
         change.recover()
         change.recover()
         self.assertEqual(["initial-B", "initial-A"], self.effects)
@@ -892,6 +915,40 @@ class ProgramChanges(unittest.TestCase):
         self.assertFalse(self.change("resume").read()["restricted"])
         with self.assertRaises(self.pc.writer.Held):
             change.retire()
+
+    def test_retirement_verifies_writer_batch_and_original_receipt_after_reenrollment(self):
+        from unittest.mock import patch
+        import copy
+        pc = self.pc
+        self.policy["owner"] = "original"
+        change = self.change()
+        self.lost = True
+        change.answer(1, change.read()["revision"], "terminal", "pause")
+        self.policy["owner"] = "renewed"
+        with pc.locked("work") as (path, original):
+            wrong = copy.deepcopy(original)
+            wrong["last"]["source"]["writer"] = "other"
+            pc.decisions.persist(path, wrong)
+        with self.assertRaises(pc.writer.Held):
+            change.retire()
+        self.assertEqual(wrong, pc.decisions.saved(path))
+        pc.decisions.persist(path, original)
+        replacement = copy.deepcopy(original)
+        replacement["last"]["revision"] = "another-batch"
+        with patch.object(pc.writer, "confirm", side_effect=lambda _: pc.decisions.persist(path, replacement)):
+            with self.assertRaises(pc.writer.Held):
+                change.retire()
+        self.assertEqual(replacement, pc.decisions.saved(path))
+        pc.decisions.persist(path, original)
+        with patch.object(pc.writer, "confirm", side_effect=lambda _: self.policy.update(owner="changed")):
+            with self.assertRaises(pc.writer.Held):
+                change.retire()
+        self.assertEqual(original, pc.decisions.saved(path))
+        self.assertEqual({"A": "Confirmed", "B": "Retired"}, change.retire())
+        saved = pc.decisions.saved(path)
+        self.assertFalse(saved["pending"])
+        self.assertEqual("Partial", saved["retired"][original["last"]["revision"]]["receipt"]["status"])
+        self.assertEqual(["initial-A"], self.effects)
 
     def test_two_previews_share_one_revision_even_for_different_defaults(self):
         self.rows[0].update(stage="planning", source="plan")
@@ -1027,6 +1084,9 @@ class ProgramChanges(unittest.TestCase):
             permission = data["programGrants"]["work"]
             permission["expires"] = 0
             self.assertEqual("Excluded", member.inspect("work", row)[0])
+            with self.assertRaises(pc.writer.Held):
+                member.apply("work", row, token, "session", self.allow)
+            save.assert_not_called()
             permission["expires"] = 10**11 + 1
             self.assertEqual(token, member.inspect("work", row)[2])
             self.policy["members"]["C"] = "new.md"
@@ -1054,32 +1114,60 @@ class ProgramChanges(unittest.TestCase):
         from unittest.mock import patch
         import contextlib
         pc = self.pc
-        self.rows.pop()
-        del self.policy["members"]["B"]
         self.policy["actions"].remove("pause")
         with self.assertRaises(pc.writer.Held):
             self.change().read()
-        self.policy["actions"].append("pause")
-        data = dict(pin=dict(delivery="A", source=dict(delivery="A", record="A", identity="local", plan="A.md"),
-                             rows={}, limit=5), requests={}, operations={},
-                    programGrants={"work": dict(actions=["pause"], expires=10**11,
-                                                scope=pc.registration_scope(self.policy))})
+        self.policy["actions"].extend(["pause", "resume"])
+        records = {k: dict(pin=dict(delivery=k, source=dict(delivery=k, record=k, identity="local", plan=k+".md"),
+                                    rows={}, limit=5), requests={}, operations={},
+                           programGrants={"work": dict(actions=["pause", "resume"], expires=10**11,
+                                                       scope=pc.registration_scope(self.policy))}) for k in ("A", "B")}
         @contextlib.contextmanager
-        def expire(*args, **kwargs):
-            data["programGrants"]["work"]["expires"] = 1
+        def expire(data, *args, **kwargs):
+            if data is records["B"]:
+                data["programGrants"]["work"]["expires"] = 1
             yield
         context = dict(state=dict(planned=[], meta=dict(headline="Delivery A")))
         with patch.object(pc, "Member", self.real_member), \
-             patch.object(pc.writer, "locked", lambda key: contextlib.nullcontext(data)), \
+             patch.object(pc.writer, "locked", lambda key: contextlib.nullcontext(records[key])), \
              patch.object(pc.writer, "verified", return_value=context), \
              patch.object(pc.writer, "committing", expire), patch.object(pc.writer, "save") as save:
+            for stage, source in (("planning", "plan"), ("running", "card"), ("closed", "archive")):
+                original = self.rows[1].copy()
+                self.rows[1].update(stage=stage, source=source)
+                with pc.decisions.QuestionDashboard(self.change(), 1) as panel:
+                    code, request = panel.begin()
+                    self.assertTrue(panel.authorize_answer(code))
+                    issued = panel.complete(code, request)
+                    auth = {k: issued[k] for k in ("scope", "grant", "proof")}
+                    view = panel.request("/read", dict(auth, serial=1, edit=None))[1]["view"]
+                    body = dict(auth, serial=1, question=1, choice="pause", revision=view["revision"],
+                                confirmation=view["controls"]["pause"])
+                    admission = panel.admission
+                    @contextlib.contextmanager
+                    def started(body):
+                        with admission(body):
+                            self.rows[1] = original
+                            yield
+                    with patch.object(panel, "admission", started):
+                        self.assertEqual(409, panel.request("/answer", body)[0])
+                    self.assertEqual(403, panel.request("/answer", body)[0])
+                    save.assert_not_called()
+                    self.assertFalse(list(self.directory.glob("*.json")))
             change = self.change()
             change.answer(1, change.read()["revision"], "session", "pause")
-            self.assertEqual("Unknown", change.read()["members"][0]["status"])
-            self.assertNotIn("controls", data)
-            data["programGrants"].clear()
+            self.assertEqual(["Confirmed", "Held"], [m["status"] for m in change.read()["members"]])
+            self.assertNotIn("controls", records["B"])
+            records["B"]["programGrants"].clear()
             change.recover()
-            save.assert_not_called()
+            save.assert_called_once_with(records["A"])
+            self.assertEqual({"A": "Confirmed", "B": "Retired"}, change.retire())
+            self.assertTrue(records["A"]["controls"]["*"]["paused"])
+            resume = self.change("resume")
+            resume.answer(1, resume.read()["revision"], "session", "resume")
+            self.assertFalse(records["A"]["controls"]["*"]["paused"])
+            self.assertNotIn("controls", records["B"])
+            self.assertEqual(2, save.call_count)
 
     def test_future_default_only_reaches_selected_fresh_unpinned_delivery(self):
         from unittest.mock import patch

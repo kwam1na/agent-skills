@@ -229,6 +229,7 @@ class Member(controls.Control):
             grant = data["programGrants"][self.program]
             require(self.action in grant["actions"] and grant["expires"] > time.time()
                     and grant.get("scope") == registration_scope(authority(self.program)))
+            self.deadline = grant["expires"]
             yield
 
     def inspect(self, program, row, held=None):
@@ -262,7 +263,8 @@ class Member(controls.Control):
     def apply(self, program, row, token, via, authorize):
         self.program = program
         self.original = token
-        receipt = self.answer(1, token, via, self.action, authorize=authorize)
+        # The delivery control enters committing before calling authorize.
+        receipt = self.answer(1, token, via, self.action, authorize=lambda: authorize(self.deadline))
         require(receipt["revision"] == token and receipt["choice"] == self.action)
         return receipt["status"]
 
@@ -296,6 +298,9 @@ class Change:
             return "Excluded", "No approved delivery yet", None
         if row["source"] != "record":
             return "Unreachable", "Use the original member writer", None
+        # A newly running delivery was never part of the ordered lock set.
+        # Do not acquire it out of order or inspect it without its lock.
+        decisions.require(held is None or row["key"] in held, decisions.STALE)
         try:
             return Member(row["key"], self.action, self.value).inspect(self.name, row, held)
         except (OSError, ValueError):
@@ -471,15 +476,24 @@ class Change:
                     decisions.persist(path, state)
                     continue
                 @contextlib.contextmanager
-                def checked():
+                def checked(member_deadline):
                     with authorize():
                         require(self.permission() == grant)
                         actual, changed = coverage(grant)
                         require(not changed and actual.get(key) == row)
+                        # Reading membership can take the remaining grant time.
+                        require(time.time() < min(member_deadline, grant["expires"]), DENIED)
+                        # Only this yield permits the writer to change the member.
+                        # Record uncertainty before crossing it, including on retry.
+                        item.update(status="Unknown", reason="Verify the original receipt before continuing")
+                        decisions.persist(path, state)
                         yield
-                item.update(status="Unknown", reason="Verify the original receipt before continuing")
-                decisions.persist(path, state)
-                status = member.apply(self.name, row, token, batch["receipt"]["via"], checked)
+                try:
+                    status = member.apply(self.name, row, token, batch["receipt"]["via"], checked)
+                except (writer.Held, decisions.Refused):
+                    if item["status"] != "Unknown":
+                        item.update(status="Held", reason="Refused before writing. Check permission and revision.")
+                    break
                 item.update(status=status, reason="Member receipt verified")
                 decisions.persist(path, state)
             except (OSError, ValueError):
