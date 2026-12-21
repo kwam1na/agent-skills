@@ -443,9 +443,15 @@
     var rows = function (value) {
       return list(value).filter(function (n) { return typeof n === "number"; });
     };
+    var members = new Map(doc.lines.map(function (line) { return [line.row, line.key || line.row]; }));
     var needs = list(said.needs).filter(function (need) { return isObject(need) && typeof need.text === "string"; })
-      .map(function (need) { return { id: JSON.stringify([rows(need.rows), need.kind, need.text]), kind: "held",
-        what: need.text, rows: rows(need.rows), since: need.since }; });
+      .map(function (need) {
+        var targets = rows(need.rows);
+        // Keep the displayed order, but preserve keyboard focus when members move.
+        var ids = targets.map(function (n) { return members.get(n) || n; }).sort();
+        return { id: JSON.stringify([ids, need.kind, need.text]), kind: "held",
+          what: need.text, rows: targets, since: need.since };
+      });
     var waiting = list(said.waiting).filter(function (row) { return isObject(row) && typeof row.party === "string"; })
       .map(function (row) { return { id: "party:" + row.party, kind: "wait", what: row.party, rows: rows(row.rows),
         since: row.since }; });
@@ -552,7 +558,7 @@
               (href ? " · Open report" : " · Link unavailable"));
             if (href) {
               route.href = href;
-              route.setAttribute("data-key", page.key("route", row.id, n));
+              route.setAttribute("data-key", page.key("route", JSON.stringify([row.id, line.key || n])));
             }
             routes.appendChild(route);
           });
@@ -565,7 +571,7 @@
     if (said.waiting.length > PEOPLE) {
       var more = el("button", "attention-toggle", all ? "Show fewer" : plural(said.waiting.length - PEOPLE, "more person", "more people"));
       more.type = "button";
-      more.setAttribute("data-key", "program-parties");
+      more.setAttribute("data-key", page.key("program", "parties"));
       more.setAttribute("aria-expanded", String(all));
       more.addEventListener("click", function () { people.set(!all); page.redraw(draw, "reader"); });
       box.appendChild(add(el("div", "attention-foot"), more));

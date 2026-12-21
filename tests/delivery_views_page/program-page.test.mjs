@@ -719,7 +719,15 @@ test("the same thirty lines with no groups fold every closed line into one row",
 });
 
 test("\"5 more people\" shows the rest of the parties, and \"Show fewer\" the five again", async () => {
-  const [, more, fewer] = await open(renderProgram(BOARDS.stressGrouped()), { steps: [{ click: ".attention-toggle" }, { click: ".attention-toggle" }] });
+  const toggle = { run(window) {
+    const button = () => window.document.querySelector(".attention-toggle");
+    const key = button().getAttribute("data-key");
+    button().focus();
+    button().click();
+    expect(button().getAttribute("data-key")).toBe(key);
+    expect(window.document.activeElement).toBe(button());
+  } };
+  const [, more, fewer] = await open(renderProgram(BOARDS.stressGrouped()), { steps: [toggle, toggle] });
   expect(attention(more.app).slice(2).map((row) => row[1])).toEqual(["Reviewer A", "Finance", "Product owner", "Security", "Legal",
     "Data team", "Vendor", "Reviewer B", "Reviewer C", "Support lead"]);
   expect(more.app.querySelector(".attention-toggle").textContent).toBe("Show fewer");
@@ -860,6 +868,24 @@ test("decision identity, member route and keyboard return survive refresh and re
       window.__push(doc, lines);
       expect(window.document.activeElement).toBe(second());
     }
+    const other = `https://views.example/d/${"b".repeat(64)}`;
+    const both = {...lines, "2": {stories: [], live: other, opens: "hosted"}};
+    window.__push(doc, both);
+    const members = () => window.document.querySelector(".program-routes").querySelectorAll("a");
+    members()[1].focus();
+    window.__push(doc, both);
+    expect(window.document.activeElement).toBe(members()[1]);
+    const reversed = doc.program.attention.needs.map(item => ({...item, rows: [2, 1]}));
+    window.__push({...doc, program: {...doc.program, attention: {needs: reversed, waiting: []}}}, both);
+    expect(members()[0].href).toBe(other);
+    expect(window.document.activeElement).toBe(members()[0]);
+    const [one, two, ...rest] = doc.lines;
+    const moved = [{...two, row: 1}, {...one, row: 2}, ...rest];
+    window.__push({...doc, lines: moved}, {...both, "1": both["2"], "2": both["1"]});
+    expect(members()[0].href).toBe(other);
+    expect(window.document.activeElement).toBe(members()[0]);
+    window.__push(doc, lines);
+    expect(window.document.activeElement).toBe(find());
     find().focus();
     window.__push(doc, lines);
     expect(window.document.activeElement).toBe(find());
