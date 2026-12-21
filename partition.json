@@ -3091,10 +3091,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 144
+        "seq": 182
       },
       "path": "meta/baseHead",
-      "value": "63c05dcdf3e87070921abb71fa4f1a643ab6e9b2"
+      "value": "afb813135eeea18569dfca1b4074154e8e76187f"
     },
     {
       "origin": {
@@ -3284,22 +3284,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 179
+        "seq": 182
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-21T05:58:49.034962Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4169",
-          "title": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one"
-        }
+        "now": null
       }
     },
     {
