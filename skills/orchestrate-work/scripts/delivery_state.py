@@ -7129,7 +7129,11 @@ WAIT_KINDS = frozenset({"candidate.handed", "check.failed", "candidate.merged", 
 
 def is_wake(entry: dict, entries: list[dict]) -> bool:
     """Whether an entry wakes the lead's wait: one of ``WAIT_KINDS``, or a ``lane.assigned`` that answers an
-    ``assignment.queued``, which the supervisor gave when the blocker merged and whose message the lead sends."""
+    ``assignment.queued``, which the supervisor gave when the blocker merged and whose message the lead sends. A
+    ``candidate.stopped`` that put the candidate back in the queue, ``requeued`` true, is a pause: it needs nothing of
+    the lead, and wakes nobody."""
+    if entry["kind"] == "candidate.stopped" and (entry.get("data") or {}).get("requeued") is True:
+        return False
     if entry["kind"] in WAIT_KINDS:
         return True
     if entry["kind"] != "lane.assigned" or not entry.get("answers"):

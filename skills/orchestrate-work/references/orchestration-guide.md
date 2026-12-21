@@ -1393,8 +1393,12 @@ With run-delivery, the wait a lead starts is `lead-wait`, which wraps this `wait
 python3 -B <run-delivery skill>/scripts/run_delivery.py --delivery <key> lead-wait [<wait arguments>]
 ```
 
-It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts after the
-journal's last entry, and without `--output` it writes the result to the flow log's `<delivery>.wait.json`. While it
+It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts where the lead
+last stopped listening: the last wait's `restart`, read from the default output while it fits the journal, with the
+conditions that wait had seen, and any argument the lead gives replaces the restart's of that name. With no restart
+that fits, it starts after the journal's last entry. It says on standard error after which journal entry it listens,
+and why, so a wait that starts behind the journal wakes at once with what it missed. Without `--output` it writes the
+result to the flow log's `<delivery>.wait.json`. While it
 runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`,
 `checkout`, `follow`, `pidStarted`, `parent` and `session`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
 live while its pid is alive and its `updatedAt` is under 180 seconds old; a lease whose pid has died, or one 180
@@ -1415,6 +1419,16 @@ does one whose pid 1 name can't be read. Any other name, such as a container's e
 its lease's `parent` adds `starter: true`, and it is judged by pid 1's start time, as any starter is. A container
 whose init goes by another name reads as a starter, so a listener re-parented there keeps listening until its record
 closes.
+
+A `candidate.stopped` with `requeued` true, which the queue journals when it puts a candidate back to be checked
+again, is a pause: it needs nothing of the lead and wakes no wait. A stop with `requeued` absent or false still wakes
+it.
+
+A live listener can still hear nothing: its lease reads as listening while its wait starts after an entry it should
+have woken for. When such an entry, one the wait wakes for, was journalled more than `attention.deafSeconds` ago (120
+by default, and 0 turns the rule off), "Needs you" has a `listenerDeaf` item, holding nothing, naming the entry, its
+kind and the listener's pid, and saying to stop that listener by its pid and start the `lead-wait` that `lead-wake`
+names. It clears once the lease's `after` passes the entry.
 
 A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid, when the lease
 is this session's own or either session id is unknown. When both are known and differ, it takes the lease: it stops

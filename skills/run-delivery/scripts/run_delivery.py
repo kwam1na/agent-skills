@@ -17921,6 +17921,19 @@ def last_restart(c, journal: list[dict]) -> list[str] | None:
     return restart if 0 <= after <= through else None
 
 
+def beneath(restart: list[str], passed: list[str]) -> list[str]:
+    """The last wait's `restart` with the lead's own wait arguments over it: an option the lead gives replaces every
+    one of that option the restart carries, and the restart's others stand."""
+    given = {word.split("=", 1)[0] for word in passed if word.startswith("--")}
+    kept, words = [], iter(restart)
+    for word in words:
+        name = word.split("=", 1)[0]
+        value = [] if "=" in word else [next(words, "")]
+        if name not in given:
+            kept += [word, *value]
+    return kept + passed
+
+
 def lead_wait_command(c, doc: dict) -> str:
     """The exact lead-wait to start: the last wait's own restart, so nothing journalled since it read is missed, or,
     with none, one starting after the journal's last entry."""
@@ -18022,11 +18035,20 @@ def lead_wait(args) -> None:
     record_session(c, "lead")
     if quiet is not None:
         write_target_quiet(c.state, quiet)
+    # It starts where the lead last stopped listening: the last wait's restart, while it fits the journal, beneath
+    # the lead's own arguments. With none, after the journal's last entry.
+    journal = load_state()["journal"]
+    restart = last_restart(c, journal)
+    source = "as --after gave it" if parsed.after is not None else "where the last wait stopped"
+    if restart is not None:
+        passed = beneath(restart, passed)
+        parsed = _validator().wait_arguments(passed)
     after = parsed.after
     if after is None:
-        journal = load_state()["journal"]
         after = journal[-1]["id"] if journal else 0
         passed = ["--after", str(after), *passed]
+        source = "the journal's last entry"
+    print(f"lead-wait: listening after journal entry {after}, {source}", file=sys.stderr, flush=True)
     if parsed.output is None:
         wait_output(c).parent.mkdir(parents=True, exist_ok=True)
         passed.append(f"--output={wait_output(c)}")
@@ -18894,6 +18916,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
         items.append({"holding": False, "source": f"{wake_log(c).name} beside the flow logs", **said, "kind": "listener",
                       "who": "lead", "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
                                                 "until": said["clears"]}})
+    items += attention_needs(c, doc)
     for name in flapping:
         items.append({"holding": True, "source": f"the supervisor's {name}", "clears": f"the {name} staying up",
                       "text": f"The supervisor's {name} won't stay up; its log is "
@@ -19131,6 +19154,52 @@ def lane_named(lane: str) -> str:
     return f"lane {numbered.group(1)}" if numbered else lane
 
 
+# The attention block of `.agents/run-delivery.json`: how long something may stand before it is named.
+ATTENTION_DEFAULTS = {"deafSeconds": 120}
+
+
+def attention_seconds(c, name: str) -> int:
+    """`attention.<name>`, a whole number of seconds from 0 to 86400, 0 turning its rule off; anything else reads as
+    the default. A view never refuses over it."""
+    block = c.flow_raw.get("attention")
+    value = block.get(name) if isinstance(block, dict) else None
+    if type(value) is int and 0 <= value <= 86400:
+        return value
+    return ATTENTION_DEFAULTS[name]
+
+
+def deaf_listener(c, doc: dict, lease: dict | None, now: float) -> dict | None:
+    """The `listenerDeaf` item, or None: a live listener whose wait sits behind an entry it should have woken for,
+    journalled more than `attention.deafSeconds` ago. It hears nothing, though its lease reads as listening. It clears
+    once the lease's `after` passes the entry."""
+    after = (lease or {}).get("after")
+    if type(after) is not int:
+        return None
+    limit = attention_seconds(c, "deafSeconds")
+    if not limit:
+        return None
+    entries, tool = doc["journal"], _validator(c.release)
+    for entry in entries:
+        at = stamp_seconds(entry.get("at"))
+        if entry["id"] <= after or at is None or now - at <= limit or not tool.is_wake(entry, entries):
+            continue
+        # The row's words name no command; the item's text, which the lead reads, does.
+        detail = (f"The lead's listener, pid {lease['pid']}, hasn't woken for journal entry {entry['id']} "
+                  f"({entry['kind']}), journalled {round(now - at)} seconds ago: its wait starts after entry {after}")
+        return {"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record",
+                "text": f"{detail}. Stop it by its pid and start the lead-wait lead-wake names",
+                "clears": f"the listener's wait passes entry {entry['id']}", "kind": "listenerDeaf", "who": "lead",
+                "since": entry["at"], "fields": {"entry": entry["id"], "pid": lease["pid"], "detail": detail}}
+    return None
+
+
+def attention_needs(c, doc: dict) -> list[dict]:
+    """The attention items of one pass: today, a live listener that hears nothing."""
+    lease = lead_listener(c.state)
+    deaf = deaf_listener(c, doc, lease, time.time()) if lease is not None else None
+    return [deaf] if deaf else []
+
+
 def listening_words(c, state: dict, removed: set[str] | frozenset[str] = frozenset()) -> dict:
     """The "Needs you" item's text and what clears it while no lead-wait runs, from the table of wait sentences: the
     lanes still at work, by name, leaving out a spent one (``removed`` as `listener_needed` takes it). The lead's own
@@ -19280,7 +19349,8 @@ NEED_SCOPES = {
     "stale": "queue", "suiteRunning": "queue", "parked": "delivery",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
     "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
-    "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
+    "flapping": "seat:<writer>", "listener": "seat:<writer>", "listenerDeaf": "seat:<writer>",
+    "laneUnreadable": "seat:<writer>",
     "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
