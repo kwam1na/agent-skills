@@ -1049,6 +1049,72 @@ class ProjectionTests(unittest.TestCase):
         at_bound['document']['journal'][0]['data']['note'] = 'x' * 65536
         public.validate(at_bound)
 
+    def test_a_text_past_the_bound_is_cut_in_the_cut_saying_so_and_the_record_keeps_it_whole(self):
+        for size in (65536, 65537, 164896):
+            with self.subTest(size=size):
+                doc, runs = source()
+                detail = ('abcd ' * 40000)[:size]
+                doc['journal'].append({'id': 2, 'at': '2026-11-15T00:00:01Z', 'kind': 'candidate.stopped', 'lane': 'one',
+                                       'subject': 'APP-1', 'data': {'reason': 'sync_step_failed', 'detail': detail}})
+                kept = copy.deepcopy(doc)
+                value = public.project(doc, runs, config(), source_fingerprint='1' * 64)
+                said = value['document']['journal'][-1]['data']['detail']
+                if size == 65536:
+                    self.assertEqual(said, detail)
+                else:
+                    # Character 65,000 starts a word, so the cut keeps the first 65,000, less the space before it.
+                    self.assertEqual(said, detail[:64999] + f' … ({size:,} characters; the record holds them whole)')
+                # Every text the cut derives from it, the story's own included, is within the bound; the record isn't
+                # touched, and the fingerprint stays the source's.
+                self.assertLessEqual(max(len(text) for text in public._strings(value)), 65536)
+                self.assertEqual(doc, kept)
+                self.assertEqual(value['sourceFingerprint'], '1' * 64)
+        # A text outside the record's own blocks, a run's brief, is cut the same way.
+        doc, runs = source()
+        runs['run-1']['roundDetail'][0]['briefs']['lens.security']['brief']['text'] = 'b ' * 35000
+        value = public.project(doc, runs, config(), source_fingerprint='1' * 64)
+        self.assertEqual(value['runs']['run-1']['roundDetail'][0]['briefs']['lens.security']['brief']['text'],
+                         'b ' * 32499 + 'b … (70,000 characters; the record holds them whole)')
+
+    def test_bounded_cuts_values_at_a_whitespace_run_and_never_keys(self):
+        said = lambda length: f'… ({length:,} characters; the record holds them whole)'
+        long = 'v ' * 35000
+        self.assertEqual(public.bounded({'a': [long, 'short', 3, None], 'b': {'c': long}}),
+                         {'a': ['v ' * 32499 + 'v ' + said(70000), 'short', 3, None], 'b': {'c': 'v ' * 32499 + 'v ' + said(70000)}})
+        for name, text, cut in (
+                # A run of non-whitespace the cut would split goes whole, however early it starts.
+                ('a run from character 60,001', 'x' * 60000 + ' ' + 'T' * 10000 + ' tail', 'x' * 60000 + ' ' + said(70006)),
+                # Whitespace at character 65,000 splits nothing: the first 65,000 stay.
+                ('whitespace at character 65,000', 'y' * 65000 + ' ' + 'z' * 10000, 'y' * 65000 + ' ' + said(75001)),
+                ('a run ending at character 65,000', 'w' * 64000 + ' ' + 'q' * 999 + ' ' + 'r' * 5000,
+                 'w' * 64000 + ' ' + 'q' * 999 + ' ' + said(70001)),
+                # One run with no whitespace at all keeps nothing but the marker.
+                ('one run', 'v' * 70000, said(70000)),
+                ('whitespace and then one run', ' ' * 10 + 'v' * 70000, said(70010))):
+            with self.subTest(name):
+                self.assertEqual(public.bounded(text), cut)
+        doc, runs = source()
+        doc['state']['meta']['k' * 2049] = 1
+        with self.assertRaisesRegex(public.ProjectionError, '^snapshot.text_bound$'):
+            public.project(doc, runs, config(), source_fingerprint='1' * 64)
+
+    def test_a_configured_secret_the_cut_would_split_is_dropped_whole_wherever_the_text_is(self):
+        secret = 'S3CRETTOKEN-' + 'q' * 20
+        for place, at in (('journal', 64990), ('journal', 70000), ('run brief', 64990)):
+            with self.subTest(place=place, at=at):
+                doc, runs = source()
+                text = 'x ' * (at // 2) + secret + ' x' * ((165000 - at) // 2)
+                if place == 'journal':
+                    doc['journal'].append({'id': 2, 'at': '2026-11-15T00:00:01Z', 'kind': 'candidate.stopped',
+                                           'lane': 'one', 'subject': 'APP-1',
+                                           'data': {'reason': 'sync_step_failed', 'detail': text}})
+                else:
+                    runs['run-1']['roundDetail'][0]['briefs']['lens.security']['brief']['text'] = text
+                value = public.project(doc, runs, config(), source_fingerprint='1' * 64, secret_values=(secret,))
+                published = public.encode(value).decode()
+                self.assertNotIn(secret[:4], published)
+                self.assertIn('characters; the record holds them whole)', published)
+
     def test_unsafe_links_are_not_published(self):
         doc, runs = source()
         doc['state']['queue'][0]['changeRequest'] = 'javascript:alert(1)'
