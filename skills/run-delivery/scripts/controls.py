@@ -307,7 +307,10 @@ def reconcile(delivery, subject, inspect):
                 data["operations"][attempt].update(status="ended", ended=dict(ended, operation=attempt))
             data.get("issued", {}).pop(subject, None)
             data["sessions"].pop(lane, None)
-            data["requests"][subject]["status"] = "ended"
+            row = data["requests"][subject]
+            row["status"] = "ended"
+            row.pop("retryOf", None)
+            row.pop("retryConsent", None)
             del control["recovery"]
             control["cancelled"] = receipt["choice"] == "cancel"
             control["successor"] = receipt["choice"]
@@ -349,6 +352,20 @@ def settle_dispatch(delivery, operation, inspect):
                 and row["revision"] == query["revision"] and not row.get("retryOf"), writer.UNCERTAIN)
         with writer.committing(data, context):
             op.update(status="absent", ended=dict(at=int(time.time()), evidence=digest(proof)))
+            # Fenced absence retires the proposed message, never the acknowledged
+            # assignment that was running when it was sent. Keep retry consent
+            # on the failed revision and bind any stop to the receiver's actual one.
+            issued = data.setdefault("issued", {})
+            issued.pop(key, None)
+            session = data["sessions"].get(op["slot"])
+            if session:
+                prior = data["operations"][session["operation"]]
+                require(prior["slot"] == op["slot"] and prior["status"] == "received"
+                        and prior["receipt"]["session"] == session["session"] == query["session"]
+                        and "ended" not in prior, writer.UNCERTAIN)
+                if key in prior["revisions"]:
+                    issued[key] = dict(operation=session["operation"], revision=prior["revisions"][key],
+                                       identity=dict(key=key, lane=prior["slot"]))
             del row["operation"]
             row["retryOf"] = operation
             if data["pin"]["rows"][key]["choices"]["autonomy"]["value"] == "autonomous":

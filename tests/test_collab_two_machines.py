@@ -794,7 +794,7 @@ class ScopedControlTests(unittest.TestCase):
         example.view = example.preview()
         example.accept()
         example.go("lead-init")
-        example.dispatch("FX-2")
+        launch = example.dispatch("FX-2")
         start = ["lane-start", "FX-2", "--base", "feature/FX-1"]
         example.go(*start)
         self.assertIn("human", example.terminal("controls.py", "critical", "--delivery", example.delivery, ok=False))
@@ -833,7 +833,9 @@ with dashboard("pause") as first, dashboard("cancel") as second:
         self.assertIn("paused", example.go(*update, "Intercepted draft", ok=False))
         driver = driver.split('with dashboard("pause")')[0] + """
 with dashboard("reassign") as panel:
-    assert panel.request("/answer", pair(panel))[0] == 200
+    request = pair(panel)
+    assert panel.request("/answer", request)[0] == 200
+    print(request["revision"])
     assert panel.question()["receipt"]["status"] == "Waiting for evidence"
 """
         done = sh(sys.executable, "-I", "-B", "-c", driver, example.scripts, cwd=example.root,
@@ -843,8 +845,10 @@ with dashboard("reassign") as panel:
         self.assertIn("Stop requested", example.terminal(*resume, ok=False))
         assign = ["lead-assign", "FX-2", "--lane", "lane-3", "--title", "Lane two"]
         self.assertIn("reconcile", example.go(*assign, ok=False))
-        proof = dict(delivery=example.delivery, subject="FX-2")
-        example.driver("reconcile", proof)
+        proof = example.stop_proof("FX-2", launch["session"], example.received(), done.stdout.strip())
+        self.assertIn("unconfirmed", example.driver("reconcile", proof, reply="different-session", ok=False))
+        self.assertIn("reconcile", example.go(*assign, ok=False))
+        self.assertEqual(example.driver("reconcile", proof)["status"], "Stop confirmed")
         example.paired("resume", "FX-2")
         self.assertIn("lead-assign", example.dispatch("FX-2", ok=False))
         self.assertIn("consent", example.go(*assign, ok=False))
@@ -860,7 +864,7 @@ with dashboard("reassign") as panel:
         example.dispatch("FX-2")
         example.go(*start)
         example.paired("restart", "FX-2")
-        example.driver("reconcile", proof)
+        example.driver("reconcile", dict(delivery=example.delivery, subject="FX-2"))
         self.assertIn("consent", example.go(*assign, ok=False))
         self.assertIn("successor", example.go(*wrong, ok=False))
         example.consent("FX-2")

@@ -817,12 +817,21 @@ def release_idle(delivery, operation, inspect):
         require(isinstance(proof, dict) and proof.get("operation") == operation
                 and proof.get("session") == session["session"] and proof.get("status") == "ended"
                 and isinstance(proof.get("evidence"), str) and proof["evidence"].strip(), UNCERTAIN)
-        op["ended"] = dict(status="ended", operation=operation, evidence=model.digest(proof["evidence"]),
-                           at=int(time.time()))
+        # A stop closes this session's launch and every acknowledged message.
+        # A lane may already have hosted other sessions. Preserve their evidence.
+        ended = dict(status="ended", evidence=model.digest(proof["evidence"]), at=int(time.time()))
+        closed = set()
+        for attempt, other in data["operations"].items():
+            if (other["slot"] == op["slot"] and other["status"] == "received" and "ended" not in other
+                    and other["receipt"]["session"] == session["session"]):
+                other["ended"] = dict(ended, operation=attempt)
+                closed.add(attempt)
         del data["sessions"][op["slot"]]
-        for row in data["requests"].values():
-            if row.get("operation") == operation:
+        for key, row in data["requests"].items():
+            if row.get("operation") in closed:
                 row["status"] = "ended"
+            if data.get("issued", {}).get(key, {}).get("operation") in closed:
+                del data["issued"][key]
         save(data)
         return op["ended"]
 

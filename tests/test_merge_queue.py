@@ -12746,9 +12746,12 @@ class Conditional:
         elif self.omit == "expire":
             result["expiresAt"] = time.time()+0.1
         step = request["step"]
-        if step in self.applied and self.omit != "confirmation":
+        if step in self.applied:
             result["applied"] = dict(step=step, operation=self.applied[step], evidence="live refs",
                                      target=git("rev-parse", request["base"]), candidate=git("rev-parse", request["branch"]))
+            if isinstance(self.omit, tuple) and self.omit[0] == step:
+                field = self.omit[1]
+                result["applied"][field] = "" if field == "evidence" else "wrong"
         return result
     def apply(self, request, digest, authorize):
         if self.omit == "late hold":
@@ -12811,6 +12814,15 @@ if sys.argv[3] == "resume":
             result = queue.Result("merge", "FX-2")
             runner.merge("FX-2", result)
             assert result.outcome == "merged"
+        handed = git("rev-parse", "story")
+        assert handed != candidate
+        git("update-ref", "refs/heads/story", candidate, handed)
+        try:
+            merge()
+            raise AssertionError("resumed without a receipt")
+        except queue.Stop as error:
+            assert "without a confirmed receipt" in str(error) and not adapter.calls, error
+        git("update-ref", "refs/heads/story", handed, candidate)
         for after in ("move", "ready"):
             adapter.omit = "after "+after
             try:
@@ -12820,12 +12832,13 @@ if sys.argv[3] == "resume":
                 assert "outstanding" in str(error), error
             state.merge_held = lambda journal: set()
             count = adapter.calls
-            adapter.omit = "confirmation"
-            try:
-                merge()
-                raise AssertionError("continued without independent proof")
-            except queue.Stop as error:
-                assert "original branch" in str(error) and adapter.calls == count, error
+            for field in ("operation", "candidate", "target", "step", "evidence"):
+                adapter.omit = (after, field)
+                try:
+                    merge()
+                    raise AssertionError(("continued without independent proof", after, field))
+                except queue.Stop as error:
+                    assert "original branch" in str(error) and adapter.calls == count, error
         adapter.omit = None
         merge()
         assert list(adapter.applied) == ["move","ready","merge"]
