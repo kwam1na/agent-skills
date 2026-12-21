@@ -2,7 +2,10 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [],
-      "closedEntry": null,
+      "closedEntry": {
+        "seat": "s-b99736ab18b3",
+        "seq": 757
+      },
       "logs": {
         "acceptance": {
           "V26-3702": [
@@ -300,6 +303,206 @@
               "by": "s-b99736ab18b3",
               "lane": "lane-3",
               "subject": "V26-4260",
+              "tenure": null
+            }
+          ]
+        },
+        "tracker-marks": {
+          "V26-4252": [
+            {
+              "at": "2026-12-21T02:40:37.324501Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4228",
+                "title": "The GitHub adapter reads gh's \"API rate limit already exceeded\" (the GraphQL wording once a limit is used up) as a rate limit: it backs off the account and exits 75, with a test row for that stderr."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 743
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:37.888297Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "outcome-correctness-r1-2",
+                "story": "V26-4228",
+                "title": "The forge budget keeps GitHub's REST core numbers apart from the gh adapter's GraphQL calls, so a review wait or merge isn't held until the reset on a count that mixes the two buckets; or the plan rec"
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 744
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:38.450443Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "outcome-correctness-r1-3",
+                "story": "V26-4228",
+                "title": "An operator's set budget of 1 call admits review and snapshot calls when nothing is spent (a reserve under one call keeps none), with a test row for `--calls 1`."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 745
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:39.162407Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "adversarial-testing-r1-1",
+                "story": "V26-4228",
+                "title": "Pin that a Bitbucket snapshot is admitted by the forge budget: add a row in tests/test_delivery_views_snapshots.py that fails when bitbucket_snapshot passes budget=None."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 746
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:39.741848Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "adversarial-testing-r1-2",
+                "story": "V26-4228",
+                "title": "Pin FLOW_FORGE_PRIORITY's override and validation in the Bitbucket adapter (tests/test_forge_adapters.py BitbucketBudgetTests)."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 747
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:40.322417Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "adversarial-testing-r1-3",
+                "story": "V26-4228",
+                "title": "Make the forge budget's cross-process lock observable by a deterministic test; the two-process row kills a lock-free mutant only intermittently."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 748
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:40.900182Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "adversarial-testing-r1-4",
+                "story": "V26-4228",
+                "title": "Pin forge_budget's backoff monotonicity, long set-window retention and row()'s no-file branch."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 749
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:41.479648Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "adversarial-testing-r1-5",
+                "story": "V26-4228",
+                "title": "Pin FLOW_FORGE_WAIT_SECONDS's effect, Bitbucket's report on a connection error, and the snapshot's rate-limited-403 path."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 750
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:42.114983Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "adversarial-testing-r1-6",
+                "story": "V26-4228",
+                "title": "Pin doctor's forge-budget row for the Bitbucket adapter (host and the unset-token skip)."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 751
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:42.693215Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4259",
+                "title": "Forge snapshot cache: a run must not combine a page read fresh with a later page served older from the cache (snapshot.py `Client.get`), because a pull request on the page boundary drops out of the sn"
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 752
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:43.274233Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "adversarial-testing-r1-1",
+                "story": "V26-4259",
+                "title": "Pin at the snapshot level that `--cache-seconds` (and its default of 60) sets the kept answer's age: a run past that age calls the forge again, and one inside it is served."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 753
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:43.854922Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "adversarial-testing-r1-2",
+                "story": "V26-4259",
+                "title": "Pin that `--cache-seconds 600` is accepted, beside the existing refusals of 601, -1 and nan."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 754
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:44.429527Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "outcome-correctness-r1-3",
+                "story": "V26-4235",
+                "title": "A backfilled lane.assigned should carry when the story actually started (occurredAt from its first recorded lane start), so candidate stats and the line map's Started time are not taken from the backf"
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 755
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-21T02:40:45.026867Z",
+              "by": "s-b99736ab18b3",
+              "followup": {
+                "finding": "gap-717",
+                "story": "V26-4252",
+                "title": "merge-check reads a line both sides edited, resolved as the union of their additions, as a lost hunk, because it compares whole lines; the lead has to --keep each one."
+              },
+              "journal": {
+                "seat": "s-b99736ab18b3",
+                "seq": 756
+              },
               "tenure": null
             }
           ]
@@ -749,6 +952,12 @@
             "why": "V26-4242 changed held_words and left the supervisor pin on \"was refused\", so the module fails at the base (decision 365)."
           }
         ],
+        "closeOut": {
+          "fullHealth": "skipped",
+          "posture": "focused",
+          "reason": "V26-3406's close-out: the operator chose to skip the close-out full suite. The full local suite passed on b8a60a9 before the candidate was tagged, and the queue ran each candidate's selected checks.",
+          "source": "origin/integrate/forge-tracker"
+        },
         "evidence": {},
         "finish": [
           {
@@ -1456,7 +1665,7 @@
             "title": "Pin the held wording for a follow-up the tracker refuses"
           }
         ],
-        "updated": "2026-12-20T11:41:03.460786Z"
+        "updated": "2026-12-21T02:40:35.984065Z"
       }
     }
   },
