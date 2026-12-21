@@ -642,3 +642,4 @@
 {"at":"2026-12-21T16:32:33.776219Z","data":{"path":"tests/fixtures/delivery-views/now/04-suite-failed.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":642},"subject":null}
 {"at":"2026-12-21T16:32:44.747358Z","data":{"path":"tests/fixtures/delivery-views/now/05-over-budget.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":643},"subject":null}
 {"at":"2026-12-21T16:32:55.206634Z","data":{"path":"tests/fixtures/delivery-views/now/06-review-running.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":644},"subject":null}
+{"at":"2026-12-21T16:33:05.959473Z","data":{"path":"tests/fixtures/delivery-views/now/07-review-fix.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":645},"subject":null}
