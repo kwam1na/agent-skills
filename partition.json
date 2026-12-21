@@ -2728,7 +2728,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 37
+        "seq": 38
       },
       "path": "meta/checking",
       "value": {
@@ -2741,8 +2741,29 @@
           "startedAt": "2026-12-21T03:01:01.140995Z",
           "steps": [
             {
-              "label": "selecting checks",
+              "label": "tests.test_collab_colead_runtime",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_linear_qualification",
+              "startedAt": "2026-12-21T03:01:22.038742Z",
               "state": "running"
+            },
+            {
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-4206",
@@ -4086,10 +4107,35 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 29
+        "seq": 38
       },
       "path": "queue[subject=V26-4206]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_collab_colead_runtime",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
