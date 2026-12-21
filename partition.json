@@ -2389,7 +2389,8 @@
           "steps": [
             {
               "label": "tests.test_merge_queue",
-              "state": "pending"
+              "startedAt": "2026-12-21T06:23:42.215377Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery",
@@ -4773,7 +4774,7 @@
       "value": [
         {
           "id": "tests.test_merge_queue",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery",
