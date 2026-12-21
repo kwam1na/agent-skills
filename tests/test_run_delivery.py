@@ -22446,6 +22446,23 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(f"{shared}; not run at this tree", out)
         self.assertTrue((self.folder(fx) / "round-1.meta.json").exists())
+        # Each brief seeds `mutants` with the delivery's key, and its lens runs it in its own checkout while the round
+        # is prepared, by the start review-prepare journalled.
+        briefs = sorted(self.folder(fx).glob("brief-r1-*.md"))
+        self.assertTrue(briefs)
+        for brief in briefs:
+            self.assertIn(" mutants FX-1 <name> --mutants <file> --out <path> -- <argv>`", brief.read_text())
+        lens = Path(re.search(r"Your private checkout: `([^`]+)`", briefs[0].read_text()).group(1))
+        case_machine(fx, 8)
+        listed = fx.tmp / "integration-mutants.json"
+        listed.write_text(json.dumps([{"file": "budget.json", "find": "suite-budget/1", "replace": "suite-budget/9"}]))
+        out_path = self.folder(fx) / "result-r1-lens.mutants.json"
+        code, out = fx.flow("mutants", "FX-1", "budget", "--mutants", listed, "--out", out_path, "--no-regenerate", "--",
+                            sys.executable, "-c", "import sys; sys.exit('suite-budget/1' not in open('budget.json').read())",
+                            cwd=lens)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(out_path.read_text())["counts"]["killed"], 1)
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=lens).stdout, "")
         kept = self.folder(fx) / "checks.jsonl"
         code, out = fx.flow("check", "FX-1", "tests.test_shared,tests.test_prep", cwd=m)
         self.assertEqual(code, 0, out)

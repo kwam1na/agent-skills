@@ -1171,7 +1171,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "f832ddbb6dc2a1fc57a446e979d30ba930958c547cea986b9496b49db2ba81c4"
+          "sha256": "7cbce68deb8d39afb6735dfc358738253960fbf2a978a5695bfdbb9839433851"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1255,7 +1255,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "e7bbe92d6a2a660ac1689e6cbc48cc9b01351b1f4c68a5bcb0c9266b6d838bb2"
+          "sha256": "b054b4ad26b28d69387114050fe5ccdb7ec04abcd326811e28ded1c8f860a221"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1275,7 +1275,7 @@
         },
         {
           "path": "skills/run-delivery/templates/round-brief.md",
-          "sha256": "9c7811323159351cb581b6f3089f705e38cfc58a2ce2c2e39974cb599a310d09"
+          "sha256": "fb966849194ea06878e61f6f4c057eef5243bcb28f7300fea46e3b5c8bc482a3"
         }
       ],
       "owner": "delivery-agent/user-delegated",
