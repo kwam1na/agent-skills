@@ -12467,10 +12467,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 204
+        "seq": 339
       },
       "path": "queue[subject=V26-4204]/syncedHead",
-      "value": "8fa18a4d02d147ecc1acaab0d3ee65b09db2f765"
+      "value": "9d65123848116bc1fc9453fcc646bf4dc7f968cf"
     },
     {
       "origin": {
