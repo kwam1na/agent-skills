@@ -3233,37 +3233,37 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 277
+        "seq": 278
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4233: started"
+      "value": "V26-4233: built at c62ef461 on V26-4204's floor; review waits for V26-4204 to land"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 277
+        "seq": 278
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-21T08:38:43.312572Z"
+      "value": "2026-12-21T08:49:46.187343Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 277
+        "seq": 278
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T08:38:43.308762Z"
+      "value": "2026-12-21T08:49:46.183515Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 277
+        "seq": 278
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "working"
+      "value": "waiting"
     },
     {
       "origin": {
@@ -3278,10 +3278,31 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 277
+        "seq": 278
+      },
+      "path": "lanes[id=lane-2]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 278
+      },
+      "path": "lanes[id=lane-2]/waitingFrom",
+      "value": {
+        "at": "2026-12-21T08:49:46.187355Z",
+        "state": "working"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 278
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "V26-4204"
     },
     {
       "origin": {
@@ -16297,24 +16318,6 @@
         "seq": 257
       },
       "path": "lanes[id=lane-1]/waitingFrom",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 277
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 277
-      },
-      "path": "lanes[id=lane-2]/waitingFrom",
       "removed": true
     },
     {
