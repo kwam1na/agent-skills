@@ -1449,7 +1449,12 @@ Admitted write operations hold a shared `writer.lock` through their state, journ
    following the installed `skills/compound-delivery-kernel/references/model-policy.md`. Run its `doctor`. Check a fresh
    work ID inherits the project settings and an existing pin still resolves from its original digest.
    Leave approved work, private receipts and the journal intact. Closing a tab never releases a hold.
-2. Before and after a [writer upgrade](#changing-the-record-writer-generation), compare each delivery’s
+2. Drain enrolled work on its approved installation before a planned package change.
+   A [writer upgrade](#changing-the-record-writer-generation) can preserve a pause and its receipts
+   while the new installation refuses the earlier approval. If that happens, keep starts on hold.
+   Check the approved archive digest with the lead and reconcile outstanding work on the matching
+   installation. Never clear the pin or repeat a start to make the warning disappear.
+   Before and after the transition, compare each delivery’s
    strategy pin, pending changes, holds, reservations and open questions in the matching lead checkout.
    Match each approval to its delivery, release and revision. Finish an unrelated outcome and verify
    the approval still waits. Reconcile uncertain starts with the original receiver and uncertain sends
