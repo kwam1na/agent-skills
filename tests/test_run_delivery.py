@@ -20566,11 +20566,25 @@ class StoryProposalTests(unittest.TestCase):
                          (["where"], []))
         self.assertEqual(self.tool.changed_names(before, before.replace("return text", "return text.strip()")),
                          (["load"], []))
+        # Each definition counts, the first of two as much as the last.
+        self.assertEqual(self.tool.changed_names(before, before.replace("return 'nt'", "return 'win'")), (["where"], []))
+        self.assertEqual(self.tool.changed_names(before, before.replace("EXTRA = [1]", "EXTRA = [0]")), (["EXTRA"], []))
+        parsers = ("import argparse\n\nif True:\n    def build(sub):\n        p = sub.add_parser('one')\n"
+                   "        p.add_argument('--a')\nelse:\n    def build(sub):\n        p = sub.add_parser('two')\n"
+                   "        p.add_argument('--b')\n")
+        self.assertEqual(self.tool.changed_names(parsers, parsers.replace("'--a'", "'--c'")), (["build"], ["one"]),
+                         "a parser line under the first definition belongs to its own command")
 
     def test_a_changed_method_brings_the_readers_of_a_method_calling_it_through_self(self) -> None:
         self.callers_base()
         found, _ = self.callers(self.app_change("        return 1\n", "        return 2\n"))
         self.assertEqual(found["tests.test_total"], "names total, which the story changes in tools/app.py")
+        self.assertNotIn("tests.test_dunder", found, "a dunder name is never matched")
+
+    def test_a_changed_dunder_method_is_never_matched_though_its_class_is(self) -> None:
+        self.callers_base({**self.READERS, "test_board": "from tools import app\n\napp.Board()\n"})
+        found, _ = self.callers(self.app_change("        self.rows = []\n", "        self.rows = [0]\n"))
+        self.assertIn("tests.test_board", found, "Board's source changed with its __init__")
         self.assertNotIn("tests.test_dunder", found, "a dunder name is never matched")
 
     def test_a_changed_decorator_alone_is_a_changed_definition(self) -> None:

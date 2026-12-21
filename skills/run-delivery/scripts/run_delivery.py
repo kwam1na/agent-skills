@@ -7077,14 +7077,14 @@ def changed_names(before: str, after: str) -> tuple[list[str], list[str]]:
     if new is None and old is None:
         return [], []
     old_defs, new_defs = definitions(old, before), definitions(new, after)
-    changed = {key for key in {*old_defs, *new_defs}
-               if (old_defs.get(key) or (None,))[0] != (new_defs.get(key) or (None,))[0]}
+    sources = lambda defs, key: [source for source, _ in defs.get(key, [])]
+    changed = {key for key in {*old_defs, *new_defs} if sources(old_defs, key) != sources(new_defs, key)}
     names = {key.rpartition(".")[2].lstrip("=") for key in changed}
-    for key, (_, node) in new_defs.items():
+    for key, held in new_defs.items():
         if key.startswith("=") or key in changed:
             continue
         if any((isinstance(n, ast.Name) and n.id in names) or (isinstance(n, ast.Attribute) and n.attr in names)
-               for n in ast.walk(node) if n is not node):
+               for _, node in held for n in ast.walk(node) if n is not node):
             changed.add(key)
     order = {key: index for index, key in enumerate(new_defs)}
     keys = sorted(changed, key=lambda key: (order.get(key, len(order)), key))
@@ -7093,24 +7093,26 @@ def changed_names(before: str, after: str) -> tuple[list[str], list[str]]:
     every = {name for _, name in here | command_points(old)}
     commands = [name.replace("_", "-") for name in names_out if name.replace("_", "-") in every]
     for key in keys:
-        if key.startswith("=") or key not in new_defs or key not in old_defs:
+        if key.startswith("="):
             continue
-        source, node = new_defs[key]
-        points = sorted(point for point in here if def_start(node) <= point[0] <= node.end_lineno)
-        if not points or source == old_defs[key][0]:
-            continue
-        first = def_start(node)
-        matcher = difflib.SequenceMatcher(a=old_defs[key][0].splitlines(), b=source.splitlines(), autojunk=False)
-        lines = []
-        for op, _, _, j1, j2 in matcher.get_opcodes():
-            if op in ("replace", "insert"):
-                lines += range(first + j1, first + j2)
-            elif op == "delete" and j1:
-                lines.append(first + j1 - 1)
-        for line in lines:
-            before_it = [name for at, name in points if at <= line]
-            if before_it:
-                commands.append(before_it[-1])
+        # Each definition of the name against the one in the same place at the base: one under each branch of an if,
+        # say, keeps its own lines and its own commands.
+        for (was, _), (source, node) in zip(old_defs.get(key, []), new_defs.get(key, [])):
+            points = sorted(point for point in here if def_start(node) <= point[0] <= node.end_lineno)
+            if not points or source == was:
+                continue
+            first = def_start(node)
+            matcher = difflib.SequenceMatcher(a=was.splitlines(), b=source.splitlines(), autojunk=False)
+            lines = []
+            for op, _, _, j1, j2 in matcher.get_opcodes():
+                if op in ("replace", "insert"):
+                    lines += range(first + j1, first + j2)
+                elif op == "delete" and j1:
+                    lines.append(first + j1 - 1)
+            for line in lines:
+                before_it = [name for at, name in points if at <= line]
+                if before_it:
+                    commands.append(before_it[-1])
     return names_out, list(dict.fromkeys(commands))
 
 
@@ -7118,12 +7120,12 @@ def def_start(node) -> int:
     return min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
 
 
-def definitions(tree, text: str) -> dict[str, tuple[str, object]]:
+def definitions(tree, text: str) -> dict[str, list[tuple[str, object]]]:
     """A module's top-level functions and classes by name, its methods as `Class.method`, and its module-level names as
-    `=name` (the source of each statement that assigns it, augmented ones included), each with its source and node, in
-    source order. A top-level `if` or `try` block's statements count as top-level: a name defined in each branch, or
-    assigned more than once, holds every source that defines it."""
-    found: dict[str, tuple[str, object]] = {}
+    `=name` (each statement that assigns it, augmented ones included), each with the source and node of every
+    definition of it, in source order. A top-level `if` or `try` block's statements count as top-level: a name defined
+    in each branch, or assigned more than once, holds each definition apart."""
+    found: dict[str, list[tuple[str, object]]] = {}
     if tree is None:
         return found
     lines = text.splitlines()
@@ -7132,8 +7134,7 @@ def definitions(tree, text: str) -> dict[str, tuple[str, object]]:
         return "\n".join(lines[def_start(node) - 1:node.end_lineno])
 
     def add(key: str, node) -> None:
-        text_of = source(node)
-        found[key] = (f"{found[key][0]}\n{text_of}" if key in found else text_of, node)
+        found.setdefault(key, []).append((source(node), node))
 
     def statements(body):
         for node in body:
