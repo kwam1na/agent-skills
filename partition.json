@@ -2748,7 +2748,8 @@
           "steps": [
             {
               "label": "tests.test_run_tests",
-              "state": "pending"
+              "startedAt": "2026-12-21T11:40:11.064464Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 83,
@@ -15718,7 +15719,7 @@
       "value": [
         {
           "id": "tests.test_run_tests",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
