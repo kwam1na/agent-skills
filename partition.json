@@ -2734,7 +2734,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 600
+        "seq": 602
       },
       "path": "knownFailures",
       "value": [
@@ -2765,6 +2765,19 @@
           "tests": [
             ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
+          ]
+        },
+        {
+          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
+          "check": "hosted.browser",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 602
+          },
+          "reason": "WebKit skeleton-bar timing; re-declared at the current base.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "tests": [
+            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
           ]
         }
       ]
@@ -26022,6 +26035,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 602
+      },
+      "path": "queue[subject=V26-4236]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "442a3ba43b783d48d7a88b3cd76e351a5bcd9f0b",
+        "reason": "Overdue lead items and quiet lanes raise attention: delivery_state's waits, needs_you's mark_overdue, the doctor attention row, wait-words and the guide; the lane's 13 checks passed at 442a3ba4 after 2 rounds, plus the supervisor, orchestration_state and waits_review readers."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 570
       },
       "path": "queue[subject=V26-4236]/checks",
@@ -28182,5 +28208,5 @@
       "removed": true
     }
   ],
-  "through": 600
+  "through": 602
 }
