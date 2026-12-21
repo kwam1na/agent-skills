@@ -35661,10 +35661,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1029
+        "seq": 1030
       },
       "path": "queue[subject=V26-3859]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
