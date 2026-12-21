@@ -15685,10 +15685,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 310
+        "seq": 326
       },
       "path": "queue[subject=V26-3868]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
@@ -16017,5 +16017,5 @@
       "removed": true
     }
   ],
-  "through": 326
+  "through": 327
 }
