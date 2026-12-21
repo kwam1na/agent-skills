@@ -396,6 +396,8 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
             (hooks / hook).write_text("#!/bin/sh\necho refused by the repository hook >&2\nexit 1\n")
             (hooks / hook).chmod(0o755)
         fx.env = hooked(fx.env, hooks)
+        held = sh("git", "hook", "run", "pre-commit", cwd=wt, env=fx.env, check=False)
+        self.assertEqual((held.returncode, held.stderr.strip()), (1, "refused by the repository hook"))
         # Staged with the listing recomputed: neither side's digest survives, and it commits with no --keep.
         resolve(BOTH)
         out = flow("base-merge", "FX-2", "--finish", cwd=wt)
