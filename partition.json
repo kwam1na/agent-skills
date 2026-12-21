@@ -2996,6 +2996,54 @@
     {
       "origin": {
         "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 88
+      },
+      "path": "planned[subject=V26-4382]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 88
+      },
+      "path": "planned[subject=V26-4382]/after",
+      "value": [
+        "V26-4237",
+        "V26-3836"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 88
+      },
+      "path": "planned[subject=V26-4382]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 88
+      },
+      "path": "planned[subject=V26-4382]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 88
+      },
+      "path": "planned[subject=V26-4382]/title",
+      "value": "Pin a stopped suite's report through the queue's check runner, once a check's stop has its grace"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
         "seq": 1
       },
       "path": "queue[]",
@@ -3640,5 +3688,5 @@
       "removed": true
     }
   ],
-  "through": 88
+  "through": 90
 }
