@@ -372,14 +372,43 @@ def owned_hosted_processes(c):
 
 
 def hosted_retry(args):
+    if getattr(args,'pending',False):
+        for line in retry_pending(Config(repo(),need_delivery=False,pick=False)):print(line)
+        return
     if not args.archive:
         c=cfg()
         print(json.dumps(hosted_call(c,'retry',c.state,c.delivery,resume=args.resume)))
         return
     # The current checkout supplies trusted collection configuration. An archive
     # supplies only its bounded record and identity, never executable commands.
-    c=Config(repo(),need_delivery=False,pick=False)
-    record=archived_record(args.archive).resolve()
+    print(json.dumps(retry_archive(Config(repo(),need_delivery=False,pick=False),archived_record(args.archive).resolve(),args.resume)))
+
+
+def pending_archive(module,record):
+    """Whether an archived record's final cut is still pending with no watcher of its own running."""
+    if not (record/module.IDENTITY).is_file() or module.locked(record/module.LOCK):return False
+    try:return module.archive_status(record).get('state')=='final-publication-pending'
+    except (module.PublishError,OSError,ValueError):return False
+
+
+def retry_pending(c):
+    """`hosted-retry --pending`: retry, resumed, every archive under the archive location whose final cut is pending
+    with no watcher running, one line each; a final that published is left alone."""
+    module=hosted_module(c.release)
+    pattern=(c.flow_raw.get("cleanup") or {}).get("archive",DEFAULT_ARCHIVE)
+    root=Path(expand(pattern.split('{delivery}')[0],repo=c.main.name,delivery=''))
+    said=[]
+    for identity in sorted(root.rglob(module.IDENTITY)) if root.is_dir() else []:
+        record=identity.parent
+        if not pending_archive(module,record):continue
+        try:answer=retry_archive(c,record,True)
+        except (Stop,module.PublishError,OSError,ValueError) as error:answer={'state':'failed','code':getattr(error,'code',None) or str(error)}
+        said.append(f"hosted: {record}: {answer.get('state')}"+(f" ({answer['code']})" if answer.get('code') else ''))
+    return said or ['hosted: no pending final cut under '+str(root)]
+
+
+def retry_archive(c,record,resume,*,timeout=5):
+    """The archive retry: one watcher per archive, the archive's own identity, the current checkout's settings."""
     module=hosted_module(c.release)
     owner=module.read_json(record/module.OWNER,optional=True)
     if module.process_matches(owner) and not module.locked(record/module.LOCK):
@@ -389,8 +418,8 @@ def hosted_retry(args):
     if module.locked(record/module.LOCK):
         # The watcher's own state decides, since the archive's status reads a pending final over a failed watcher.
         watcher=(module.read_json(record/module.STATUS,optional=True) or {}).get('state')
-        if not (args.resume and watcher in ('failed','stopped')):
-            print(json.dumps(module.archive_status(record)));return
+        if not (resume and watcher in ('failed','stopped')):
+            return module.archive_status(record)
     identity=module.read_json(record/module.IDENTITY)
     settings=hosted_settings(c)
     if settings is None:raise Stop('hosted: not_configured')
@@ -404,18 +433,22 @@ def hosted_retry(args):
         # materialize the request here without inventing a replacement identity.
         intent=module.request_terminal(record,record,record,entry,document,timeout=5)
     if intent['state']=='published':
-        print(json.dumps(module.archive_status(record)));return
+        return module.archive_status(record)
     at=int(time.time()*1000)
     intent.update(requestedAt=at,retryUntil=at+module.FINAL_RETRY_SECONDS*1000,state='publication-pending' if intent['digest'] else 'capture-pending')
     module.atomic(record/module.TERMINAL,intent)
     from types import SimpleNamespace
     proxy=SimpleNamespace(root=c.root,state=record,release=c.release,shelf=c.shelf,
                           delivery=identity['deliveryKey'],flow_raw={'cleanup':{'archive':str(record)}},main=c.main)
-    print(json.dumps(hosted_call(proxy,'retry',proxy.state,proxy.delivery,resume=args.resume)))
+    return hosted_call(proxy,'retry',proxy.state,proxy.delivery,resume=resume,timeout=timeout)
 
 
 def finalize_hosted(c,archive,closed,*,seconds=HOSTED_CLOSE_SECONDS):
-    began=time.monotonic();deadline=began+min(HOSTED_CLOSE_SECONDS,max(0,seconds))
+    budget=min(HOSTED_CLOSE_SECONDS,max(0,seconds))
+    began=time.monotonic();deadline=began+budget
+    # A budget that can afford it leaves part for keeping a pending final's watcher, so the close stays within it; a
+    # short one waits it all, and keeps the watcher only with what an early end leaves.
+    waited=deadline-(min(5,budget/2) if budget>=4 else 0)
     try:
         settings=hosted_settings(c)
         if settings is None:return {'state':'disabled'}
@@ -424,13 +457,34 @@ def finalize_hosted(c,archive,closed,*,seconds=HOSTED_CLOSE_SECONDS):
         module.request_terminal(c.state,record,archive_root(c),closed['id'],document,
                                 timeout=max(0,deadline-time.monotonic()))
         if time.monotonic()<deadline:start_hosted(c,timeout=min(5,deadline-time.monotonic()))
-        while time.monotonic()<deadline:
+        while time.monotonic()<waited:
             info=hosted_info(c)
             if info.get('state')=='final-published':return info
             if info.get('code') in ('credential_invalid','writer_fenced','unauthorized'):break
-            time.sleep(min(.1,max(0,deadline-time.monotonic())))
+            time.sleep(min(.1,max(0,waited-time.monotonic())))
+        keep_pending_final(c,record,deadline=deadline)
         return {'state':'final-publication-pending'}
     except (OSError,ValueError,RuntimeError,ImportError,Stop):return {'state':'final-publication-pending'}
+
+
+def keep_pending_final(c,record,*,deadline=None):
+    """A close that ends with its final cut pending: stop the live record's watcher, whose stop writes its last mirror
+    into the archive, and only then start the archive's own, resumed, so the retry outlives lead-retire and one
+    watcher at a time publishes the identity. A live watcher that couldn't be stopped in time is left to retry, and no
+    second starts. Both steps run within `deadline`, the close's own, and the live watcher is stopped only while enough
+    of it is left to start the archive's too. The archive's watcher runs from the main checkout's generation, which
+    lead-retire leaves, not the lead checkout's, which it removes."""
+    left=lambda:5 if deadline is None else max(0,deadline-time.monotonic())
+    with contextlib.suppress(OSError,ValueError,RuntimeError,ImportError,Stop,subprocess.TimeoutExpired):
+        if left()<2:return
+        # The main checkout's own pointer, holding this same generation: a watcher started from anything else dies when
+        # lead-retire removes the lead checkout, so the live one is left to retry instead.
+        pointer=c.main/'.agent-skills/current'
+        if not pointer.exists() or pointer.resolve().name!=Path(c.release).resolve().name:return
+        main=Config(c.main,need_delivery=False,pick=False)
+        main.release=pointer.resolve()
+        if hosted_call(c,'stop',c.state,c.delivery,timeout=left()/2).get('state') in ('stopped','not_running'):
+            if left()>0:retry_archive(main,record,True,timeout=left())
 
 
 def hosted_credentials_pipe(c):
@@ -9783,6 +9837,10 @@ def program_links(c, plan: str) -> list[str]:
                 module.atomic(record / module.PROGRAM_LINK, own)
             if found.get("source") == "archive" and (outcome := republish_archived(c, record, own, module)):
                 said.append(outcome)
+            # A member whose final cut is still pending, with no watcher, is retried: the hub sweeps its own.
+            elif found.get("source") == "archive" and pending_archive(module, record):
+                answer = retry_archive(c, record, True)
+                said.append(f"hosted hub: retrying {record.name}'s pending final cut ({answer.get('state')})")
         except (module.PublishError, OSError, ValueError, Stop) as error:
             said.append(f"hosted hub: {record.name} not linked: {getattr(error, 'code', None) or type(error).__name__}")
     return said
@@ -20654,6 +20712,11 @@ def full_health_step(c, wait: bool = False) -> tuple[bool, str]:
     # A flaky run is the head's result, which holds nothing at the close by itself.
     if last and last["result"] in ("passed", "flaky"):
         return True, f"fullHealth {last['result']} at {head[:10]}{named}"
+    # A lead-suite run over its budget passed every test, as the suite's own exit 3 says: it holds nothing, and the
+    # close says it ran over.
+    if last and last["result"] == "over-budget":
+        return True, (f"fullHealth over-budget at {head[:10]}{named}: every test passed, and the run went over its time "
+                      "budget")
     if last and not rerun:
         return False, f"fullHealth failed at {head[:10]}{named}; it runs again at a later head, or on lead-resolve full-health"
     found = shared_seat(c)
@@ -27227,6 +27290,8 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=view)
     p = command(sub, "hosted-retry", help="retry the owned publisher, or a frozen archived terminal cut")
     p.add_argument('--archive',type=Path)
+    p.add_argument('--pending',action='store_true',
+                   help='retry every archive under the archive location whose final cut is pending with no watcher')
     p.add_argument('--resume',action='store_true',help='explicitly resume this owner after lease expiry')
     p.set_defaults(fn=hosted_retry)
     p = command(sub, "tracker-retry", help="post what a closed delivery's tracker lacked, from its archive")

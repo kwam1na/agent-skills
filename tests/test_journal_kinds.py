@@ -361,6 +361,14 @@ class RegistryTests(unittest.TestCase):
                 self.assertIsNone(re.search(r"\b(?:wait(?:s|ing|ed)?|block(?:s|ing)?|until|till|before|after|gate[sd]?|hold(?:s|ing)?)\b",
                                             instruction), instruction)
 
+    def test_the_kinds_whose_list_the_views_fold_say_the_views_name_each_item(self) -> None:
+        # The line map folds these lists under their beat, and the Markdown view and the built-in page list them.
+        kinds = registry()["kinds"]
+        for name, said in (("check.selected", "the views, which name each check it chose"),
+                           ("handoff.checked", "the views, which name each note")):
+            with self.subTest(kind=name):
+                self.assertIn(said, kinds[name]["instruction"])
+
     def test_every_explanation_is_short_and_plain(self) -> None:
         for name, kind in registry()["kinds"].items():
             with self.subTest(kind=name):

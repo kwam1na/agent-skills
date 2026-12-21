@@ -483,6 +483,35 @@
       "after": [
         "V26-4030"
       ]
+    },
+    "V26-4384": {
+      "title": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed",
+      "lane": "lane-3",
+      "why": "Found in V26-4231's review (adversarial r2): at gate posture an over-budget all-passing lead suite holds the close with no run to repair.",
+      "criteria": [
+        {
+          "id": "v26-4384-1",
+          "text": "At full_health_step, a recorded lead-suite result over budget with every test passed reads as passing, as exit 3 does for the suite itself; the close isn't held and the overrun stays visible."
+        }
+      ],
+      "after": [
+        "V26-4231"
+      ]
+    },
+    "V26-4385": {
+      "title": "Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log",
+      "lane": "lane-2",
+      "why": "V26-4381's review (outcome-correctness-r1-1, P2) and its hand-off: the lead sees 'unavailable' and never learns which variable to fix.",
+      "criteria": [
+        {
+          "id": "v26-4385-1",
+          "text": "hosted_call passes a safe-set refusal's code and variable name (never the value) through instead of publisher_unavailable, and a watcher halted on a refusal writes one hosted-watch.log line naming them."
+        }
+      ],
+      "after": [
+        "V26-4381",
+        "V26-4204"
+      ]
     }
   },
   "finish": [
