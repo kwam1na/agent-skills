@@ -59,6 +59,17 @@ TWICE = "import unittest\n\n\n" + FAST + ADDED[ADDED.index("class Slow"):]
 LOCK = "outputs.lock.json"
 
 
+def hooked(env: dict[str, str], hooks: Path) -> dict[str, str]:
+    """`env` with every git command's hooks in `hooks`, a folder of the fixture's own.
+
+    It is a command-line setting, appended after any the environment holds: that outranks the repository's
+    configuration and a runner's own `core.hooksPath`, which names a folder other tests share and must stay empty.
+    """
+    count = int(env.get("GIT_CONFIG_COUNT") or 0)
+    return {**env, "GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{count}": "core.hooksPath",
+            f"GIT_CONFIG_VALUE_{count}": str(hooks)}
+
+
 def lock_of(text: str) -> str:
     """A listing's one output digest, recomputed from the module's text as a regenerator writes it."""
     import hashlib
@@ -379,11 +390,12 @@ class MergeCheckCommandTests(rd.CharacterizationCase):
         out = flow("base-merge", "FX-2", "--finish", cwd=wt, code=2)
         self.assertIn(f"{path}:10 (theirs's hunk, 1 lines) is not in the result", out)
         # The finish is the tool's own commit: a repository hook that refuses every commit doesn't stop it.
-        hooks = Path(sh("git", "rev-parse", "--path-format=absolute", "--git-path", "hooks", cwd=wt).stdout.strip())
-        hooks.mkdir(parents=True, exist_ok=True)
+        hooks = fx.tmp / "refusing-hooks"
+        hooks.mkdir()
         for hook in ("pre-commit", "commit-msg"):
             (hooks / hook).write_text("#!/bin/sh\necho refused by the repository hook >&2\nexit 1\n")
             (hooks / hook).chmod(0o755)
+        fx.env = hooked(fx.env, hooks)
         # Staged with the listing recomputed: neither side's digest survives, and it commits with no --keep.
         resolve(BOTH)
         out = flow("base-merge", "FX-2", "--finish", cwd=wt)
