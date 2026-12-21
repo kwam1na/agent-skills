@@ -4166,12 +4166,22 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 818
+        "seq": 892
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T19:06:38.981470Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3861",
+          "title": "Batch of 6: V26-3861, V26-3711, V26-4110, V26-3637, V26-4262, V26-4033"
+        }
       }
     },
     {
@@ -37136,5 +37146,5 @@
       "removed": true
     }
   ],
-  "through": 891
+  "through": 892
 }
