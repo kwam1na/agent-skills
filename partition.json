@@ -1969,7 +1969,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 174
+        "seq": 176
       },
       "path": "laneRegions",
       "value": [
@@ -2164,6 +2164,14 @@
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 4871,
           "story": "V26-4237"
+        },
+        {
+          "baseHead": "850c5b7f1b92766d0a19da9dbf8b172235392e39",
+          "end": 61,
+          "lane": "lane-2",
+          "path": "tests/test_merge_check.py",
+          "start": 59,
+          "story": "V26-4383"
         }
       ]
     },
@@ -9646,5 +9654,5 @@
       "removed": true
     }
   ],
-  "through": 176
+  "through": 177
 }
