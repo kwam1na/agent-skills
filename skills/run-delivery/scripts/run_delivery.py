@@ -17488,35 +17488,39 @@ def render_views(c, only: str | None = None) -> str:
 def copy_latest(c, attempts: int = 5) -> Path:
     """Copy the record and the flow log, under the state lock, into the archive location's one `latest` folder, so a
     current copy outlives the lead's checkout. A detached run (a fullHealth rerun writing its log, say) can change or
-    remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error."""
+    remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error. The
+    hosted mirror and the swap happen under the same lock, so copies land in the order they read the record and a
+    copy that read first never replaces a later one."""
     target = archive_root(c) / "latest"
     staging = target.with_name(f".latest.{os.getpid()}")
     for attempt in range(1, attempts + 1):
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir(parents=True)
-        try:
-            with open(c.state / "state.lock", "a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+        with open(c.state / "state.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
                 try:
                     shutil.copytree(c.state, staging / c.state.name,
                                     ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
                     if c.flow_log.exists():
                         shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
-                finally:
-                    fcntl.flock(lock, fcntl.LOCK_UN)
-            break
-        except OSError:
-            if attempt == attempts:
-                shutil.rmtree(staging, ignore_errors=True)
-                raise
-            time.sleep(0.1 * attempt)
-    copy_hosted(c,staging/c.state.name)
-    old = target.with_name(f".latest.{os.getpid()}.old")
-    if target.exists():
-        os.replace(target, old)
-    os.replace(staging, target)
-    shutil.rmtree(old, ignore_errors=True)
-    return target
+                except OSError:
+                    if attempt == attempts:
+                        shutil.rmtree(staging, ignore_errors=True)
+                        raise
+                else:
+                    # The mirror locks the staging folder, never the state lock held here.
+                    copy_hosted(c,staging/c.state.name)
+                    old = target.with_name(f".latest.{os.getpid()}.old")
+                    if target.exists():
+                        os.replace(target, old)
+                    os.replace(staging, target)
+                    shutil.rmtree(old, ignore_errors=True)
+                    return target
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+        time.sleep(0.1 * attempt)
+    raise AssertionError("unreachable: the last attempt returns or raises")
 
 
 # The lead's listener. `lead-wait` wraps the state tool's `wait` and keeps a lease in the record while it runs; the
