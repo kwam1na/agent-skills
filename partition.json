@@ -2107,37 +2107,37 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 139
+        "seq": 142
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4237: fixture grants needed before round 4"
+      "value": "V26-4237: review round 4 on the fixture recapture"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 139
+        "seq": 142
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-21T06:57:41.566773Z"
+      "value": "2026-12-21T07:00:15.982275Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 139
+        "seq": 142
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-21T06:57:41.566432Z"
+      "value": "2026-12-21T07:00:15.981942Z"
     },
     {
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 139
+        "seq": 142
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "blocked"
+      "value": "working"
     },
     {
       "origin": {
@@ -2152,19 +2152,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 132
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-f83321b6ed37",
-        "seen": {},
-        "seq": 139
+        "seq": 142
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -8459,6 +8450,15 @@
           "title": "Gate: keep a failed check's whole log, and name the failing suites, instead of only its last lines"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 142
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "removed": true
     },
     {
       "origin": {
