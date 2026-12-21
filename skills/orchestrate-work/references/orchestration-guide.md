@@ -1409,7 +1409,10 @@ The lease also says who listens: `pidStarted` is the listener's own start time, 
 the process that started it, and `session` the host's session id when the host exports one. A listener whose starting
 process is gone, its pid ended or naming a process that started at another time, has nobody to tell: either form ends
 itself at its next check, and until then its lease counts as no listener, for the supervisor, the views and the
-messaging loop alike. A lease another session started is no listener for this session's stop, when both ids are
+messaging loop alike. A listener that ends itself so says why: before it exits it logs a wake,
+`{"ok": false, "code": "listener_ended", "error": <why>}`, and under `--follow` prints that wake's line, so the unread
+wake holds the lead's stop, lists the `listener` item and is shown by `lead-wake` with the `lead-wait` to start. One
+whose close finished, or whose record is gone, ends saying nothing. A lease another session started is no listener for this session's stop, when both ids are
 known. A lease from an older generation, without these fields, is read by its pid and age alone.
 
 A listener whose parent is pid 1 when it starts reads pid 1's command name once, with `ps -o comm= -p 1`, by its

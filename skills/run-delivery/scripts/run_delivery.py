@@ -17828,12 +17828,14 @@ class Listener:
     started with the last result's `restart`. Each result that is a wake goes into the wake log; under `follow` it is
     also one line on standard output, and an expiry with nothing to say starts the next wait silently. A failed wait
     is logged and ends it with its code. `ended` says when nobody needs it any more (its starter gone, its close
-    finished, its record gone): either form then ends at its next check."""
+    finished, its record gone): either form then ends at its next check. `why` says why, for a wake that tells the lead
+    the listener ended itself, or None when its close finished or its record went, which ends it with nothing to say."""
 
     def __init__(self, start: Callable[[list[str]], object], passed: list[str], *, output: Path, log: Path,
-                 follow: bool, after: int, ended: Callable[[], bool] = lambda: False, say=print) -> None:
+                 follow: bool, after: int, ended: Callable[[], bool] = lambda: False,
+                 why: Callable[[], str | None] = lambda: None, say=print) -> None:
         self.start, self.output, self.log, self.follow, self.after = start, output, log, follow, after
-        self.ended, self.say = ended, say
+        self.ended, self.why, self.say = ended, why, say
         self.moved: Callable[[], None] = lambda: None  # hold_lease rewrites the lease through it on each restart
         self.code: int | None = None
         self.woke = False  # a one-shot wait that ended on a wake, so its lease drops for the lead to start the next
@@ -17862,28 +17864,44 @@ class Listener:
                 if self.ended():
                     self.terminate()
                     self.code = 0
+                    self.ending()
                     break
                 raise
             result = self.result(code)
             failed = code not in (0, WAIT_EXPIRED) or not result.get("ok", False)
             if failed and self.ended():  # the record went with the close: nothing failed
                 self.code = 0
+                self.ending()
                 break
             if failed or is_wake(code, result):
-                number = log_wake(self.log, result)
+                self.tell(result)
                 self.woke = not self.follow and not failed
-                if self.follow:
-                    self.say(json.dumps({"wake": number, "woke": result.get("woke", "error"), "log": str(self.log)},
-                                        sort_keys=True), flush=True)
             restart = result.get("restart")
-            if not self.follow or failed or not isinstance(restart, list) or self.ended():
+            if not self.follow or failed or not isinstance(restart, list):
                 self.code = code if not self.follow or failed else 0
+                break
+            if self.ended():
+                self.code = 0
+                self.ending()
                 break
             with contextlib.suppress(ValueError, IndexError):
                 self.after = int(restart[restart.index("--after") + 1])
             self.proc = self.begin(restart)
             self.moved()
         return self.code
+
+    def tell(self, result: dict) -> None:
+        """Log one wake, and under `follow` print its line."""
+        number = log_wake(self.log, result)
+        if self.follow:
+            self.say(json.dumps({"wake": number, "woke": result.get("woke", "error"), "log": str(self.log)},
+                                sort_keys=True), flush=True)
+
+    def ending(self) -> None:
+        """Say why this listener ends itself, as a wake the lead reads, unless its close finished or its record went."""
+        why = self.why()
+        if why is not None:
+            self.tell({"ok": False, "code": "listener_ended", "error": why})
 
     def poll(self) -> int | None:
         return self.code
@@ -18065,7 +18083,8 @@ def lead_wait(args) -> None:
     # pid 1 isn't an init, when pid 1 started it.
     starter = parent == 1 and pid_one_starts()
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
-                        ended=lambda: (parent == 1 and not starter) or os.getppid() != parent or listener_ended(c))
+                        ended=lambda: (parent == 1 and not starter) or os.getppid() != parent or listener_ended(c),
+                        why=lambda: None if listener_ended(c) else starter_gone(parent, starter))
     sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow, starter=starter))
 
 
@@ -18092,6 +18111,14 @@ def pid_one_starts(read: Callable[[], str | None] | None = None) -> bool:
     as an init's."""
     name = (read or pid_one_name)()
     return bool(name and name.strip()) and not init_name(name)
+
+
+def starter_gone(parent: int, starter: bool = False) -> str:
+    """Why a listener whose delivery still needs it ends itself: what started it is gone. A listener re-parented to
+    pid 1 before it read its parent started detached; one pid 1 started is told apart by `starter`."""
+    if parent == 1 and not starter:
+        return "it started detached: what started it had ended before it read its parent, and pid 1 took it in"
+    return f"the process that started it, pid {parent}, is gone"
 
 
 def check_replace(held: dict) -> None:
@@ -18149,6 +18176,8 @@ def wake_words(wake: dict, c=None) -> list[str]:
     """One wake in the lead's words: what woke it, then each event, lane, signal and claim it carries. An assignment
     the supervisor gave when its blocker merged names the message file to send its lane, among the lead's files of
     ``c``'s delivery."""
+    if not wake.get("ok", True) and wake.get("code") == "listener_ended":
+        return [f"Wake {wake['wake']}: the listener ended itself: {wake.get('error')}"]
     if not wake.get("ok", True):
         return [f"Wake {wake['wake']}: the wait failed: {wake.get('error') or wake.get('code')}"]
     lines = [f"Wake {wake['wake']} ({wake.get('woke')}), through journal entry {wake.get('through')}:"]
