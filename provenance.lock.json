@@ -298,7 +298,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "ceecc83982a38f771f6e918aec0b5fa2773c6742c703a7be81a39d90071375a4"
+          "sha256": "1fc025a88188263638158bb0e92e1e11d49450aaf1584b128411d5a5d94df217"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -586,11 +586,11 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "46be597de0bc74385b6243803702617c1ed434a06f598f221e85dd4bd5ca4501"
+          "sha256": "3a55fee47075bf9ba15f67bfb1ba399342e53ad2cbb225946b5c2e471399faa9"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "1dd319f9551ce33ac2c055fc9506423212c2d05e8d06bad0cf6ba9152b4ef84d"
+          "sha256": "08778e7232296106b98820e48ba40cdc0e9b5730f7c32a5adf6116ccfa62bc2c"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -642,7 +642,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
-          "sha256": "edf246a58500a192a5bcf080143d785cc775f90ede9fac5a07a55ba21e7aa592"
+          "sha256": "51e2c2a536d3fada311cf967c084438a4b0f1f169dcbede93727cf113581f18e"
         }
       ],
       "owner": "delivery-agent/user-delegated",
@@ -1171,7 +1171,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "44baf33da03feec57641de47f281f8c9d321c2d52757e19eaa7bdbc14b9bb13b"
+          "sha256": "9f08166147809e539761d86e3a4dba5b707a2aa0caa8fbdd82b79a9ee5d5ef89"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1207,7 +1207,7 @@
         },
         {
           "path": "skills/run-delivery/references/config.md",
-          "sha256": "b70cafd954741e6b70c4120aad59edb736f03aff82619991b74fb59e8c350934"
+          "sha256": "c2e884f4b47a6a722f1070e0dab605fb62922d60d7adc4288fd357e0e793ee5c"
         },
         {
           "path": "skills/run-delivery/references/lead-coordination.md",
@@ -1255,7 +1255,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "26fb3fbd9419658a2cdf625656fc9d3f7ab624500ec691d44708f4d6ac82b257"
+          "sha256": "7a23878ffc21768116e28790d521030c6f4121f8ca23a3903ecaa328d3be5a66"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

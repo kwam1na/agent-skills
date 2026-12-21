@@ -261,11 +261,11 @@ the lead and the lanes make them instead, as the commands print them.
 | `review.carried` | On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece. | the ticket | Review carried |
 | `review.granted` | On the ticket: the lead granted one review round past the bound and its grace round, on its own judgement, for the delta from the reviewed head, with its reason, and the operator's answer when the grant follows one. | the ticket | Review round granted |
 | `candidate.handed` | On the ticket: the hand-off checked as a claim and queued, with its change request, reviewed head and review rounds. | the ticket | Handed off and queued |
-| `handoff.checked` | None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views. | nowhere | - |
+| `handoff.checked` | None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views, which name each note. | nowhere | - |
 | `handoff.accepted` | On the ticket: the lead accepted the hand-off, and the queue takes the piece, or it settled with no change. | the ticket | Accepted |
 | `handoff.rejected` | On the ticket: the lead sent the hand-off back to its lane, and why. | the ticket | Hand-off rejected |
 | `handoff.requeued` | On the ticket: the lead put the stopped piece back in the queue, at its head. | the ticket | Back in the queue |
-| `check.selected` | None: the lead's selection and its reason show in the record and the views, and the checks it ran post with `candidate.merged` or `candidate.stopped`. | nowhere | - |
+| `check.selected` | None: the lead's selection and its reason show in the record and the views, which name each check it chose, and the checks it ran post with `candidate.merged` or `candidate.stopped`. | nowhere | - |
 | `check.selection.cleared` | None: the provider selects the candidate's checks again, and the checks it ran post with `candidate.merged` or `candidate.stopped`. | nowhere | - |
 | `selection.refused` | None: the stop posts with `candidate.stopped`, and the provider's words show in the record and the views. | nowhere | - |
 | `check.started` | None: checking is transient, and its outcome posts with `candidate.merged` or `candidate.stopped`. | nowhere | - |
