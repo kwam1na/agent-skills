@@ -2701,7 +2701,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 546
+        "seq": 561
       },
       "path": "knownFailures",
       "value": [
@@ -2732,6 +2732,19 @@
             ".*EventTests\\..*",
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*"
+          ]
+        },
+        {
+          "baseHead": "7e972095215f0928f9513c0d05958768eb4e4d49",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 561
+          },
+          "reason": "Load-timing row (two base.verified under load; passes alone 5 of 5), seen before V26-4384 in V26-4169's review; V26-4384 doesn't touch adoption. No-rerun ruling.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
           ]
         }
       ]
@@ -26013,5 +26026,5 @@
       "removed": true
     }
   ],
-  "through": 560
+  "through": 561
 }
