@@ -16315,6 +16315,19 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 379
+      },
+      "path": "queue[subject=V26-4238]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "0245c4dd88a9e95275ddbec8c56fa2f92d616247",
+        "reason": "A failed check's report: inline gates keep their log and pattern ids, the hint line and failure words, merge_queue's named_failures; 3 aligned rounds, base-merged onto V26-4161 with the check row resolved. Readers of merge_queue/run_delivery plus the plan fixtures."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 372
       },
       "path": "queue[subject=V26-4238]/checks",
