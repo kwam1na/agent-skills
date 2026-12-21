@@ -2957,7 +2957,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 787
+        "seq": 789
       },
       "path": "laneRegions",
       "value": [
@@ -3375,6 +3375,22 @@
           "lane": "lane-2",
           "path": "skills/orchestrate-work/references/wait-words.json",
           "start": 218,
+          "story": "V26-4224"
+        },
+        {
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "end": 269,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/wait-words.json",
+          "start": 268,
+          "story": "V26-4224"
+        },
+        {
+          "baseHead": "98d5f16515d70eec8945da775d37673f9879983c",
+          "end": 319,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/wait-words.json",
+          "start": 318,
           "story": "V26-4224"
         }
       ]
@@ -34045,5 +34061,5 @@
       "removed": true
     }
   ],
-  "through": 788
+  "through": 790
 }
