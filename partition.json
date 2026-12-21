@@ -2882,7 +2882,8 @@
           "steps": [
             {
               "label": "tests.test_delivery_views_hosted",
-              "state": "pending"
+              "startedAt": "2026-12-21T04:18:29.101677Z",
+              "state": "running"
             },
             {
               "label": "tests.test_delivery_views_hosted_projection",
@@ -4943,7 +4944,7 @@
       "value": [
         {
           "id": "tests.test_delivery_views_hosted",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_hosted_projection",
