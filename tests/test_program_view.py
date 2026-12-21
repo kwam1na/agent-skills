@@ -471,6 +471,15 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(doc["program"]["attention"]["needs"],
                          [{"rows": [2], "text": "Answer.", "kind": "question", "since": "2026-12-03T09:00:00Z",
                            "waitingOn": "operator"}])
+        # A lead's item past the operator's limit stays the lead's on the kept line.
+        escalated = {"text": "The lead hasn't acted on this since 2026-12-03T08:00:00Z: PH-2 was stopped",
+                     "kind": "stopped", "since": "2026-12-03T08:00:00Z", "waitingOn": "lead"}
+        repo, _ = self.built_then_gone()
+        repo.records["PH-2"] = facts(live=True, stops=[1, 4], needs=[escalated])
+        built = repo.build(text)
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=built)
+        self.assertEqual(doc["program"]["attention"]["needs"], [{"rows": [2], **escalated}])
 
     def test_a_kept_line_an_earlier_release_built_as_running_reads_idle_and_stale(self) -> None:
         repo, first = self.built_then_gone()
@@ -837,6 +846,11 @@ class ContractTests(unittest.TestCase):
         def line(n):
             return lambda doc: doc["lines"][n - 1]
         cases = [
+            # Only a page mark says why, and a need waits on the lead or the operator alone.
+            (lambda d: line(2)(d).update(marks=[{"kind": "stale", "why": SECRET}]), "$.lines[1].marks"),
+            (lambda d: d["program"]["attention"]["needs"].append({"rows": [2], "text": "Answer.", "kind": "question",
+                                                                  "since": None, "waitingOn": SECRET}),
+             "$.program.attention.needs[0].waitingOn"),
             (lambda d: d.update(schemaVersion=SECRET), "$.schemaVersion"),
             (lambda d: d.update(updated=SECRET), "$.updated"),
             (lambda d: d["program"].update(extra=SECRET), "$.program: has unknown member extra"),
@@ -979,8 +993,12 @@ class ProgramWaitTests(unittest.TestCase):
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def test_the_attention_tokens_of_a_hub(self) -> None:
+        # PH-2's list is three hours old and its journal eleven: stale and quiet, which wake nothing.
         doc = self.doc(**{"PH-1": {"listener": True, "page": {"kind": "page", "since": AT, "why": "failed"}},
-                          "PH-2": {"needs": [self.QUESTION]}, "PH-3": {"needs": [self.ESCALATED]}})
+                          "PH-2": {"needs": [self.QUESTION], "listAt": "2026-12-03T09:00:00Z",
+                                   "lastEntry": "2026-12-03T01:00:00Z"},
+                          "PH-3": {"needs": [self.ESCALATED]}})
+        self.assertEqual([mark["kind"] for mark in by_row(doc)[2]["marks"]], ["stale", "quiet"])
         tokens = flow().attention_tokens(doc)
         self.assertEqual(sorted(tokens), sorted([
             "2@question@2026-12-03T09:00:00Z@operator", "3@stopped@2026-12-03T08:00:00Z@lead",
@@ -1037,8 +1055,9 @@ class ProgramWaitTests(unittest.TestCase):
     def notifier(self, exit_code: int) -> Path:
         received = self.root / "digest.json"
         script = self.root / "notify.py"
-        script.write_text("import sys, pathlib\n"
+        script.write_text("import os, sys, pathlib\n"
                           f"pathlib.Path({str(received)!r}).write_text(sys.stdin.read())\n"
+                          f"pathlib.Path({str(self.root / 'cwd.txt')!r}).write_text(os.getcwd())\n"
                           "print('first line')\nprint('sent to the operator')\n"
                           f"sys.exit({exit_code})\n")
         self.c.flow_raw = {"program": {"notify": [sys.executable, "-I", str(script)]}}
@@ -1049,6 +1068,13 @@ class ProgramWaitTests(unittest.TestCase):
         self.wait([self.doc(**{"PH-2": {"needs": [self.QUESTION]}, "PH-3": {"needs": [self.ESCALATED]}})])
         digest = json.loads(received.read_text())
         self.assertEqual((digest["spec"], digest["program"], digest["hub"]), ("program-digest/1", "Data layer: one way to load server data", None))
+        # It runs from the main checkout, whatever folder the wait runs in.
+        self.assertEqual(Path((self.root / "cwd.txt").read_text()).resolve(), self.root.resolve())
+        # With the hub's hosted identity beside it, the digest names the hosted hub.
+        (self.hub / "hosted-identity.json").write_text(json.dumps({"origin": "https://views.example/",
+                                                                   "publicId": "c" * 64}))
+        self.wait([self.doc(**{"PH-1": {"needs": [self.QUESTION]}})])
+        self.assertEqual(json.loads(received.read_text())["hub"], "https://views.example/p/" + "c" * 64)
         self.assertEqual([(item["row"], item["key"], item["waitingOn"]) for item in digest["items"]],
                          [(2, "PH-2", "operator"), (3, "PH-3", "lead")])
         self.assertEqual(set(digest["items"][1]), {"row", "key", "what", "since", "waitingOn", "token"})
@@ -1056,6 +1082,19 @@ class ProgramWaitTests(unittest.TestCase):
         self.assertEqual([item["token"] for item in digest["items"]],
                          ["2@question@2026-12-03T09:00:00Z@operator", "3@stopped@2026-12-03T08:00:00Z@lead"])
         self.assertEqual(self.logged()[0]["notify"], {"exit": 0, "said": "sent to the operator"})
+
+    def test_a_notifier_that_cant_run_or_runs_too_long_is_said_in_the_wake(self) -> None:
+        self.c.flow_raw = {"program": {"notify": [str(self.root / "no-such-notifier")]}}
+        self.wait([self.doc(**{"PH-2": {"needs": [self.QUESTION]}})])
+        said = self.logged()[0]["notify"]
+        self.assertEqual(said["exit"], None)
+        self.assertTrue(said["said"].startswith("couldn't run: "), said)
+        script = self.root / "slow.py"
+        script.write_text("import time\ntime.sleep(30)\n")
+        self.c.flow_raw = {"program": {"notify": [sys.executable, "-I", str(script)]}}
+        with unittest.mock.patch.object(flow(), "NOTIFY_SECONDS", 0.5):
+            self.wait([self.doc(**{"PH-3": {"needs": [self.ESCALATED]}})])
+        self.assertEqual(self.logged()[-1]["notify"], {"exit": None, "said": "timed out after 0.5 seconds"})
 
     def test_a_notifier_that_fails_is_said_in_the_wake_and_none_runs_without_one(self) -> None:
         self.notifier(1)

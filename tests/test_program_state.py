@@ -265,6 +265,9 @@ class NeedsTests(unittest.TestCase):
             "kind": "stopped", "since": ago(hours=2), "waitingOn": "lead"}])
         drawn, found = read_record({}, (), needs_list(OVERDUE("lead")))
         self.assertEqual((found["needs"], drawn["state"]), ([], "Idle"))
+        # Only a lead's item escalates: a lane's, overdue at the operator's level, is no need.
+        drawn, found = read_record({}, (), needs_list({**OVERDUE("operator"), "who": "lane-1"}))
+        self.assertEqual((found["needs"], drawn["state"]), ([], "Idle"))
         # The operator's own item says whom it waits on too.
         self.assertEqual(read_record({}, (), needs_list(QUESTION))[1]["needs"][0]["waitingOn"], "operator")
 
@@ -397,7 +400,7 @@ class MarksTests(unittest.TestCase):
 
     def test_a_closed_record_has_no_waits_and_no_marks_and_adds_nothing(self) -> None:
         # With no hosted identity, or with its final cut published.
-        for hosted in ({}, {"terminal": "published"}):
+        for hosted in ({}, {"terminal": "published"}, {"status": {"state": "final-published"}}):
             with self.subTest(hosted=hosted):
                 folder = member_folder(self, {"lanes": [lane("lane-1", "waiting", "Finance")]},
                                        [{"kind": "delivery.closed", "at": ago(hours=7)}],
@@ -405,6 +408,27 @@ class MarksTests(unittest.TestCase):
                 drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, alive=lambda owner: True, now=NOW), None, NOW)
                 self.assertEqual((drawn["state"], drawn["waits"], drawn["marks"]), ("Closed", [], []))
                 self.assertEqual(ps.attention([drawn]), {"needs": [], "waiting": []})
+
+    def test_a_closed_member_whose_final_cut_isnt_the_one_its_publisher_accepted_is_pending(self) -> None:
+        folder = member_folder(self, {}, [{"kind": "delivery.closed", "at": ago(hours=7)}], needs_list(),
+                               terminal="published")
+        (folder / "hosted-identity.json").write_text(json.dumps({"spec": "hosted-delivery-identity/1",
+                                                                 "receipt": {"digest": "b" * 64}}))
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=False, alive=lambda owner: True, now=NOW), None, NOW)
+        self.assertEqual(drawn["marks"], [{"kind": "page", "why": "final-publication-pending"}])
+
+    def test_a_page_failed_with_no_since_is_behind_since_its_last_publish(self) -> None:
+        folder = member_folder(self, {}, [], needs_list(), status={"state": "failed", "code": "network"})
+        (folder / "hosted-identity.json").write_text(json.dumps({"spec": "hosted-delivery-identity/1", "receipt": {
+            "digest": "a" * 64, "publishedAt": ms(ago(hours=4))}}))
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, alive=lambda owner: True, now=NOW), None, NOW)
+        self.assertEqual(drawn["marks"], [{"kind": "page", "since": ago(hours=4), "why": "failed"}])
+
+    def test_without_a_liveness_check_given_a_watcher_is_read_from_its_owner_record(self) -> None:
+        # The owner record names no running watcher (it holds no start time), so the publisher's own check fails.
+        folder = member_folder(self, {}, [], needs_list(), status={"state": "current"})
+        drawn = ps.line(1, "Ready", ps.folder_facts(folder, live=True, now=NOW), None, NOW)
+        self.assertEqual([(mark["kind"], mark["why"]) for mark in drawn["marks"]], [("page", "owner_gone")])
 
     def test_the_page_mark_from_the_publisher_s_state(self) -> None:
         for state in ("failed", "stopped", "final-publication-pending"):
