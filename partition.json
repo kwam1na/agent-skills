@@ -2642,12 +2642,22 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 301
+        "seq": 310
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T10:51:31.375197Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3868",
+          "title": "Pin accept_story's refusal for a repair accepted while its row is pending"
+        }
       }
     },
     {
@@ -15310,10 +15320,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 278
+        "seq": 310
       },
       "path": "queue[subject=V26-3868]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
