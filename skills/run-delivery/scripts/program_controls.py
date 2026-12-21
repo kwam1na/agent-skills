@@ -475,24 +475,33 @@ class Change:
                         item.update(status="Held", reason="Check membership, report, permission and revision")
                     decisions.persist(path, state)
                     continue
+                uncertain = item["status"] == "Unknown"
+
                 @contextlib.contextmanager
                 def checked(member_deadline):
+                    nonlocal uncertain
+                    deadline = min(member_deadline, grant["expires"])
+                    actual, changed = coverage(grant)
+                    require(not changed and actual.get(key) == row)
+                    require(time.time() < deadline, DENIED)
+                    # A crash after the effect must never leave a retirable request.
+                    item.update(status="Unknown", reason="Verify the original receipt before continuing")
+                    decisions.persist(path, state)
+                    # The atomic replacement and flush can outlive a grant or a
+                    # membership revision. Take the tab lock only after those reads.
+                    actual, changed = coverage(grant)
+                    require(not changed and actual.get(key) == row)
+                    require(self.permission() == grant, DENIED)
                     with authorize():
-                        require(self.permission() == grant)
-                        actual, changed = coverage(grant)
-                        require(not changed and actual.get(key) == row)
-                        # Reading membership can take the remaining grant time.
-                        require(time.time() < min(member_deadline, grant["expires"]), DENIED)
-                        # Only this yield permits the writer to change the member.
-                        # Record uncertainty before crossing it, including on retry.
-                        item.update(status="Unknown", reason="Verify the original receipt before continuing")
-                        decisions.persist(path, state)
+                        require(time.time() < deadline, DENIED)
+                        uncertain = True
                         yield
+
                 try:
                     status = member.apply(self.name, row, token, batch["receipt"]["via"], checked)
-                except (writer.Held, decisions.Refused):
-                    if item["status"] != "Unknown":
-                        item.update(status="Held", reason="Refused before writing. Check permission and revision.")
+                except (OSError, ValueError):
+                    if not uncertain:
+                        item.update(status="Held", reason="Stopped before writing. Check storage, permission and revision.")
                     break
                 item.update(status=status, reason="Member receipt verified")
                 decisions.persist(path, state)

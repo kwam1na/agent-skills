@@ -740,6 +740,7 @@ class ProgramChanges(unittest.TestCase):
                           stage="running") for k, p in self.policy["members"].items()]
         self.complete, self.problems = True, []
         self.effects = []
+        self.attempts = []
         self.grants = {"A", "B"}
         self.lost = False
         self.deadline = 10**11
@@ -758,6 +759,7 @@ class ProgramChanges(unittest.TestCase):
                 return token in test.effects
 
             def apply(self, program, row, token, via, authorize):
+                test.attempts.append(token)
                 if test.lost == "refused":
                     raise pc.writer.Held("Before the write")
                 if token not in test.effects:
@@ -765,6 +767,8 @@ class ProgramChanges(unittest.TestCase):
                         if test.lost == "before":
                             raise OSError()
                         test.effects.append(token)
+                        if test.lost == "crash":
+                            raise SystemExit("interrupted after effect")
                         if test.lost:
                             raise OSError()
                 return "Confirmed"
@@ -857,18 +861,192 @@ class ProgramChanges(unittest.TestCase):
         self.assertEqual(["initial-A", "initial-B"], self.effects)
 
     def test_elapsed_permission_during_membership_recheck_never_reaches_the_write(self):
+        import contextlib
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        pc = self.pc
+        coverage, persist = pc.coverage, pc.decisions.persist
+        for phase in ("coverage", "save", "final coverage", "authorization"):
+            for grant in ("member", "program"):
+                with self.subTest(phase=phase, grant=grant), \
+                     patch.object(pc, "private_root", return_value=self.directory / (phase + grant)):
+                    self.attempts.clear()
+                    self.effects.clear()
+                    clock, saved = [100], []
+                    self.deadline = 101 if grant == "member" else 200
+                    self.policy["expires"] = 101 if grant == "program" else 200
+
+                    def observe(rule):
+                        result = coverage(rule)
+                        if self.attempts and phase == ("final coverage" if saved else "coverage"):
+                            clock[0] = 102
+                        return result
+
+                    def save(path, state):
+                        persist(path, state)
+                        if state["last"]["members"][0]["status"] == "Unknown":
+                            saved.append(clock[0])
+                            if phase == "save":
+                                clock[0] = 102
+
+                    @contextlib.contextmanager
+                    def authorize():
+                        if self.attempts and phase == "authorization":
+                            clock[0] = 102
+                        yield
+
+                    change = self.change()
+                    with patch.object(pc, "time", SimpleNamespace(time=lambda: clock[0])), \
+                         patch.object(pc, "coverage", observe), patch.object(pc.decisions, "persist", save):
+                        change.answer(1, change.read()["revision"], "dashboard", "pause", authorize=authorize)
+                    self.assertEqual(102, clock[0])
+                    self.assertEqual([] if phase == "coverage" else [100], saved)
+                    self.assertEqual(["Held", "Accepted"], [m["status"] for m in change.read()["members"]])
+                    self.assertFalse(self.effects)
+                    self.deadline = self.policy["expires"] = 10**11
+                    change.recover()
+                    change.recover()
+                    self.assertEqual(["initial-A", "initial-B"], self.effects)
+
+    def test_drift_during_the_intent_flush_holds_only_previously_unattempted_work(self):
+        from unittest.mock import patch
+        pc = self.pc
+        persist, coverage = pc.decisions.persist, pc.coverage
+        for drift in ("revision", "unlisted", "authority", "last read"):
+            for retry in (False, True):
+                with self.subTest(drift=drift, retry=retry), \
+                     patch.object(pc, "private_root", return_value=self.directory / (drift + str(retry))):
+                    self.effects.clear()
+                    change = self.change()
+                    if retry:
+                        self.lost = "before"
+                        change.answer(1, change.read()["revision"], "session", "pause")
+                        self.lost = False
+
+                    intent_saved = False
+                    def save(path, state):
+                        nonlocal intent_saved
+                        persist(path, state)
+                        if state["last"]["members"][0]["status"] == "Unknown":
+                            intent_saved = True
+                            if drift == "revision":
+                                self.rows[0]["revision"] = "changed"
+                            elif drift == "unlisted":
+                                self.complete = False
+                            elif drift == "authority":
+                                self.policy["owner"] = "different"
+
+                    def observe(rule):
+                        result = coverage(rule)
+                        if intent_saved and drift == "last read":
+                            self.policy["owner"] = "different"
+                        return result
+
+                    with patch.object(pc.decisions, "persist", save), patch.object(pc, "coverage", observe):
+                        if retry:
+                            change.recover()
+                        else:
+                            change.answer(1, change.read()["revision"], "session", "pause")
+                    self.assertFalse(self.effects)
+                    self.rows[0]["revision"] = "1"
+                    self.complete = True
+                    self.policy.pop("owner", None)
+                    self.assertEqual("Unknown" if retry else "Held", change.read()["members"][0]["status"])
+                    change.recover()
+                    self.assertEqual(["initial-A", "initial-B"], self.effects)
+
+    def test_failed_intent_replace_can_be_retired_but_never_clears_an_earlier_unknown(self):
+        from unittest.mock import patch
+        import json
+        pc = self.pc
+        self.policy["actions"].append("resume")
+        replace = pc.os.replace
+        for phase in ("before", "after"):
+            for retry in (False, True):
+                with self.subTest(phase=phase, retry=retry), \
+                     patch.object(pc, "private_root", return_value=self.directory / (phase + str(retry))):
+                    self.grants.add("B")
+                    self.effects.clear()
+                    change = self.change()
+                    if retry:
+                        self.lost = "before"
+                        change.answer(1, change.read()["revision"], "session", "pause")
+                        self.lost = False
+                    target = 0 if retry else 1
+                    seen = []
+
+                    def interrupt(source, destination):
+                        state = json.loads(Path(source).read_bytes())
+                        if seen or state["last"]["members"][target]["status"] != "Unknown":
+                            return replace(source, destination)
+                        if phase == "after":
+                            replace(source, destination)
+                        seen.append(pc.decisions.saved(destination)["last"]["members"][target]["status"])
+                        raise OSError("interrupted intent save")
+
+                    with patch.object(pc.os, "replace", interrupt):
+                        if retry:
+                            change.recover()
+                        else:
+                            change.answer(1, change.read()["revision"], "session", "pause")
+                    self.assertEqual(["Unknown" if retry or phase == "after" else "Accepted"], seen)
+                    self.assertEqual("Unknown" if retry else "Held", change.read()["members"][target]["status"])
+                    if retry:
+                        self.assertFalse(self.effects)
+                        with self.assertRaises(pc.writer.Held):
+                            change.retire()
+                        change.recover()
+                        self.assertEqual(["initial-A", "initial-B"], self.effects)
+                    else:
+                        self.grants.remove("B")
+                        change.recover()
+                        self.assertEqual({"A": "Confirmed", "B": "Retired"}, change.retire())
+                        self.assertEqual(["initial-A"], self.effects)
+                        self.assertFalse(self.change("resume").read()["restricted"])
+
+    def test_abrupt_loss_at_intent_replacement_preserves_the_actual_disk_state(self):
+        from unittest.mock import patch
+        import json
+        pc = self.pc
+        replace = pc.os.replace
+        for after in (False, True):
+            with self.subTest(after=after), patch.object(pc, "private_root", return_value=self.directory / str(after)):
+                self.effects.clear()
+                change = self.change()
+                def interrupt(source, destination):
+                    if json.loads(Path(source).read_bytes())["last"]["members"][0]["status"] == "Unknown":
+                        if after:
+                            replace(source, destination)
+                        raise SystemExit("intent interrupted")
+                    return replace(source, destination)
+
+                with patch.object(pc.os, "replace", interrupt), self.assertRaisesRegex(SystemExit, "intent interrupted"):
+                    change.answer(1, change.read()["revision"], "session", "pause")
+                restored = self.change()
+                self.assertEqual("Unknown" if after else "Accepted", restored.read()["members"][0]["status"])
+                self.assertFalse(self.effects)
+                if after:
+                    with self.assertRaises(pc.writer.Held):
+                        restored.retire()
+                restored.recover()
+                self.assertEqual(["initial-A", "initial-B"], self.effects)
+
+    def test_abrupt_loss_after_effect_keeps_durable_unknown_until_original_receipt(self):
+        self.lost = "crash"
         change = self.change()
-        self.deadline = 1
-        change.answer(1, change.read()["revision"], "terminal", "pause")
-        self.assertEqual(["Held", "Accepted"], [m["status"] for m in change.read()["members"]])
-        self.assertFalse(self.effects)
-        self.deadline = 10**11
-        self.policy["expires"] = 1
-        change.recover()
-        self.assertFalse(self.effects)
-        self.policy["expires"] = 10**11
-        change.recover()
+        with self.assertRaisesRegex(SystemExit, "interrupted after effect"):
+            change.answer(1, change.read()["revision"], "session", "pause")
+        with self.pc.locked("work") as (_, state):
+            self.assertTrue(state["pending"])
+            self.assertEqual(["Unknown", "Accepted"], [m["status"] for m in state["last"]["members"]])
+        self.assertEqual(["initial-A"], self.effects)
+        self.lost = False
+        later = self.change()
+        later.recover()
+        later.recover()
         self.assertEqual(["initial-A", "initial-B"], self.effects)
+        self.assertEqual(self.effects, self.attempts)
+        self.assertEqual(["Confirmed", "Confirmed"], [m["status"] for m in later.read()["members"]])
 
     def test_unknown_needs_original_receipt_or_unchanged_retry(self):
         change = self.change()
