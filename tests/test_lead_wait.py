@@ -843,6 +843,13 @@ class RestartTests(RecordCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual([event["id"] for event in json.loads(done.stdout)["events"]], [7])
 
+    def test_an_option_the_lead_gives_replaces_the_restarts_in_either_form(self) -> None:
+        self.assertEqual(flow.beneath(["--after", "10", "--seen-pressure=disk"], ["--seen-pressure=load"]),
+                         ["--after", "10", "--seen-pressure=load"])
+        self.assertEqual(flow.beneath(["--after", "10", "--poll", "1.0"], ["--after=5"]), ["--poll", "1.0", "--after=5"])
+        self.assertEqual(flow.beneath(["--after", "10", "--seen-pressure=disk"], ["--seen-pressure", "load"]),
+                         ["--after", "10", "--seen-pressure", "load"])
+
     def test_an_unknown_held_signal_is_a_usage_error(self) -> None:
         done = subprocess.run(
             [sys.executable, "-B", str(TOOL), "--dir", str(self.record.directory), "wait", "--seen-pressure=swap"],
@@ -1880,6 +1887,16 @@ class FollowTests(FollowCase):
         self.listen([(0, _result("event", 1, events=[_event(1)]), {"ticks": 0})], ended=lambda: True, why=lambda: gone)
         self.assertEqual([wake.get("code", wake.get("woke")) for wake in self.wakes()], ["event", "listener_ended"])
         self.assertEqual(len(self.lines), 2)
+        # A wait that fails as its starter goes, as a hang-up to the starter's group ends it, is no failed wait: the
+        # listener says why it ended, once, or nothing when its close finished.
+        for why, said in ((lambda: gone, True), (lambda: None, False)):
+            with self.subTest(failed=True, said=said):
+                self.log.unlink(missing_ok=True)
+                self.lines.clear()
+                self.assertEqual(self.listen([(1, None, {"ticks": 0})], ended=lambda: True, why=why), 0)
+                self.assertEqual([(w["ok"], w["code"], w.get("error")) for w in self.wakes()],
+                                 [(False, "listener_ended", gone)] if said else [])
+                self.assertEqual(len(self.lines), 1 if said else 0)
 
     def test_three_events_are_three_wakes_and_three_lines_under_one_lease(self) -> None:
         results = [_result("event", n, events=[_event(n)]) for n in (1, 2, 3)]
@@ -2450,6 +2467,12 @@ class DeafListenerTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNotNone(self.item(stop, 121, deaf=bad))
                 self.assertIsNone(self.item(stop, 119, deaf=bad))
+        # With two stops unheard it names the first, the one the listener missed first.
+        later = self.record.journal("candidate.stopped")
+        item = self.item(stop, 200)
+        self.assertEqual((item["fields"]["entry"], item["since"]), (stop, next(
+            e for e in flow.shown_record(ROOT, self.record.directory)["journal"] if e["id"] == stop)["at"]))
+        self.assertGreater(later, stop)
 
     def test_an_entry_no_wait_wakes_for_or_a_pause_names_no_listener(self) -> None:
         decision = self.record.tool("journal", "--kind", "decision.recorded",
