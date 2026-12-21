@@ -965,6 +965,14 @@ inline code and long file references, expanded, beside a collapsed sibling: at 1
 finding, its divider, its resolution panel, and the sibling's severity and chevron each lie inside the round card's
 box; the summary still expands with Enter and shows its focus ring. A jsdom row asserts the three rules are present.
 
+### V26-4356. Hand the hosted publisher its credential on lead-sync --merge's automatic supervisor restarts
+
+Lane 2, tier 1, after V26-3711. Added mid-delivery: Found in wave 2: every lead-sync --merge restart left the hosted page stale until a manual lead-run --resume; it is this epic's push-stops scope (a stopped publisher no one is told about).
+
+### V26-4381. Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one
+
+Lane 2, tier 1, after V26-4030. Added mid-delivery: V26-4030's bounded cut keeps no part of a whitespace-free secret; review (outcome-correctness-r3-1, P2) found a spaced or multi-line secret such as a PEM key straddling the cut would publish its leading lines.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:

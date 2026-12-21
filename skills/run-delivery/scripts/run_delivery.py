@@ -17576,11 +17576,13 @@ def parent_gone(lease: dict) -> bool:
     parent = lease.get("parent")
     if not isinstance(parent, dict):
         return False
-    if type(parent.get("pid")) is int and parent["pid"] == 1:  # its starter had ended before it read it: detached
-        return True
+    started = parent.get("started")
+    if type(parent.get("pid")) is int and parent["pid"] == 1:
+        # Re-parented to an init before it read its starter: detached. Unless pid 1 started it, as a container's
+        # entrypoint does, when it is judged by its start time as any starter is.
+        return parent.get("starter") is not True or (isinstance(started, str) and process_started(1) != started)
     if not valid_pid(parent.get("pid")):
         return False
-    started = parent.get("started")
     if not isinstance(started, str):
         return process_gone(parent["pid"])
     return process_started(parent["pid"]) != started
@@ -17683,10 +17685,10 @@ def drop_lease(state: Path, pid: int) -> None:
 
 
 def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = False, every: float | None = None,
-               clock: Callable[[], float] = time.time) -> int:
+               clock: Callable[[], float] = time.time, starter: bool = False) -> int:
     """Keep this process's lease while `proc` runs, rewriting it every `every` seconds, and remove it when `proc` ends
     or this process is stopped; returns `proc`'s exit code. A `proc` that restarts its wait names its `after`, which
-    each refresh carries."""
+    each refresh carries. `starter` says the parent is pid 1 and started this process, as pid_one_starts reads it."""
     every = LEAD_WAIT_REFRESH_SECONDS if every is None else every
     pid = os.getpid()
     started = utc_stamp(clock())
@@ -17695,7 +17697,7 @@ def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = 
     parent = os.getppid()
     lease = {"pid": pid, "startedAt": started, "updatedAt": started, "after": after, "checkout": str(checkout),
              "follow": follow, "pidStarted": process_started(pid),
-             "parent": {"pid": parent, "started": process_started(parent)},
+             "parent": {"pid": parent, "started": process_started(parent), **({"starter": True} if starter else {})},
              "session": os.environ.get(SESSION_VARIABLE, "").strip() or None}
 
     def refresh() -> None:
@@ -18041,10 +18043,37 @@ def lead_wait(args) -> None:
                                            **quiet)
     parent = os.getppid()
     # A listener whose starting process is gone has nobody to tell: its parent changes when that process ends.
-    # One whose starter ended before it read its parent was re-parented already, to pid 1: it started detached.
+    # One whose starter ended before it read its parent was re-parented already, to pid 1: it started detached. Unless
+    # pid 1 isn't an init, when pid 1 started it.
+    starter = parent == 1 and pid_one_starts()
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
-                        ended=lambda: parent == 1 or os.getppid() != parent or listener_ended(c))
-    sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow))
+                        ended=lambda: (parent == 1 and not starter) or os.getppid() != parent or listener_ended(c))
+    sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow, starter=starter))
+
+
+# The command names of a system's or a container's init: a pid 1 by one of these adopts a process whose starter ended,
+# and started none it holds. Any other pid 1, a container's entrypoint, started its children itself.
+INIT_NAMES = frozenset({"launchd", "init", "systemd", "tini", "dumb-init", "catatonit", "docker-init"})
+
+
+def init_name(name: str) -> bool:
+    """Whether a command name, as ps prints it, is an init's: by its basename, so a full path reads as its name."""
+    return os.path.basename(name.strip()) in INIT_NAMES
+
+
+def pid_one_name() -> str | None:
+    """Pid 1's command name, as `ps -o comm= -p 1` prints it, or None when it can't be read."""
+    with contextlib.suppress(OSError):
+        done = subprocess.run(["ps", "-o", "comm=", "-p", "1"], capture_output=True, text=True, check=False)
+        return done.stdout.strip() or None
+    return None
+
+
+def pid_one_starts(read: Callable[[], str | None] | None = None) -> bool:
+    """Whether pid 1 is a real starter: its name, read once, is readable and not an init's. An unreadable name is read
+    as an init's."""
+    name = (read or pid_one_name)()
+    return bool(name and name.strip()) and not init_name(name)
 
 
 def check_replace(held: dict) -> None:

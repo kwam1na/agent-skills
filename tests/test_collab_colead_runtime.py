@@ -2133,3 +2133,50 @@ class TargetSettleAcrossSeatsTests(PublisherFixture, AcrossSeatsFixture):
             wait(self.a, "5")
         self.assertEqual(rd.target_quiet_seconds(self.a.directory), 5)
         self.assertEqual(len(started), 1)
+
+    def test_a_seat_without_delivery_is_refused_the_settle_window_before_it_stops_another_sessions_listener(self) -> None:
+        signals, started, held = [], [], []
+        popen = subprocess.Popen
+
+        def listening(machine) -> None:
+            """A live lease on `machine`'s record from session-a's listener, whose pid still started when it says."""
+            now = rd.utc_stamp(time.time())
+            (machine.directory / rd.LEAD_WAIT_LEASE).write_text(json.dumps(
+                {"pid": rd.os.getppid(), "startedAt": now, "updatedAt": now, "after": 0, "checkout": "/other",
+                 "follow": True, "pidStarted": "then", "session": "session-a"}))
+
+        def wait(machine) -> str:
+            """lead-wait --target-quiet 5 from session-b on `machine`: what it printed. The waits it starts and the
+            leases it holds are recorded, not made; git still runs."""
+            out = io.StringIO()
+            start = lambda argv, **options: started.append(argv) if "wait" in argv else popen(argv, **options)
+            with self.on(machine), mock.patch.dict(rd.os.environ, {rd.SESSION_VARIABLE: "session-b"}), \
+                    mock.patch.object(rd, "wait_output", lambda c: machine.repo / "out/wait.json"), \
+                    mock.patch.object(rd, "process_started", lambda pid: "then" if pid == rd.os.getppid() else None), \
+                    mock.patch.object(rd.os, "kill", lambda pid, sig: signals.append((pid, sig)) if sig else None), \
+                    mock.patch.object(rd.subprocess, "Popen", start), \
+                    mock.patch.object(rd, "hold_lease", lambda *a, **k: held.append(k) or 0), \
+                    contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                rd.lead_wait(types.SimpleNamespace(wait_args=["--after", "1", "--target-quiet", seconds]))
+            return out.getvalue()
+
+        seconds = "5"
+        every = lambda folder: {path.name: path.read_bytes() for path in sorted(folder.iterdir()) if path.is_file()}
+        # Seat b doesn't hold delivery: refused before the other session's listener is stopped or anything written.
+        rd.write_target_quiet(self.b.directory, 300)
+        listening(self.b)
+        before = every(self.b.directory)
+        with self.assertRaisesRegex(rd.Stop, "scope.not_held: only the holder of delivery"):
+            wait(self.b)
+        self.assertEqual(signals, [], "a seat without delivery stopped another session's listener")
+        self.assertEqual((started, held), ([], []))
+        self.assertEqual(every(self.b.directory), before)
+        self.assertNotIn(rd.SESSIONS_FILE, before)
+        self.assertEqual(rd.target_quiet_seconds(self.b.directory), 300)
+        # Seat a holds it: the other listener is stopped by its pid, the lease taken and the window written.
+        listening(self.a)
+        out = wait(self.a)
+        self.assertEqual(signals, [(rd.os.getppid(), rd.signal.SIGTERM)])
+        self.assertIn(f"Replaced lead-wait pid {rd.os.getppid()}, which listened for session session-a", out)
+        self.assertEqual((len(started), len(held)), (1, 1))
+        self.assertEqual(rd.target_quiet_seconds(self.a.directory), 5)

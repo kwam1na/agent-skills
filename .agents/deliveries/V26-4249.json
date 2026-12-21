@@ -444,7 +444,7 @@
       "criteria": [
         {
           "id": "v26-4033-1",
-          "text": "The entire finding, divider, resolution panel, severity and chevron remain within the round card at the reported width (1683×1191) and at a narrow viewport (390×844), expanded and collapsed."
+          "text": "The entire finding, divider, resolution panel, severity and chevron remain within the round card at the reported width (1683\u00d71191) and at a narrow viewport (390\u00d7844), expanded and collapsed."
         },
         {
           "id": "v26-4033-2",
@@ -454,6 +454,34 @@
           "id": "v26-4033-3",
           "text": "A browser layout regression covers both expanded and collapsed states, and local and hosted renders are verified."
         }
+      ]
+    },
+    "V26-4356": {
+      "title": "Hand the hosted publisher its credential on lead-sync --merge's automatic supervisor restarts",
+      "lane": "lane-2",
+      "why": "Found in wave 2: every lead-sync --merge restart left the hosted page stale until a manual lead-run --resume; it is this epic's push-stops scope (a stopped publisher no one is told about).",
+      "criteria": [
+        {
+          "id": "v26-4356-1",
+          "text": "A supervisor that lead-sync --merge restarts hands the hosted publisher its credential through the private pipe, as lead-run --resume does, so the hosted page keeps publishing after a base merge."
+        }
+      ],
+      "after": [
+        "V26-3711"
+      ]
+    },
+    "V26-4381": {
+      "title": "Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one",
+      "lane": "lane-2",
+      "why": "V26-4030's bounded cut keeps no part of a whitespace-free secret; review (outcome-correctness-r3-1, P2) found a spaced or multi-line secret such as a PEM key straddling the cut would publish its leading lines.",
+      "criteria": [
+        {
+          "id": "v26-4381-1",
+          "text": "A hosted configuration whose secret value holds whitespace is refused, named by its configuration name and never its value, before anything publishes; a whitespace-free secret publishes unchanged."
+        }
+      ],
+      "after": [
+        "V26-4030"
       ]
     }
   },
@@ -475,8 +503,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A listener started by a pid 1 that is not an init keeps listening past its…",
-      "generatedLabel": "A listener started by a pid 1 that is not an init keeps listening past its…"
+      "label": "A listener started by a pid 1 that is not an init keeps listening past its\u2026",
+      "generatedLabel": "A listener started by a pid 1 that is not an init keeps listening past its\u2026"
     },
     {
       "id": "finish-3",
@@ -485,8 +513,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A seat without `delivery` running `lead-wait --target-quiet N` over another…",
-      "generatedLabel": "A seat without `delivery` running `lead-wait --target-quiet N` over another…"
+      "label": "A seat without `delivery` running `lead-wait --target-quiet N` over another\u2026",
+      "generatedLabel": "A seat without `delivery` running `lead-wait --target-quiet N` over another\u2026"
     },
     {
       "id": "finish-4",
@@ -495,8 +523,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in…",
-      "generatedLabel": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in…"
+      "label": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in\u2026",
+      "generatedLabel": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in\u2026"
     },
     {
       "id": "finish-5",
@@ -505,8 +533,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A program member's attention changes and a running `program-wait --follow`…",
-      "generatedLabel": "A program member's attention changes and a running `program-wait --follow`…"
+      "label": "A program member's attention changes and a running `program-wait --follow`\u2026",
+      "generatedLabel": "A program member's attention changes and a running `program-wait --follow`\u2026"
     },
     {
       "id": "finish-6",
@@ -515,8 +543,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A delivery publisher whose lease lapses resumes by itself while its seat…",
-      "generatedLabel": "A delivery publisher whose lease lapses resumes by itself while its seat…"
+      "label": "A delivery publisher whose lease lapses resumes by itself while its seat\u2026",
+      "generatedLabel": "A delivery publisher whose lease lapses resumes by itself while its seat\u2026"
     },
     {
       "id": "finish-7",
@@ -535,8 +563,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A delivery closed while the fixture viewer is down leaves the archive's watcher…",
-      "generatedLabel": "A delivery closed while the fixture viewer is down leaves the archive's watcher…"
+      "label": "A delivery closed while the fixture viewer is down leaves the archive's watcher\u2026",
+      "generatedLabel": "A delivery closed while the fixture viewer is down leaves the archive's watcher\u2026"
     },
     {
       "id": "finish-9",
@@ -555,8 +583,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under…",
-      "generatedLabel": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under…"
+      "label": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under\u2026",
+      "generatedLabel": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under\u2026"
     },
     {
       "id": "finish-11",
@@ -585,8 +613,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "`docs/own-deliveries.md` says where the publishing token is kept and exports it…",
-      "generatedLabel": "`docs/own-deliveries.md` says where the publishing token is kept and exports it…"
+      "label": "`docs/own-deliveries.md` says where the publishing token is kept and exports it\u2026",
+      "generatedLabel": "`docs/own-deliveries.md` says where the publishing token is kept and exports it\u2026"
     },
     {
       "id": "finish-14",
@@ -595,8 +623,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "The second-publication browser test passes ten runs in a row on the mobile…",
-      "generatedLabel": "The second-publication browser test passes ten runs in a row on the mobile…"
+      "label": "The second-publication browser test passes ten runs in a row on the mobile\u2026",
+      "generatedLabel": "The second-publication browser test passes ten runs in a row on the mobile\u2026"
     },
     {
       "id": "finish-15",
@@ -615,8 +643,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A focused close's skip names no other delivery's key and no commit outside this…",
-      "generatedLabel": "A focused close's skip names no other delivery's key and no commit outside this…"
+      "label": "A focused close's skip names no other delivery's key and no commit outside this\u2026",
+      "generatedLabel": "A focused close's skip names no other delivery's key and no commit outside this\u2026"
     },
     {
       "id": "finish-17",
@@ -635,8 +663,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "The Markdown view and the built-in page list a `check.selected`'s checks and…",
-      "generatedLabel": "The Markdown view and the built-in page list a `check.selected`'s checks and…"
+      "label": "The Markdown view and the built-in page list a `check.selected`'s checks and\u2026",
+      "generatedLabel": "The Markdown view and the built-in page list a `check.selected`'s checks and\u2026"
     },
     {
       "id": "finish-19",
