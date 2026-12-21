@@ -2600,7 +2600,8 @@
             },
             {
               "label": "tests.test_run_event_emission_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-21T08:19:30.819708Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 54,
@@ -5377,7 +5378,7 @@
         },
         {
           "id": "tests.test_run_event_emission_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
@@ -9843,7 +9844,7 @@
         },
         {
           "id": "tests.test_run_event_emission_corpus",
-          "state": "pending"
+          "state": "running"
         },
         {
           "environment": {
