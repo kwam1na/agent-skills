@@ -2918,26 +2918,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 954
+        "seq": 988
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "47ab25c31b3f29018ef607628916023f13b25963",
-          "check": "tests.test_run_delivery_hosted",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 931
-          },
-          "reason": "Load-timing rows; re-declared after V26-4385 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
-          "tests": [
-            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
-            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
-          ]
-        },
-        {
-          "baseHead": "47ab25c31b3f29018ef607628916023f13b25963",
+          "baseHead": "e1a8f7e142f9c3a5efa24ed845c408f462dbf382",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-5771b023a7ae",
@@ -3588,10 +3574,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 954
+        "seq": 988
       },
       "path": "meta/baseHead",
-      "value": "47ab25c31b3f29018ef607628916023f13b25963"
+      "value": "e1a8f7e142f9c3a5efa24ed845c408f462dbf382"
     },
     {
       "origin": {
@@ -43317,6 +43303,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 988
+      },
+      "path": "queue[subject=V26-4033]/landedSha",
+      "value": "e1a8f7e142f9c3a5efa24ed845c408f462dbf382"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 869
       },
       "path": "queue[subject=V26-4033]/lane",
@@ -43595,7 +43590,7 @@
         "seq": 988
       },
       "path": "queue[subject=V26-4033]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
