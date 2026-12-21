@@ -101,6 +101,14 @@ external services and leave live credentials and sending disabled.
 
 ```sh example outline
 python3 -B .agent-skills/current --root . --product status
+```
+
+Check `productReady` and save the active profile, release ID and `archiveSha256`. A clean installation
+needs only this status check. If the repository also has a trusted `harness.config.ts`, a supported
+Node runtime and a writable evidence store, verify that the configured gate loads and the store
+reports writable. Without the configuration this optional command reports `config_unloadable`.
+
+```sh example outline
 python3 -B .agent-skills/current --root . harness check
 ```
 
@@ -1456,10 +1464,11 @@ Admitted write operations hold a shared `writer.lock` through their state, journ
 ```sh example outline
 python3 -B .agent-skills/current --root . --product rollback --maintenance
 python3 -B .agent-skills/current --root . --product status
-python3 -B .agent-skills/current --root . harness check
 ```
 
-Compare the active digest with the saved predecessor and repeat the inherited example if available.
+Compare the active digest with the saved predecessor. Repeat the
+[optional harness check](#verify-the-installation-in-a-disposable-repository) only in a configured
+repository. Repeat the inherited example if available.
 A package rollback changes the installation. It cannot undo a host action or settle a question.
 If the old reader refuses a record, restore its compatible verified package before resuming.
 
