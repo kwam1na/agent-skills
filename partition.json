@@ -38842,10 +38842,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 818
+        "seq": 948
       },
       "path": "queue[subject=V26-3637]/syncedHead",
-      "value": null
+      "value": "d99dd8909bc158239dc25759a93cd18e74697a07"
     },
     {
       "origin": {
