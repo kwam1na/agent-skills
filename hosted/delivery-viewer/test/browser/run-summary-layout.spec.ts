@@ -18,6 +18,9 @@ const PATH = "skills/delivery-views/assets/" + "very-long-segment-of-a-generated
 // File references read as the renderer reads them, `(path:line, path:line)`, each a reference of its own.
 const FIXED = `The grid in \`${PATH}\` lets \`.run-findings > li\` grow past the card (${PATH}:151, ${PATH}:160).`;
 const RESOLUTION = `Adopted as written. \`${PATH}\` gives the grid's items \`min-width: 0\` (${PATH}:76, ${PATH}:151).`;
+// A sibling short enough to keep its one reference under the renderer's summary cap, so an open finding carries one too.
+const REF = "skills/" + "an-unbroken-generated-file-name-".repeat(3) + "run-summary.css";
+const SIBLING = `The banner hides the error behind the fold (${REF}:12).`;
 
 function entry(lens: string, round: number, candidate: string, findings: object[], resolved: object[]) {
   return { lens, state: "obtained", binding: { subjectRef: "WORK-1", candidateRef: candidate, round }, result: {
@@ -28,7 +31,7 @@ function entry(lens: string, round: number, candidate: string, findings: object[
 function record() {
   const one = { round: 1, outcome: "unresolved", entries: [
     entry(CORRECTNESS, 1, A, [{ id: "C1", severity: "P1", summary: FIXED, state: "open" },
-      { id: "C2", severity: "P2", summary: "The banner hides the error behind the fold.", state: "open" }], []),
+      { id: "C2", severity: "P2", summary: SIBLING, state: "open" }], []),
     entry(TESTING, 1, A, [], [])] };
   const two = { round: 2, outcome: "aligned", entries: [
     entry(CORRECTNESS, 2, B, [], [{ id: "C1", state: "closed", resolution: RESOLUTION, fixCommit: B },
@@ -127,4 +130,17 @@ test("a fixed finding opened on its code and long references, beside a folded si
   }
   // The references wrap and stay whole: every character of the path is on the page.
   await expect(fixed.locator(".run-closure-fix")).toContainText(PATH);
+  // Round 1, which raised them, still lists both findings open: its references wrap inside its card too.
+  // The rounds' beads run beside the card; the first is round 1's, whose card lists the findings it raised.
+  await page.locator(".run-bead .run-pick").first().click();
+  const first = page.locator(".run-card").filter({ has: page.locator("li.run-finding") }).first();
+  const open = first.locator("li.run-finding");
+  await expect(open).toHaveCount(2);
+  for (let index = 0; index < 2; index += 1) await inside(open.nth(index), `round 1's open finding ${index + 1}`);
+  const raised = first.locator("li.run-finding .prose-code, li.run-finding .prose-ref");
+  expect(await raised.count()).toBeGreaterThanOrEqual(2);
+  await expect(first.locator("li.run-finding .prose-ref")).toHaveCount(1);
+  for (let index = 0; index < await raised.count(); index += 1) {
+    await inside(raised.nth(index), `round 1's code or reference ${index + 1}`);
+  }
 });
