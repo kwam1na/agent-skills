@@ -1049,6 +1049,36 @@ class ProjectionTests(unittest.TestCase):
         at_bound['document']['journal'][0]['data']['note'] = 'x' * 65536
         public.validate(at_bound)
 
+    def test_a_text_past_the_bound_is_cut_in_the_cut_saying_so_and_the_record_keeps_it_whole(self):
+        for size in (65536, 65537, 164896):
+            with self.subTest(size=size):
+                doc, runs = source()
+                detail = ''.join(str(n % 10) for n in range(size))
+                doc['journal'].append({'id': 2, 'at': '2026-11-15T00:00:01Z', 'kind': 'candidate.stopped', 'lane': 'one',
+                                       'subject': 'APP-1', 'data': {'reason': 'sync_step_failed', 'detail': detail}})
+                kept = copy.deepcopy(doc)
+                value = public.project(doc, runs, config(), source_fingerprint='1' * 64)
+                said = value['document']['journal'][-1]['data']['detail']
+                if size == 65536:
+                    self.assertEqual(said, detail)
+                else:
+                    self.assertEqual(said, detail[:65000] + f' … ({size:,} characters; the record holds them whole)')
+                # Every text the cut derives from it, the story's own included, is within the bound; the record isn't
+                # touched, and the fingerprint stays the source's.
+                self.assertLessEqual(max(len(text) for text in public._strings(value)), 65536)
+                self.assertEqual(doc, kept)
+                self.assertEqual(value['sourceFingerprint'], '1' * 64)
+
+    def test_bounded_cuts_values_and_never_keys(self):
+        long = 'v' * 70000
+        self.assertEqual(public.bounded({'a': [long, 'short', 3, None], 'b': {'c': long}}),
+                         {'a': [long[:65000] + ' … (70,000 characters; the record holds them whole)', 'short', 3, None],
+                          'b': {'c': long[:65000] + ' … (70,000 characters; the record holds them whole)'}})
+        doc, runs = source()
+        doc['state']['meta']['k' * 2049] = 1
+        with self.assertRaisesRegex(public.ProjectionError, '^snapshot.text_bound$'):
+            public.project(doc, runs, config(), source_fingerprint='1' * 64)
+
     def test_unsafe_links_are_not_published(self):
         doc, runs = source()
         doc['state']['queue'][0]['changeRequest'] = 'javascript:alert(1)'

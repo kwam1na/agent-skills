@@ -760,6 +760,87 @@ class CollectionTests(unittest.TestCase):
             hosted.watch(arguments,self.inputs)
         self.assertLessEqual(published[0],10.25);self.assertLessEqual(published[1]-published[0],10.25)
 
+    def watched(self,arguments,api,step,collect=None):
+        """Run the watcher against `api` until it exits, calling `step(published)` with each new cut it publishes."""
+        clock=[0.0];seen=[0]
+        def sleep(seconds):
+            clock[0]+=seconds
+            snapshots=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots']
+            if len(snapshots)>seen[0]:seen[0]=len(snapshots);step(snapshots[-1])
+            else:step(None)
+            if clock[0]>60:self.fail(f'the watcher stopped publishing after {seen[0]} cuts: {hosted.status(self.state,self.config["hosted"],"APP-1")}')
+        with mock.patch.object(hosted,'load_inputs',return_value=self.inputs),mock.patch.object(hosted,'Transport'), \
+             mock.patch.object(hosted,'child_transport',return_value=api),mock.patch.object(hosted,'child_collect',side_effect=collect or (lambda a,i:hosted.collect(i))), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep), \
+             mock.patch.object(hosted.signal,'signal'),mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':TOKEN}):
+            hosted.watch(arguments,self.inputs)
+
+    def local(self):
+        """The data the local live view renders from the record as it stands, the sources `collect` reads."""
+        doc=render.review_state.show(self.state)
+        return render.line_map_data(doc,{},self.config,theme_key='hosted-delivery',history=None,repository=self.root,
+            plan=render.read_plan_block(self.state,doc),needs=render.read_needs_block(self.state),
+            files=render.read_lane_changes_block(self.state),forge=render.read_forge_block(self.state,doc))
+
+    def journal(self,kind,data,**entry):
+        lines=(self.state/'journal.jsonl').read_text().splitlines()
+        lines.append(json.dumps({'id':len(lines)+1,'at':f'2026-11-15T00:00:0{len(lines)}Z','kind':kind,'lane':None,
+                                 'subject':'APP-1','data':data,**entry}))
+        (self.state/'journal.jsonl').write_text('\n'.join(lines)+'\n')
+
+    def test_a_diagnostic_past_the_bound_then_a_merge_and_a_close_publish_each_cut_as_the_local_view_reads_them(self):
+        arguments=self.prepare_watch();api=FakeAPI();diagnostic=''.join(str(n%10) for n in range(164896));pairs=[]
+        def step(published):
+            if published is None:return
+            pairs.append((published,self.local()))
+            if len(pairs)==1:self.journal('candidate.stopped',{'reason':'sync_step_failed','detail':diagnostic})
+            elif len(pairs)==2:
+                self.document['planned']=[];self.document['queue']=[{'order':1,'subject':'APP-1','title':'Work','lane':'lane-1',
+                    'stage':'merged','head':'c'*40,'syncedHead':None,'leadInputs':[],'reportedRounds':None,'runId':None,'checks':[]}]
+                self.write_state()
+                self.journal('candidate.merged',{'head':'c'*40})
+            elif len(pairs)==3:self.journal('delivery.closed',{})
+            else:(self.state/'state.json').unlink()
+        self.watched(arguments,api,step)
+        self.assertEqual(len(pairs),4)
+        # Each cut is the local view's own data, its one long text cut, on status, counts, decisions and the final head.
+        for published,local in pairs:
+            self.assertEqual({key:value for key,value in published.items() if key not in ('schemaVersion','sourceFingerprint')},
+                             hosted.public.bounded(local))
+        last=pairs[-1][0]['document']
+        self.assertEqual([entry['kind'] for entry in last['journal']],['candidate.stopped','candidate.merged','delivery.closed'])
+        self.assertEqual(last['journal'][0]['data']['detail'],diagnostic[:65000]+' … (164,896 characters; the record holds them whole)')
+        self.assertEqual((last['state']['queue'][0]['stage'],last['state']['queue'][0]['head'],last['journal'][1]['data']['head']),('merged','c'*40,'c'*40))
+        self.assertEqual(json.loads((self.state/'journal.jsonl').read_text().splitlines()[0])['data']['detail'],diagnostic)
+
+    def test_a_watcher_retrying_a_text_past_the_bound_catches_up_on_its_own_link_once_the_cut_bounds_it(self):
+        arguments=self.prepare_watch();api=FakeAPI();states=[]
+        def step(published):
+            if len(states)==1 and published is None:
+                now=hosted.status(self.state,self.config['hosted'],'APP-1')
+                if now['state']!='retrying':return
+                kept=(self.state/'state.json').read_bytes();(self.state/'state.json').unlink();states.extend((now,kept))
+            elif published is not None and not states:
+                states.append(hosted.status(self.state,self.config['hosted'],'APP-1'))
+                self.journal('candidate.stopped',{'reason':'sync_step_failed','detail':'d'*164896})
+        # Under the old projection, which bounded nothing, the cut is refused, and the watcher retries it.
+        with mock.patch.object(hosted.public,'bounded',side_effect=lambda value:value):
+            self.watched(arguments,api,step)
+        first,stalled,kept=states
+        self.assertEqual((stalled['state'],stalled['code']),('retrying','snapshot.text_bound'))
+        journal=(self.state/'journal.jsonl').read_bytes()
+        # The fixed generation's watcher publishes the same record on the same link, its journal untouched.
+        render.review_state._write_atomically(self.state/'state.json',kept.decode())
+        def done(published):
+            now=hosted.status(self.state,self.config['hosted'],'APP-1')
+            if now['state']=='current':states.append(now);(self.state/'state.json').unlink()
+        self.watched(arguments,api,done)
+        self.assertEqual(states[-1]['state'],'current')
+        self.assertEqual(states[-1]['url'],first['url'])
+        last=[json.loads(call[2]) for call in api.calls if call[1]=='snapshots'][-1]
+        self.assertEqual(last['document']['journal'][-1]['data']['detail'],'d'*65000+' … (164,896 characters; the record holds them whole)')
+        self.assertEqual((self.state/'journal.jsonl').read_bytes(),journal)
+
     def test_permanent_remote_error_halts_ordinary_network_retries(self):
         arguments=self.prepare_watch();api=FakeAPI();api.code='unauthorized';clock=[0.0]
         def sleep(seconds):

@@ -29,6 +29,9 @@ SCHEMA_PATH = Path(__file__).resolve().parents[1] / 'references/hosted-snapshot.
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding='utf-8'))
 MAX_BYTES = 16 * 1024 * 1024
 MAX_SOURCE_BYTES = 128 * 1024 * 1024
+# A text the schema's `value` bounds: past it, the cut keeps its start and says how long the record's is.
+TEXT_BOUND = next(kind['maxLength'] for kind in SCHEMA['$defs']['value']['anyOf'] if kind.get('type') == 'string')
+TEXT_KEPT = 65000
 CREDENTIAL_KEY = re.compile(r'^(?:password|token|secret|api[_-]?key|credential|authorization|cookie)$', re.I)
 # A file link's key: the commit and the reference as the note wrote it. The schema holds the rule, so the receiver keeps
 # it too: a path that starts at the root or climbs out of the tree with a `.` or `..` segment never names a file in it.
@@ -147,6 +150,20 @@ def _file_links(links: dict) -> dict:
     address. Any other is left out, so one odd reference never costs the page its other links."""
     return {key: href for key, href in links.items()
             if isinstance(key, str) and FILE_KEY.fullmatch(key) and _url(href, fragment=True)}
+
+
+def bounded(value):
+    """`value` with each text past the schema's bound cut to its first `TEXT_KEPT` characters, saying how long the
+    record's is. Keys stay whole: one past its own bound still refuses the cut."""
+    if isinstance(value, str):
+        if len(value) <= TEXT_BOUND:
+            return value
+        return f'{value[:TEXT_KEPT]} … ({len(value):,} characters; the record holds them whole)'
+    if isinstance(value, dict):
+        return {key: bounded(entry) for key, entry in value.items()}
+    if isinstance(value, list):
+        return [bounded(entry) for entry in value]
+    return value
 
 
 def encode(value: dict) -> bytes:
@@ -616,8 +633,9 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     if program is not None:
         kept = {name: program[name] for name in ('name', 'href', 'previous', 'next', 'members') if name in program}
         data = {**data, 'view': {**data['view'], 'program': copy.deepcopy(kept)}}
-    value = copy.deepcopy({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
-                           'sourceFingerprint': source_fingerprint, **data})
+    # A diagnostic past the bound would refuse every later cut, so the cut says how long it is; the record keeps it.
+    value = bounded({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
+                     'sourceFingerprint': source_fingerprint, **copy.deepcopy(data)})
     validate(value, secret_values=secret_values)
     return value
 
