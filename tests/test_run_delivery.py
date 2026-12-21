@@ -22180,17 +22180,21 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertEqual(self.record(fx)["journal"], before)
 
     def both_sides(self, fx: Fixture) -> str:
-        """A catalogue with a guard, and a reader of tools/shared_app.py that runs tests.test_shared and the guard; then
-        a merge of the target, where the integration adds tests/test_shared.py, tests/test_ours.py and the guard's
-        module, and the target adds tools/shared_app.py and tests/test_theirs.py. Returns the merge."""
+        """A catalogue with a guard, where tests.test_shared needs tests.test_prep, a reader of tools/shared_app.py that
+        runs tests.test_shared and the guard, and a reader of tools/later.py that runs tests.test_theirs; then a merge
+        of the target, where the integration adds tests/test_shared.py, tests/test_ours.py and the guard's module, and
+        the target adds tools/shared_app.py and tests/test_theirs.py. Returns the merge."""
         m = fx.main
-        entry = lambda name: {"id": name, "argv": ["true"], "cwd": ".", "reasons": ["the fixture's"], "prerequisites": []}
+        entry = lambda name, *needs: {"id": name, "argv": ["true"], "cwd": ".", "reasons": ["the fixture's"],
+                                      "prerequisites": list(needs)}
         bound = m / ".agents/orchestration.json"
         binding = json.loads(bound.read_text())
         binding["selection"] = {
             "lead": True, "guards": ["tests.test_guard"],
-            "catalogue": [entry(f"tests.test_{name}") for name in ("ours", "shared", "theirs", "guard")],
-            "readers": [{"paths": ["tools/shared_app.py"], "checks": ["tests.test_shared", "tests.test_guard"]}]}
+            "catalogue": [entry("tests.test_ours"), entry("tests.test_shared", "tests.test_prep"),
+                          *(entry(f"tests.test_{name}") for name in ("theirs", "guard", "prep"))],
+            "readers": [{"paths": ["tools/shared_app.py"], "checks": ["tests.test_shared", "tests.test_guard"]},
+                        {"paths": ["tools/later.py"], "checks": ["tests.test_theirs"]}]}
         bound.write_text(json.dumps(binding, indent=2))
         (m / "tests").mkdir(exist_ok=True)
         for name in ("shared", "ours", "guard"):
@@ -22250,15 +22254,24 @@ class IntegrationStepTests(unittest.TestCase):
         m = fx.main
         self.landed(fx)
         merge = self.both_sides(fx)
+        # Before a merge is journalled, there is nothing to propose, and the line says what records one.
+        code, out = fx.flow("check", "FX-1", "--proposed", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn("proposed checks: none yet: ", out)
+        self.assertIn(" lead-integrate merged records the merge of the target, and names the modules both sides of it "
+                      "touch", out)
         base = sh("git", "merge-base", f"{merge}^1", f"{merge}^2", cwd=m).stdout.strip()
         shared = "  tests.test_shared: feature/FX-1 changes tests/test_shared.py; main reads tools/shared_app.py"
+        prep = "  tests.test_prep: a prerequisite of tests.test_shared"
         code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
         self.assertEqual(code, 0, out)
-        # Each side alone touches its own module, and both touch the guard: neither is proposed.
+        # Each side alone touches its own module, and both touch the guard: neither is proposed. The shared module's
+        # prerequisite is.
         self.assertIn(f"proposed checks at {merge[:10]} (both sides of the merge, from {base[:10]}):", out)
         self.assertEqual([line for line in out.splitlines() if line.startswith("  ")],
-                         [f"{shared}; not run at this tree"])
-        self.assertTrue(any(line.startswith("run the rest: ") and line.endswith(" check FX-1 tests.test_shared")
+                         [f"{shared}; not run at this tree", f"{prep}; not run at this tree"])
+        self.assertTrue(any(line.startswith("run the rest: ")
+                            and line.endswith(" check FX-1 tests.test_shared,tests.test_prep")
                             for line in out.splitlines()), out)
         # The integration review's preparation shows each module's state, and prepares the round all the same.
         code, out = self.integration(fx, "prepare", 1)
@@ -22266,15 +22279,46 @@ class IntegrationStepTests(unittest.TestCase):
         self.assertIn(f"{shared}; not run at this tree", out)
         self.assertTrue((self.folder(fx) / "round-1.meta.json").exists())
         kept = self.folder(fx) / "checks.jsonl"
-        code, out = fx.flow("check", "FX-1", "tests.test_shared", cwd=m)
+        code, out = fx.flow("check", "FX-1", "tests.test_shared,tests.test_prep", cwd=m)
         self.assertEqual(code, 0, out)
-        self.assertIn(f"kept 1 record(s) in {kept.resolve()}", out)
+        self.assertIn(f"kept 2 record(s) in {kept.resolve()}", out)
         records = [json.loads(line) for line in kept.read_text().splitlines()]
-        self.assertEqual([(r["check"], r["result"], r["head"]) for r in records], [("tests.test_shared", "passed", merge)])
+        self.assertEqual(sorted((r["check"], r["result"], r["head"]) for r in records),
+                         [("tests.test_prep", "passed", merge), ("tests.test_shared", "passed", merge)])
         code, out = fx.flow("check", "FX-1", "--proposed", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertIn(f"{shared}; passed at this tree", out)
         self.assertIn("every proposed check has passed at this tree", out)
+        # The delivery's key is the lead's: from a lane's checkout it is refused, and nothing is written.
+        lane = m / "lanes/FX-2"
+        sh("git", "worktree", "add", "-q", "-b", "feature/FX-2", lane, cwd=m)
+        code, out = fx.flow("check", "FX-1", "tests.test_shared", cwd=lane)
+        self.assertEqual(code, 2, out)
+        self.assertIn("run this in the lead checkout", out)
+        sh("git", "worktree", "remove", "--force", lane, cwd=m)
+        self.assertEqual([json.loads(line) for line in kept.read_text().splitlines()], records)
+        # A record at an earlier tree is no record at HEAD's; of two at HEAD's tree, the newer is shown.
+        self.lead_commit(fx, "notes.txt", "after the checks\n")
+        code, out = fx.flow("check", "FX-1", "--proposed", cwd=m)
+        self.assertIn(f"{shared}; not run at this tree", out)
+        tree = sh("git", "rev-parse", "HEAD^{tree}", cwd=m).stdout.strip()
+        passed = next(r for r in records if r["check"] == "tests.test_shared")
+        with kept.open("a", encoding="utf-8") as more:
+            for result, at in (("passed", "2026-12-01T00:00:00Z"), ("failed", "2026-12-01T00:00:01Z")):
+                more.write(json.dumps({**passed, "tree": tree, "result": result, "at": at}, sort_keys=True) + "\n")
+        code, out = fx.flow("check", "FX-1", "--proposed", cwd=m)
+        self.assertIn(f"{shared}; failed at this tree, not passed", out)
+        # A second merge of the target: the proposal follows the latest one journalled.
+        (m / "tools").mkdir(exist_ok=True)
+        self.lead_commit(fx, "tools/later.py", "LATER = 1\n")
+        self.move_target(fx, "tests/test_theirs.py", "# the target's own, changed\n")
+        again = self.merge_target(fx)
+        code, out = fx.flow("lead-integrate", "merged", "--head", again, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([line for line in out.splitlines() if line.startswith("  ")],
+                         ["  tests.test_theirs: feature/FX-1 reads tools/later.py; main changes tests/test_theirs.py; "
+                          "not run at this tree"])
+        records = kept.read_text()
         # On a record with no integration step, the delivery's key is refused, and nothing is written.
         self.without_integration(fx)
         for argv in (["tests.test_shared"], ["--proposed"]):
@@ -22283,7 +22327,30 @@ class IntegrationStepTests(unittest.TestCase):
                 self.assertEqual(code, 2, out)
                 self.assertIn("FX-1 is the delivery's key, which check takes only once the record has an integration "
                               "step, in the lead's checkout", out)
-        self.assertEqual([json.loads(line) for line in kept.read_text().splitlines()], records)
+        self.assertEqual(kept.read_text(), records)
+
+    def test_an_integration_merge_names_a_change_too_many_modules_name_with_its_count(self):
+        fx = self.fixture()
+        m = fx.main
+        self.landed(fx)
+        bound = m / ".agents/orchestration.json"
+        binding = json.loads(bound.read_text())
+        binding["selection"] = {"lead": True, "guards": [], "catalogue": [
+            {"id": "tests.test_caller_0", "argv": ["true"], "cwd": ".", "reasons": ["the fixture's"], "prerequisites": []}]}
+        bound.write_text(json.dumps(binding, indent=2))
+        commit(m, "FX-1: a catalogue")
+        self.move_target(fx, "tools/app.py", "def run_setup():\n    pass\n")
+        self.merge_target(fx)
+        (m / "tests").mkdir(exist_ok=True)
+        for n in range(26):
+            (m / f"tests/test_caller_{n}.py").write_text("from tools import app\n\napp.run_setup()\n")
+        commit(m, "FX-1: 26 modules naming run_setup")
+        self.move_target(fx, "tools/app.py", "def run_setup():\n    return 1\n")
+        merge = self.merge_target(fx)
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"proposed checks at {merge[:10]}: none for this diff\n"
+                      "not proposed module by module: run_setup, which 26 test modules name", out)
 
 
 if __name__ == "__main__":
