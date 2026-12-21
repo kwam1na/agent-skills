@@ -2880,6 +2880,33 @@
         "seen": {},
         "seq": 919
       },
+      "path": "followups[id=V26-4391]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 919
+      },
+      "path": "followups[id=V26-4391]/reference",
+      "value": "V26-4391"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 919
+      },
+      "path": "followups[id=V26-4391]/title",
+      "value": "server.test.ts \"refuses a second instance ... stops cleanly on SIGTERM\": the first idle instance died by SIGTERM instead of exiting 0 under load"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 919
+      },
       "path": "knownFailures",
       "value": [
         {
