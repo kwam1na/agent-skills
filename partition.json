@@ -2937,19 +2937,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 205
+        "seq": 211
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-21T07:08:52.505390Z"
+      "value": "2026-12-21T07:10:57.026909Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 205
+        "seq": 211
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2964,10 +2964,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 141
+        "seq": 211
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "V26-4243"
     },
     {
       "origin": {
@@ -11166,6 +11166,22 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 211
+      },
+      "path": "queue[subject=V26-4243]/acceptedRegionPaths",
+      "value": [
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_needs_kinds_docs.py",
+        "tests/test_waits.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 205
       },
       "path": "queue[subject=V26-4243]/after",
@@ -11350,10 +11366,354 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 205
+        "seq": 208
       },
-      "path": "queue[subject=V26-4243]/order",
-      "value": 6
+      "path": "queue[subject=V26-4243]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_lead_wait.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lead_wait",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lead_wait.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_waits.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_waits",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_waits.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_needs_kinds_docs.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_needs_kinds_docs",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_needs_kinds_docs.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery.py."
+            ],
+            "timeoutSeconds": 5400
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_supervisor.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_supervisor",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_supervisor.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_delivery_messaging.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_messaging",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_messaging.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_orchestration_state.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_orchestration_state",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_orchestration_state.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_journal_shape.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_journal_shape",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_journal_shape.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_collab_colead_runtime.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_colead_runtime",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_colead_runtime.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_waits_review.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_waits_review",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_waits_review.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_declared_mechanics_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_declared_mechanics_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_declared_mechanics_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_lane_ruling_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lane_ruling_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lane_ruling_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_live_address_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_live_address_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_live_address_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_review_bound_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_review_bound_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_review_bound_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_round_brief_template_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_round_brief_template_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_round_brief_template_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_event_emission_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_event_emission_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_event_emission_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "23cc177e0884472b60a835f11616b52b0166257d",
+        "reason": "A listener that ends itself says why in a wake; a requeued candidate.stopped wakes nobody. The lane recorded no check runs, so the queue runs every reader: lead_wait/Listener/needs_you/wait-words/NEED_SCOPES by grep, delivery_state.py and the guide (test_orchestration_state, test_waits_review, test_journal_shape).",
+        "recordedAt": "2026-12-21T07:10:53.390517Z"
+      }
     },
     {
       "origin": {
@@ -11361,8 +11721,8 @@
         "seen": {},
         "seq": 205
       },
-      "path": "queue[subject=V26-4243]/pending",
-      "value": true
+      "path": "queue[subject=V26-4243]/order",
+      "value": 6
     },
     {
       "origin": {
@@ -11640,7 +12000,16 @@
       },
       "path": "queue[subject=V26-4206]/pending",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 211
+      },
+      "path": "queue[subject=V26-4243]/pending",
+      "removed": true
     }
   ],
-  "through": 208
+  "through": 211
 }
