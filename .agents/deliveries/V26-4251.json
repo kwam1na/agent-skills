@@ -271,6 +271,21 @@
           "text": "The row fails on a dropped pending branch."
         }
       ]
+    },
+    "V26-4382": {
+      "title": "Pin a stopped suite's report through the queue's check runner, once a check's stop has its grace",
+      "lane": "lane-3",
+      "why": "V26-3836's scenario 5 needs V26-4237's grace; V26-3836 converged in 3 rounds without it, so the row moves to its own story rather than reopening a reviewed one.",
+      "criteria": [
+        {
+          "id": "v26-4382-1",
+          "text": "A temporary suite run under merge_queue.run_process with a 3s timeout is stopped while a unit fails, and check_failures.read of its report names the failing test's id with totals.ran above 0."
+        }
+      ],
+      "after": [
+        "V26-4237",
+        "V26-3836"
+      ]
     }
   },
   "finish": [
@@ -341,8 +356,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's…",
-      "generatedLabel": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's…"
+      "label": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's\u2026",
+      "generatedLabel": "A story changing `lead_assign`'s arguments in a fixture proposes the fixture's\u2026"
     },
     {
       "id": "finish-8",
@@ -351,8 +366,8 @@
         "criteria": [],
         "proofs": []
       },
-      "label": "After `lead-integrate merged` on a fixture where one side changes a function…",
-      "generatedLabel": "After `lead-integrate merged` on a fixture where one side changes a function…"
+      "label": "After `lead-integrate merged` on a fixture where one side changes a function\u2026",
+      "generatedLabel": "After `lead-integrate merged` on a fixture where one side changes a function\u2026"
     },
     {
       "id": "finish-9",
