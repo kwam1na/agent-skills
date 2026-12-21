@@ -26000,10 +26000,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 593
+        "seq": 594
       },
       "path": "queue[subject=V26-4384]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
