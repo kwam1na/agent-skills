@@ -202,15 +202,16 @@ class EventTests(RecordCase):
         self.assertEqual([(event["id"], event["kind"]) for event in result["events"]], [(identifier, "candidate.stopped")])
 
     def test_a_candidate_put_back_in_the_queue_wakes_no_wait_and_a_stop_does(self) -> None:
-        # A pause, which the queue journals as a stop with requeued true, needs nothing of the lead.
-        process = self.record.start_wait()
+        # A pause, which the queue journals as a stop with requeued true, needs nothing of the lead. The waits are given
+        # a minute, so only an event ends them on a loaded machine.
+        process = self.record.start_wait(timeout="60")
         self.assert_running(process)
         self.record.journal("candidate.stopped", reason="check_failed", detail="Paused for a base move.", requeued=True)
         self.assert_running(process)
         for number, data in enumerate(({"requeued": False}, {})):
             with self.subTest(data=data):
                 if number:
-                    process = self.record.start_wait()
+                    process = self.record.start_wait(timeout="60")
                     self.assert_running(process)
                 identifier = self.record.journal("candidate.stopped", reason="check_failed", detail="unit failed.",
                                                  **data)
