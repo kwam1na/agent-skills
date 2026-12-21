@@ -2647,37 +2647,37 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 37
+        "seq": 54
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4030 review round 2"
+      "value": "V26-4030: how to pass configured secrets to the collect child (reserved collect lines)"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 37
+        "seq": 54
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-21T03:00:03.416822Z"
+      "value": "2026-12-21T03:14:43.983312Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 21
+        "seq": 54
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T02:51:19.609064Z"
+      "value": "2026-12-21T03:14:43.981450Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 21
+        "seq": 54
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "reviewing"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -2692,10 +2692,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 20
+        "seq": 54
+      },
+      "path": "lanes[id=lane-2]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 54
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
@@ -4898,15 +4907,6 @@
         "seq": 14
       },
       "path": "followups[id=V26-4356]",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 20
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
     },
     {
