@@ -4053,12 +4053,22 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 990
+        "seq": 1004
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T23:40:32.743943Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3859",
+          "title": "Drop the Now page's forge-checks fact, which nothing produces"
+        }
       }
     },
     {
