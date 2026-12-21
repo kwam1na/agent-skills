@@ -6456,6 +6456,8 @@ class SupervisorPostureTests(unittest.TestCase):
         self.assertTrue(said.startswith(f"fullHealth over-budget at {head[:10]}"), said)
         self.assertIn("every test passed", said)
         self.assertIn("over its time budget", said)
+        # A run whose every test passed is never said to have failed, in the close's line or anything holding it.
+        self.assertNotIn("failed", said)
         self.assertEqual(health_runs(fx), 0, "a run started over a result standing at the head")
         self.assertEqual([e["result"] for e in health_log(fx) if e.get("result")], ["over-budget"])
 
