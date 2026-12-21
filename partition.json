@@ -2743,7 +2743,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "b199f131f163ce7be087ccc59cf70f9de8c75e19",
+            "ref": "integrate/check-evidence"
+          },
+          "startedAt": "2026-12-21T11:35:59.412426Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4382",
+          "title": "Pin a stopped suite's report through the queue's check runner, once a check's stop has its grace"
+        }
       }
     },
     {
@@ -16353,5 +16367,5 @@
       "removed": true
     }
   ],
-  "through": 348
+  "through": 349
 }
