@@ -15670,12 +15670,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 302
+        "seq": 328
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-f83321b6ed37",
-        "seq": 301
+        "seq": 328
       }
     },
     {
