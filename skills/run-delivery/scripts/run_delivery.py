@@ -4443,11 +4443,11 @@ def check_subject(c, key: str) -> tuple[str, Path]:
 def check(args) -> None:
     """Run checks by id at HEAD the way the queue does, and keep each record in the story's review folder."""
     c = cfg()
-    key, folder = check_subject(c, args.key)
     ids = [name.strip() for text in args.ids for name in text.split(",") if name.strip()]
+    if args.proposed and (ids or args.now or args.why):
+        raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now or --why")
+    key, folder = check_subject(c, args.key)
     if args.proposed:
-        if ids or args.now or args.why:
-            raise Stop("--proposed prints the checks the diff brings and runs nothing: it takes no ids, --now or --why")
         for line in (integration_proposal_lines(c) if key == c.delivery else
                      proposal_lines(story_proposal(c, key, git("rev-parse", "HEAD")))):
             print(line)
