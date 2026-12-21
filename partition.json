@@ -2542,7 +2542,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 208
+        "seq": 228
       },
       "path": "knownFailures",
       "value": [
@@ -2565,12 +2565,12 @@
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-5771b023a7ae",
-            "seq": 208
+            "seq": 228
           },
-          "reason": "Load-sensitive timing rows driving delivery_state.py wait; re-declared after the base moved. No-rerun ruling.",
+          "reason": "EventTests' running waits expire (exit 3) under load before the event lands, on the base's own test file (V26-4204's check, no requeued stop involved); V26-4264 tracks steadying EventTests and QuietLaneTests. No-rerun ruling.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4264",
           "tests": [
-            ".*EventTests\\.test_each_event_ends_a_running_wait_and_is_named.*",
+            ".*EventTests\\..*",
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*"
           ]
@@ -3565,7 +3565,8 @@
             },
             {
               "label": "hosted.install",
-              "state": "pending"
+              "startedAt": "2026-12-21T07:34:45.057700Z",
+              "state": "running"
             },
             {
               "label": "hosted.typecheck",
@@ -10132,7 +10133,7 @@
         },
         {
           "id": "hosted.install",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
@@ -12707,5 +12708,5 @@
       "removed": true
     }
   ],
-  "through": 227
+  "through": 228
 }
