@@ -2251,6 +2251,87 @@
       "origin": {
         "seat": "s-b99736ab18b3",
         "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4369]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4369]/reference",
+      "value": "V26-4369"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4369]/title",
+      "value": "An operator's set budget of 1 call admits review and snapshot calls when nothing is spent (a reserve under one call keeps none), with a test row for `--calls 1`."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4368]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4368]/reference",
+      "value": "V26-4368"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4368]/title",
+      "value": "The forge budget keeps GitHub's REST core numbers apart from the gh adapter's GraphQL calls, so a review wait or merge isn't held until the reset on a count that mixes the two buckets; or the plan rec"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4367]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4367]/reference",
+      "value": "V26-4367"
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
+        "seq": 756
+      },
+      "path": "followups[id=V26-4367]/title",
+      "value": "The GitHub adapter reads gh's \"API rate limit already exceeded\" (the GraphQL wording once a limit is used up) as a rate limit: it backs off the account and exits 75, with a test row for that stderr."
+    },
+    {
+      "origin": {
+        "seat": "s-b99736ab18b3",
+        "seen": {},
         "seq": 704
       },
       "path": "knownFailures",
