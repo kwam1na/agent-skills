@@ -645,7 +645,7 @@
           "state": "aligned"
         },
         "preview": {
-          "approval": "agents-only",
+          "approval": "endorsed",
           "commit": "0c4d80431be38bf579a7c34c2ada66ef4f62d979",
           "decisions": [
             {
@@ -804,7 +804,13 @@
               "head": "Three lanes."
             }
           ],
-          "endorsements": [],
+          "endorsements": [
+            {
+              "commit": "0c4d80431be38bf579a7c34c2ada66ef4f62d979",
+              "label": "Kwamina",
+              "seat": "s-f83321b6ed37"
+            }
+          ],
           "layout": "delivery",
           "plan": "docs/plans/workflow-hardening/check-evidence.md"
         },
@@ -949,7 +955,7 @@
             "title": "Pin accept_story's refusal for a repair accepted while its row is pending"
           }
         ],
-        "updated": "2026-12-21T02:37:51.274954Z"
+        "updated": "2026-12-21T02:40:40.300593Z"
       }
     }
   },
