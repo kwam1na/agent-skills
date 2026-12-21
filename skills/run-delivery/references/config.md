@@ -1315,7 +1315,8 @@ record reconciliation finishes. `--no-supervisor` also leaves it parked after su
 restarts on its own, and so does `lead-sync --to-integration`'s. That restart is handed the hosted publishing token
 through the same private pipe as `lead-run --resume`, so the hosted page keeps publishing. When the merge rewrote
 the binding's `origin` or `repositoryId`, the restart takes the one value held under its `tokenEnv`, which is
-what the lead's shell exports. A variable exported empty is no token. A move that published
+what the lead's shell exports. When that variable holds two different values it hands nothing, and the publisher
+reads stopped until a `lead-run --resume` from the lead's shell. A variable exported empty is no token. A move that published
 nothing can be dropped with `lead-sync --abandon`, which removes the intent and changes neither the record nor
 the remote. Before publishing, each merged queue item must be on the prepared base by its `landedSha`, or, for an
 item without one, by its head or by its change request the forge's `get` shows merged into the base at that head,
