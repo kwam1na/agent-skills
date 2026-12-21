@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
 
-import { ROOT, builtinPage, expect } from "./support.mjs";
+import { ROOT, builtinPage, expect, told } from "./support.mjs";
 
 /** A record as the state tool shows it, holding one of the narrator's journals. */
 function shown(name) {
@@ -82,5 +82,14 @@ test("the built-in page lists a beat's chosen checks and the lead's notes in ful
 test("a list holding anything but text is no list on the built-in page, as the line map's fold has none", () => {
   expect(nested(builtinPage(folding(["tests.test_one", 2])))).toEqual([
     ["The lead checked the hand-off of change-1", ["The fixture moved.", "One check is slow."]],
+  ]);
+});
+
+test("notes held as one string, not a list, are no list on the built-in page, and the page still draws", () => {
+  // Told from the journal as it stands, then the entry changed under the story: the page's own guard decides.
+  const document = told(folding());
+  document.journal.find((entry) => entry.kind === "handoff.checked").data.notes = "one note";
+  expect(nested(builtinPage(document))).toEqual([
+    ["The lead chose the checks for change-1", ["tests.test_one", "tests.test_two", "tests.test_three"]],
   ]);
 });
