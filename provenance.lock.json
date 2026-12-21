@@ -586,11 +586,11 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "46be597de0bc74385b6243803702617c1ed434a06f598f221e85dd4bd5ca4501"
+          "sha256": "3a55fee47075bf9ba15f67bfb1ba399342e53ad2cbb225946b5c2e471399faa9"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "7334386baeb9b4465e1ce44edde701c32e5be815101c80e35cc1359a1d55f2b5"
+          "sha256": "e2202ab5d1137646d998b610069f74b38f484a64e99a79b257b146be066d7d59"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -642,7 +642,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
-          "sha256": "edf246a58500a192a5bcf080143d785cc775f90ede9fac5a07a55ba21e7aa592"
+          "sha256": "51e2c2a536d3fada311cf967c084438a4b0f1f169dcbede93727cf113581f18e"
         }
       ],
       "owner": "delivery-agent/user-delegated",

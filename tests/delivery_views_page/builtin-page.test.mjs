@@ -49,3 +49,38 @@ test("with the registry's path at a copy with a changed head, the built-in page 
   expect(said).toContain("The main line was mended");
   expect(said.includes("The main line was repaired")).toBe(false);
 });
+
+/** A story whose beats fold a list on the line map: the lead's notes on a hand-off, and the checks it chose. */
+function folding(checks = ["tests.test_one", "tests.test_two", "tests.test_three"]) {
+  const head = "b".repeat(40);
+  const journal = [
+    { id: 1, at: "2026-11-16T09:00:00Z", kind: "record.started", lane: null, subject: null, data: { base: { ref: "main", head: "a".repeat(40) } } },
+    { id: 2, at: "2026-11-16T09:05:00Z", kind: "lane.assigned", lane: "lane-1", subject: "change-1", data: { title: "Work one" } },
+    { id: 3, at: "2026-11-16T09:30:00Z", kind: "handoff.checked", lane: null, subject: "change-1",
+      data: { head, rounds: 1, afterMerge: false, noChange: false, notes: ["The fixture moved.", "One check is slow."] } },
+    { id: 4, at: "2026-11-16T09:40:00Z", kind: "check.selected", lane: null, subject: "change-1",
+      data: { head, checks, why: "What it touches.", added: [] } },
+  ];
+  return { ...shown("break-stops-a-piece"), journal };
+}
+/** Each beat that heads a nested list, with the list's items, on the drawn page. */
+function nested(page) {
+  const dom = new JSDOM(page, { runScripts: "dangerously" });
+  const rows = [...dom.window.document.querySelectorAll("#app li")].filter((li) => li.querySelector(":scope > ul"))
+    .map((li) => [li.firstChild.firstChild.textContent, [...li.querySelectorAll(":scope > ul > li")].map((item) => item.textContent)]);
+  dom.window.close();
+  return rows;
+}
+
+test("the built-in page lists a beat's chosen checks and the lead's notes in full, as the line map's fold names them", () => {
+  expect(nested(builtinPage(folding()))).toEqual([
+    ["The lead chose the checks for change-1", ["tests.test_one", "tests.test_two", "tests.test_three"]],
+    ["The lead checked the hand-off of change-1", ["The fixture moved.", "One check is slow."]],
+  ]);
+});
+
+test("a list holding anything but text is no list on the built-in page, as the line map's fold has none", () => {
+  expect(nested(builtinPage(folding(["tests.test_one", 2])))).toEqual([
+    ["The lead checked the hand-off of change-1", ["The fixture moved.", "One check is slow."]],
+  ]);
+});

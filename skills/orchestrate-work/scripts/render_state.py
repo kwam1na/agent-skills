@@ -613,6 +613,20 @@ def _markdown_across(document: dict) -> list[str]:
     return lines
 
 
+# The list a beat folds under it, by kind, as the line map's FOLDED_LISTS names it.
+FOLDED_LISTS = {"check.selected": "checks", "handoff.checked": "notes"}
+
+
+def folded_list(entry: object) -> list[str]:
+    """The checks a ``check.selected`` chose or the notes a ``handoff.checked`` holds, in full, as the line map's fold
+    names them: nothing for any other kind, or for a list holding anything but text. The built-in page's script has
+    the same function."""
+    field = FOLDED_LISTS.get(entry.get("kind")) if isinstance(entry, dict) else None
+    data = entry.get("data") if field else None
+    named = data.get(field) if isinstance(data, dict) else None
+    return list(named) if isinstance(named, list) and all(isinstance(name, str) for name in named) else []
+
+
 def _markdown_story(document: dict) -> list[str]:
     """The story's beats, chapter by chapter, newest first: what the narrator says, not what the journal stores."""
     story = _told(document).get("story")
@@ -622,6 +636,7 @@ def _markdown_story(document: dict) -> list[str]:
     lines = ["## Story", "", _markdown_text(digest["head"]) + ((" " + _markdown_text(digest["line"])) if digest["line"] else ""), ""]
     beats = {beat["id"]: beat for beat in story["beats"]}
     threads = {thread["id"]: thread for thread in story["threads"]}
+    entries = {entry.get("id"): entry for entry in document.get("journal") or [] if isinstance(entry, dict)}
     if not story["chapters"]:
         lines += ["The journal is empty.", ""]
     for chapter in reversed(story["chapters"]):
@@ -639,6 +654,7 @@ def _markdown_story(document: dict) -> list[str]:
             else:
                 said = beat["words"]["line"]
                 rows.append(f"- {_markdown_text(beat['at'])} {_markdown_text(beat['words']['head'])}" + (f": {_markdown_text(said)}" if said else ""))
+                rows.extend(f"  - {_markdown_text(name)}" for name in folded_list(entries.get(beat["entries"][0])))
         lines += rows + ([""] if rows else [])
     return lines
 
@@ -1211,6 +1227,15 @@ _PAGE_PROGRAM = """
     parts.push(el("p", show(story.digest.words.head) + (story.digest.words.line ? " " + show(story.digest.words.line) : "")));
     var beats = {};
     story.beats.forEach(function (beat) { beats[beat.id] = beat; });
+    var entries = {};
+    doc.journal.forEach(function (entry) { if (isObject(entry)) { entries[entry.id] = entry; } });
+    /* The list a beat folds under it, as the line map's fold and folded_list in render_state.py name it. */
+    var FOLDED_LISTS = { "check.selected": "checks", "handoff.checked": "notes" };
+    function folded_list(entry) {
+      var field = isObject(entry) ? FOLDED_LISTS[entry.kind] : undefined;
+      var named = field && isObject(entry.data) ? entry.data[field] : undefined;
+      return isArray(named) && named.every(function (name) { return typeof name === "string"; }) ? named : [];
+    }
     if (!story.chapters.length) { parts.push(el("p", "The journal is empty.", "empty")); }
     story.chapters.slice().reverse().forEach(function (chapter) {
       parts.push(el("h3", show(chapter.words.head) + " \\u00b7 " + show(chapter.at)));
@@ -1219,8 +1244,11 @@ _PAGE_PROGRAM = """
         return { words: { head: show(standing.text) + (standing.until ? ", until " + show(standing.until) : ""), line: "" }, at: "", label: "Still standing" };
       }).concat(chapter.beats.map(function (name) { return beats[name]; }).reverse());
       parts.push(list("ol", told, "Nothing more happened in this chapter.", function (beat) {
-        return row(show(beat.words.head), (beat.at ? show(beat.at) : "") + (beat.words.line ? (beat.at ? " \\u00b7 " : "") + show(beat.words.line) : ""),
+        var item = row(show(beat.words.head), (beat.at ? show(beat.at) : "") + (beat.words.line ? (beat.at ? " \\u00b7 " : "") + show(beat.words.line) : ""),
           beat.label !== beat.words.head ? beat.label : undefined);
+        var named = beat.form === "entry" ? folded_list(entries[beat.entries[0]]) : [];
+        if (named.length) { item.appendChild(list("ul", named, "", function (name) { return row(name, ""); })); }
+        return item;
       }));
     });
     return parts;

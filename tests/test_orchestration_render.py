@@ -3667,6 +3667,46 @@ class StoryViewTests(unittest.TestCase):
         embedded = json.loads(re.search(r'<script type="application/json" id="delivery-state">(.*?)</script>', page, re.S).group(1))
         self.assertEqual(embedded["story"], document["story"])
 
+    FOLDED = [
+        {"id": 3, "at": "2026-11-16T09:30:00Z", "kind": "handoff.checked", "lane": None, "subject": "change-1",
+         "data": {"head": "b" * 40, "rounds": 1, "afterMerge": False, "noChange": False,
+                  "notes": ["The fixture moved.", "One check is slow."]}},
+        {"id": 4, "at": "2026-11-16T09:40:00Z", "kind": "check.selected", "lane": None, "subject": "change-1",
+         "data": {"head": "b" * 40, "checks": ["tests.test_one", "tests.test_two", "tests.test_three"],
+                  "why": "What it touches.", "added": []}},
+    ]
+
+    def test_folded_list_names_what_the_line_map_folds_and_nothing_when_a_name_is_not_text(self) -> None:
+        selected, checked = (copy.deepcopy(entry) for entry in reversed(self.FOLDED))
+        self.assertEqual(render_state.folded_list(selected), ["tests.test_one", "tests.test_two", "tests.test_three"])
+        self.assertEqual(render_state.folded_list(checked), ["The fixture moved.", "One check is slow."])
+        for entry in ({**selected, "data": {**selected["data"], "checks": ["tests.test_one", 2]}},
+                      {**checked, "data": {**checked["data"], "notes": "one note"}},
+                      {**checked, "data": {key: value for key, value in checked["data"].items() if key != "notes"}},
+                      {**selected, "kind": "check.carried"}, {**selected, "data": None}, None):
+            with self.subTest(entry=entry):
+                self.assertEqual(render_state.folded_list(entry), [])
+
+    def test_the_markdown_view_lists_a_beats_chosen_checks_and_the_leads_notes_under_it(self) -> None:
+        document = self.document()
+        document["journal"] = [*self.JOURNAL[:2], *copy.deepcopy(self.FOLDED),
+                               *({**entry, "id": entry["id"] + 2} for entry in self.JOURNAL[2:])]
+        story = render_state.render_markdown(render_state.with_story(document, Path(tempfile.mkdtemp())))
+        story = story[story.index("## Story"):].splitlines()
+        for head, names in (("The lead chose the checks for change-1", ["tests.test_one", "tests.test_two", "tests.test_three"]),
+                            ("The lead checked the hand-off of change-1", ["The fixture moved.", "One check is slow."])):
+            with self.subTest(head=head):
+                [at] = [index for index, line in enumerate(story) if head in line]
+                self.assertTrue(story[at].startswith("- "), story[at])
+                self.assertEqual(story[at + 1:at + 1 + len(names)], [f"  - {render_state._markdown_text(name)}" for name in names])
+                self.assertFalse(story[at + 1 + len(names)].startswith("  - "), story)
+        # A list holding anything but text is no list, as the line map's fold has none.
+        document["journal"][3]["data"]["checks"] = ["tests.test_one", 2]
+        story = render_state.render_markdown(render_state.with_story(document, Path(tempfile.mkdtemp())))
+        story = story[story.index("## Story"):].splitlines()
+        [at] = [index for index, line in enumerate(story) if "The lead chose the checks for change-1" in line]
+        self.assertFalse(story[at + 1].startswith("  - "), story)
+
     def test_the_markdown_view_shows_a_setback_with_its_cost_and_tells_one_that_still_stands_once(self) -> None:
         # A setback still standing is told in the chapter it opened in, and no later chapter repeats it.
         for name, said, unsaid in (
