@@ -19708,14 +19708,15 @@ def needs_summary(c, items: list[dict], seats: dict | None = None, viewer: str |
         return delivery_state.wait_said(table, "needsYou", "summary", {"shape": "empty", "parts": [], "holding": 0})
     if seats is None:
         whom: dict[str, int] = {}
+        # A missing, null or empty holder is the lead's, as render.needs_summary counts it.
         for item in sorted(items, key=lambda item: item.get("who") != "operator"):
-            whom[item.get("who", "lead")] = whom.get(item.get("who", "lead"), 0) + 1
+            whom[item.get("who") or "lead"] = whom.get(item.get("who") or "lead", 0) + 1
         parts = [delivery_state.wait_said(table, "needsYou", "part", {
             "count": count, "whom": delivery_state.wait_said(table, "needsYou", "whom", {"who": who})})
             for who, count in whom.items()]
     else:
         # The viewer's own calls first, a person's before the lead's, then everyone else's, each in the list's order.
-        readers = [need_who(seats, item.get("who", "lead"), item.get("seat"), viewer) for item in sorted(
+        readers = [need_who(seats, item.get("who") or "lead", item.get("seat"), viewer) for item in sorted(
             items, key=lambda item: (viewer is None or item.get("seat") != viewer, item.get("who") != "operator"))]
         counted: dict[str, int] = {}
         for reader in readers:
