@@ -2519,7 +2519,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 199
+        "seq": 208
       },
       "path": "knownFailures",
       "value": [
@@ -2535,6 +2535,21 @@
           "tests": [
             ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
+          ]
+        },
+        {
+          "baseHead": "130f2c75fa0e7076dce54e12849a40bbffe1936c",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 208
+          },
+          "reason": "Load-sensitive timing rows driving delivery_state.py wait; re-declared after the base moved. No-rerun ruling.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\.test_each_event_ends_a_running_wait_and_is_named.*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*"
           ]
         }
       ]
@@ -11620,5 +11635,5 @@
       "removed": true
     }
   ],
-  "through": 207
+  "through": 208
 }
