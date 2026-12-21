@@ -3561,19 +3561,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 808
+        "seq": 876
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-21T17:47:33.966839Z"
+      "value": "2026-12-21T18:52:40.364004Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 808
+        "seq": 876
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "reviewing"
+      "value": "handed"
     },
     {
       "origin": {
@@ -30314,17 +30314,6 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 669
-      },
-      "path": "queue[subject=V26-3711]/acceptedRegionPaths",
-      "value": [
-        "skills/run-delivery/scripts/run_delivery.py"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
         "seq": 661
       },
       "path": "queue[subject=V26-3711]/after",
@@ -30354,7 +30343,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 661
+        "seq": 876
       },
       "path": "queue[subject=V26-3711]/evidence",
       "value": [
@@ -30394,14 +30383,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-21T16:37:45.856027Z",
+          "recordedAt": "2026-12-21T18:52:40.363729Z",
           "result": "passed",
           "seconds": 5.602,
           "tree": "3053b1c5a38f448e5a3463088e4ce76e681a6f85",
           "where": "runner"
         },
         {
-          "at": "2026-12-21T16:17:58.507569Z",
+          "at": "2026-12-21T18:49:06.389329Z",
           "check": "tests.test_linear_qualification",
           "definition": "sha256:0bf11f120446528b3366ef08ee860d00ae4b075ec69f4b1aef7d0f37a948eac6",
           "environment": {
@@ -30425,7 +30414,7 @@
               "USER"
             ]
           },
-          "head": "ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc",
+          "head": "ca9e68ebc624094ee29a94a1866ea10c732828a5",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -30436,10 +30425,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-21T16:37:45.857112Z",
+          "recordedAt": "2026-12-21T18:52:40.363973Z",
           "result": "passed",
-          "seconds": 79.943,
-          "tree": "3053b1c5a38f448e5a3463088e4ce76e681a6f85",
+          "seconds": 46.704,
+          "tree": "7ef0d4af4a6c73b6f330930ecdfa8b85db0b5b22",
           "where": "runner"
         },
         {
@@ -30478,14 +30467,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-21T16:37:45.857119Z",
+          "recordedAt": "2026-12-21T18:52:40.363979Z",
           "result": "passed",
           "seconds": 0.338,
           "tree": "3053b1c5a38f448e5a3463088e4ce76e681a6f85",
           "where": "runner"
         },
         {
-          "at": "2026-12-21T16:15:50.231755Z",
+          "at": "2026-12-21T18:51:30.191108Z",
           "check": "tests.test_own_deliveries",
           "definition": "sha256:c7cbcb2a4c514119d12ce7f67f6a86ff312abd01783d19f3816100adf1ac5e2b",
           "environment": {
@@ -30509,7 +30498,7 @@
               "USER"
             ]
           },
-          "head": "ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc",
+          "head": "ca9e68ebc624094ee29a94a1866ea10c732828a5",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -30520,14 +30509,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-21T16:37:45.857123Z",
+          "recordedAt": "2026-12-21T18:52:40.363983Z",
           "result": "passed",
-          "seconds": 47.058,
-          "tree": "3053b1c5a38f448e5a3463088e4ce76e681a6f85",
+          "seconds": 44.78,
+          "tree": "7ef0d4af4a6c73b6f330930ecdfa8b85db0b5b22",
           "where": "runner"
         },
         {
-          "at": "2026-12-21T16:18:48.066170Z",
+          "at": "2026-12-21T18:49:43.066936Z",
           "check": "tests.test_registry",
           "definition": "sha256:47c421e535862f54df58cb1971e3ae6281d8cff257d9b3aadd77c16ff523a38d",
           "environment": {
@@ -30551,7 +30540,7 @@
               "USER"
             ]
           },
-          "head": "ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc",
+          "head": "ca9e68ebc624094ee29a94a1866ea10c732828a5",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -30562,10 +30551,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-21T16:37:45.857126Z",
+          "recordedAt": "2026-12-21T18:52:40.363986Z",
           "result": "passed",
-          "seconds": 49.542,
-          "tree": "3053b1c5a38f448e5a3463088e4ce76e681a6f85",
+          "seconds": 36.59,
+          "tree": "7ef0d4af4a6c73b6f330930ecdfa8b85db0b5b22",
           "where": "runner"
         },
         {
@@ -30604,14 +30593,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-21T16:37:45.857129Z",
+          "recordedAt": "2026-12-21T18:52:40.363989Z",
           "result": "passed",
           "seconds": 1026.911,
           "tree": "3053b1c5a38f448e5a3463088e4ce76e681a6f85",
           "where": "runner"
         },
         {
-          "at": "2026-12-21T16:16:38.537689Z",
+          "at": "2026-12-21T18:50:45.324356Z",
           "check": "tests.test_run_delivery_hosted",
           "definition": "sha256:4904667927339f5d9523361bef4fe82a4dcb11970d7a01cf9c2b9f5ba8629e0c",
           "environment": {
@@ -30635,7 +30624,7 @@
               "USER"
             ]
           },
-          "head": "ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc",
+          "head": "ca9e68ebc624094ee29a94a1866ea10c732828a5",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -30646,21 +30635,21 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-21T16:37:45.857133Z",
+          "recordedAt": "2026-12-21T18:52:40.363992Z",
           "result": "failed",
-          "seconds": 48.211,
-          "tree": "3053b1c5a38f448e5a3463088e4ce76e681a6f85",
+          "seconds": 43.451,
+          "tree": "7ef0d4af4a6c73b6f330930ecdfa8b85db0b5b22",
           "where": "runner"
         },
         {
-          "at": "2026-12-21T16:14:45.499119Z",
+          "at": "2026-12-21T18:49:44.094594Z",
           "check": "validate-registry",
           "definition": "sha256:8cb0ed2803a9dd77bd256c7ae6bf3a79e0041e524bf5096c69cacefd8932ac15",
-          "head": "ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc",
-          "recordedAt": "2026-12-21T16:37:45.857135Z",
+          "head": "ca9e68ebc624094ee29a94a1866ea10c732828a5",
+          "recordedAt": "2026-12-21T18:52:40.363995Z",
           "result": "passed",
-          "seconds": 0.467,
-          "tree": "3053b1c5a38f448e5a3463088e4ce76e681a6f85",
+          "seconds": 0.45,
+          "tree": "7ef0d4af4a6c73b6f330930ecdfa8b85db0b5b22",
           "where": "checkout"
         }
       ]
@@ -30686,10 +30675,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 661
+        "seq": 876
       },
       "path": "queue[subject=V26-3711]/head",
-      "value": "ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc"
+      "value": "ca9e68ebc624094ee29a94a1866ea10c732828a5"
     },
     {
       "origin": {
@@ -30713,172 +30702,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 666
-      },
-      "path": "queue[subject=V26-3711]/leadSelection",
-      "value": {
-        "checks": [
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "-p",
-              "test_run_delivery_hosted.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_run_delivery_hosted",
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_run_delivery_hosted.py."
-            ],
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "-p",
-              "test_own_deliveries.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_own_deliveries",
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_own_deliveries.py."
-            ],
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "-p",
-              "test_program_view.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_program_view",
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_program_view.py."
-            ],
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "-p",
-              "test_run_delivery.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_run_delivery",
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_run_delivery.py."
-            ],
-            "timeoutSeconds": 5400
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "-p",
-              "test_linear_qualification.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_linear_qualification",
-            "prerequisites": [],
-            "reasons": [
-              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
-            ],
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "tests/test_registry.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_registry",
-            "prerequisites": [],
-            "reasons": [
-              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
-            ],
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "-p",
-              "test_journal_shape.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_journal_shape",
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_journal_shape.py."
-            ],
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "-p",
-              "test_needs_kinds_docs.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_needs_kinds_docs",
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_needs_kinds_docs.py."
-            ],
-            "timeoutSeconds": 3600
-          }
-        ],
-        "head": "ad2d9ec828cfc98735c43e8651b7481d4c3e7bcc",
-        "reason": "Doctor.hosted names docs/own-deliveries.md Hosted progress and the restart for an unset token, plus the guide itself; one aligned round. The hosted module fails only the known member-closed load row (V26-4297).",
-        "recordedAt": "2026-12-21T16:40:07.009195Z"
-      }
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 661
+        "seq": 876
       },
       "path": "queue[subject=V26-3711]/namedChecks",
       "value": [
-        "tests.test_own_deliveries",
         "tests.test_run_delivery_hosted",
-        "tests.test_linear_qualification",
-        "tests.test_registry",
-        "tests.test_journal_shape",
-        "tests.test_needs_kinds_docs",
-        "tests.test_run_delivery"
+        "tests.test_own_deliveries"
       ]
     },
     {
@@ -30889,6 +30718,15 @@
       },
       "path": "queue[subject=V26-3711]/order",
       "value": 16
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 876
+      },
+      "path": "queue[subject=V26-3711]/pending",
+      "value": true
     },
     {
       "origin": {
@@ -36940,9 +36778,18 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 669
+        "seq": 876
       },
-      "path": "queue[subject=V26-3711]/pending",
+      "path": "queue[subject=V26-3711]/acceptedRegionPaths",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 876
+      },
+      "path": "queue[subject=V26-3711]/leadSelection",
       "removed": true
     },
     {
@@ -37135,5 +36982,5 @@
       "removed": true
     }
   ],
-  "through": 876
+  "through": 877
 }
