@@ -4175,8 +4175,136 @@
           "startedAt": "2026-12-21T19:06:38.981470Z",
           "steps": [
             {
-              "label": "selecting checks",
-              "state": "running"
+              "label": "tests.test_run_delivery_supervisor",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_delivery_views_render",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_delivery_views_page",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_waits",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_linear_qualification",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_journal_shape",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_needs_kinds_docs",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_delivery_hosted",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_program_view",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_delivery",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.install",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.test",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.build",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.browser-install",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.browser",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.conformance",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.typecheck",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.node-test",
+              "state": "pending"
+            },
+            {
+              "label": "hosted.conformance-node",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_program_state",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_program_hub_docs",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_delivery_plan_preview",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_delivery_views_hosted_projection",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_declared_mechanics_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_lane_ruling_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_live_address_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_review_bound_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_round_brief_template_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_event_emission_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-3861",
@@ -29624,10 +29752,143 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 823
+        "seq": 892
       },
       "path": "queue[subject=V26-3861]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_page",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_waits",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_hosted",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_view",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.build",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser-install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.typecheck",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.node-test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance-node",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_state",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_hub_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_preview",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_hosted_projection",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -30361,10 +30622,156 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 661
+        "seq": 892
+      },
+      "path": "queue[subject=V26-3711]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "ca9e68ebc624094ee29a94a1866ea10c732828a5",
+        "reason": "Re-handed at ca9e68eb after the lead-authorized base merge of 079c6a14 (only provenance.lock.json conflicted, regenerated); review carries. Hosted fails only the two known V26-4297 load rows."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 892
       },
       "path": "queue[subject=V26-3711]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_page",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_waits",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_hosted",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_view",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.build",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser-install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.typecheck",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.node-test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance-node",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_state",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_hub_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_preview",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_hosted_projection",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -32667,10 +33074,156 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 779
+        "seq": 892
+      },
+      "path": "queue[subject=V26-4110]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "64764bb58d1526139145c3749592e41276075764",
+        "reason": "Test-only: the hosted viewer second-publication browser test polls the page store instead of its 5s timer; 20/20 at the base under load, 10/10 twice after; 2 aligned rounds, all 11 hosted checks passed at 64764bb5."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 892
       },
       "path": "queue[subject=V26-4110]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_page",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_waits",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_hosted",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_view",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.build",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser-install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.typecheck",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.node-test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance-node",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_state",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_hub_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_preview",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_hosted_projection",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -33485,10 +34038,156 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 818
+        "seq": 892
+      },
+      "path": "queue[subject=V26-3637]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "e17c15497083167e1957f98f0b14e14faa22ff48",
+        "reason": "Test-only page pins: the closed rejoin headline pinned as the code stands (ruling a; c1 wording superseded), and a 30-story post-gap pin; 2 rounds, round 1 P1 fixed, mutants killed; page lane passed at e17c1549."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 892
       },
       "path": "queue[subject=V26-3637]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_page",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_waits",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_hosted",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_view",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.build",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser-install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.typecheck",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.node-test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance-node",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_state",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_hub_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_preview",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_hosted_projection",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -33858,10 +34557,156 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 860
+        "seq": 892
+      },
+      "path": "queue[subject=V26-4262]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "a9aa5fee7920249ce9a85dcdf3754a38149ed622",
+        "reason": "Pushes a program's attention: program-wait/program-wake, the operator digest with token (op-029), operator-level overdue items, the hub page mark (schema + program.js mark words only), program.py validation; 2 aligned rounds, all 24 checks passed at a9aa5fee. Adds run_delivery, supervisor and hosted projection readers."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 892
       },
       "path": "queue[subject=V26-4262]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_page",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_waits",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_hosted",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_view",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.build",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser-install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.typecheck",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.node-test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance-node",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_state",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_hub_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_preview",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_hosted_projection",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -35659,10 +36504,156 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 869
+        "seq": 892
+      },
+      "path": "queue[subject=V26-4033]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "fdf2f55ac6da054ed8949991d525501f401cec0b",
+        "reason": "run-summary closures stay readable (two CSS rules near .run-closures, clear of the reserved model selectors), pinned in jsdom and a Playwright layout spec publishing the real projection cut via page_tools; 2 rounds, all checks passed at fdf2f55a."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 892
       },
       "path": "queue[subject=V26-4033]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_supervisor",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_page",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_waits",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_journal_shape",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_hosted",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_view",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.build",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser-install",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.browser",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.typecheck",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.node-test",
+          "state": "pending"
+        },
+        {
+          "id": "hosted.conformance-node",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_state",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_program_hub_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery_plan_preview",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_hosted_projection",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
