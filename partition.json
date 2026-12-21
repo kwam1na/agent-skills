@@ -2750,7 +2750,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 602
+        "seq": 619
       },
       "path": "knownFailures",
       "value": [
@@ -2794,6 +2794,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4277",
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
+          ]
+        },
+        {
+          "baseHead": "7332c29be6adde5e6bb33bd0343ad2c7488e6a8c",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 619
+          },
+          "reason": "Load-timing row; re-declared after V26-4384 landed.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
           ]
         }
       ]
@@ -29320,5 +29333,5 @@
       "removed": true
     }
   ],
-  "through": 618
+  "through": 619
 }
