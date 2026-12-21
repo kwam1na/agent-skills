@@ -3905,7 +3905,8 @@
             {
               "expectedSeconds": 6,
               "label": "tests.test_delivery_views_hosted_projection",
-              "state": "pending"
+              "startedAt": "2026-12-21T09:53:32.167249Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1,
@@ -10330,7 +10331,7 @@
         },
         {
           "id": "tests.test_delivery_views_hosted_projection",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
@@ -14894,7 +14895,7 @@
         },
         {
           "id": "tests.test_delivery_views_hosted_projection",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
@@ -16555,7 +16556,7 @@
         },
         {
           "id": "tests.test_delivery_views_hosted_projection",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "validate-registry",
