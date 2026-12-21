@@ -2702,13 +2702,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 381
+        "seq": 409
       },
       "path": "laneOwnership",
       "value": {
         "lane-1": [
           "skills/orchestrate-work/scripts/delivery_state.py",
-          "skills/orchestrate-work/references/orchestration-guide.md",
           "skills/orchestrate-work/SKILL.md",
           "skills/delivery-views/scripts/program_state.py",
           "skills/delivery-views/assets/program.js",
@@ -20622,10 +20621,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 354
+        "seq": 409
       },
       "path": "queue[subject=V26-4008]/syncedHead",
-      "value": null
+      "value": "82bb1da16035b1b855fa944f93cd3d53642ae138"
     },
     {
       "origin": {
@@ -21013,5 +21012,5 @@
       "removed": true
     }
   ],
-  "through": 409
+  "through": 410
 }
