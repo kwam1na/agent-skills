@@ -1500,7 +1500,12 @@ scans every projected string and key for its configured secret values before
 writing pending bytes or sending them, and a field named password, token, secret,
 API key, credential, authorization or cookie, at any depth, is refused; either
 refuses the cut with its bounded code (`snapshot.configured_secret`,
-`snapshot.credential_field`), which the retried status names. Collection and
+`snapshot.credential_field`), which the retried status names. A text past the
+cut's bound is cut only where whitespace allows, so a configured secret value
+holding whitespace, which the cut could keep in part, is refused before
+anything publishes: the status reads `failed` with `secret_unbounded`, and
+`start` names the variable that holds it, never its value. A watcher already
+running halts the same way if its configuration comes to name one. Collection and
 run-command children receive none of those credentials. A sibling delivery's hosted
 link grants read access to that delivery, so it is a credential too, and the cut
 names the sibling without it.

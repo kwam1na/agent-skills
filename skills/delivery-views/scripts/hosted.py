@@ -83,7 +83,7 @@ SAFE_ERRORS = ERRORS | frozenset(('sidecar_unsafe sidecar_unreadable sidecar_ove
  'transport_timeout response_oversize response_invalid remote_error transport receipt_invalid session_invalid '
  'delivery_key_invalid identity_missing identity_mismatch session_regressed receipt_regressed receipt_conflict '
  'source_unavailable source_path capture_deadline source_invalid source_changed owner_identity_mismatch '
- 'owner_stop_timeout status_corrupt source_missing retry_corrupt owner_start_failed owner_start_timeout '
+ 'secret_unbounded owner_stop_timeout status_corrupt source_missing retry_corrupt owner_start_failed owner_start_timeout '
  'not_configured request_oversize configuration_or_source_invalid confirmation_invalid receipt_mismatch configuration_changed sequence_reconcile '
  'terminal_corrupt terminal_unfinished terminal_source_changed terminal_expired final_publication_pending owner_elsewhere').split())
 # A projection refusal names its own bounded code, never the refused value, so a status can say which rule refused a cut.
@@ -95,9 +95,23 @@ PROJECTION_ERRORS = frozenset(('snapshot.byte_bound snapshot.configured_secret s
 SAFE_ERRORS |= PROJECTION_ERRORS
 
 class PublishError(RuntimeError):
-    def __init__(self, code, *, transient=False):
-        self.code, self.transient = code, transient
+    def __init__(self, code, *, transient=False, name=None):
+        # `name` is a configuration name the refusal is about, never a value.
+        self.code, self.transient, self.name = code, transient, name
         super().__init__(code)
+
+
+def configured_secrets(config):
+    """The configured secret values set in the environment. One holding whitespace is refused by its name: the bounded
+    cut drops a whitespace-free run whole, so only a secret with no whitespace can never be kept in part."""
+    values=[]
+    # A validated config always lists scrubEnv; one built by hand may not, and the token is gathered all the same.
+    for name in sorted(set(config.get('scrubEnv') or ())|{config['hosted']['tokenEnv']}):
+        value=os.environ.get(name)
+        if not value:continue
+        if any(character.isspace() for character in value):raise PublishError('secret_unbounded',name=name)
+        values.append(value)
+    return tuple(values)
 
 
 def refused(error):
@@ -1265,12 +1279,15 @@ def watch(arguments,inputs):
     with lock(directory/LOCK,blocking=False):
         if not alive():raise PublishError('source_missing')
         token=os.environ.get(config['hosted']['tokenEnv'],'')
-        secret_values=[value for name in set(config['scrubEnv'])|{config['hosted']['tokenEnv']}
-                       if (value:=os.environ.get(name))]
+        try:secret_values=configured_secrets(config);unbounded=None
+        except PublishError as error:secret_values=();unbounded=error
         publisher=Publisher(directory,config['hosted'],arguments.key,secret_values=secret_values,alive=lambda:running and alive(),
                             kind='program' if program else 'delivery')
         status(directory,config['hosted'],arguments.key)
         if not (directory/STATUS).exists():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
+        if unbounded is not None:
+            # Nothing publishes with a secret the cut could keep in part: the watcher halts on it.
+            halted=True;atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'failed','code':unbounded.code})
         atomic(directory/OWNER,{'pid':os.getpid(),'started':process_started(os.getpid()),'scriptDigest':script_digest,
                                'generation':hashlib.sha256(str(resolved).encode()).hexdigest(),
                                'archiveRoot':hashlib.sha256(str(approved).encode()).hexdigest()})
@@ -1296,8 +1313,7 @@ def watch(arguments,inputs):
                     fresh=load_inputs(arguments)
                     if fresh.config['hosted']!=config['hosted'] or fresh.state_directory!=directory:
                         raise PublishError('configuration_changed')
-                    publisher.secrets=tuple(value for name in set(fresh.config['scrubEnv'])|{config['hosted']['tokenEnv']}
-                                            if (value:=os.environ.get(name)))
+                    publisher.secrets=configured_secrets({**fresh.config,'hosted':config['hosted']})
                     intent=None if program else read_terminal(directory,approved)
                     if intent is not None:
                         # A reopened live record supersedes its old terminal request.
@@ -1386,6 +1402,11 @@ def start(arguments,inputs):
                 and owner.get('archiveRoot')==hashlib.sha256(str(approved).encode()).hexdigest()):
                 return status(directory,inputs.config['hosted'],arguments.key)
             stop(directory)
+        # A secret the bounded cut could keep in part is refused here, by name, before any watcher starts; the status
+        # says so, for every view that reads it.
+        try:configured_secrets(inputs.config)
+        except PublishError as error:
+            atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code});raise
         command=[sys.executable,'-B',str(Path(__file__).resolve()),'watch','--config',arguments.config,'--binding',arguments.binding,
                  '--state-dir',str(directory),'--key',arguments.key,'--generation',str(generation(arguments))]
         if arguments.resume:command.append('--resume')
@@ -1468,6 +1489,7 @@ def main(argv=None):
     except (PublishError,views.ConfigError,public.ProjectionError,render.review_state.StateError,OSError,ValueError,TypeError,KeyError):
         error=sys.exc_info()[1]
         code=error.code if isinstance(error,PublishError) else 'configuration_or_source_invalid'
-        print(json.dumps({'error':code}));return 1
+        named={'name':error.name} if isinstance(error,PublishError) and error.name else {}
+        print(json.dumps({'error':code,**named}));return 1
 
 if __name__=='__main__':raise SystemExit(main())
