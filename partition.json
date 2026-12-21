@@ -3253,7 +3253,8 @@
             },
             {
               "label": "tests.test_waits",
-              "state": "pending"
+              "startedAt": "2026-12-21T05:11:01.802546Z",
+              "state": "running"
             },
             {
               "label": "tests.test_orchestration_state",
@@ -6537,7 +6538,7 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "tests.test_orchestration_state",
