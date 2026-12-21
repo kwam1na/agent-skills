@@ -4413,7 +4413,8 @@
             {
               "expectedSeconds": 30,
               "label": "hosted.test",
-              "state": "pending"
+              "startedAt": "2026-12-21T22:21:52.131099Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 4,
@@ -30254,7 +30255,7 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.build",
@@ -31652,7 +31653,7 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.build",
@@ -34619,7 +34620,7 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.build",
@@ -36098,7 +36099,7 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.build",
@@ -37132,7 +37133,7 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "state": "running"
         },
         {
           "id": "hosted.build",
