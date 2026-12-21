@@ -3003,7 +3003,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 827
+        "seq": 884
       },
       "path": "laneRegions",
       "value": [
@@ -3454,14 +3454,6 @@
           "path": "tests/test_delivery_views_render.py",
           "start": 2388,
           "story": "V26-4262"
-        },
-        {
-          "baseHead": "7e972095215f0928f9513c0d05958768eb4e4d49",
-          "end": 41,
-          "lane": "lane-3",
-          "path": "tests/test_delivery_views_render.py",
-          "start": 40,
-          "story": "V26-3861"
         }
       ]
     },
@@ -30284,10 +30276,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 823
+        "seq": 885
       },
       "path": "queue[subject=V26-3861]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -30913,10 +30905,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 870
+        "seq": 885
       },
       "path": "queue[subject=V26-3711]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -37136,5 +37128,5 @@
       "removed": true
     }
   ],
-  "through": 884
+  "through": 885
 }
