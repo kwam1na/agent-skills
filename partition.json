@@ -15521,12 +15521,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 228
+        "seq": 295
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-f83321b6ed37",
-        "seq": 224
+        "seq": 295
       }
     },
     {
@@ -15826,5 +15826,5 @@
       "removed": true
     }
   ],
-  "through": 295
+  "through": 296
 }
