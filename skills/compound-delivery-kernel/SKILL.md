@@ -215,7 +215,9 @@ and explicit preferences into the [read-only rehearsal](references/model-policy.
 Use the trusted installation's `scripts/delivery_strategy.py`. Show the effective
 choices and their sources, the remaining decisions and checks, and any unknown
 capability. A preview confers no authority. Leave existing launch and approval
-paths unchanged.
+paths unchanged. When a delivery has a separately approved strategy, follow
+its trusted admission driver before every launch and message. A missing
+driver holds the affected work.
 
 Use the trusted installed kernel's [policy guide](references/model-policy.md)
 and `scripts/model_policy.py` for fresh read-only explorers and review lenses.

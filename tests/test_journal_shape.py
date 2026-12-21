@@ -144,7 +144,7 @@ INVENTORY = {
         _key("settle_landings", {"ownership.carried"}): 1,
         _key("change_carry", {"ownership.carried"}): 1,
         _key("change_ownership", {"ownership.granted", "ownership.revoked"}): 1,
-        _key("assign_stories", {"lane.assigned"}): 1,
+        _key("write_assignment", {"lane.assigned"}): 1,
         _key("lead_assign", {"assignment.queued"}): 1,
         _key("lead_assign", {"assignment.withdrawn"}): 1,
         _key("change_claims", {"ownership.claimed"}): 1,

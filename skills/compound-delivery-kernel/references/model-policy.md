@@ -207,6 +207,12 @@ Otherwise preserve unknowns. Optional observation failure never decides this.
 
 ## Check a planned assignment
 
+For a delivery with a separately approved strategy, use its trusted admission
+driver for every assignment, message and selected review. The driver pins
+the approved posture for that delivery, checks the matching scope and calls
+the same resolver. A generic command cannot authorize an approved assignment.
+Keep ad hoc decisions, private observation and the global registration separate.
+
 After registration and pinning, run `assignment WORK DIGEST` with JSON on
 stdin before dispatch or continuing affected work. Use a single pinned work
 id across the whole delivery, including returns, retries and reassignments.

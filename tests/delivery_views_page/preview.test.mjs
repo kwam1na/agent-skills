@@ -375,6 +375,8 @@ test("the shared controller keeps the focused fold in memory and closes it when 
   ui.click("back");
   assert.equal(el("back").getAttribute("aria-expanded"), "true");
   assert.equal(el("conversation").hidden, false);
+  assert.match(el("conversation").textContent, /Approve a new strategy in the original terminal/);
+  assert.match(el("conversation").textContent, /keep the preview as a draft/);
   ui.allowed = false;
   await ui.heartbeat();
   assert.equal(el("back").getAttribute("aria-expanded"), "false");
