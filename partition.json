@@ -7,28 +7,19 @@
       "plan": {
         "approvals": [
           {
-            "state": "waiting",
-            "text": "The lead approves this plan under the operator's standing grant once its review aligns, and records that it did."
-          },
-          {
-            "state": "waiting",
-            "text": "The tracker edits above, V26-4262's filing among them, are made before `lead-setup`, and the delivery base is asked at setup."
-          },
-          {
-            "state": "waiting",
-            "text": "The wave's candidate, carrying this epic and epic 5, is cut, its hosted service bundle deployed, applied here, and promoted on the same commit (program decision 4)."
-          },
-          {
-            "state": "waiting",
-            "text": "After the release is applied, setting `attention` limits, `program.notify`, or rewording `.agents/delivery-posture.json`'s reason in this repository is a follow-up, filed at close if the lead judges it worth doing."
+            "id": "base",
+            "state": "done",
+            "text": "Base: lands on integrate/push-stops, its own integration base, reviewed into main at close-out",
+            "who": "kwamina"
           }
         ],
         "approved": {
-          "at": "2026-12-17T05:00:29Z",
+          "at": "2026-12-21T02:43:48.223756Z",
+          "review": "taken after the delivery started · after 4 review rounds · every lens aligned",
           "snapshot": {
             "finish": [
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -38,7 +29,7 @@
                 "text": "A queue stop journalled during a follow listener's first check, and one journalled between two of its waits, each wake it; a bare `lead-wait --follow` started after an unseen stop delivers it at once; a follow listener whose starter goes away logs a `listener_ended` wake that `lead-wake` shows; a live listener whose `after` stays behind a stop for `deafSeconds` gives a `listenerDeaf` item; a pause (`requeued: true`) wakes no wait."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -48,7 +39,7 @@
                 "text": "A listener started by a pid 1 that is not an init keeps listening past its first check; one re-parented to an init ends as today. The guide says so."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -58,7 +49,7 @@
                 "text": "A seat without `delivery` running `lead-wait --target-quiet N` over another known session's live listener is refused with `scope.not_held`, sends no signal, and changes neither the lease nor the record; the mutant that moves `require_scope` after `replace_listener` fails it."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -68,7 +59,7 @@
                 "text": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in `needs-you.json`, wakes a running wait once, and past `operatorSeconds` shows on the hub as the operator's, in `program-wait`'s wake and in the notifier's digest, naming the stop and how long it has stood; it clears when the stop is answered. A lane quiet past `laneQuietSeconds` is a `laneQuiet` item. A parked delivery stays parked."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -78,7 +69,7 @@
                 "text": "A program member's attention changes and a running `program-wait --follow` prints a wake within one poll; the notifier gets a `program-digest/1` document for a new or newly operator-level item."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -88,7 +79,7 @@
                 "text": "A delivery publisher whose lease lapses resumes by itself while its seat publishes the delivery; one on a seat that passed delivery on stops at `resume_required`. A publisher that gets three 429s and then success reaches `current` without `resume_required`."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -98,7 +89,7 @@
                 "text": "A stopped publisher (`failed`, `stopped`, or a watcher that died) shows on every `hosted:` line with its code and since when, never `current`; Needs you lists one `hostedStopped` item naming the fix, a running wait wakes once, and `doctor` warns; all clear once the page is current."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -108,7 +99,7 @@
                 "text": "A delivery closed while the fixture viewer is down leaves the archive's watcher running after `lead-retire`; when the viewer returns within its window the page reaches `final-published` with no command; after the window, `hosted-retry --pending` or the hub's pass publishes it."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -118,7 +109,7 @@
                 "text": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing; an archive `lead-retire` wrote beside reaches `final-published` with one `hosted-retry --resume`; a terminal cut the viewer already holds reads `final-published`; each failed attempt is a line in `hosted-watch.log`."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -128,7 +119,7 @@
                 "text": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under an unattributed claim."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -138,7 +129,7 @@
                 "text": "A journal entry holding a string at the limit, one over and 164,896 characters long publishes, with the long strings cut and marked in the cut and whole in the record; local and hosted Now, line map and history agree on status, counts, decisions and final head after a later merge and close; a delivery already stalled on `snapshot.text_bound` catches up on its original link when its watcher runs the fixed generation."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -148,7 +139,7 @@
                 "text": "The hub shows a `page` mark, and no \"Needs you\" from the page, for a member whose page is out of date; a paused member with an empty list never shows Needs you."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -158,7 +149,7 @@
                 "text": "`docs/own-deliveries.md` says where the publishing token is kept and exports it from `~/.zshenv`; `doctor`'s hosted row names that place when the variable is unset."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -168,7 +159,7 @@
                 "text": "The second-publication browser test passes ten runs in a row on the mobile project while the machine is loaded."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -178,7 +169,7 @@
                 "text": "`latest/needs-you.json` matches the record once the supervisor stops, under two copies forced to swap out of order; the named supervisor test passes ten runs under load."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -188,7 +179,7 @@
                 "text": "A focused close's skip names no other delivery's key and no commit outside this delivery's history; a `lead-suite` run at the final head is recorded as the head's result."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -198,7 +189,7 @@
                 "text": "A record with eight merged stories, one settled with no change and one added then removed reads \"Nine pieces landed, one with no change needed\", with the digest's `pieces` and `landed` 9 and 9; every story golden is unchanged."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -208,7 +199,7 @@
                 "text": "The Markdown view and the built-in page list a `check.selected`'s checks and a `handoff.checked`'s notes."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -218,7 +209,7 @@
                 "text": "The repaired-base and lane-fold mutants each fail a page test; both `needs_summary` copies count a null `who` as the lead's; no page text or doc names the forge-checks fact; V26-3637's two mutants each fail a page test."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -228,7 +219,7 @@
                 "text": "An expanded fixed finding with long code and paths, beside a collapsed sibling, stays inside its round card at 1683x1191 and at 390 wide, in a browser test."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -238,7 +229,7 @@
                 "text": "Every new Needs you kind, wait field, status field, mark kind and configuration key is in the wait-words table, the schemas, `config.md` and the guide, and their pins pass."
               },
               {
-                "at": "2026-12-17T05:00:29Z",
+                "at": "2026-12-21T02:43:48.223756Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -250,7 +241,20 @@
             ],
             "units": [
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4206-1",
+                    "text": "The command is refused with scope.not_held."
+                  },
+                  {
+                    "id": "v26-4206-2",
+                    "text": "No signal is sent to the other listener, and its lease file and the record are unchanged."
+                  },
+                  {
+                    "id": "v26-4206-3",
+                    "text": "The test kills the mutant that moves require_scope after replace_listener."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -260,7 +264,20 @@
                 "title": "Pin lead-wait's delivery-scope check before it replaces another listener"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4189-1",
+                    "text": "A listener started by a pid 1 that isn't an init keeps listening."
+                  },
+                  {
+                    "id": "v26-4189-2",
+                    "text": "A listener re-parented to an init ends at its first check."
+                  },
+                  {
+                    "id": "v26-4189-3",
+                    "text": "The guide names the rule."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -270,7 +287,24 @@
                 "title": "Keep a follow listener whose real starter is pid 1, and say how pid 1 is read"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4243-1",
+                    "text": "A test journals a queue stop during the follower's first check, and the follower wakes for it."
+                  },
+                  {
+                    "id": "v26-4243-2",
+                    "text": "A follower started after a stop that the lead hasn't seen delivers it immediately."
+                  },
+                  {
+                    "id": "v26-4243-3",
+                    "text": "A follow listener that ends itself logs a wake saying why."
+                  },
+                  {
+                    "id": "v26-4243-4",
+                    "text": "A bare lead-wait starts from the last wait's restart."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -280,7 +314,24 @@
                 "title": "Hear every stop: start from what the lead last saw, say when a listener ends, and name a deaf one"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4236-1",
+                    "text": "A lead-held stop, break, blocker, unaccepted merge or lane question standing past attention.leadSeconds is marked overdue and wakes a running wait once; past attention.operatorSeconds it is the operator's to see."
+                  },
+                  {
+                    "id": "v26-4236-2",
+                    "text": "A lane quiet past attention.laneQuietSeconds is a Needs you item."
+                  },
+                  {
+                    "id": "v26-4236-3",
+                    "text": "A pause (candidate.stopped with requeued) wakes no wait."
+                  },
+                  {
+                    "id": "v26-4236-4",
+                    "text": "Every limit is set in .agents/run-delivery.json's attention block; 0 turns a rule off."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -290,7 +341,24 @@
                 "title": "Mark a lead item that stood too long, raise a quiet lane, and wake once for each"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4262-1",
+                    "text": "A lead item overdue at the operator's level shows on the hub as the operator's, saying the lead hasn't acted since when; one overdue at the lead's level doesn't."
+                  },
+                  {
+                    "id": "v26-4262-2",
+                    "text": "A member whose hosted page is out of date (its publisher stopped, its final pending, or a hosted copy unconfirmed for over an hour) shows a page mark, and a stale hosted copy's \"Needs you\" items are not listed; a paused member with an empty list never shows Needs you."
+                  },
+                  {
+                    "id": "v26-4262-3",
+                    "text": "program-wait --follow wakes within one poll when a member's attention changes, and not again for the same item; program-wake prints unread wakes."
+                  },
+                  {
+                    "id": "v26-4262-4",
+                    "text": "With program.notify set, a new or newly operator-level item sends one program-digest/1 naming the member, what, since when and who it waits on."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -300,7 +368,24 @@
                 "title": "Push a program's changed attention to its coordinating session and the operator"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4030-1",
+                    "text": "Replay the case using synthetic diagnostics at the limit, one character above it, and the observed size. Follow the event with a successful merge and closeout. Compare local and hosted Now, line map and history on the same delivery revision, including status, counts, decisions and final head."
+                  },
+                  {
+                    "id": "v26-4030-2",
+                    "text": "Keep the full diagnostic in the source journal. Define a bounded, useful public representation for every occurrence, including derived text, while preserving the hosted view's existing privacy contract; the representation is decision 24's (the first 65,000 characters and the marker)."
+                  },
+                  {
+                    "id": "v26-4030-3",
+                    "text": "An existing stalled delivery must catch up on its original URL after the fix, without editing its journal or recreating the delivery."
+                  },
+                  {
+                    "id": "v26-4030-4",
+                    "text": "Exercise the real publisher and hosted protocol in a parity regression, and verify an already-stalled delivery end to end. (The row \"Show when the hosted view last successfully updated\" is removed: delivered by the live line's receipt times and the 120 s stale state.)"
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -310,7 +395,28 @@
                 "title": "Bound the hosted cut's text so the hosted page keeps up with the local view"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4204-1",
+                    "text": "A delivery whose writer lease expired before close still reaches final-published within the watcher's retry window, or with one hosted-retry --resume."
+                  },
+                  {
+                    "id": "v26-4204-2",
+                    "text": "hosted-retry --resume on an archive that lead-retire added files beside publishes the terminal cut."
+                  },
+                  {
+                    "id": "v26-4204-3",
+                    "text": "claim -- ARGV on main with no delivery open runs ARGV under a machine claim."
+                  },
+                  {
+                    "id": "v26-4204-4",
+                    "text": "A retried terminal publication says why each attempt failed (hosted-watch.log)."
+                  },
+                  {
+                    "id": "v26-4204-5",
+                    "text": "Two retries of one archive never run two watchers."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -320,7 +426,24 @@
                 "title": "Republish an archive's final cut once, from its terminal state, and let claim run with no delivery"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4233-1",
+                    "text": "A delivery closes while the test viewer is down. Retire leaves a retry. When the viewer comes back, the hosted page shows closed within one retry interval without anyone running a command."
+                  },
+                  {
+                    "id": "v26-4233-2",
+                    "text": "A publisher gets three 429s then success. It resumes without resume_required, and the page catches up."
+                  },
+                  {
+                    "id": "v26-4233-3",
+                    "text": "A publisher is forced into a terminal failure. The delivery's Needs-you and doctor both report the frozen page, with the command to fix it."
+                  },
+                  {
+                    "id": "v26-4233-4",
+                    "text": "An archive pending past its retry window is published by hosted-retry --pending or its hub's pass. (The ticket's two hub rows, \"page out of date\" before the archived republish and a paused delivery never showing Needs you, moved to V26-4262.)"
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -330,7 +453,16 @@
                 "title": "Resume a lapsed lease by itself, keep a pending final's watcher past retire, and sweep pending finals"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3711-1",
+                    "text": "Following docs/own-deliveries.md exports the token to an agent's shell."
+                  },
+                  {
+                    "id": "v26-3711-2",
+                    "text": "doctor names where it is kept when the variable is unset."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -340,7 +472,16 @@
                 "title": "Say where the publishing token is kept, export it in the recipe, and have doctor name the place"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4110-1",
+                    "text": "The spec reads the second publication through the store's own poll, not its timer, and still proves the deployed assets, the signed-out page and the later publication."
+                  },
+                  {
+                    "id": "v26-4110-2",
+                    "text": "Ten runs in a row of the spec's mobile project under load pass."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -350,7 +491,16 @@
                 "title": "Make the hosted viewer's second-publication browser test read the publication at once"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4224-1",
+                    "text": "A publisher left with resume_required gives one Needs you item for the lead and one wake, the wake through the wait's attention (decision 7). Both clear once the page is current again."
+                  },
+                  {
+                    "id": "v26-4224-2",
+                    "text": "With hosted-status.json in failed, the hosted: line says failed, with the code, and never current. A watcher that died counts as stopped in both. (Criterion 3, the auto-resume, moved to V26-4233.)"
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -360,7 +510,16 @@
                 "title": "Say a publisher has stopped wherever the lead looks, and never call it current"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4169-1",
+                    "text": "A copy started before the stopping supervisor's last write can't replace the later copy, so latest/needs-you.json matches the record once the supervisor stops."
+                  },
+                  {
+                    "id": "v26-4169-2",
+                    "text": "The named test is steady under load."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -370,7 +529,20 @@
                 "title": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4231-1",
+                    "text": "A focused close's skipped fullHealth reason names the posture, its source, the tip and the head, and never another delivery's key or a commit outside this delivery's history; fullhealth.skipped's why and closed.json carry the same."
+                  },
+                  {
+                    "id": "v26-4231-2",
+                    "text": "A lead-suite run at the final head (by commit, or by tree) is recorded as the head's result with source: lead-suite and its log, with no skip; a failed one is recorded as failed and doesn't hold the close."
+                  },
+                  {
+                    "id": "v26-4231-3",
+                    "text": "With no run at the head, the skip is recorded as in criterion 1 and no result carries source: lead-suite."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -380,7 +552,20 @@
                 "title": "Give a focused close's skipped full run its own reason, and record a lead-suite run at the final head"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4008-1",
+                    "text": "On a record shaped like V26-3993's (eight merged, one settled with no change, one added and then removed), the headline counts nine pieces, all done."
+                  },
+                  {
+                    "id": "v26-4008-2",
+                    "text": "A delivery with no removed or settled stories reads as today."
+                  },
+                  {
+                    "id": "v26-4008-3",
+                    "text": "The digest's pieces and landed, which the hosted snapshot and the close-out summary also read, agree with the headline."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -390,7 +575,20 @@
                 "title": "Count a delivery's pieces without removed stories, and count a no-change settle as landed"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3601-1",
+                    "text": "The Markdown view lists check.selected's checks and handoff.checked's notes as sub-items under the beat, in full, as the line map's fold names them."
+                  },
+                  {
+                    "id": "v26-3601-2",
+                    "text": "The built-in page lists them as a nested list, in full."
+                  },
+                  {
+                    "id": "v26-3601-3",
+                    "text": "Both kinds' instruction in the registry says the views name each note and check."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -400,7 +598,16 @@
                 "title": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3861-1",
+                    "text": "The repaired-base mutant and the no-fold mutant each fail a page test."
+                  },
+                  {
+                    "id": "v26-3861-2",
+                    "text": "Both needs_summary copies count an item with who null or empty the same way."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -410,7 +617,16 @@
                 "title": "Pin the Now page's repaired base and lane fold, and count a missing holder as the lead's in both copies"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3859-1",
+                    "text": "No page text or doc names the forge-checks fact."
+                  },
+                  {
+                    "id": "v26-3859-2",
+                    "text": "A snapshot carrying checks renders nothing about them."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -420,7 +636,20 @@
                 "title": "Drop the Now page's forge-checks fact, which nothing produces"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-3637-1",
+                    "text": "c1: With an integration step whose stories have all landed and across.partDone set, the Now count says the rejoin stage's sentence and #now .say-across holds nothing until the step lands; once the step lands and the delivery closes, the count says the first partDone sentence (the own part) and the rest sit under it."
+                  },
+                  {
+                    "id": "v26-3637-2",
+                    "text": "c2: The c1 case fails under a mutant of today's code that swaps the rejoinStage and own-part precedence."
+                  },
+                  {
+                    "id": "v26-3637-3",
+                    "text": "c3: The rejoin's finish post sits past the last #line .mg-step stop, and the case fails under a mutant that draws the post at a fixed x."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -430,7 +659,20 @@
                 "title": "Pin the Now page's integration headline against a sibling's part, and the rejoin's finish post"
               },
               {
-                "criteria": [],
+                "criteria": [
+                  {
+                    "id": "v26-4033-1",
+                    "text": "The entire finding, divider, resolution panel, severity and chevron remain within the round card at the reported width (1683×1191) and at a narrow viewport (390×844), expanded and collapsed."
+                  },
+                  {
+                    "id": "v26-4033-2",
+                    "text": "Paths stay readable and wrap; keyboard expansion and visible focus are preserved."
+                  },
+                  {
+                    "id": "v26-4033-3",
+                    "text": "A browser layout regression covers both expanded and collapsed states, and local and hosted renders are verified."
+                  }
+                ],
                 "proofs": [
                   "review",
                   "handed",
@@ -446,7 +688,7 @@
         "evidence": {},
         "finish": [
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -456,7 +698,7 @@
             "text": "A queue stop journalled during a follow listener's first check, and one journalled between two of its waits, each wake it; a bare `lead-wait --follow` started after an unseen stop delivers it at once; a follow listener whose starter goes away logs a `listener_ended` wake that `lead-wake` shows; a live listener whose `after` stays behind a stop for `deafSeconds` gives a `listenerDeaf` item; a pause (`requeued: true`) wakes no wait."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -466,7 +708,7 @@
             "text": "A listener started by a pid 1 that is not an init keeps listening past its first check; one re-parented to an init ends as today. The guide says so."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -476,7 +718,7 @@
             "text": "A seat without `delivery` running `lead-wait --target-quiet N` over another known session's live listener is refused with `scope.not_held`, sends no signal, and changes neither the lease nor the record; the mutant that moves `require_scope` after `replace_listener` fails it."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -486,7 +728,7 @@
             "text": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in `needs-you.json`, wakes a running wait once, and past `operatorSeconds` shows on the hub as the operator's, in `program-wait`'s wake and in the notifier's digest, naming the stop and how long it has stood; it clears when the stop is answered. A lane quiet past `laneQuietSeconds` is a `laneQuiet` item. A parked delivery stays parked."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -496,7 +738,7 @@
             "text": "A program member's attention changes and a running `program-wait --follow` prints a wake within one poll; the notifier gets a `program-digest/1` document for a new or newly operator-level item."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -506,7 +748,7 @@
             "text": "A delivery publisher whose lease lapses resumes by itself while its seat publishes the delivery; one on a seat that passed delivery on stops at `resume_required`. A publisher that gets three 429s and then success reaches `current` without `resume_required`."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -516,7 +758,7 @@
             "text": "A stopped publisher (`failed`, `stopped`, or a watcher that died) shows on every `hosted:` line with its code and since when, never `current`; Needs you lists one `hostedStopped` item naming the fix, a running wait wakes once, and `doctor` warns; all clear once the page is current."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -526,7 +768,7 @@
             "text": "A delivery closed while the fixture viewer is down leaves the archive's watcher running after `lead-retire`; when the viewer returns within its window the page reaches `final-published` with no command; after the window, `hosted-retry --pending` or the hub's pass publishes it."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -536,7 +778,7 @@
             "text": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing; an archive `lead-retire` wrote beside reaches `final-published` with one `hosted-retry --resume`; a terminal cut the viewer already holds reads `final-published`; each failed attempt is a line in `hosted-watch.log`."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -546,7 +788,7 @@
             "text": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under an unattributed claim."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -556,7 +798,7 @@
             "text": "A journal entry holding a string at the limit, one over and 164,896 characters long publishes, with the long strings cut and marked in the cut and whole in the record; local and hosted Now, line map and history agree on status, counts, decisions and final head after a later merge and close; a delivery already stalled on `snapshot.text_bound` catches up on its original link when its watcher runs the fixed generation."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -566,7 +808,7 @@
             "text": "The hub shows a `page` mark, and no \"Needs you\" from the page, for a member whose page is out of date; a paused member with an empty list never shows Needs you."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -576,7 +818,7 @@
             "text": "`docs/own-deliveries.md` says where the publishing token is kept and exports it from `~/.zshenv`; `doctor`'s hosted row names that place when the variable is unset."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -586,7 +828,7 @@
             "text": "The second-publication browser test passes ten runs in a row on the mobile project while the machine is loaded."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -596,7 +838,7 @@
             "text": "`latest/needs-you.json` matches the record once the supervisor stops, under two copies forced to swap out of order; the named supervisor test passes ten runs under load."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -606,7 +848,7 @@
             "text": "A focused close's skip names no other delivery's key and no commit outside this delivery's history; a `lead-suite` run at the final head is recorded as the head's result."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -616,7 +858,7 @@
             "text": "A record with eight merged stories, one settled with no change and one added then removed reads \"Nine pieces landed, one with no change needed\", with the digest's `pieces` and `landed` 9 and 9; every story golden is unchanged."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -626,7 +868,7 @@
             "text": "The Markdown view and the built-in page list a `check.selected`'s checks and a `handoff.checked`'s notes."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -636,7 +878,7 @@
             "text": "The repaired-base and lane-fold mutants each fail a page test; both `needs_summary` copies count a null `who` as the lead's; no page text or doc names the forge-checks fact; V26-3637's two mutants each fail a page test."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -646,7 +888,7 @@
             "text": "An expanded fixed finding with long code and paths, beside a collapsed sibling, stays inside its round card at 1683x1191 and at 390 wide, in a browser test."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -656,7 +898,7 @@
             "text": "Every new Needs you kind, wait field, status field, mark kind and configuration key is in the wait-words table, the schemas, `config.md` and the guide, and their pins pass."
           },
           {
-            "at": "2026-12-17T05:00:29Z",
+            "at": "2026-12-21T02:43:48.223756Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -666,19 +908,8 @@
             "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
           }
         ],
-        "outOfScope": [
-          "Lease length and renewal cadence on the viewer (V26-4224 scope 4).",
-          "A shared forge rate budget (epic 6, V26-4228), which knocked publishers over in V26-4233; this epic makes them recover.",
-          "Which stops the queue makes and how they are journalled (epic 2). This epic only decides which of them wake.",
-          "A timed-out or failed check's evidence and logs (epic 5). The 164,896-character diagnostic in V26-4030 is cut in the hosted cut only; how a check's diagnostic is kept is epic 5's.",
-          "The hub's member states while planned, a member closed on another machine, named waits (epic 7). V26-4262 builds on `program_state.py` as it is; epic 7 builds on V26-4262.",
-          "Messaging adapters and a Slack or Discord notifier (V26-4171).",
-          "A general check that every field a view reads is written by some producer. This epic removes the one orphan found (decision 30); a schema-to-reader cross-check over the page's several hundred reads is a design of its own, filed at close if the lead judges it worth it.",
-          "Changing the hosted viewer's stale threshold or its live line's words.",
-          "Changing `.agents/delivery-posture.json` or `.agents/run-delivery.json` in this repository (approval handoff 4)."
-        ],
         "outcome": {
-          "summary": "Plan preview (agent review only): Push every stop, stall and stale page to whoever must act - Plan",
+          "summary": "Push every stop, stall and stale page to whoever must act",
           "text": "A stop, a stall or a stale page reaches whoever must act on it, without anyone having to ask:"
         },
         "planReview": {
@@ -912,242 +1143,27 @@
                 "lens.adversarial-testing": "approve",
                 "lens.outcome-correctness": "approve"
               }
+            },
+            {
+              "at": "2026-12-21T02:43:46.955954Z",
+              "candidateRef": "b014c8e82ce31d29a12b244ed8509698da95cd33",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 4,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
             }
           ],
           "state": "aligned"
-        },
-        "preview": {
-          "approval": "endorsed",
-          "commit": "28611111f9a38d86cb39556cf49c48b2adfbef7d",
-          "decisions": [
-            {
-              "body": [
-                "(program decision 4). This epic changes record shapes (see Record shape and release), so its wave goes out as a candidate."
-              ],
-              "head": "Candidate first"
-            },
-            {
-              "body": [
-                "(program decision 1)."
-              ],
-              "head": "The base is asked at setup"
-            },
-            {
-              "body": [
-                "(program decision 6), in this epic's own deliveries' suites, as epic 2 delivers it."
-              ],
-              "head": "Known flakes proceed"
-            },
-            {
-              "body": [
-                "The journal doesn't record which writer acted, so \"no lead action\" can't be read from it. An item stands until its cause is answered, which is the lead's action. So `mark_overdue(items, now, limits)`, pure, called at the end of `needs_you`, gives an item `overdue: {level, seconds, limit}` when its `who` is `lead`, its kind is in `OVERDUE_KINDS` and its `since` is older than `attention.leadSeconds` (`level: \"lead\"`) or `attention.operatorSeconds` (`level: \"operator\"`).",
-                {
-                  "items": [
-                    "`OVERDUE_KINDS`: `stopped`, `baseBroken`, `baseHealth`, `blocker`, `runnerHold`, `unaccepted`, `laneBlocked`, `laneAsks`, `healthFailed`, `readyToStart`, `assignmentStranded` (epic 4), and this epic's `laneQuiet`, `listenerDeaf` and `hostedStopped`. Progress and holds the lead chose are not stalls: `healthRunning`, `suiteRunning`, `paused`, `parked` (epic 6), `report`, `stale`, `feedbackOpen`, and an item with no `since` (the `listener` item, whose own mark already reaches the hub) never age.",
-                    "Defaults: `leadSeconds` 1800, `operatorSeconds` 3600, `laneQuietSeconds` 3600, `deafSeconds` 120, in an `attention` block of `.agents/run-delivery.json` beside `leadWait`. Each is a whole number from 0 to 86400; 0 turns that rule off; `operatorSeconds` below `leadSeconds` is refused by `doctor`. A view never refuses over them: a bad value reads as the default, as `listener_grace_seconds` does.",
-                    "Overdue changes no item's `holding`, `who` or `text`; the item's row says how long it has stood from `since`, as it does today, and wait-words gains the overdue phrase for the hub and the wake."
-                  ]
-                }
-              ],
-              "head": "A stall is a \"Needs you\" item that stood too long, not a missing lead action."
-            },
-            {
-              "body": [
-                "`quiet_lanes` (today's `_quiet_lanes`, made public and pure over `at`) gives a `laneQuiet` item, `who: lead`, holding nothing, for each lane `assigned`, `working` or `reviewing` whose row hasn't moved for `laneQuietSeconds`; its `since` is the moment it turned quiet (the last move plus the limit), so it ages from there."
-              ],
-              "head": "A lane gone quiet is an item."
-            },
-            {
-              "body": [
-                "The lead's listener's heartbeat is its lease (`updatedAt` every 60 s, dead after 180 s or with its pid), and the hosted watcher's is its owner record and `process_matches`. No new heartbeat file is written. A dead listener is today's `listener` item; a dead watcher is V26-4224's `hostedStopped` item."
-              ],
-              "head": "Heartbeats are what exists."
-            },
-            {
-              "body": [
-                "`wait_for_lead` reads the record's `needs-you.json` each poll, when it is the running supervisor's list and not stale (`running` and `staleAfter`, as `needs_count` reads it). An attention token is `kind@source@level`, `level` the item's overdue level or `new`; it covers items whose kind is `listenerDeaf`, `laneQuiet` or `hostedStopped`, and every item with `overdue`. A token not seen wakes once (`woke: \"attention\"`, the result's `attention` list giving each item's kind, text, since and level); `restart` carries `--seen-attention=<token>` for every standing one, and a token that clears is forg…"
-              ],
-              "head": "The wait wakes on attention, read from the record; no journal kind is added."
-            },
-            {
-              "body": [
-                "A `candidate.stopped` with `data.requeued` true, which epic 2 journals for a candidate put back to the queue, is left out of `wait_for_lead`'s events. It needs no lead action, and a stopped candidate (`requeued` absent or false) still wakes. `wake_words` is unchanged for it. A candidate paused again and again is still in the queue's row and history; a stop it ends in wakes."
-              ],
-              "head": "A pause wakes no wait."
-            },
-            {
-              "body": [
-                "`lead_wait` without `--after` takes the last wait's restart when it fits the journal (`last_restart`, as `lead_wait_command` already does), with its seen conditions; any argument the lead gives overrides that argument. With no restart that fits, it starts after the journal's last entry, as today. It prints \"listening after journal entry N\" with where N came from. A wait that starts behind events wakes at once with them, which V26-4243's second acceptance asks."
-              ],
-              "head": "A bare `lead-wait` starts where the lead last stopped listening."
-            },
-            {
-              "body": [
-                "When `Listener`'s `ended` holds for any reason but `listener_ended` (the record gone or its close finished), it logs a wake `{\"ok\": false, \"code\": \"listener_ended\", \"error\": <why>}` (`starter_gone`), and under `--follow` prints its one line, before it exits 0. The unread wake then holds the stop hook, lists the `listener` item and is shown by `lead-wake` with the lead-wait to start. A close-finished end logs nothing, as today."
-              ],
-              "head": "A listener that ends itself says so."
-            },
-            {
-              "body": [
-                "`deaf_listener(c, doc, lease, now)` gives a `listenerDeaf` item, `who: lead`, holding nothing, when a live lease's `after` is below the id of an entry the wait would wake for (a `WAIT_KINDS` entry that decision 8 doesn't drop) journalled more than `attention.deafSeconds` ago. Its text names the entry, its kind, the listener's pid, and says to stop that listener by its pid and start the lead-wait `lead-wake` names. `since` is the entry's time. It clears once the lease's `after` passes the entry."
-              ],
-              "head": "A live listener that hears nothing is named."
-            },
-            {
-              "body": [
-                "At `lead_wait`'s start, when `os.getppid()` is 1, it reads pid 1's command name once (`ps -o comm= -p 1`, basename). `launchd`, `init`, `systemd`, `tini`, `dumb-init`, `catatonit` and `docker-init` mean the listener was re-parented: it started detached, and ends at its first check as today. Any other name means pid 1 started it: the lease's `parent` gains `starter: true` with pid 1's start time, `ended` compares `os.getppid()` with 1 as with any parent, and `parent_gone` judges it by its start time. An unreadable name is read as an init. The guide's lead-wait paragraph says this."
-              ],
-              "head": "Pid 1 is a starter unless it is the system's init."
-            },
-            {
-              "body": [
-                "`parked` is not in `OVERDUE_KINDS`. Every item this epic adds holds nothing, so `parked_by` (every holding item is the operator's) reads the same list as before. A parked delivery's non-holding lead items (a stopped publisher, say) still age and reach the hub."
-              ],
-              "head": "A parked delivery (epic 6) is not stalled."
-            },
-            {
-              "body": [
-                "`program-wait --plan PATH [--follow]` polls every `--poll` (default 60 s) with `program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)`, so it needs no hosted hub, and compares the hub's attention (decision 15's `needs` rows, and each line's `listener` and `page` marks) with what it has seen, by token `row@kind@since@level`. A token not seen is a wake: logged to `program-wakes.jsonl` in the hub's folder, one JSON line on standard output under `--follow`, and, when the wake carries an item that is new or turned operator-level, the configured notifier runs once. `program-wake --plan PATH` prin…"
-              ],
-              "head": "Program push is a program wait, like the lead's."
-            },
-            {
-              "body": [
-                "`record_facts` keeps, beside the operator's items, each item whose `overdue.level` is `operator`, worded through wait-words as \"The lead hasn't acted on this since {since}: {headline}\". Such a line reads Needs you, since only the operator can move a lead who isn't acting."
-              ],
-              "head": "The hub lists a lead item overdue at the operator's level."
-            },
-            {
-              "body": [
-                "`program.notify` in `.agents/run-delivery.json` is an argv; the program wait runs it with a `program-digest/1` document on standard input (`program`, `hub` link when hosted, `items`: `{row, key, what, since, waitingOn}`, where `waitingOn` is `lead` or `operator`), under a 30 s timeout. Its exit and last line go into the wake. A failure is said, not retried; the next wake carries the item again only if it changed level. No adapter ships here: messaging adapters are out of scope."
-              ],
-              "head": "The operator's digest goes through a command."
-            },
-            {
-              "body": [
-                "A member read from its record or archive whose hosted identity this publisher holds gets `{kind: \"page\", since, why}` when its `hosted-status.json` says `failed`, `stopped` or `final-publication-pending`, or a closed member's terminal cut isn't `final-published`; `since` is the status's `since` (V26-4233) or the receipt's `publishedAt`. It gets the same mark when its status says `current`, `pending` or `retrying` and its `hosted-owner.json` no longer matches a running process (`hosted.process_matches`, as decision 20 reads it): a watcher that died leaves its last status, `current` included. I…"
-              ],
-              "head": "The hub's `page` mark."
-            },
-            {
-              "body": [
-                "In `reconcile`, a lapse on a delivery is resumed, as a hub's is, when `render.review_state._collab().delivery_taken(directory)` is not `False` (an unshared record, or this seat holds `delivery` and has taken what was carried). Otherwise `resume_required` stands, as today: a seat that passed delivery on never takes it back. The adopt check still refuses any other owner."
-              ],
-              "head": "A delivery watcher resumes its own lapsed lease while its seat publishes the delivery."
-            },
-            {
-              "body": [
-                "The watcher writes `since` (epoch milliseconds) with `retrying`, `failed`, `stopped` and `final-publication-pending`: the moment the current stretch away from `current` began, kept across writes of the same stretch. `status()` accepts it. Older status files without it stay valid."
-              ],
-              "head": "`hosted-delivery-status/1` gains `since`."
-            },
-            {
-              "body": [
-                "A status of `current`, `pending` or `retrying` whose owner record no longer matches a running process reads `stopped` with code `owner_gone`, and `since` the newest of the owner, status and identity files' modification times, or the receipt's last confirmation when that is later. The owner file alone won't do: `watch` writes it once, when it starts, so a watcher that ran for hours and died a moment ago would read as stopped for hours. `hosted_line` prints `hosted: <state> (<code> since <time>) <url>` for any state but `current` and the finals, and for `failed`, `stopped` and `owner_gone` adds…"
-              ],
-              "head": "`hosted_info` reads the publisher's own state, and its liveness."
-            },
-            {
-              "body": [
-                {
-                  "items": [
-                    "`hosted-retry --archive` while the archive's watcher holds its lock prints the archive's status and starts nothing, unless `--resume` and the status is `failed` or `stopped`, when it stops that watcher by its owner record and starts one.",
-                    "In `terminal_step`, when the identity's receipt (after `reconcile`'s adopt) has the terminal cut's digest, the cut is published: the intent becomes `published` and the status `final-published`, whatever the local pending state said.",
-                    "A record digest that changed after the notice while `finished_entry` is the same `delivery.closed` entry is a re-cut, not a refusal: the intent's `recordDigest` takes the record's, its `digest` and `sourceFingerprint` are cleared and the cut is captured again. Only a changed finished entry, or a record that reopened, is `terminal_source_changed`.",
-                    "Every watcher, a delivery's too, appends one line per failed attempt (`{at, code, transient}`) to `hosted-watch.log` beside the record it watches, as a hub's watcher does to `hosted-hub.log`; `copy_latest` and `mirror_hosted` don't copy it."
-                  ]
-                }
-              ],
-              "head": "One watcher per archive, and a final the viewer holds is final."
-            },
-            {
-              "body": [
-                "When `finalize_hosted` ends `final-publication-pending`, it first stops the live record's watcher (`hosted_call(c, \"stop\", c.state, c.delivery, ...)`, which writes its last mirror into the archive), and only then starts the archive's own watcher (`hosted_call(proxy, \"retry\", archived record, resume=True)`, as `hosted_retry --archive --resume` does), so the retry outlives `lead-retire` and at most one watcher publishes the identity at a time. Without the stop, the live watcher keeps retrying the terminal cut and its `mirror_hosted` overwrites the archive's `hosted-owner.json`, identity and sta…"
-              ],
-              "head": "A pending final keeps a watcher, and is swept."
-            },
-            {
-              "body": [
-                "When `cfg()` can't tell the delivery and `--delivery` isn't given, `claim` builds its config with no delivery, claims with `delivery: None`, labelled by `--label`, and says \"no delivery: the claim is unattributed\". `--now` with no delivery records its override in the machine ledger only, since there is no journal. A delivery that can be told is used as today."
-              ],
-              "head": "`claim` with no delivery claims unattributed."
-            },
-            {
-              "body": [
-                "`public_projection.project` walks the cut after projection and before `validate`, and cuts each string value over 65,536 characters to its first 65,000, followed by \" … (N characters; the record holds them whole)\". Keys are not cut: a key over 2,048 characters still refuses the cut. A cut that was refused only for length publishes, on the same link, when its watcher runs the fixed generation: a running watcher keeps the old `public_projection` loaded until the generation changes and it restarts."
-              ],
-              "head": "The hosted cut bounds its text; the record keeps it whole."
-            },
-            {
-              "body": [
-                "`record_focused` composes `reason` from this delivery's facts: \"the base declares the focused posture on <source> at <tip>; no full run at <head>\". The declaration's own text is not copied into the skip's log entry, `fullhealth.skipped`'s `why`, the plan's `closeOut` or `closed.json`. `posture.changed` keeps the declaration's text: it reports the declaration. Before skipping, it reads the suite log: a `lead-suite` run whose `commit` is the final head, or whose tree is the head's tree, is recorded as the head's result (`{head, result, source: \"lead-suite\", commit, log}`) with no skip, whatever…"
-              ],
-              "head": "The close's skip reason is the close's own."
-            },
-            {
-              "body": [
-                "`copy_latest` mirrors the hosted sidecars into the staging copy and swaps it in while it still holds the state lock it copied under, so copies land in the order they read. The mirror's own lock is the staging folder's, so no lock is taken twice."
-              ],
-              "head": "The latest copy swaps under the state lock."
-            },
-            {
-              "body": [
-                "`_pieces` leaves out every subject the plan marks `removed`, whatever entry names it. `landed` counts `candidate.merged` subjects and stories settled with no change (a planned row at stage `settled`, or a `handoff.accepted` with `settled` true). The headline says \"Nine pieces landed, one with no change needed\", built from the narrator's own word helpers; with no no-change settle it reads as today, and every story golden stays byte-identical."
-              ],
-              "head": "Counting pieces."
-            },
-            {
-              "body": [
-                "The Markdown view lists `check.selected`'s checks and `handoff.checked`'s notes as sub-items under the beat, and the built-in page as a nested list, in full, as the line map's fold names them. Both kinds' `instruction` says the views name each note and check."
-              ],
-              "head": "The folded lists are listed."
-            },
-            {
-              "body": [
-                "`run_delivery.needs_summary` takes `item.get(\"who\") or \"lead\"`, as `render.needs_summary` does, so a null or empty `who` counts as the lead's."
-              ],
-              "head": "A missing holder is the lead's, in both copies."
-            },
-            {
-              "body": [
-                "`read_forge_block`'s checks, the Now page's \"N forge checks fail\" fact and its \"checks are still running\" stage, and their paragraph in `skills/delivery-views/SKILL.md` go. Producing it would mean two more forge reads per refresh per delivery (the request's checks and the target's) through epic 6's shared budget, in two adapters, for a fact the merge queue's own checks already give. `work-snapshot/1` and the hosted snapshot schema are not changed, so no cut or snapshot written before is refused."
-              ],
-              "head": "The forge-checks fact is dropped."
-            },
-            {
-              "body": [
-                "Its pins become: with an integration step whose stories have all landed and `across.partDone` set, the Now count says the rejoin's sentence and `#now .say-across` holds nothing until the step lands, then the own-part sentence and the rest; and the rejoin's finish post sits past the last `#line .mg-step` stop. Each is proved by a mutant of today's code: swapping the `rejoinStage` and own-part precedence, and drawing the post at a fixed x."
-              ],
-              "head": "V26-3637 is re-read against today's line map."
-            },
-            {
-              "body": [
-                "`.run-findings > li`, `.run-closures` and their summary's text column get `min-width: 0`; code spans and file references in a finding wrap with `overflow-wrap: anywhere`. Keyboard expansion and the focus ring are unchanged."
-              ],
-              "head": "The round card's grid items may shrink."
-            },
-            {
-              "body": [
-                "In `hosted-viewer.spec.ts`, after the second publish the test calls the page's own store to read at once (`window.deliveryStateStore.poll()`, which `viewer.ts` exposes), rather than waiting on the store's 5 s timer under a loaded browser, and then waits for the text under the same 25 s cap. What the test proves (the deployed assets, the signed-out page and a later publication) is unchanged."
-              ],
-              "head": "The second-publication test reads now."
-            },
-            {
-              "body": [
-                "Lane 1 owns the listener, the wait, attention and the program wait. Lane 2 owns hosted publishing, `claim` and the token's docs. Lane 3 owns the views' facts and the close's records. Two lanes edit one function only in `needs_you`, where lane 2 adds one line (see Shared resources)."
-              ],
-              "head": "Three lanes."
-            }
-          ],
-          "endorsements": [
-            {
-              "commit": "28611111f9a38d86cb39556cf49c48b2adfbef7d",
-              "label": "Kwamina",
-              "seat": "s-5771b023a7ae"
-            }
-          ],
-          "layout": "delivery",
-          "plan": "docs/plans/workflow-hardening/push-stops.md"
         },
         "proofKinds": [
           {
@@ -1170,7 +1186,20 @@
         "schemaVersion": "delivery-plan/1",
         "units": [
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4206-1",
+                "text": "The command is refused with scope.not_held."
+              },
+              {
+                "id": "v26-4206-2",
+                "text": "No signal is sent to the other listener, and its lease file and the record are unchanged."
+              },
+              {
+                "id": "v26-4206-3",
+                "text": "The test kills the mutant that moves require_scope after replace_listener."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1180,7 +1209,20 @@
             "title": "Pin lead-wait's delivery-scope check before it replaces another listener"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4189-1",
+                "text": "A listener started by a pid 1 that isn't an init keeps listening."
+              },
+              {
+                "id": "v26-4189-2",
+                "text": "A listener re-parented to an init ends at its first check."
+              },
+              {
+                "id": "v26-4189-3",
+                "text": "The guide names the rule."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1190,7 +1232,24 @@
             "title": "Keep a follow listener whose real starter is pid 1, and say how pid 1 is read"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4243-1",
+                "text": "A test journals a queue stop during the follower's first check, and the follower wakes for it."
+              },
+              {
+                "id": "v26-4243-2",
+                "text": "A follower started after a stop that the lead hasn't seen delivers it immediately."
+              },
+              {
+                "id": "v26-4243-3",
+                "text": "A follow listener that ends itself logs a wake saying why."
+              },
+              {
+                "id": "v26-4243-4",
+                "text": "A bare lead-wait starts from the last wait's restart."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1200,7 +1259,24 @@
             "title": "Hear every stop: start from what the lead last saw, say when a listener ends, and name a deaf one"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4236-1",
+                "text": "A lead-held stop, break, blocker, unaccepted merge or lane question standing past attention.leadSeconds is marked overdue and wakes a running wait once; past attention.operatorSeconds it is the operator's to see."
+              },
+              {
+                "id": "v26-4236-2",
+                "text": "A lane quiet past attention.laneQuietSeconds is a Needs you item."
+              },
+              {
+                "id": "v26-4236-3",
+                "text": "A pause (candidate.stopped with requeued) wakes no wait."
+              },
+              {
+                "id": "v26-4236-4",
+                "text": "Every limit is set in .agents/run-delivery.json's attention block; 0 turns a rule off."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1210,7 +1286,24 @@
             "title": "Mark a lead item that stood too long, raise a quiet lane, and wake once for each"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4262-1",
+                "text": "A lead item overdue at the operator's level shows on the hub as the operator's, saying the lead hasn't acted since when; one overdue at the lead's level doesn't."
+              },
+              {
+                "id": "v26-4262-2",
+                "text": "A member whose hosted page is out of date (its publisher stopped, its final pending, or a hosted copy unconfirmed for over an hour) shows a page mark, and a stale hosted copy's \"Needs you\" items are not listed; a paused member with an empty list never shows Needs you."
+              },
+              {
+                "id": "v26-4262-3",
+                "text": "program-wait --follow wakes within one poll when a member's attention changes, and not again for the same item; program-wake prints unread wakes."
+              },
+              {
+                "id": "v26-4262-4",
+                "text": "With program.notify set, a new or newly operator-level item sends one program-digest/1 naming the member, what, since when and who it waits on."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1220,7 +1313,24 @@
             "title": "Push a program's changed attention to its coordinating session and the operator"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4030-1",
+                "text": "Replay the case using synthetic diagnostics at the limit, one character above it, and the observed size. Follow the event with a successful merge and closeout. Compare local and hosted Now, line map and history on the same delivery revision, including status, counts, decisions and final head."
+              },
+              {
+                "id": "v26-4030-2",
+                "text": "Keep the full diagnostic in the source journal. Define a bounded, useful public representation for every occurrence, including derived text, while preserving the hosted view's existing privacy contract; the representation is decision 24's (the first 65,000 characters and the marker)."
+              },
+              {
+                "id": "v26-4030-3",
+                "text": "An existing stalled delivery must catch up on its original URL after the fix, without editing its journal or recreating the delivery."
+              },
+              {
+                "id": "v26-4030-4",
+                "text": "Exercise the real publisher and hosted protocol in a parity regression, and verify an already-stalled delivery end to end. (The row \"Show when the hosted view last successfully updated\" is removed: delivered by the live line's receipt times and the 120 s stale state.)"
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1230,7 +1340,28 @@
             "title": "Bound the hosted cut's text so the hosted page keeps up with the local view"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4204-1",
+                "text": "A delivery whose writer lease expired before close still reaches final-published within the watcher's retry window, or with one hosted-retry --resume."
+              },
+              {
+                "id": "v26-4204-2",
+                "text": "hosted-retry --resume on an archive that lead-retire added files beside publishes the terminal cut."
+              },
+              {
+                "id": "v26-4204-3",
+                "text": "claim -- ARGV on main with no delivery open runs ARGV under a machine claim."
+              },
+              {
+                "id": "v26-4204-4",
+                "text": "A retried terminal publication says why each attempt failed (hosted-watch.log)."
+              },
+              {
+                "id": "v26-4204-5",
+                "text": "Two retries of one archive never run two watchers."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1240,7 +1371,24 @@
             "title": "Republish an archive's final cut once, from its terminal state, and let claim run with no delivery"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4233-1",
+                "text": "A delivery closes while the test viewer is down. Retire leaves a retry. When the viewer comes back, the hosted page shows closed within one retry interval without anyone running a command."
+              },
+              {
+                "id": "v26-4233-2",
+                "text": "A publisher gets three 429s then success. It resumes without resume_required, and the page catches up."
+              },
+              {
+                "id": "v26-4233-3",
+                "text": "A publisher is forced into a terminal failure. The delivery's Needs-you and doctor both report the frozen page, with the command to fix it."
+              },
+              {
+                "id": "v26-4233-4",
+                "text": "An archive pending past its retry window is published by hosted-retry --pending or its hub's pass. (The ticket's two hub rows, \"page out of date\" before the archived republish and a paused delivery never showing Needs you, moved to V26-4262.)"
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1250,7 +1398,16 @@
             "title": "Resume a lapsed lease by itself, keep a pending final's watcher past retire, and sweep pending finals"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3711-1",
+                "text": "Following docs/own-deliveries.md exports the token to an agent's shell."
+              },
+              {
+                "id": "v26-3711-2",
+                "text": "doctor names where it is kept when the variable is unset."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1260,7 +1417,16 @@
             "title": "Say where the publishing token is kept, export it in the recipe, and have doctor name the place"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4110-1",
+                "text": "The spec reads the second publication through the store's own poll, not its timer, and still proves the deployed assets, the signed-out page and the later publication."
+              },
+              {
+                "id": "v26-4110-2",
+                "text": "Ten runs in a row of the spec's mobile project under load pass."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1270,7 +1436,16 @@
             "title": "Make the hosted viewer's second-publication browser test read the publication at once"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4224-1",
+                "text": "A publisher left with resume_required gives one Needs you item for the lead and one wake, the wake through the wait's attention (decision 7). Both clear once the page is current again."
+              },
+              {
+                "id": "v26-4224-2",
+                "text": "With hosted-status.json in failed, the hosted: line says failed, with the code, and never current. A watcher that died counts as stopped in both. (Criterion 3, the auto-resume, moved to V26-4233.)"
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1280,7 +1455,16 @@
             "title": "Say a publisher has stopped wherever the lead looks, and never call it current"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4169-1",
+                "text": "A copy started before the stopping supervisor's last write can't replace the later copy, so latest/needs-you.json matches the record once the supervisor stops."
+              },
+              {
+                "id": "v26-4169-2",
+                "text": "The named test is steady under load."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1290,7 +1474,20 @@
             "title": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4231-1",
+                "text": "A focused close's skipped fullHealth reason names the posture, its source, the tip and the head, and never another delivery's key or a commit outside this delivery's history; fullhealth.skipped's why and closed.json carry the same."
+              },
+              {
+                "id": "v26-4231-2",
+                "text": "A lead-suite run at the final head (by commit, or by tree) is recorded as the head's result with source: lead-suite and its log, with no skip; a failed one is recorded as failed and doesn't hold the close."
+              },
+              {
+                "id": "v26-4231-3",
+                "text": "With no run at the head, the skip is recorded as in criterion 1 and no result carries source: lead-suite."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1300,7 +1497,20 @@
             "title": "Give a focused close's skipped full run its own reason, and record a lead-suite run at the final head"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4008-1",
+                "text": "On a record shaped like V26-3993's (eight merged, one settled with no change, one added and then removed), the headline counts nine pieces, all done."
+              },
+              {
+                "id": "v26-4008-2",
+                "text": "A delivery with no removed or settled stories reads as today."
+              },
+              {
+                "id": "v26-4008-3",
+                "text": "The digest's pieces and landed, which the hosted snapshot and the close-out summary also read, agree with the headline."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1310,7 +1520,20 @@
             "title": "Count a delivery's pieces without removed stories, and count a no-change settle as landed"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3601-1",
+                "text": "The Markdown view lists check.selected's checks and handoff.checked's notes as sub-items under the beat, in full, as the line map's fold names them."
+              },
+              {
+                "id": "v26-3601-2",
+                "text": "The built-in page lists them as a nested list, in full."
+              },
+              {
+                "id": "v26-3601-3",
+                "text": "Both kinds' instruction in the registry says the views name each note and check."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1320,7 +1543,16 @@
             "title": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3861-1",
+                "text": "The repaired-base mutant and the no-fold mutant each fail a page test."
+              },
+              {
+                "id": "v26-3861-2",
+                "text": "Both needs_summary copies count an item with who null or empty the same way."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1330,7 +1562,16 @@
             "title": "Pin the Now page's repaired base and lane fold, and count a missing holder as the lead's in both copies"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3859-1",
+                "text": "No page text or doc names the forge-checks fact."
+              },
+              {
+                "id": "v26-3859-2",
+                "text": "A snapshot carrying checks renders nothing about them."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1340,7 +1581,20 @@
             "title": "Drop the Now page's forge-checks fact, which nothing produces"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-3637-1",
+                "text": "c1: With an integration step whose stories have all landed and across.partDone set, the Now count says the rejoin stage's sentence and #now .say-across holds nothing until the step lands; once the step lands and the delivery closes, the count says the first partDone sentence (the own part) and the rest sit under it."
+              },
+              {
+                "id": "v26-3637-2",
+                "text": "c2: The c1 case fails under a mutant of today's code that swaps the rejoinStage and own-part precedence."
+              },
+              {
+                "id": "v26-3637-3",
+                "text": "c3: The rejoin's finish post sits past the last #line .mg-step stop, and the case fails under a mutant that draws the post at a fixed x."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1350,7 +1604,20 @@
             "title": "Pin the Now page's integration headline against a sibling's part, and the rejoin's finish post"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4033-1",
+                "text": "The entire finding, divider, resolution panel, severity and chevron remain within the round card at the reported width (1683×1191) and at a narrow viewport (390×844), expanded and collapsed."
+              },
+              {
+                "id": "v26-4033-2",
+                "text": "Paths stay readable and wrap; keyboard expansion and visible focus are preserved."
+              },
+              {
+                "id": "v26-4033-3",
+                "text": "A browser layout regression covers both expanded and collapsed states, and local and hosted renders are verified."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1360,7 +1627,7 @@
             "title": "Keep expanded and collapsed review findings inside the round card"
           }
         ],
-        "updated": "2026-12-21T02:39:58.691144Z"
+        "updated": "2026-12-21T02:43:57.725420Z"
       }
     }
   },
@@ -1390,6 +1657,600 @@
     {
       "origin": {
         "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-1]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-1]/text",
+      "value": "A queue stop journalled during a follow listener's first check, and one journalled between two of its waits, each wake it; a bare `lead-wait --follow` started after an unseen stop delivers it at once; a follow listener whose starter goes away logs a `listener_ended` wake that `lead-wake` shows; a live listener whose `after` stays behind a stop for `deafSeconds` gives a `listenerDeaf` item; a pause (`requeued: true`) wakes no wait."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-2]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-2]/text",
+      "value": "A listener started by a pid 1 that is not an init keeps listening past its first check; one re-parented to an init ends as today. The guide says so."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-3]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-3]/text",
+      "value": "A seat without `delivery` running `lead-wait --target-quiet N` over another known session's live listener is refused with `scope.not_held`, sends no signal, and changes neither the lease nor the record; the mutant that moves `require_scope` after `replace_listener` fails it."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-4]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-4]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-4]/text",
+      "value": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in `needs-you.json`, wakes a running wait once, and past `operatorSeconds` shows on the hub as the operator's, in `program-wait`'s wake and in the notifier's digest, naming the stop and how long it has stood; it clears when the stop is answered. A lane quiet past `laneQuietSeconds` is a `laneQuiet` item. A parked delivery stays parked."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-5]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-5]/text",
+      "value": "A program member's attention changes and a running `program-wait --follow` prints a wake within one poll; the notifier gets a `program-digest/1` document for a new or newly operator-level item."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-6]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-6]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-6]/text",
+      "value": "A delivery publisher whose lease lapses resumes by itself while its seat publishes the delivery; one on a seat that passed delivery on stops at `resume_required`. A publisher that gets three 429s and then success reaches `current` without `resume_required`."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-7]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-7]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-7]/text",
+      "value": "A stopped publisher (`failed`, `stopped`, or a watcher that died) shows on every `hosted:` line with its code and since when, never `current`; Needs you lists one `hostedStopped` item naming the fix, a running wait wakes once, and `doctor` warns; all clear once the page is current."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-8]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-8]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-8]/text",
+      "value": "A delivery closed while the fixture viewer is down leaves the archive's watcher running after `lead-retire`; when the viewer returns within its window the page reaches `final-published` with no command; after the window, `hosted-retry --pending` or the hub's pass publishes it."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-9]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-9]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-9]/text",
+      "value": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing; an archive `lead-retire` wrote beside reaches `final-published` with one `hosted-retry --resume`; a terminal cut the viewer already holds reads `final-published`; each failed attempt is a line in `hosted-watch.log`."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-10]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-10]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-10]/text",
+      "value": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under an unattributed claim."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-11]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-11]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-11]/text",
+      "value": "A journal entry holding a string at the limit, one over and 164,896 characters long publishes, with the long strings cut and marked in the cut and whole in the record; local and hosted Now, line map and history agree on status, counts, decisions and final head after a later merge and close; a delivery already stalled on `snapshot.text_bound` catches up on its original link when its watcher runs the fixed generation."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-12]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-12]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-12]/text",
+      "value": "The hub shows a `page` mark, and no \"Needs you\" from the page, for a member whose page is out of date; a paused member with an empty list never shows Needs you."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-13]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-13]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-13]/text",
+      "value": "`docs/own-deliveries.md` says where the publishing token is kept and exports it from `~/.zshenv`; `doctor`'s hosted row names that place when the variable is unset."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-14]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-14]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-14]/text",
+      "value": "The second-publication browser test passes ten runs in a row on the mobile project while the machine is loaded."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-15]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-15]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-15]/text",
+      "value": "`latest/needs-you.json` matches the record once the supervisor stops, under two copies forced to swap out of order; the named supervisor test passes ten runs under load."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-16]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-16]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-16]/text",
+      "value": "A focused close's skip names no other delivery's key and no commit outside this delivery's history; a `lead-suite` run at the final head is recorded as the head's result."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-17]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-17]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-17]/text",
+      "value": "A record with eight merged stories, one settled with no change and one added then removed reads \"Nine pieces landed, one with no change needed\", with the digest's `pieces` and `landed` 9 and 9; every story golden is unchanged."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-18]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-18]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-18]/text",
+      "value": "The Markdown view and the built-in page list a `check.selected`'s checks and a `handoff.checked`'s notes."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-19]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-19]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-19]/text",
+      "value": "The repaired-base and lane-fold mutants each fail a page test; both `needs_summary` copies count a null `who` as the lead's; no page text or doc names the forge-checks fact; V26-3637's two mutants each fail a page test."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-20]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-20]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-20]/text",
+      "value": "An expanded fixed finding with long code and paths, beside a collapsed sibling, stays inside its round card at 1683x1191 and at 390 wide, in a browser test."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-21]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-21]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-21]/text",
+      "value": "Every new Needs you kind, wait field, status field, mark kind and configuration key is in the wait-words table, the schemas, `config.md` and the guide, and their pins pass."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-22]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-22]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "finish[id=finish-22]/text",
+      "value": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
         "seq": 1
       },
       "path": "followups[]",
@@ -1398,10 +2259,244 @@
     {
       "origin": {
         "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "laneOwnership",
+      "value": {
+        "lane-1": [
+          "skills/orchestrate-work/scripts/delivery_state.py",
+          "skills/orchestrate-work/references/orchestration-guide.md",
+          "skills/orchestrate-work/SKILL.md",
+          "skills/delivery-views/scripts/program_state.py",
+          "skills/delivery-views/assets/program.js",
+          "skills/delivery-views/references/program.schema.json",
+          "skills/delivery-views/references/hosted-program-snapshot.schema.json",
+          "tests/test_lead_wait.py",
+          "tests/test_collab_colead_runtime.py",
+          "tests/test_program_state.py",
+          "tests/test_program_view.py",
+          "tests/test_program_hub_docs.py"
+        ],
+        "lane-2": [
+          "skills/delivery-views/scripts/hosted.py",
+          "skills/delivery-views/scripts/public_projection.py",
+          "docs/own-deliveries.md",
+          "hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts",
+          "tests/test_run_delivery_hosted.py",
+          "tests/test_own_deliveries.py"
+        ],
+        "lane-3": [
+          "skills/orchestrate-work/scripts/narrator.py",
+          "skills/orchestrate-work/scripts/render_state.py",
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/delivery-views/assets/line-map.js",
+          "skills/delivery-views/assets/run-summary.css",
+          "hosted/delivery-viewer/test/browser/run-summary-layout.spec.ts",
+          "tests/test_narrator.py",
+          "tests/test_orchestration_render.py",
+          "tests/test_journal_kinds.py",
+          "tests/test_delivery_views_render.py",
+          "tests/test_delivery_views_page.py"
+        ]
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
         "seq": 1
       },
       "path": "lanes[]",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/focus",
+      "value": "assigned V26-4206"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/focusAt",
+      "value": "2026-12-21T02:43:56.994835Z"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/since",
+      "value": "2026-12-21T02:43:54.539109Z"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/title",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-1]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/focus",
+      "value": "assigned V26-4030"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/focusAt",
+      "value": "2026-12-21T02:43:56.995133Z"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/since",
+      "value": "2026-12-21T02:43:54.539109Z"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/title",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-2]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/focus",
+      "value": "assigned V26-4169"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/focusAt",
+      "value": "2026-12-21T02:43:56.995139Z"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/since",
+      "value": "2026-12-21T02:43:54.539109Z"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/title",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "lanes[id=lane-3]/waitingOn",
+      "value": null
     },
     {
       "origin": {
@@ -1433,6 +2528,15 @@
     {
       "origin": {
         "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "meta/handoffsNeedAcceptance",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
         "seq": 1
       },
       "path": "meta/headline",
@@ -1441,10 +2545,24 @@
     {
       "origin": {
         "seat": "s-5771b023a7ae",
-        "seq": 1
+        "seen": {},
+        "seq": 10
+      },
+      "path": "meta/integration",
+      "value": {
+        "base": "integrate/push-stops",
+        "remote": "origin",
+        "target": "main"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
       },
       "path": "meta/phase",
-      "value": "planning"
+      "value": "delivery"
     },
     {
       "origin": {
@@ -1467,6 +2585,15 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 10
+      },
+      "path": "meta/trackerParent",
+      "value": "V26-4249"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 7
       },
       "path": "planned[]",
@@ -1475,11 +2602,1221 @@
     {
       "origin": {
         "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4206]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4206]/files",
+      "value": [
+        "tests/test_collab_colead_runtime.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4206]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4206]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4206]/title",
+      "value": "Pin lead-wait's delivery-scope check before it replaces another listener"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4189]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4189]/after",
+      "value": [
+        "V26-4206"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4189]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_lead_wait.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4189]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4189]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4189]/title",
+      "value": "Keep a follow listener whose real starter is pid 1, and say how pid 1 is read"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4243]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4243]/after",
+      "value": [
+        "V26-4189"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4243]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_lead_wait.py",
+        "tests/test_waits.py",
+        "tests/test_needs_kinds_docs.py",
+        "tests/test_run_delivery_supervisor.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4243]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4243]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4243]/title",
+      "value": "Hear every stop: start from what the lead last saw, say when a listener ends, and name a deaf one"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4236]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4236]/after",
+      "value": [
+        "V26-4243"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4236]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_waits.py",
+        "tests/test_lead_wait.py",
+        "tests/test_needs_kinds_docs.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4236]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4236]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4236]/title",
+      "value": "Mark a lead item that stood too long, raise a quiet lane, and wake once for each"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4262]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4262]/after",
+      "value": [
+        "V26-4236",
+        "V26-4233"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4262]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/delivery-views/scripts/program_state.py",
+        "skills/delivery-views/scripts/render.py",
+        "skills/delivery-views/assets/program.js",
+        "skills/delivery-views/references/program.schema.json",
+        "skills/delivery-views/references/hosted-program-snapshot.schema.json",
+        "skills/delivery-views/SKILL.md",
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_program_state.py",
+        "tests/test_program_view.py",
+        "tests/test_program_hub_docs.py",
+        "tests/delivery_views_page/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4262]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4262]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4262]/title",
+      "value": "Push a program's changed attention to its coordinating session and the operator"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4030]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4030]/files",
+      "value": [
+        "skills/delivery-views/scripts/public_projection.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_delivery_views_hosted.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4030]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4030]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4030]/title",
+      "value": "Bound the hosted cut's text so the hosted page keeps up with the local view"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4204]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4204]/after",
+      "value": [
+        "V26-4030"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4204]/files",
+      "value": [
+        "skills/delivery-views/scripts/hosted.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_run_delivery_hosted.py",
+        "tests/test_delivery_views_hosted.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4204]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4204]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4204]/title",
+      "value": "Republish an archive's final cut once, from its terminal state, and let claim run with no delivery"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4233]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4233]/after",
+      "value": [
+        "V26-4204"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4233]/files",
+      "value": [
+        "skills/delivery-views/scripts/hosted.py",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_run_delivery_hosted.py",
+        "tests/test_delivery_views_hosted.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4233]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4233]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4233]/title",
+      "value": "Resume a lapsed lease by itself, keep a pending final's watcher past retire, and sweep pending finals"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3711]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3711]/after",
+      "value": [
+        "V26-4233"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3711]/files",
+      "value": [
+        "docs/own-deliveries.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_own_deliveries.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3711]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3711]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3711]/title",
+      "value": "Say where the publishing token is kept, export it in the recipe, and have doctor name the place"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4110]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4110]/after",
+      "value": [
+        "V26-3711"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4110]/files",
+      "value": [
+        "hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4110]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4110]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4110]/title",
+      "value": "Make the hosted viewer's second-publication browser test read the publication at once"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4224]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4224]/after",
+      "value": [
+        "V26-4110",
+        "V26-4236"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4224]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "tests/test_run_delivery_hosted.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_waits.py",
+        "tests/test_needs_kinds_docs.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4224]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4224]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4224]/title",
+      "value": "Say a publisher has stopped wherever the lead looks, and never call it current"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4169]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4169]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_run_delivery_supervisor.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4169]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4169]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4169]/title",
+      "value": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4231]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4231]/after",
+      "value": [
+        "V26-4169"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4231]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/references/config.md",
+        "tests/test_run_delivery_supervisor.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4231]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4231]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4231]/title",
+      "value": "Give a focused close's skipped full run its own reason, and record a lead-suite run at the final head"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4008]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4008]/after",
+      "value": [
+        "V26-4231"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4008]/files",
+      "value": [
+        "skills/orchestrate-work/scripts/narrator.py",
+        "tests/test_narrator.py",
+        "tests/test_delivery_views_page.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4008]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4008]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4008]/title",
+      "value": "Count a delivery's pieces without removed stories, and count a no-change settle as landed"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3601]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3601]/after",
+      "value": [
+        "V26-4008"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3601]/files",
+      "value": [
+        "skills/orchestrate-work/scripts/render_state.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "tests/test_orchestration_render.py",
+        "tests/test_journal_kinds.py",
+        "tests/delivery_views_page/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3601]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3601]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3601]/title",
+      "value": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3861]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3861]/after",
+      "value": [
+        "V26-3601"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3861]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/delivery_views_page/*",
+        "tests/test_delivery_views_page.py",
+        "tests/test_delivery_views_render.py",
+        "tests/test_run_delivery_supervisor.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3861]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3861]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3861]/title",
+      "value": "Pin the Now page's repaired base and lane fold, and count a missing holder as the lead's in both copies"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3859]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3859]/after",
+      "value": [
+        "V26-3861"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3859]/files",
+      "value": [
+        "skills/delivery-views/scripts/render.py",
+        "skills/delivery-views/assets/line-map.js",
+        "skills/delivery-views/SKILL.md",
+        "tests/test_delivery_views_render.py",
+        "tests/test_delivery_views_hosted.py",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/delivery_views_page/*",
+        "tests/test_delivery_views_page.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3859]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3859]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3859]/title",
+      "value": "Drop the Now page's forge-checks fact, which nothing produces"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3637]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3637]/after",
+      "value": [
+        "V26-3859"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3637]/files",
+      "value": [
+        "tests/delivery_views_page/*",
+        "tests/test_delivery_views_page.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3637]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3637]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-3637]/title",
+      "value": "Pin the Now page's integration headline against a sibling's part, and the rejoin's finish post"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4033]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4033]/after",
+      "value": [
+        "V26-3637"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4033]/files",
+      "value": [
+        "skills/delivery-views/assets/run-summary.css",
+        "hosted/delivery-viewer/test/browser/run-summary-layout.spec.ts",
+        "tests/delivery_views_page/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4033]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4033]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "planned[subject=V26-4033]/title",
+      "value": "Keep expanded and collapsed review findings inside the round card"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
         "seq": 1
       },
       "path": "queue[]",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 10
+      },
+      "path": "regionsSettled",
+      "value": 0
     }
   ],
-  "through": 7
+  "through": 14
 }
