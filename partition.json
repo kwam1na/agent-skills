@@ -20476,6 +20476,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-3601]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "41cdea76a730641ef6ed6d37730521f7ae8c6c17",
+        "reason": "Folded lists name each check and note in the Markdown view and built-in page; journal-kinds.json and the guide's Tracker rows changed, so every module that reads journal kinds runs (by grep), adding seven the lane didn't."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 478
       },
       "path": "queue[subject=V26-3601]/checks",
