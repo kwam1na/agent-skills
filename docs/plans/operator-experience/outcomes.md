@@ -68,6 +68,10 @@ Update onboarding, workflow guidance and recovery examples from installed adopte
 
 Rehearse the guide in an isolated adopter. Check rollback with active pins and pending requests. Confirm links and compare what is visible to a local operator and a shared-link recipient. Verify in `test_release_integration`, `test_registry`, `test_workflow_observation`, `test_delivery_views_history` and the installed product. Preserve executable regression evidence for each decision boundary.
 
+### V26-4355. Coordinate delivery leads through the adopter’s configured forge
+
+Lane 1, tier 1, after V26-4352. Added mid-delivery: Adopters choose their own forge for lead handoffs.
+
 ## Shared resources and sensors
 
 One lane owns the shared catalog, inventory, profiles and generated provenance updates. Use the provenance writer. Extend existing tests. The member owns affected assertion pins and fixture inventory. Characterize existing behavior first and prove each added scenario can fail for its intended reason. Use an isolated worktree, private Python and Node dependencies, separate temporary stores, cache, ports, sessions and review checkouts. Serialize live account access with the program lead until reconciliation. Refresh any checks selected by the merge base after a move. Run changed modules, registry, provenance, profile and installed archive checks. Where a page changes, test the browser and hosted projection, actual screenshots, both themes, 375 and 1280 px, keyboard, focus and reduced motion. Use the [program evidence table](plan.md#evidence-and-test-ownership) for release and migration checks, including the exact suite before tagging.

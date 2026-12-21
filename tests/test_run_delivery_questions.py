@@ -11,10 +11,16 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
+import select
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -92,7 +98,552 @@ class QuestionRecord(unittest.TestCase):
         return state_tool.append_journal(self.state, kind="message.received", data=facts)["id"]
 
 
+def private_question():
+    return {"text": "Should review wait? private-intent", "reason": "ambiguous-intent",
+            "recommendation": "Wait for the original reviewer. private-reason", "holding": True,
+            "options": [{"id": "wait", "label": "Wait for the original reviewer. private-answer"},
+                        {"id": "replan", "label": "Ask the lead to replan."}]}
+
+
+def private_lead(test, state, *, delivery="APP", route=None):
+    import decisions
+    test.authority = dict(directory=str(state.resolve()), repository="test-repository", delivery=delivery,
+                          lead="private-lead", head="c" * 40, policy="registered", route=route)
+    test.enterContext(mock.patch.object(decisions, "terminal_identity", return_value="originating-session"))
+    return decisions.Lead(state, lambda: test.authority.copy())
+
+
+def progress_with_receipt(test, state):
+    state_tool.init(state, "Public progress for the operator")
+    state_tool.append_journal(state, kind="record.started", data={"base": {"ref": "main", "head": "a" * 40}})
+    lead = private_lead(test, state)
+    number = lead.ask(private_question())
+    receipt = lead.answer(number, lead.read(number)["revision"], "session", "wait")
+    private = json.dumps(lead.read(number))
+    sentinels = ("private-intent", "private-answer", "private-reason", "private-lead",
+                 receipt["actor"], receipt["operation"], receipt["revision"])
+    for marker in sentinels:
+        test.assertIn(marker, private)
+    return sentinels
+
+
+@unittest.skipUnless(os.name == "posix", "The private command requires a foreground terminal.")
+class RegisteredQuestions(unittest.TestCase):
+    """Exercise the installed command, lead registration, original receiver and terminal together."""
+
+    run_quietly = True
+
+    def terminal(self, *args, answers=b"", code=0):
+        # Give the installed command a controlling terminal and keep the parent in its own session.
+        reader, writer = os.openpty()
+        try:
+            argv = [sys.executable, "-I", "-B", "-c",
+                    "import fcntl,os,sys,termios; fcntl.ioctl(0,termios.TIOCSCTTY,0); os.execv(sys.argv[1],sys.argv[1:])",
+                    sys.executable, "-I", "-B", str(self.fx.tool), "--delivery", "FX-1", *args]
+            with subprocess.Popen(argv, cwd=self.fx.main, env=self.fx.env, start_new_session=True,
+                                  stdin=writer, stdout=writer, stderr=writer) as process:
+                if answers:
+                    os.write(reader, answers)
+                deadline, output = time.monotonic() + 60, bytearray()
+                while process.poll() is None or select.select([reader], [], [], 0)[0]:
+                    if time.monotonic() > deadline:
+                        process.kill()
+                        self.fail("The private command did not return.")
+                    if select.select([reader], [], [], .1)[0]:
+                        chunk = os.read(reader, 32768)
+                        if not chunk:
+                            break
+                        output.extend(chunk)
+                self.assertEqual(process.wait(timeout=5), code, output.decode())
+                return output.decode()
+        finally:
+            os.close(reader)
+            os.close(writer)
+
+    def test_installed_writer_and_receiver_use_the_registered_lead_and_the_same_private_receipt(self):
+        from tests import test_run_delivery as tools
+        from tests.fixtures.messaging_adapter_fake import FakeChannel
+        release = tools.installed_release()
+        self.fx = fx = tools.Fixture(release.generation, release.receipt)
+        self.addCleanup(fx.close)
+        root, channel = fx.main, FakeChannel(fx.tmp / "private-channel.json")
+        path = tools.setup_delivery(fx)
+        setup = json.loads(path.read_text())
+        del setup["stateDirectory"]  # Use the registered delivery's ordinary directory.
+        path.write_text(json.dumps(setup, indent=2) + "\n")
+        own = root / ".agents/run-delivery.json"
+        conf = json.loads(own.read_text())
+        conf["messaging"] = dict(adapter=channel.argv(), conversation=channel.conversation,
+                                 roster=[dict(sender="sender-private", label="Receiver operator")])
+        own.write_text(json.dumps(conf, indent=2) + "\n")
+        tools.commit(root, "Register a test notification route")
+        tools.sh("git", "push", "-q", "origin", "feature/FX-1", cwd=root)
+        code, out = fx.flow("lead-init", cwd=root)
+        self.assertEqual(code, 0, out)
+        registry = root / ".git/agent-skills/deliveries/FX-1.json"
+        registration = json.loads(registry.read_text())
+        state = Path(registration["state"])
+        numbers = []
+        for text in ("First private request", "Second private request"):
+            code, out = fx.flow("lead-ask", "--private", "--text", text, "--reason", "ambiguous-intent",
+                                "--recommend", "Private suggestion", "--option", "wait=Private pause",
+                                "--option", "move=Private change", cwd=root)
+            self.assertEqual(code, 0, out)
+            numbers.append(re.search(r"recorded question (\d+)", out)[1])
+        first, second = numbers
+        self.assertNotEqual(first, second)
+        before = state_tool.read_journal(state)
+        self.assertEqual([str(e["id"]) for e in before if e["kind"] == "question.asked"], numbers)
+        registry.write_text(json.dumps(dict(registration, lead=str(fx.tmp)), indent=2) + "\n")
+        denied = self.terminal("lead-answer", first, "--session", answers=b"wait\nyes\n", code=2)
+        self.assertNotIn("Private pause", denied)
+        self.assertEqual(state_tool.read_journal(state), before)
+        registry.write_text(json.dumps(registration, indent=2) + "\n")
+
+        def publish(*, held=False):
+            result = subprocess.run([sys.executable, "-I", "-B", str(fx.tool.with_name("messaging.py")), "serve",
+                                     "--repo", str(root), "--state", str(state), "--delivery", "FX-1", "--once"],
+                                    cwd=root, env=fx.env, text=True, capture_output=True, timeout=60, check=True)
+            self.assertEqual("stopped" in result.stdout, held, result.stdout)
+
+        channel.configure(post_limit=64)
+        publish()
+        ledger = [json.loads(row) for row in (state / "messaging.jsonl").read_text().splitlines()]
+        refs = [next(row["messageRef"] for row in ledger if row.get("journal") == int(number)
+                     and row.get("outcome") == "post") for number in numbers]
+        self.assertNotEqual(*refs)
+        channel.reply(refs[1], "sender-private", "  MoVE ")
+        publish()
+        message = next(e for e in state_tool.read_journal(state) if e["kind"] == "message.received")
+        self.assertEqual(message["data"]["question"], int(second))
+        code, out = fx.flow("lead-answer", first, "--message", str(message["id"]), cwd=root)
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(any(e["kind"] == "question.answered" for e in state_tool.read_journal(state)))
+        confirmed = self.terminal("lead-answer", first, "--session", answers=b"wait\nyes\n")
+        self.assertIn("Private pause", confirmed)
+        with run_delivery.messaging.ledger_lock(state, wait=False) as held:
+            self.assertTrue(held)
+            busy = self.terminal("lead-answer", second, "--message", str(message["id"]), code=2)
+        self.assertIn("receiver is busy", busy)
+        for secret in ("Answer recorded", "Receipt ", "sender-private", "MoVE", "Private change"):
+            self.assertNotIn(secret, busy)
+        pending = json.JSONDecoder().raw_decode(self.terminal("lead-answer", second, "--show"))[0]
+        self.assertEqual(pending["status"], "accepted")
+        self.assertEqual(sum(e["kind"] == "question.answered" for e in state_tool.read_journal(state)), 1)
+        for _ in range(2):
+            code, out = fx.flow("lead-answer", second, "--message", str(message["id"]), cwd=root)
+            self.assertEqual(code, 0, out)
+        direct, roster = [json.JSONDecoder().raw_decode(self.terminal("lead-answer", n, "--show"))[0]
+                          for n in numbers]
+        self.assertIn(direct["receipt"]["operation"], confirmed)
+        self.assertEqual(roster["receipt"]["operation"], pending["receipt"]["operation"])
+        self.assertEqual((direct["receipt"]["via"], direct["receipt"]["choice"]), ("session", "wait"))
+        self.assertEqual((roster["receipt"]["via"], roster["receipt"]["actor"], roster["receipt"]["answer"]),
+                         ("message", "sender-private", "  MoVE "))
+        self.assertEqual([e["data"]["question"] for e in state_tool.read_journal(state)
+                          if e["kind"] == "question.answered"], [int(first), int(second)])
+        # Commit a trusted switch between two independent provider stores with the same opaque references.
+        alternate = FakeChannel(fx.tmp / "unrelated.json")
+        for ref in (1, 2, 3):
+            alternate.post("someone", f"Unrelated thread {ref}")
+        # Even unchanged adapter arguments can now reach a different backing account. No caller may
+        # trust a reused ID without the original markers. The recorded answer stays visible as before.
+        backing = channel.state.read_bytes()
+        channel.state.write_bytes(alternate.state.read_bytes())
+        channel.reply(refs[1], "sender-private", "wait")
+        before = channel.snapshot()["messages"], state_tool.read_journal(state)
+        publish(held=True)
+        self.assertEqual((channel.snapshot()["messages"], state_tool.read_journal(state)), before)
+        self.assertEqual([entry["operation"] for entry in channel.calls()], ["markers"])
+        held = json.JSONDecoder().raw_decode(self.terminal("lead-answer", first, "--show"))[0]
+        self.assertEqual(held["receipt"], direct["receipt"])
+        self.assertEqual(held["notice"]["status"], "held")
+        self.assertIn("posted earlier", held["notice"]["guidance"].lower())
+        replay = self.terminal("lead-answer", second, "--message", str(message["id"]))
+        self.assertIn(roster["receipt"]["operation"], replay)
+        self.assertEqual((channel.snapshot()["messages"], state_tool.read_journal(state)), before)
+        self.assertEqual([entry["operation"] for entry in channel.calls()], ["markers"])
+        channel.state.write_bytes(backing)
+        original, snapshot = own.read_bytes(), alternate.snapshot()
+        conf["messaging"]["adapter"] = alternate.argv()
+        own.write_text(json.dumps(conf, indent=2) + "\n")
+        tools.commit(root, "Change the notification destination")
+        publish(held=True)
+        self.assertEqual(alternate.snapshot(), snapshot)
+        own.write_bytes(original)
+        tools.commit(root, "Restore the original destination")
+        publish()
+        publish()
+        self.assertEqual(len(channel.calls("post")), 5)
+        self.assertEqual(len(channel.calls("amend")), 2)
+        for i, view in enumerate((direct, roster)):
+            for call in (channel.calls("post")[1 + i], channel.calls("amend")[i]):
+                self.assertIn(view["reference"], call["body"])
+                self.assertIn("FX-1", call["body"])
+                self.assertLessEqual(len(call["body"]), 64)
+        shared = json.dumps([state_tool.show(state), ledger, channel.calls("post"), channel.calls("amend")])
+        for value in ("Private pause", "private request", "Private suggestion", "sender-private", "  MoVE ",
+                      direct["receipt"]["operation"], roster["receipt"]["operation"]):
+            self.assertNotIn(value, shared)
+
+
+class PrivateQuestions(QuestionRecord):
+    """The private lead owns the answer. The public record owns the progress and close hold."""
+
+    def setUp(self):
+        super().setUp()
+        import decisions
+        self.decisions = decisions
+        self.lead = private_lead(self, self.state)
+        self.enterContext(mock.patch.object(decisions, "registered_lead", return_value=self.lead))
+        self.number = self.lead.ask(private_question())
+        self.revision = self.lead.read(self.number)["revision"]
+
+    def test_explicit_opt_in_closes_legacy_and_raw_journal_routes_under_the_writer_lock(self):
+        self.assertTrue(self.journal()[-1]["data"]["private"])
+        self.assertEqual(len(self.needs()), 1)
+        public = json.dumps(self.needs())
+        self.assertIn("Review the choices privately", public)
+        for marker in ("--text", "--by", "run_delivery.py", "private-reason", "private-answer", "private-intent"):
+            self.assertNotIn(marker, public)
+        self.refused(run_delivery.lead_ask, asked(), "private")
+        self.refused(run_delivery.lead_answer, answered(self.number, choice="wait", by="a relay"), "terminal")
+        state_tool.patch(self.state, writer="lead", version=1, changes={
+            "finish": [{"id": "goal", "text": "The progress remains visible.", "met": False}]})
+        for kind, data in [
+            ("question.asked", private_question()), ("question.asked", dict(private_question(), private=True)),
+            ("question.answered", dict(question=self.number, by="Operator", via="session", answer="wait")),
+            ("question.answered", dict(question=self.number, by="Operator", via="dashboard", answer="wait")),
+        ]:
+            before = state_tool.show(self.state)
+            with self.assertRaisesRegex(state_tool.StateError, "private"):
+                state_tool.append_journal(self.state, kind=kind, data=data)
+            with self.assertRaisesRegex(state_tool.StateError, "private"):
+                state_tool.journal_patched(self.state, kind=kind, data=data, version=2,
+                                           selector="finish[id=goal]", changes={"met": True})
+            self.assertEqual(state_tool.show(self.state), before)
+        # The real element is writable with an ordinary journal entry.
+        result = state_tool.journal_patched(self.state, kind="decision.recorded", data={"text": "Done", "why": "Pass"},
+                                           version=2, selector="finish[id=goal]", changes={"met": True})
+        self.assertTrue(result["state"]["finish"][0]["met"])
+
+    def test_direct_terminal_after_dashboard_exit_and_same_response_on_both_surfaces(self):
+        with self.decisions.QuestionDashboard(self.lead, self.number) as dashboard:
+            dashboard.revoke()
+        args = SimpleNamespace(id=self.number, session=True, text=None, by=None, choice=None, message=None)
+        with mock.patch("builtins.input", side_effect=["wait", "yes"]):
+            reply = self.run_command(run_delivery.lead_answer, args)
+        view = self.lead.read(self.number)
+        receipt = view["receipt"]
+        self.assertEqual((view["status"], receipt["via"], receipt["choice"], receipt["revision"]),
+                         ("recorded", "session", "wait", self.revision))
+        self.assertEqual(receipt["appliedBy"], "private-lead")
+        self.assertNotEqual(receipt["by"], receipt["appliedBy"])
+        self.assertEqual(self.needs(), [])
+        self.assertIn(receipt["operation"], reply)
+        self.assertIn("wait · Wait for the original reviewer", reply)
+        self.assertNotIn("sourceRevision", reply)
+        shown = self.run_command(run_delivery.lead_answer, SimpleNamespace(id=self.number, show=True))
+        self.assertEqual(json.loads(shown)["receipt"], receipt)
+        for value in ("private-answer", "private-lead", receipt["operation"], self.revision, receipt["by"]):
+            self.assertIn(value, shown)
+            self.assertNotIn(value, json.dumps(self.journal()))
+        self.assertIn("question.answered", json.dumps(self.journal()))
+
+    def test_unavailable_private_storage_never_restores_legacy_permissions(self):
+        path = self.decisions.private_file(self.state, self.journal()[-1])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        before = self.journal()
+        path.chmod(0o644)
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.read(self.number)
+        path.chmod(0o600)
+        self.assertEqual(self.lead.read(self.number)["status"], "open")
+        old = path.with_suffix(".bak")
+        path.rename(old)
+        for symlink in (False, True):
+            if symlink:
+                path.symlink_to(old)
+            with self.assertRaises(self.decisions.Refused):
+                self.lead.answer(self.number, self.revision, "session", "wait")
+            self.refused(run_delivery.lead_ask, asked(), "private")
+            self.assertEqual(self.journal(), before)
+
+    def test_cancelling_the_terminal_confirmation_leaves_no_intent_or_effect(self):
+        args = SimpleNamespace(id=self.number, session=True, text=None, by=None, choice=None, message=None)
+        before = self.journal()
+        for answers in ([""], ["wait", "no"], ["replan", ""]):
+            with mock.patch("builtins.input", side_effect=answers):
+                self.run_command(run_delivery.lead_answer, args)
+            self.assertEqual(self.journal(), before)
+            self.assertEqual(self.lead.read(self.number)["status"], "open")
+
+    def test_ambiguous_private_options_never_reach_storage_and_failures_do_not_repeat_input(self):
+        marker = "confidential-input-marker"
+        before = self.journal()
+        with mock.patch.object(self.decisions, "persist", wraps=self.decisions.persist) as save:
+            for ids in (("wait", "wait"), ("Wait", "wait")):
+                details = dict(private_question(), options=[dict(id=ids[0], label="Wait"),
+                                                            dict(id=ids[1], label="Do the opposite")])
+                with self.subTest(ids=ids), self.assertRaises(self.decisions.Refused):
+                    self.lead.ask(details)
+            for option, reason in (([f"={marker}"], "ambiguous-intent"), ([marker], "ambiguous-intent"),
+                                   ([f"bad!{marker}=Wait"], "ambiguous-intent"),
+                                   ([f"{marker}=Wait", f"{marker}=Do the opposite"], "ambiguous-intent"),
+                                   ([f"{marker}=Wait", f"{marker.upper()}=Go"], "ambiguous-intent"),
+                                   (OPTIONS, marker)):
+                for private in (True, False):
+                    arguments = asked(text=marker, option=option, reason=reason)
+                    arguments.private = private
+                    with self.subTest(private=private, option=option), self.assertRaises(run_delivery.Stop) as caught:
+                        self.run_command(run_delivery.lead_ask, arguments)
+                    self.assertNotIn(marker, str(caught.exception).casefold())
+            for value in (marker, "928374", "1"):
+                with self.subTest(value=value), self.assertRaises(run_delivery.Stop) as caught:
+                    self.run_command(run_delivery.lead_answer, answered(value, text=marker))
+                self.assertNotIn(value, str(caught.exception))
+            save.assert_not_called()
+        self.assertEqual(self.journal(), before)
+        self.assertEqual(self.lead.ask(private_question()), len(before) + 1)
+
+    def test_bad_private_parser_values_never_reach_diagnostics(self):
+        marker = "confidential-malformed-value"
+        for args in (["lead-answer", "2", "--message", marker], ["lead-answer", "--session", "--" + marker],
+                     ["lead-answer", "2", "--session", marker], ["lead-ask", "--private", "--" + marker],
+                     ["lead-ask", "--private", "--text", marker, "--recommend", marker, "--reason", marker,
+                      "--option", "wait=Wait", marker]):
+            output = io.StringIO()
+            with self.subTest(args=args), contextlib.redirect_stderr(output), contextlib.redirect_stdout(output), \
+                    self.assertRaises(SystemExit) as caught:
+                run_delivery.main(args)
+            self.assertEqual(caught.exception.code, 2)
+            self.assertNotIn(marker, output.getvalue())
+            self.assertIn("lead-", output.getvalue())
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output), self.assertRaises(SystemExit):
+            self.decisions.main(["--delivery", "APP", "--question", marker])
+        self.assertNotIn(marker, output.getvalue())
+
+    def test_a_restricted_question_in_a_different_terminal_never_offers_to_confirm(self):
+        self.authority["route"] = {"sessionOnly": ["ambiguous-intent"]}
+        number = self.lead.ask(private_question())
+        args = SimpleNamespace(id=number, session=True, text=None, by=None, choice=None, message=None)
+        output = io.StringIO()
+        with mock.patch.object(self.decisions, "terminal_identity", return_value="different"), \
+                contextlib.redirect_stdout(output), mock.patch("builtins.input", return_value="") as prompt, \
+                self.assertRaisesRegex(run_delivery.Stop, "original terminal"):
+            run_delivery.lead_answer(args)
+        prompt.assert_not_called()
+        self.assertNotIn("private-answer", output.getvalue())
+        self.assertEqual(self.lead.read(number)["status"], "open")
+        show = SimpleNamespace(id=number, show=True)
+        for status in ("open", "recorded"):
+            if status == "recorded":
+                with mock.patch("builtins.input", side_effect=["wait", "yes"]):
+                    self.run_command(run_delivery.lead_answer, args)
+            shown = json.loads(self.run_command(run_delivery.lead_answer, show))
+            self.assertEqual(shown["status"], status)
+            self.assertIn("private-answer", json.dumps(shown))
+            with mock.patch.object(self.decisions, "terminal_identity", return_value="different"):
+                self.refused(run_delivery.lead_answer, show, "original terminal")
+
+    def test_superseding_a_stale_acceptance_needs_a_fresh_explicit_session_confirmation(self):
+        path = self.decisions.private_file(self.state, self.journal()[-1])
+        with mock.patch.object(self.decisions.state, "_append_journal_locked", side_effect=OSError), \
+                self.assertRaises(OSError):
+            self.lead.answer(self.number, self.revision, "dashboard", "wait", authorize=contextlib.nullcontext)
+        accepted = self.lead.read(self.number)["receipt"]
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.answer(self.number, self.revision, "session", "replan", supersede=accepted["operation"])
+        self.authority["head"] = "e" * 40
+        restarted = self.decisions.Lead(self.state, lambda: self.authority.copy())
+        fresh = restarted.read(self.number)["revision"]
+        before = self.journal(), path.read_bytes()
+        for rev, via, extra in [(self.revision, "session", {}), (fresh, "session", {}),
+                                (fresh, "session", {"supersede": "wrong"}),
+                                (fresh, "dashboard", {"supersede": accepted["operation"]})]:
+            with self.assertRaises(self.decisions.Refused):
+                restarted.answer(self.number, rev, via, "wait", authorize=contextlib.nullcontext, **extra)
+        args = SimpleNamespace(id=self.number, session=True, message=None)
+        with mock.patch("builtins.input", side_effect=["replan", "no"]):
+            words = self.run_command(run_delivery.lead_answer, args)
+        self.assertIn("Replace", words)
+        self.assertIn("replan · Ask the lead to replan.", words)
+        with mock.patch("builtins.input", side_effect=["replan", "yes"]), \
+                mock.patch.object(self.decisions, "persist", side_effect=OSError), self.assertRaises(run_delivery.Stop):
+            self.run_command(run_delivery.lead_answer, args)
+        self.assertEqual((self.journal(), path.read_bytes()), before)
+        self.assertEqual(len(self.needs()), 1)
+        with mock.patch("builtins.input", side_effect=["replan", "yes"]), \
+                mock.patch.object(self.decisions.state, "_append_journal_locked", side_effect=OSError), \
+                self.assertRaises(run_delivery.Stop):
+            self.run_command(run_delivery.lead_answer, args)
+        pending = restarted.read(self.number)["receipt"]
+        self.assertEqual((pending["status"], pending["supersedes"]), ("accepted", accepted["operation"]))
+        self.assertEqual(self.journal(), before[0])
+        with mock.patch("builtins.input", side_effect=["replan", "yes"]):
+            self.run_command(run_delivery.lead_answer, args)
+        receipt = restarted.read(self.number)["receipt"]
+        self.assertEqual(receipt["operation"], pending["operation"])
+        self.assertEqual((receipt["status"], receipt["revision"], receipt["choice"]), ("recorded", fresh, "replan"))
+        self.assertNotEqual(receipt["operation"], accepted["operation"])
+        self.assertEqual(receipt["supersedes"], accepted["operation"])
+        self.assertEqual(restarted.answer(self.number, fresh, "session", "replan",
+                                          supersede=accepted["operation"]), receipt)
+        [superseded] = self.decisions.saved(path)["superseded"]
+        self.assertEqual(superseded, dict(accepted, status="superseded"))
+        self.assertEqual(self.needs(), [])
+        self.assertEqual(len(self.journal()), len(before[0]) + 1)
+        self.assertNotIn(accepted["operation"], json.dumps(self.journal()))
+        with mock.patch.dict(self.authority, head="c" * 40), self.assertRaises(self.decisions.Refused):
+            restarted.answer(self.number, self.revision, "dashboard", "wait", authorize=contextlib.nullcontext)
+        self.assertEqual(restarted.read(self.number)["receipt"], receipt)
+
+    def test_private_session_acceptance_cannot_be_relaxed_on_replacement_or_reopen(self):
+        show = SimpleNamespace(id=self.number, show=True)
+        session = SimpleNamespace(id=self.number, session=True, message=None)
+        restricted = {"sessionOnly": ["ambiguous-intent"]}
+        with mock.patch.dict(self.authority, route=restricted), \
+                mock.patch.object(self.decisions.state, "_append_journal_locked", side_effect=OSError), \
+                mock.patch("builtins.input", side_effect=["wait", "yes"]), self.assertRaises(run_delivery.Stop):
+            self.run_command(run_delivery.lead_answer, session)
+        for step, status in (("restore", "accepted"), ("replace", "recorded"), ("reopen", "recorded")):
+            if step == "replace":
+                with mock.patch("builtins.input", side_effect=["replan", "yes"]):
+                    self.assertIn("Replace", self.run_command(run_delivery.lead_answer, session))
+            if step == "reopen":
+                closed = state_tool.append_journal(self.state, kind="delivery.closed", data={})
+                state_tool.close_finished(self.state, entry=closed["id"])
+                state_tool.append_journal(self.state, kind="lane.assigned", lane="lane-1", subject="APP-1",
+                                          data={"title": "Resume"})
+            shown = json.loads(self.run_command(run_delivery.lead_answer, show))
+            self.assertEqual(shown["status"], status)
+            with mock.patch.object(self.decisions, "terminal_identity", return_value="different-terminal"), \
+                    mock.patch("builtins.input") as prompt:
+                self.refused(run_delivery.lead_answer, show, "original terminal")
+                self.refused(run_delivery.lead_answer, session, "original terminal")
+                prompt.assert_not_called()
+            self.assertTrue(shown["restricted"])
+            self.assertTrue(shown["receipt"]["restricted"])
+            self.assertNotIn("receipt", self.lead.read(self.number))
+        stored = self.decisions.saved(self.decisions.private_file(self.state, self.journal()[self.number - 1]))
+        self.assertTrue(stored["superseded"][0]["restricted"])
+        self.assertEqual(sum(e["kind"] == "question.answered" for e in self.journal()), 1)
+
+    def test_an_older_session_intent_without_restriction_evidence_stays_in_the_original_terminal(self):
+        path = self.decisions.private_file(self.state, self.journal()[self.number - 1])
+        with mock.patch.dict(self.authority, route={"sessionOnly": ["ambiguous-intent"]}):
+            revision = self.lead.read(self.number, direct=True)["revision"]
+            self.lead.answer(self.number, revision, "session", "wait")
+        legacy = self.decisions.saved(path)
+        legacy["restricted"] = False
+        legacy["accepted"].pop("restricted", None)
+        self.decisions.persist(path, legacy)
+        before = path.read_bytes()
+        self.assertNotIn("receipt", self.lead.read(self.number))
+        with mock.patch.object(self.decisions, "terminal_identity", return_value="different-terminal"), \
+                self.assertRaises(self.decisions.Refused):
+            self.lead.read(self.number, direct=True)
+        self.assertEqual(self.lead.read(self.number, direct=True)["receipt"]["choice"], "wait")
+        self.assertEqual(path.read_bytes(), before, "inspecting an older intent must not rewrite it")
+
+    def test_finished_close_can_reopen_but_old_controls_and_an_incomplete_close_stay_blocked(self):
+        def reopen():
+            state_tool.append_journal(self.state, kind="lane.assigned", lane="lane-2",
+                                      subject="APP-3", data={"title": "Next task"})
+
+        old = self.lead.answer(self.number, self.revision, "session", "wait")
+        unheld = self.lead.ask(dict(private_question(), holding=False))
+        revision = self.lead.read(unheld)["revision"]
+        closed = state_tool.append_journal(self.state, kind="delivery.closed", data={})
+        state_tool.close_finished(self.state, entry=closed["id"])
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.ask(private_question())
+        reopen()
+        self.assertIsNone(run_delivery.latest_close(self.journal()))
+        self.assertNotEqual(self.lead.read(unheld)["revision"], revision)
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.answer(unheld, revision, "session", "wait")
+        fresh = self.lead.ask(private_question())
+        self.assertEqual(self.lead.answer(fresh, self.lead.read(fresh)["revision"], "session", "wait")["status"],
+                         "recorded")
+        self.assertEqual(self.lead.read(self.number)["receipt"], old)
+        journal = self.state / state_tool.JOURNAL_FILE
+        complete = journal.read_bytes()
+        state_tool.append_journal(self.state, kind="delivery.closed", data={})
+        journal.write_bytes(complete)  # The close started but its journal append did not land.
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.ask(private_question())
+        reopen()
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.ask(private_question())
+
+    def test_one_winner_when_paired_confirmation_and_direct_answer_reach_the_same_lock(self):
+        from contextlib import nullcontext
+        barrier = threading.Barrier(2)
+        def attempt(via, choice):
+            barrier.wait(timeout=10)
+            try:
+                return self.lead.answer(self.number, self.revision, via, choice,
+                                        authorize=nullcontext if via == "dashboard" else None)
+            except self.decisions.Refused:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(attempt, "session", "wait")
+            second = pool.submit(attempt, "dashboard", "replan")
+            [winner] = [reply for reply in (first.result(), second.result()) if reply]
+        self.assertEqual(self.lead.read(self.number)["receipt"], winner)
+        self.assertEqual(len([entry for entry in self.journal() if entry["kind"] == "question.answered"]), 1)
+        before = self.journal()
+        same = self.lead.answer(self.number, self.revision, winner["via"], winner["choice"],
+                                authorize=nullcontext if winner["via"] == "dashboard" else None)
+        self.assertEqual(same, winner)
+        with self.assertRaises(self.decisions.Refused):
+            self.lead.answer(self.number, self.revision, "session", "replan" if winner["choice"] == "wait" else "wait")
+        self.assertEqual(self.journal(), before)
+
+    def test_stale_grant_wrong_question_and_untrusted_terminal_do_not_claim_an_answer(self):
+        other = self.lead.ask(private_question())
+        before = self.journal()
+        for key in ("head", "repository", "delivery", "policy", "lead", "directory"):
+            with self.subTest(key=key), mock.patch.dict(self.authority, {key: "changed"}), \
+                    self.assertRaises(self.decisions.Refused):
+                self.lead.answer(self.number, self.revision, "session", "wait")
+        for number, revision, via, choice in ((other, self.revision, "session", "wait"),
+                                               (self.number, self.revision, "session", "invented"),
+                                               (self.number, self.revision, "dashboard", "wait"),
+                                               (self.number, self.revision, "relay", "wait")):
+            with self.assertRaises(self.decisions.Refused):
+                self.lead.answer(number, revision, via, choice)
+        with mock.patch.object(self.decisions, "terminal_identity", return_value=None), self.assertRaises(self.decisions.Refused):
+            self.lead.answer(self.number, self.revision, "session", "wait")
+        self.assertEqual(self.journal(), before)
+        self.lead.answer(self.number, self.revision, "session", "wait")
+        self.assertEqual(self.lead.read(other)["status"], "open")
+
+
 class AskingTests(QuestionRecord):
+    def test_only_resolving_an_open_legacy_question_allows_private_opt_in(self):
+        import decisions
+        lead = private_lead(self, self.state)
+        self.enterContext(mock.patch.object(decisions, "registered_lead", return_value=lead))
+        number = self.ask(option=OPTIONS)
+        request = asked(option=OPTIONS)
+        request.private = True
+        self.refused(run_delivery.lead_ask, request, "earlier public question")
+        self.assertFalse((self.state.parent / ".operator-questions").exists())
+        answer = dict(question=number, answer="Ship it.", by="ama", choice="ship", via="session")
+        before = self.journal()
+        with self.assertRaisesRegex(state_tool.StateError, "only a private question"):
+            state_tool.append_journal(self.state, kind="question.answered", data=dict(answer, via="dashboard"))
+        self.assertEqual(self.journal(), before)
+        self.run_command(run_delivery.lead_answer, answered(number, choice="ship"))
+        self.assertEqual(self.journal()[-1]["data"], answer)
+        self.run_command(run_delivery.lead_ask, request)
+        self.assertTrue(self.journal()[-1]["data"]["private"])
+        self.refused(run_delivery.lead_ask, asked(), "private")
+
     def test_a_question_with_two_or_six_options_is_journalled_with_its_recommendation_and_reason(self) -> None:
         six = [f"o{n}=Option {n}" for n in range(1, 7)]
         for option in (OPTIONS, six):

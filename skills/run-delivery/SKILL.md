@@ -29,6 +29,28 @@ They compare the local page with that terminal and approve the tab directly.
 Never accept a code by relay or approve on the operator’s behalf. If that
 terminal is unavailable, keep the comparison in the conversation.
 
+## Private delivery history
+
+For a completed delivery, use [private history](references/retrospective.md) in the originating
+project root. Show the accepted outcomes, overlapping waits, actual check results and limits on
+comparison. Keep study review and draft saving in the operator's original terminal. An observation
+or draft never changes policy or authorizes new work.
+
+## Use an approved strategy
+
+For a new delivery with a verified private host driver, ask the operator to
+[confirm the starting proposal](references/rehearsal.md#approve-a-starting-proposal)
+in the original terminal before `lead-init`. The paired tab and a conversation
+can explain the choices. Neither can approve them. If the host lacks a
+driver or the required controls, keep the comparison advisory.
+
+For an approved delivery, follow the [private dispatcher](references/rehearsal.md#connect-the-host-driver)
+for every new lane, message, reviewer and consultation. Recheck current grants
+and capability, honor each hold and keep integration decisions separate.
+If the driver or a receipt is missing, hold the work in the original session.
+Do not send a printed assignment by hand or substitute a new native launch.
+The ordinary selected commands below continue to serve other deliveries.
+
 ## Private model observation
 
 Follow the installed kernel’s private model observation even without a run.
@@ -49,7 +71,9 @@ separate. Link real retries with `previous`. Preparation alone records nothing.
 ## Focused advice
 
 A lane using selected assignments may ask for one read-only consultation
-per story and failing obligation. Use the originating installed
+per story and failing obligation. For approved strategies use
+`admission.dispatch_advice` with the same input and a trusted receiver.
+For other selected work use the originating installed
 `run_delivery.py consult KEY OBLIGATION WORK DIGEST` in that story's checkout.
 Reuse the delivery's pinned work id and policy digest and a stable obligation
 identifier across restarts, new candidates and returns. Off and observe keep
@@ -101,7 +125,9 @@ escalate to the lead or operator. Keep review results separate.
 On the originating installation follow the kernel's
 `$compound-delivery-kernel/references/model-policy.md`.
 Keep a review already open at adoption under its original behavior. New
-selected preparations print `review-model dispatch` and `review-model qualify`
+preparations with an approved strategy name `admission.dispatch_review`
+and the usual qualification command. Other selected preparations print
+`review-model dispatch` and `review-model qualify`
 commands for each lens instead of an unconditional prompt. The actual dispatcher,
 including a lead acting for a lane, runs them in the originating checkout.
 A preparation pins the trusted policy. A missing snapshot or mismatch requires
@@ -149,6 +175,19 @@ For a rejected direct write follow the reducer's replacement command.
 Keep previous bytes. Never reuse a path. No new round, retry authority or
 change in independence follows from qualification. On a stale preparation
 return to the current printed commands. Never retry work with effects silently.
+
+## Reviewing work linked to a product run
+
+Bind the story to its original version-two product run before the first review preparation.
+Keep the reviewer files and every round file in place. In that same run record each round
+opening and closure and the matching report and artifact references for each lens and the
+reduction. Follow the shared workflow observation contract in `$execute-work`.
+At handoff and acceptance the installed reader verifies that link, including the file digests
+and lengths. It replays the original files through the review validator at the exact reviewed
+head. A reference can have no attached copy. A missing original, conflicting reference or
+unfinished round holds the handoff. Restore the exact files and reconcile the existing run.
+Never create a second run or count the run summary as an approval. Unlinked work keeps its
+usual native review capture.
 
 ## Lane ownership
 
@@ -488,8 +527,9 @@ with `unsupported_renderer`, so redeploy the hosted viewer before applying a rel
 | Lead | `lead-finish LINE --evidence TEXT\|@FILE` | Marks a finish line the record can't prove met, the one whose `covers` names no criteria and no proofs, and journals `finish.met` with the line, the lead's evidence and `by: lead`, in one write of the state tool's, so a failure leaves neither. `@FILE` reads the evidence from a file. It refuses a line the record doesn't hold, a line the record proves (the supervisor marks that one when its criteria and proofs are done), a line already met, and empty evidence, journalling nothing. It then renders the live view once, as a pass does, and its status line no longer names the line. The status line reads the finish lines not met from the record, not from the last pass. |
 | Lead | `lead-compound --required --ref REF` \| `lead-compound --not-required --why T` | Records the delivery's compound-learning decision as `compounding.recorded`, `{outcome: required, reference}` or `{outcome: not-required, why}`. The close waits on it as on an unmet finish line: the supervisor's pass log, the status line and "Needs you" name it, and "Needs you" gives the path of the friction stub the supervisor writes once only the decision holds the close. It refuses a missing or empty reference or reason, and any run while a planned story isn't settled or a queued one isn't merged, leaving out what a plan change removed, naming what is open, journalling nothing. A delivery reopened after a close needs a new decision. The status line it prints reads the decision from the record. |
 | Lead | `lead-block --text T [--because N] [--subject KEY]` | Records what blocks the work, as a blocker with its text, naming the entries it is blocked because of. It is the way to record a blocker, and it holds the close until `lead-resolve` resolves it. It refuses empty words. Its tracker update posts as `lead-decide`'s does: a subject that isn't a ticket of the record posts on the epic, naming it, and the command says so. |
-| Lead | `lead-ask --text T --recommend R --reason KIND [--option ID=LABEL ...] [--not-holding] [--subject KEY]` | Records the lead's question to the operator as `question.asked`, with its recommendation and reason, and prints its journal id. It is the way to bring the operator a question, recorded before the lead waits on it. `KIND` is one of `release-approval`, `scope-change`, `irreversible-action`, `access-grant`, `no-lane-can-start` and `ambiguous-intent`. It refuses an empty recommendation, an unknown reason, one option or more than six, and two option ids that are equal compared without case, and journals nothing. An open question is a `question` item in "Needs you", the operator's, holding the close unless asked `--not-holding`. |
-| Lead | `lead-answer <question id> --session --text T --by WHO [--choice ID]` or `lead-answer <question id> --message N [--text T] [--by WHO] [--choice ID]` | Records the operator's answer to a question as `question.answered`, which clears its "Needs you" item. With `--session` the answer was given in the lead's session, `via: session`. With `--message` it was the roster `message.received` with journal id N, which the messaging loop recorded replying to that question, `via: message`: the message's text, sender and choice stand where `--text`, `--by` and `--choice` aren't given, and `--text` is required when the message's text was withheld. `--choice` names one of the question's options by its id, in any case. It refuses a question already answered, a choice the question didn't offer, a message that replies to another question or to none, and a message answering a question whose reason `messaging.sessionOnly` lists, and journals nothing. |
+| Lead | [Private questions](references/adopting.md#private-questions) | For private operator decisions use `lead-ask --private` with two to six options. This binds the record to private questions. The operator uses `lead-answer N --show` to see choices and the receipt in the original terminal, then `--session` to choose and confirm directly, or a separately paired decision page. The lead may use `--message M` for an eligible roster reply exactly as received. Never supply respondent, words or choice by relay. Honor `sessionOnly` for every other path. Recording an answer starts no work. |
+| Lead | `lead-ask --text T --recommend R --reason KIND [--option ID=LABEL ...] [--not-holding] [--subject KEY]` | For public questions only. Records the lead's question to the operator as `question.asked`, with its recommendation and reason, and prints its journal id. It is the way to bring the operator a question, recorded before the lead waits on it. `KIND` is one of `release-approval`, `scope-change`, `irreversible-action`, `access-grant`, `no-lane-can-start` and `ambiguous-intent`. It refuses an empty recommendation, an unknown reason, one option or more than six, and two option ids that are equal compared without case, and journals nothing. An open question is a `question` item in "Needs you", the operator's, holding the close unless asked `--not-holding`. |
+| Lead | `lead-answer <question id> --session --text T --by WHO [--choice ID]` or `lead-answer <question id> --message N [--text T] [--by WHO] [--choice ID]` | For public questions only. Records the operator's answer to a question as `question.answered`, which clears its "Needs you" item. With `--session` the answer was given in the lead's session, `via: session`. With `--message` it was the roster `message.received` with journal id N, which the messaging loop recorded replying to that question, `via: message`: the message's text, sender and choice stand where `--text`, `--by` and `--choice` aren't given, and `--text` is required when the message's text was withheld. `--choice` names one of the question's options by its id, in any case. It refuses a question already answered, a choice the question didn't offer, a message that replies to another question or to none, and a message answering a question whose reason `messaging.sessionOnly` lists, and journals nothing. |
 | Lead | `lead-reply --to N --text T` | Records the lead's reply to a recorded message or question as `message.sent`, which the messaging loop posts where one is configured. A recorded message no reply, answer or decision names is an `unansweredMessage` item in "Needs you", the lead's, holding nothing; an automatic reply never clears it. |
 | Lead | `lead-hold <key> --text T [--on PARTY]` \| `lead-hold <key> --clear` | Records why the lead holds a planned story back, as `story.held` with its text, which every view shows with the story and its ticket shows under "Waiting". `--on` names whom the hold waits on, one line of at most 120 characters kept as the entry's `on`, which the program hub names as the story's party; the delivery views keep their words for the hold. `--clear` records `story.unheld`, which answers it. A hold also ends when the story is assigned, with nothing more recorded. It refuses a story the record doesn't hold, one that has landed or settled, a hold on a story already started, empty words, a party that isn't one line of 1 to 120 characters or comes with `--clear`, and a clear with no hold standing. |
 | Lead | `lead-sibling add --link L --name N` \| `lead-sibling remove --name N` | Names a sibling delivery of the same epic in another repository by its hosted live view, `https://<origin>/d/<64 hex>`, as `sibling.added`, or stops reading one, as `sibling.removed`. serve's refresh reads each sibling through the binding's `state.siblingSnapshot` (delivery-views' `hosted.py siblings`), and the record keeps its stories and last read. It refuses a record with no tracker parent, a link that isn't a hosted live view over HTTPS (or `http://127.0.0.1:<port>` for a loopback test receiver), and a name or link the record already holds or, for a removal, doesn't. |
@@ -577,7 +617,10 @@ Each lane runs as **its own session, linked to the lead's**, by default, never a
 as the lead working in its own session. The operator can then open, watch and steer each lane, and stop it on its
 own.
 
-With registered policy follow the kernel's model-policy guide and run
+With an approved strategy, the private driver enforces the session limit and
+the prepared assignments. Send every outstanding story together on the first
+launch. Keep held lanes idle until their assignment or empty start is approved.
+For other deliveries with registered policy follow the kernel's model-policy guide and run
 `model_policy.py assignment WORK DIGEST` before starting or resuming work.
 Check the lead and each lane before launch and before every later assignment or return.
 Use all preassigned stories at launch, including blocked work. Recheck the
@@ -593,6 +636,8 @@ way with role explorer and stage explore.
 
 - One session per lane, started fresh. Its prompt is exactly what `lead-assign` prints, plus anything the lead decides
   for that lane (an order, a wait). The brief and the record carry everything else.
+- The following startup schedule assumes the delivery permits all lane launches.
+  Apply approved holds, consent and reserved review capacity before each launch.
 - Every lane starts up front. In the same turn that starts the delivery, the lead starts one session for every lane of
   the delivery file, including a lane whose first story is blocked, which it tells to wait. A blocked lane stays idle
   until the lead messages it its story, and every later story reaches a lane as a message to that lane's session, never

@@ -93,6 +93,8 @@ import tracker_publisher  # noqa: E402
 import check_failures  # noqa: E402  (beside journal_words, which tracker_publisher put on the path)
 import messaging  # noqa: E402
 import model_review  # noqa: E402
+import linked_review  # noqa: E402
+import admission  # noqa: E402
 
 TOOL = Path(__file__).resolve().parent.parent
 # The installed generation this tool runs from, through any projection link: the folder three above scripts/.
@@ -289,9 +291,12 @@ def delivery_publishes(c,folder=None):
     this seat holds delivery and has taken what the seat that passed it here carried."""
     state=getattr(c,'state',None)
     if folder is None and state is None:return True
-    if not (json_object(Path(folder or state)/'state.json').get('meta') or {}).get('collab'):return True
+    directory=Path(folder or state)
+    record=json_object(directory/'state.json')
+    if record and not (record.get('meta') or {}).get('collab'):return True
     tool=_validator(c.release)
-    try:return tool._collab().delivery_taken(Path(folder or state)) is not False
+    if not record:return not tool.private_recovery_pending(directory)
+    try:return tool._collab().delivery_taken(directory) is not False
     except (OSError,ValueError,tool.StateError):return True
 
 
@@ -1513,8 +1518,18 @@ class Config:
     def check_lanes(self, state: dict | None = None) -> None:
         state = self.record_state() if state is None else state
         ownership = self.effective_ownership(state)
+        withheld = {item["subject"] for item in state.get("planned", [])
+                    if item["stage"] == "planned" and item["lane"] is None}
+        try:
+            if withheld and not admission.enrolled(self.delivery):
+                withheld.clear()
+        except admission.Held as error:
+            raise Stop(str(error)) from error
         for key in self.stories:
             lane = self.lane_of(key, state)
+            if lane is None and key in withheld:
+                # A held seed has an intended lane, and no actual lane until admission.
+                lane = self.stories[key]["lane"]
             if lane not in ownership:
                 raise Stop(f"{self.delivery_where}: story {key} has lane {lane!r}, which isn't in `lanes`")
 
@@ -2560,8 +2575,16 @@ def observation_handoff(stage, subject, n, candidate, **context):
           "Never change launch arguments, retry work or change a verdict because observation failed.")
 
 
+def review_context():
+    """The installed command, including embedders that load it without registering a module name."""
+    return sys.modules.get(__name__) or types.SimpleNamespace(**globals())
+
+
 def selection_retry(state, lenses):
     model_review.invalidate(state, lenses)
+    if state.get("approval"):
+        return ("Keep the failed attempts. The private host driver must use dispatch_review "
+                "with the same preparation and lens, naming the attempt to replace.")
     meta = Path(state["folder"]) / f"round-{state['identity']['round']}.meta.json"
     preparation = state["identity"]["selection"]["preparation"]
     lines = ["Keep the failed attempts. With fresh live evidence use the new prompt and path, then qualify again:"]
@@ -2576,6 +2599,16 @@ def selection_retry(state, lenses):
 def selection_handoff(meta_path, meta):
     if "selection" not in meta:
         return False
+    marker = meta["selection"]
+    if model_review.current(meta, marker["stage"], marker["subject"]).get("approval"):
+        print("Approved delivery. Use admission.dispatch_review in the original private host driver. "
+              "A missing driver holds the review. Resume the same reviewer on later rounds. "
+              "A receipt confirms delivery only. After the native final response, qualify the exact "
+              "attempt with its resultDigest, the SHA-256 of the checked result bytes.")
+        for lens in meta["lenses"]:
+            print(f"{flow_command()} review-model qualify --meta {shlex.quote(str(meta_path))} "
+                  f"--preparation {marker['preparation']} --lens {shlex.quote(lens)} --attempt ID")
+        return True
     print("Selected review. Before each launch, the actual dispatcher supplies live permissions, "
           "available pairs and isolation as JSON on stdin in the originating checkout. "
           "Use only the returned arguments and prompt. On continuation add --resume. "
@@ -2654,6 +2687,8 @@ def review_prepare(args) -> None:
         # A retry after logging but before committing publication must preserve the
         # exact restart count lead-accept checks. Same-head restarts still count.
         entry = {"round": n, "candidate": meta["candidate"], "restart": bool(meta["restarts"])}
+        if "runBinding" in meta:
+            entry["runBinding"] = meta["runBinding"]
         if "selection" in meta:
             token = meta["selection"]["preparation"]
             if any(e.get("preparation") == token for e in read_log("prepares", key)):
@@ -2705,7 +2740,8 @@ def review_prepare(args) -> None:
                    f'that as its own commit, `git commit --allow-empty -m "{key}: <the ruling>"`, and note the ruling in '
                    "context.md's Evidence so far, so each round still has its own candidate")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
-    selection = model_review.prepare(folder, "story", key, preparation, previous, c.lenses)
+    linked_review.prepare(review_context(), c, key, preparation)
+    selection = model_review.prepare(folder, "story", key, preparation, previous, c.lenses, delivery=c.delivery)
     restarts = list(previous.get("restarts", [])) if previous else []
     attempts = previous.get("attempts", 0) if previous else 0
     if previous:
@@ -3308,11 +3344,11 @@ def review_reduce(args) -> None:
 
 
 def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Path, lenses: list[str],
-                   save: str, selection=None) -> dict:
+                   save: str, selection=None, *, replay=None) -> dict:
     """Round n's outcome from its lens results, each checked against its brief, then by the release's validator: a
     story's round and an integration round alike. A result that fails is kept as an attempt and only its lens is named
     to re-run; a missing one is named, with the `save` command that saves a returned message, and not counted."""
-    prior = [json.loads(p.read_text()) for p in round_files(folder)]
+    prior = [json.loads(p.read_text()) for p in round_files(folder)] if replay is None else replay["prior"]
     if [r["round"] for r in prior] != list(range(1, n)):
         raise Stop(f"rounds before {n} are missing or out of order: {[r['round'] for r in prior]}")
     rel, graph = release_tuple(), graph_digest()
@@ -3323,7 +3359,8 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
         if not selection and not path.exists():
             problems.append(f"{lens}: missing {path}; save its reviewer's final message with {save} --lens {lens}")
             continue
-        raw = model_review.qualified(selection, lens) if selection else path.read_bytes()
+        raw = (replay["results"][lens] if replay is not None else
+               model_review.qualified(selection, lens) if selection else path.read_bytes())
         digests[lens] = hashlib.sha256(raw).hexdigest()
         try:
             result = json.loads(strip_fence(raw.decode()))
@@ -3359,10 +3396,23 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
         raise Stop(message + f"\n(kept as attempt {meta['attempts']}; re-run only "
                    f"{', '.join(sorted(lenses_at_fault))} with the same brief; the other results stand)")
 
-    if problems and not bad:  # only missing files: nothing was refused, so it isn't an attempt
+    if problems and (not bad or replay is not None):  # a read-only verification never retires an attempt
         raise Stop("\n".join(problems))
     if problems:
         refuse(bad, "results that don't match their briefs:\n  " + "\n  ".join(problems))
+    outcome = canonical_round(c, key, n, meta, prior, entries, lens_rounds, digests, rel, graph,
+                              now() if replay is None else replay["finishedAt"])
+    try:
+        _validator().validate_review_outcomes([*prior, outcome], key, meta["candidate"])
+    except Exception as error:
+        if replay is not None:
+            raise Stop(f"the release's validator refuses the round: {error}") from error
+        refuse(set(lenses), f"the release's validator refuses the round: {error}")
+    return outcome
+
+
+def canonical_round(c, key, n, meta, prior, entries, lens_rounds, digests, rel, graph, finished):
+    """The same reduction for a new round and verification of an existing linked round."""
     open_findings: dict[str, dict] = {}
     for e in [x for r in prior for x in r["entries"]] + entries:
         res = e["result"]
@@ -3386,7 +3436,7 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
     subject_ref = {"schemaVersion": "workflow-subject-ref/1", "opaque": key}
     outcome = {
         "round": n, "outcome": status, "boundRounds": c.bound, "action": action, "blockers": blockers,
-        "startedAt": meta["startedAt"], "finishedAt": now(), "resultDigests": digests,
+        "startedAt": meta["startedAt"], "finishedAt": finished, "resultDigests": digests,
         "attempts": meta.get("attempts", 0), "restarts": meta.get("restarts", []),
         "acquisitionEnvelope": {
             "schemaVersion": "review-acquisition-envelope/1", "release": rel, "graphSha256": graph,
@@ -3403,10 +3453,6 @@ def reduce_outcome(c, key: str, n: int, folder: Path, meta: dict, meta_path: Pat
             "grace_verification": None, "round_history": [], "base_move_reopenings": [],
             "counted_rounds": min(n, c.bound)},
     }
-    try:
-        _validator().validate_review_outcomes([*prior, outcome], key, meta["candidate"])
-    except Exception as error:
-        refuse(set(lenses), f"the release's validator refuses the round: {error}")
     return outcome
 
 
@@ -6377,6 +6423,10 @@ def lane_start(args) -> None:
     if (why := assignment_problem(c, key, state)) is not None:
         raise Stop(f"lane.unassigned: the record doesn't show {key} assigned to {lane} ({why}), so lane-start made and "
                    f"recorded nothing. The lead assigns it with: {assign_command(c, key, state)}")
+    try:
+        approved_base = admission.starting(c, key, lane, base)
+    except admission.Held as error:
+        raise Stop(str(error)) from error
     # On every run, as soon as the assignment holds and before anything can fail after it: a start that stops at
     # prepare or a hook still leaves the session seated as the story's lane, and one taking the story over is seated.
     record_session(c, "lane", key)
@@ -6390,14 +6440,18 @@ def lane_start(args) -> None:
         if recorded and recorded != base:
             raise Stop(f"{path} was started on {recorded}, not {base}: finish it on {recorded}, or move it aside")
     else:
-        git("fetch", "-q", c.remote, base, cwd=c.main)
+        if not approved_base:
+            git("fetch", "-q", c.remote, base, cwd=c.main)
         if run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], cwd=c.main, check=False).returncode == 0:
+            if approved_base and not is_ancestor(approved_base, branch):
+                raise Stop(f"the branch {branch} does not contain the approved base {approved_base}")
             if run(["git", "merge-base", branch, f"{c.remote}/{base}"], cwd=c.main, check=False).returncode != 0:
                 raise Stop(f"the branch {branch} shares no history with {c.remote}/{base}: delete it, or start it by hand")
             git("worktree", "add", "-q", str(path), branch, cwd=c.main)
             did.append(f"made {path} on the existing branch {branch}")
         else:
-            git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), f"{c.remote}/{base}", cwd=c.main)
+            git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), approved_base or f"{c.remote}/{base}",
+                cwd=c.main)
             made_here(c, "branch", branch, "lane-start", role="story", story=key)
             did.append(f"made {path} on {branch} from {c.remote}/{base}")
         made_here(c, "checkout", str(path), "lane-start", role="lane", story=key)
@@ -8405,8 +8459,10 @@ def handoff(args) -> None:
     if problems:
         raise Stop("the hand-off isn't complete:\n  " + "\n  ".join(problems))
     (folder / "blocked.json").write_text(json.dumps({"head": head, "blocked": blocked}, indent=2))
-    state_tool("capture-review", "--subject", key, "--candidate", reviewed,
-               *[x for p in rounds for x in ("--outcome", str(p))])
+    linked_run = linked_review.verify(review_context(), c, key, lane, head, story_lenses, folder, load_state())
+    if not linked_run:
+        state_tool("capture-review", "--subject", key, "--candidate", reviewed,
+                   *[x for p in rounds for x in ("--outcome", str(p))])
     conf = tracker_conf(c)
     when = conf["transitions"].get("reviewWhen")
     if when and when != "pipeline-green" or when == "pipeline-green" and pr_line:
@@ -8435,7 +8491,8 @@ def handoff(args) -> None:
           if base_merge else []),
         *([f"- lines granted at a merged-in base, after the merge and not reviewed: {granted_shown}"]
           if base_merge and base_merge.get("grantedPaths") else []),
-        "- review rounds: " + "; ".join(f"r{o['round']} {o['outcome']}" for o in outcomes) + " (review evidence captured)"
+        "- review rounds: " + "; ".join(f"r{o['round']} {o['outcome']}" for o in outcomes)
+        + (" (original review verified)" if linked_run else " (review evidence captured)")
         + (f"; history: {'; '.join(histories)}" if histories else ""),
         f"- review lenses: {lenses_text(story_lenses, lenses_reason, requested)}",
         f"- validation: {validation}",
@@ -8447,7 +8504,7 @@ def handoff(args) -> None:
         *([f"- {unrun_line}"] if unrun_line else []),
         *([f"- PR review: {pr_line}"] if pr_line else []),
         "- in-app checks: " + ("; ".join(lines) or "none required"),
-        "- run: none",
+        f"- run: {linked_run or 'none'}",
         "- lead inputs: none",
         f"- expensive non-blocking findings: {args.findings or 'none'}",
     ]))
@@ -13054,7 +13111,11 @@ def lead_carry_review(args) -> None:
     print(f"carried: {tracker_publisher.said(answer['entry'])}" if isinstance(answer.get("entry"), dict) else "carried")
 
 
-def print_assignment_check() -> None:
+def print_assignment_check(approved=False) -> None:
+    if approved:
+        print("Approved strategy. Use the private delivery dispatcher admission.dispatch_lane for every launch "
+              "and message. If the trusted host driver is unavailable, keep the assignment on hold.")
+        return
     print("Lead only. With registered policy run model_policy.py assignment WORK DIGEST "
           "before launch and before every later assignment or return. Include all assigned tasks at launch, even for a waiting lane. "
           "On continuation check the original binding. Pause selected work on handoff before sending it.")
@@ -13093,7 +13154,11 @@ def lead_init(args) -> None:
         check_plan(build_plan(c, [snapshot_entry(c, late=False)]), c)
     problems = setup_problems(c)
     stale = None if args.replace or planning is not None else stale_record(c)
-    if stale:
+    try:
+        recovering = bool(stale and admission.recovering_seed(c))
+    except admission.Held as error:
+        raise Stop(str(error)) from error
+    if stale and not recovering:
         problems.insert(0, stale)
     if problems:
         raise Stop(f"lead-init refuses until each of these is fixed (doctor --delivery {c.delivery} reports them too):"
@@ -13109,6 +13174,10 @@ def lead_init(args) -> None:
     # The integration step's facts are read against this: written only when the delivery rejoins a target.
     target = c.raw.get("integrationTarget")
     integration = {"integration": {"base": c.base_branch, "target": target, "remote": c.remote}} if target else {}
+    try:
+        seed_intent = admission.seed(c, planned, recovering=recovering)
+    except admission.Held as error:
+        raise Stop(str(error)) from error
     seed = {"meta": {"trackerParent": c.delivery, "handoffsNeedAcceptance": True, **integration}, "planned": planned,
             "finish": finish, "lanes": seeded_lanes(c, planned), "laneOwnership": ownership, "regionsSettled": 0}
     for line in replace_record(c) if args.replace else []:
@@ -13122,9 +13191,20 @@ def lead_init(args) -> None:
                    "--patch", json.dumps({**seed, "meta": {**seed["meta"], "phase": "delivery",
                                                            "headline": c.raw.get("headline", c.delivery)}}))
     else:
-        state_tool("init", "--headline", c.raw.get("headline", c.delivery), "--seed", json.dumps(seed))
-        state_tool("journal", "--kind", "record.started",
-                   "--data", json.dumps({"base": {"ref": c.base_ref, "head": git("rev-parse", c.base_ref)}}))
+        if not recovering:
+            state_tool("init", "--headline", c.raw.get("headline", c.delivery), "--seed", json.dumps(seed))
+        try:
+            started = recovering and admission.finish_seed(c, seed_intent, seed, recovering=True)
+        except admission.Held as error:
+            raise Stop(str(error)) from error
+        if not started:
+            state_tool("journal", "--kind", "record.started",
+                       "--data", json.dumps({"base": {"ref": c.base_ref, "head": git("rev-parse", c.base_ref)}}))
+    if seed_intent:
+        try:
+            admission.finish_seed(c, seed_intent, seed)
+        except admission.Held as error:
+            raise Stop(str(error)) from error
     for line in journal_held_decisions(c):
         print(line)
     for item in planned:  # in plan order: the plan's approval refines each story, when the tracker refines
@@ -13141,7 +13221,7 @@ def lead_init(args) -> None:
             rebuild_plan(c)
     print(f"initialized {c.state} with {len(planned)} planned stories across {len(c.lanes)} lanes"
           + (f"; wrote {c.state / PLAN_FILE}" if (c.state / PLAN_FILE).exists() else ""))
-    print_assignment_check()
+    print_assignment_check(seed_intent)
     if (apart := c.record_apart_note()):
         print(apart)
     record_session(c, "lead")
@@ -13541,7 +13621,7 @@ def assignment_problem(c, key: str, state: dict) -> str | None:
 def assign_command(c, key: str, state: dict) -> str:
     """The lead-assign that records ``key`` on its lane, titled as the lane's row is, else by the lane's name. On a
     record holding no ownership, lead-assign moves no planned entry, so a planned lane that differs is seeded first."""
-    lane = c.lane_of(key, state)
+    lane = c.lane_of(key, state) or c.stories[key]["lane"]
     title = next((row.get("title") for row in state.get("lanes") or [] if row.get("id") == lane), None) or lane
     entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
     seed = (f"{flow_command()} lead-own --seed, then "
@@ -15031,6 +15111,14 @@ def ownership_lock(c):
         yield
 
 
+def assignment_lock(c):
+    """A scoped assignment must not clear an intervening hold or a newer queued instruction."""
+    try:
+        return ownership_lock(c) if admission.enrolled(c.delivery) else contextlib.nullcontext()
+    except admission.Held as error:
+        raise Stop(str(error)) from error
+
+
 def lead_own(args) -> None:
     c = cfg()
     require_lead_checkout(c)
@@ -15448,9 +15536,13 @@ def assignments_step(c) -> str:
         # What the assignment warns of, the files outside the lane, goes to the lead with the lane's message.
         import io
         warned = io.StringIO()
-        with contextlib.redirect_stdout(warned):
-            message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"),
-                                     list(data.get("grants") or []), True, answers={key: queued["id"]}, base=landed)
+        try:
+            with contextlib.redirect_stdout(warned):
+                message = assign_stories(c, [key], data["lane"], data["title"], data.get("note"),
+                                         list(data.get("grants") or []), True, answers={key: queued["id"]}, base=landed)
+        except admission.Held as error:
+            said.append(f"{key} is held. {error}")
+            continue
         path = lead_file(c, f"assignments/{key}.md")
         path.parent.mkdir(parents=True, exist_ok=True)
         warnings = warned.getvalue().strip()
@@ -15730,8 +15822,9 @@ def lead_assign(args) -> None:
             raise Stop(f"{', '.join(missing)} has no queued assignment to withdraw; nothing was withdrawn")
         for key in keys:
             data = pending[key]["data"]
-            state_tool("journal", "--kind", "assignment.withdrawn", "--lane", data["lane"], "--subject", key,
-                       "--data", "{}", "--answers", str(pending[key]["id"]))
+            with assignment_lock(c):
+                state_tool("journal", "--kind", "assignment.withdrawn", "--lane", data["lane"], "--subject", key,
+                           "--data", "{}", "--answers", str(pending[key]["id"]))
             print(f"withdrew {key}'s queued assignment: it was to start on {data['lane']} when {data['after']} merged")
         return
     if not args.lane or not args.title:
@@ -15766,8 +15859,9 @@ def lead_assign(args) -> None:
         for key in keys:
             data = {"lane": args.lane, "title": args.title, "after": args.after,
                     **({"note": args.note} if args.note else {}), **({"grants": grants} if grants else {})}
-            state_tool("journal", "--kind", "assignment.queued", "--lane", args.lane, "--subject", key,
-                       "--data", json.dumps(data))
+            with assignment_lock(c):
+                state_tool("journal", "--kind", "assignment.queued", "--lane", args.lane, "--subject", key,
+                           "--data", json.dumps(data))
         print(f"queued {', '.join(keys)} for {args.lane}: the supervisor assigns {'them' if len(keys) > 1 else 'it'} "
               f"when {args.after} merges, from its merge commit, and lead-wait wakes with the lane's message. "
               f"Withdraw with {flow_command()} lead-assign {' '.join(keys)} --withdraw")
@@ -15778,8 +15872,11 @@ def lead_assign(args) -> None:
     # A plain assignment of a story with one queued ends that queued one: its lane.assigned answers it.
     pending = queued_assignments(c)
     answering = {key: pending[key]["id"] for key in keys if key in pending}
-    message = assign_stories(c, keys, args.lane, args.title, args.note, grants, args.force, plan_root=plan_root,
-                             answers=answering)
+    try:
+        message = assign_stories(c, keys, args.lane, args.title, args.note, grants, args.force, plan_root=plan_root,
+                                 answers=answering)
+    except admission.Held as error:
+        raise Stop(str(error)) from error
     said = [line + ("; assigned anyway (--force)" if state == "not-ready" else "")
             for state, line in readiness.values() if line]
     if said:
@@ -15798,6 +15895,12 @@ def queued_assignments(c, doc: dict | None = None) -> dict[str, dict]:
 
 def assign_stories(c, keys: list[str], lane: str, title: str, note: str | None, grants: list[str], force: bool, *,
                    answers: dict[str, int] | None = None, base: str | None = None, plan_root: Path | None = None) -> str:
+    with admission.assigning(c, keys, lane, note, grants, answers, base, plan_root, review_context()) as approved:
+        return write_assignment(c, keys, lane, title, note, grants, force, answers=answers, base=base,
+                                plan_root=plan_root, approved=approved)
+
+
+def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base, plan_root, approved):
     """What lead-assign does once its checks pass, in the same order: the grants, the lanes, planned and queue rows,
     the plan, the warnings it prints, one `lane.assigned` per story, answering the `assignment.queued` ``answers``
     names for it and naming the ``base`` it starts from when given. Returns the lane's assignment message. A queued
@@ -15805,7 +15908,7 @@ def assign_stories(c, keys: list[str], lane: str, title: str, note: str | None, 
     answers = answers or {}
     # Each named path, a story's solution note say, is the lane's before the story is assigned to it.
     if grants:
-        with ownership_lock(c):
+        with contextlib.nullcontext() if approved else ownership_lock(c):
             grant_named(c, lane, grants)
     register_stories(c)
     row = {"id": lane, "title": title, "focus": f"assigned {', '.join(keys)}", "state": "assigned",
@@ -15866,11 +15969,12 @@ def assign_stories(c, keys: list[str], lane: str, title: str, note: str | None, 
                 if path in regional_paths:
                     print(f"{key} names a region-owned file {path} ({owner_words(c, path)}). "
                           f"{lane} may change only its mapped spans.")
-    print("Lead only, outside the lane message. Use the kernel's private model observation in this checkout. "
-          "Run start before sending each actual lane assignment and receipt on return. Include delivery, lane "
-          "and known story, using session or subagent for launch and existing for later stories. "
-          "Keep inherited arguments and continue unchanged on failure.")
-    print_assignment_check()
+    if not approved:
+        print("Lead only, outside the lane message. Use the kernel's private model observation in this checkout. "
+              "Run start before sending each actual lane assignment and receipt on return. Include delivery, lane "
+              "and known story, using session or subagent for launch and existing for later stories. "
+              "Keep inherited arguments and continue unchanged on failure.")
+    print_assignment_check(approved)
     co_changes = [line for key in keys if (line := co_change_warning(c, key, tracked))]
     warnings = [*(named_outside(c, key, outside) for key in keys if (outside := outside_lane(c, key, tracked))),
                 *co_changes]
@@ -16367,7 +16471,13 @@ def accept_named(c, args) -> None:
         print_evidence_notes(key, last["data"]["round"])
     evidence = [e for e in doc["journal"] if e.get("kind") == "review.recorded" and e.get("subject") == key]
     carried_review = None
-    if not evidence or evidence[-1]["data"]["candidateRef"] != head:
+    if item.get("runId"):
+        try:
+            linked_review.verify(review_context(), c, key, item["lane"], head, story_lenses,
+                                 c.lane_checkout(key) / c.work / "review" / key, doc)
+        except Stop as error:
+            problems.append(str(error))
+    elif not evidence or evidence[-1]["data"]["candidateRef"] != head:
         # A hand-off whose journal entry never landed carries nothing, and the evidence is then not for the head.
         hand = next((entry for entry in reversed(doc["journal"])
                      if entry["subject"] == key and entry["kind"] == "candidate.handed"), None)
@@ -16555,6 +16665,14 @@ def accept_named(c, args) -> None:
         decisions.append(f"checks: the binding's fallback ({', '.join(fallback_ids(c))}), the lead's decision"
                          + (f": {args.reason}" if args.reason else ""))
     ready = bool(authority().get("readyPullRequests"))
+    if ready and not merged and not problems and pr.get("draft") is not False:
+        try:
+            if admission.enrolled(c.delivery):
+                # Only the queue sees the checked sync and both heads. Preserve the draft until then.
+                ready = False
+                decisions.append("kept the draft for the conditional integration check")
+        except admission.Held as error:
+            problems.append(str(error))
     if ready and not merged and not problems and pr.get("draft") is not False:
         # Before the hand-off is released, so the runner never takes a draft the merge step would refuse.
         try:
@@ -19157,14 +19275,20 @@ def tracker_item(item: dict) -> dict:
 
 
 def messaging_needs(c) -> list[dict]:
-    """A post the messaging loop couldn't make, or refused to, as the tracker ledger's are: only shown, and it stays."""
+    """Show failed posts and edits without holding the delivery or clearing the ledger."""
     items = []
     for line in messaging.failed_lines(c.state):
         what = (f"journal entry {line['journal']}" if isinstance(line.get("journal"), int)
                 else "the home post" if line.get("home") else "an operator item")
-        detail = f"{what}: {line.get('reason') or 'refused'}"
-        items.append({"holding": False, "source": f"{messaging.LEDGER} in the record", "text": f"The messaging loop "
-                      f"didn't post {detail}", "clears": "nothing: it stays listed for the friction note",
+        reason = line.get("reason") or "refused"
+        if line.get("action") == "amend":
+            text = f"The messaging loop could not update the existing message for {what}. {reason}"
+            detail = text.removesuffix(".")
+        else:
+            detail = f"{what}: {reason}"
+            text = f"The messaging loop didn't post {detail}"
+        items.append({"holding": False, "source": f"{messaging.LEDGER} in the record", "text": text,
+                      "clears": "nothing: it stays listed for the friction note",
                       "kind": "messagingLedger", "who": "lead", "fields": {"detail": detail}})
     return items
 
@@ -19464,6 +19588,7 @@ def question_needs(doc: dict) -> list[dict]:
     automatic reply names a message without answering it."""
     journal = doc["journal"]
     answered = {e["data"]["question"] for e in journal if e["kind"] == ANSWER_KIND}
+    private = {e["id"] for e in journal if e["kind"] == QUESTION_KIND and e["data"].get("private")}
     named = {e["data"]["message"] for e in journal if e["kind"] == ANSWER_KIND and "message" in e["data"]}
     named |= {e["data"]["inReplyTo"] for e in journal if e["kind"] == REPLY_KIND and "auto" not in e["data"]}
     named |= {target for e in journal if e["kind"] == "decision.recorded" for target in e.get("because", [])}
@@ -19472,11 +19597,15 @@ def question_needs(doc: dict) -> list[dict]:
         data = entry["data"]
         if entry["kind"] == QUESTION_KIND and entry["id"] not in answered:
             text, recommendation = data["text"][:300], data["recommendation"][:300]
+            prompt = (f"Question {entry['id']} for the operator: {text}. The lead recommends: "
+                      f"{recommendation}. Record the answer with {flow_command()} lead-answer {entry['id']} --text T "
+                      "--by WHO --session")
+            clears = f"{flow_command()} lead-answer {entry['id']}"
+            if data.get("private"):
+                prompt = f"{text} {recommendation}"
+                clears = "The operator confirms an answer privately with the lead."
             items.append({"holding": data["holding"], "source": f"journal entry {entry['id']} ({QUESTION_KIND})",
-                          "text": f"Question {entry['id']} for the operator: {text}. The lead recommends: "
-                          f"{recommendation}. Record the answer with {flow_command()} lead-answer {entry['id']} --text T "
-                          "--by WHO --session",
-                          "clears": f"{flow_command()} lead-answer {entry['id']}", "kind": "question", "who": "operator",
+                          "text": prompt, "clears": clears, "kind": "question", "who": "operator",
                           "since": entry.get("at"), **({"subject": entry["subject"]} if entry.get("subject") else {}),
                           "fields": {"entry": entry["id"], "detail": text, "recommendation": recommendation}})
         elif entry["kind"] == MESSAGE_KIND and entry["id"] not in named:
@@ -19490,6 +19619,9 @@ def question_needs(doc: dict) -> list[dict]:
                           "because of it", "kind": "unansweredMessage", "who": "lead", "since": entry.get("at"),
                           "fields": {"entry": entry["id"], "sender": data["sender"], "question": data.get("question"),
                                      "detail": said}})
+            if data.get("question") in private:
+                items[-1].update(text=f"Reply to question {data['question']}. Check the original response privately.",
+                                 clears="The lead checks the reply and records the outcome.")
     return items
 
 
@@ -23733,7 +23865,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     if not scope:
         raise Stop(f"nothing to review: no commit from {start[:10]} to HEAD {candidate[:10]}")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
-    selection = model_review.prepare(folder, "integration", c.delivery, preparation, previous, c.lenses)
+    selection = model_review.prepare(folder, "integration", c.delivery, preparation, previous, c.lenses,
+                                     delivery=c.delivery, target=target_head)
     restarts = list(previous.get("restarts", [])) if previous else []
     attempts = previous.get("attempts", 0) if previous else 0
     if previous:
@@ -24061,27 +24194,47 @@ def question_options(c, said: list[str]) -> list[dict]:
         if not re.fullmatch(form["pattern"], option_id) or len(option_id) > form["maxLength"]:
             raise Stop(f"--option id {option_id!r} is not an option id: letters, digits, dots, dashes and underscores, "
                        f"starting with a letter or digit, at most {form['maxLength']}")
-        same = seen.setdefault(option_id.casefold(), option_id)
-        if same != option_id:
+        same = seen.get(option_id.casefold())
+        if same is not None:
             raise Stop(f"--option ids {same} and {option_id} are equal compared without case: the operator replies "
                        "with an id in any case")
+        seen[option_id.casefold()] = option_id
         options.append({"id": option_id, "label": label})
     if options and not 2 <= len(options) <= 6:
         raise Stop(f"a question offers 2 to 6 options, not {len(options)}")
     return options
 
 
+def _private_questions(c, doc) -> bool:
+    tool = _validator(c.release)
+    if tool.private_recovery_pending(c.state, doc["state"]):
+        raise Stop("Wait for the lead to restore the private questions before continuing.")
+    return tool.private_questions(doc["journal"])
+
+
 def lead_ask(args) -> None:
     """Record the lead's question to the operator as question.asked, with its recommendation and reason, before the
     lead waits on it. Refused, with nothing journalled, for empty words, an unknown reason and options out of form."""
     c = cfg()
-    text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
-    reasons = question_types(c)["questionReason"]["enum"]
-    if args.reason not in reasons:
-        raise Stop(f"--reason {args.reason!r} is not a reason the operator is asked for: one of {', '.join(reasons)}")
-    options = question_options(c, args.option or [])
+    private = getattr(args, "private", False)
+    if _private_questions(c, load_state()) and not private:
+        raise Stop("This delivery uses private questions. Ask with --private in the originating lead checkout.")
+    try:
+        text, recommendation = worded(args.text, "--text"), worded(args.recommend, "--recommend")
+        reasons = question_types(c)["questionReason"]["enum"]
+        if args.reason not in reasons:
+            raise Stop(f"--reason {args.reason!r} is not a reason the operator is asked for: one of {', '.join(reasons)}")
+        options = question_options(c, args.option or [])
+    except Stop:
+        if private:
+            raise Stop("Check the private question, recommendation and reason. Give two to six options as "
+                       "ID=LABEL with distinct IDs.") from None
+        raise
     data = {"text": text, "recommendation": recommendation, "reason": args.reason,
             **({"options": options} if options else {}), "holding": not args.not_holding}
+    if private:
+        import decisions
+        return decisions.command(c, args, Stop, details=data)
     done = state_tool("journal", "--kind", "question.asked", "--data", json.dumps(data),
                       *(["--subject", args.subject] if args.subject else []))
     number = journal_id(done)
@@ -24096,6 +24249,15 @@ def lead_answer(args) -> None:
     question, a question already answered, a choice it didn't offer, a message that replies to another question or to
     none, and a message answering a question whose reason the configuration's messaging.sessionOnly lists."""
     doc = load_state()
+    if _private_questions(cfg(), doc) or getattr(args, "show", False):
+        try:
+            question = journal_entry(doc, getattr(args, "id", None), "lead-answer")
+        except Stop:
+            raise Stop("Choose a private question number from the original lead checkout.") from None
+        if question["kind"] != QUESTION_KIND or not question["data"].get("private"):
+            raise Stop("Use the current private question in the original lead checkout.")
+        import decisions
+        return decisions.command(cfg(), args, Stop, question=question)
     question = journal_entry(doc, args.id, "lead-answer")
     if question["kind"] != QUESTION_KIND:
         raise Stop(f"journal entry {question['id']} isn't a {QUESTION_KIND} ({question['kind']})")
@@ -24185,8 +24347,9 @@ def lead_hold(args) -> None:
     if args.clear:
         if standing is None:
             raise Stop(f"the lead holds no hold on {args.key}: there is nothing to clear")
-        done = state_tool("journal", "--kind", "story.unheld", "--subject", args.key, "--data", "{}",
-                          "--answers", str(standing["id"]))
+        with assignment_lock(c):
+            done = state_tool("journal", "--kind", "story.unheld", "--subject", args.key, "--data", "{}",
+                              "--answers", str(standing["id"]))
         print(f"cleared the hold on {args.key} (journal entry {journal_id(done)})")
         return
     if planned is None or planned["stage"] != "planned":
@@ -24194,7 +24357,8 @@ def lead_hold(args) -> None:
         raise Stop(f"{args.key} has started: there is nothing to hold back")
     text = worded(args.text, "--text")
     data = {"text": text, **({"on": party} if party is not None else {})}
-    done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps(data))
+    with assignment_lock(c):
+        done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps(data))
     print(f"recorded the hold on {args.key} (journal entry {journal_id(done)}); it ends when {args.key} is assigned, "
           f"or with {flow_command()} lead-hold {args.key} --clear")
 
@@ -27419,17 +27583,19 @@ def main(argv: list[str] | None = None) -> None:
                    "irreversible-action, access-grant, no-lane-can-start or ambiguous-intent")
     p.add_argument("--option", action="append", metavar="ID=LABEL", help="an answer the question offers; 2 to 6 of them")
     p.add_argument("--not-holding", action="store_true", help="the question doesn't hold the delivery's close")
+    p.add_argument("--private", action="store_true", help="use private questions for this delivery from now on")
     p.add_argument("--subject", help="the story it is about")
     p.set_defaults(fn=lead_ask)
     p = command(sub, "lead-answer", help="record the operator's answer to a question")
     p.add_argument("id", help="the question's journal id")
-    p.add_argument("--text", help="the answer, in the operator's words; required with --session, and by default a "
+    p.add_argument("--text", help="public questions only. The answer in the operator's words, required with --session, and by default a "
                    "message's own text with --message")
-    p.add_argument("--choice", help="the option the operator chose, by its id; by default a message's own choice")
-    p.add_argument("--by", help="who answered, by a label; required with --session, and by default a message's sender")
+    p.add_argument("--choice", help="public questions only. The option id, by default a message's own choice")
+    p.add_argument("--by", help="public questions only. The respondent, required with --session, by default a message's sender")
     given = p.add_mutually_exclusive_group(required=True)
-    given.add_argument("--session", action="store_true", help="the answer was given in the lead's session")
+    given.add_argument("--session", action="store_true", help="answer a private question in the original terminal or record a public session answer")
     given.add_argument("--message", type=int, help="the answer was the roster message.received with this journal id")
+    given.add_argument("--show", action="store_true", help="inspect this private question and any accepted answer")
     p.set_defaults(fn=lead_answer)
     p = command(sub, "lead-reply", help="record a reply to a recorded message or question")
     p.add_argument("--to", required=True, help="the message.received or question.asked it replies to, by journal id")
@@ -27614,10 +27780,20 @@ def main(argv: list[str] | None = None) -> None:
         args = parser.parse_args([*argv[:first + 1], *own, *(["--help"] if {"-h", "--help"} & set(rest) else [])])
         # --follow is lead-wait's own, as --delivery is: the wait never sees it.
         args.wait_args, args.follow = [word for word in rest if word != "--follow"], "--follow" in rest
+    elif argv[first:first + 1] in (["lead-ask"], ["lead-answer"]):
+        # Both argparse levels normally echo malformed values. Parsing happens before we can tell if the
+        # question is private. Keep the handler's safe, actionable refusals after parsing.
+        def invalid_question(_message):
+            parser.exit(2, f"Check the question arguments with {argv[first]} --help.\n")
+        parser.error = sub.choices[argv[first]].error = invalid_question
+        args = parser.parse_args(argv)
+        del parser.error
     else:
         args = parser.parse_args(argv)
     later = getattr(args, "delivery_after", None)
     if later and args.delivery and later != args.delivery:
+        if args.command in ("lead-ask", "lead-answer"):
+            parser.error("Name only one delivery for the question.")
         parser.error(f"--delivery {args.delivery} and --delivery {later} name two deliveries; name one")
     DELIVERY_ARG = args.delivery or later
     # Before anything starts: a Node below the minimum first on PATH, with an nvm Node that meets it, is put right here,

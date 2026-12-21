@@ -70,6 +70,9 @@ def write(state):
 def publish(path, meta, state, *, on_publish=None):
     """Keep the exact meta recoverable while exposing its corresponding trusted state."""
     if state is not None:
+        if state.get("approval"):
+            state["briefs"] = {lens: sha(read_bytes(path.parent / f"brief-r{meta['round']}-{short}.md"))
+                               for lens, short in state["shorts"].items()}
         state["pending"] = meta
         write(state)
     finish_publication(path, meta, state, on_publish)
@@ -119,7 +122,7 @@ def current(meta, stage, subject, n=None):
     return state
 
 
-def prepare(folder, stage, subject, meta, previous, lenses):
+def prepare(folder, stage, subject, meta, previous, lenses, *, delivery=None, target=None):
     """Keep a pre-adoption review inherited. Never repin an active review."""
     n = meta["round"]
     prior = previous or (policy.read_json(folder / f"round-{n-1}.meta.json", "prior preparation")
@@ -133,20 +136,42 @@ def prepare(folder, stage, subject, meta, previous, lenses):
         state.pop("verdict", None)
         require(all(a["status"] not in ("pending", "interrupted") for a in state["active"].values()),
                 "reconcile pending launches before restarting")
+        if state.get("approval"):
+            for active in state["active"].values():
+                compatible(active)
         state["history"].append(dict(identity=state["identity"], active=state["active"],
                                      consumed=state["consumed"]))
+        if state.get("approval"):
+            import admission
+            current_scope, spec = admission.review_policy(delivery, stage, subject)
+            previous_scope = state["approval"]
+            require(current_scope and policy.digest(spec) == state["policyDigest"]
+                    and dict(current_scope, source=previous_scope["source"]) == previous_scope,
+                    "The delivery or assignment changed. Check the original preparation.")
+            state["approval"] = current_scope
     else:
         path = state_path(stage, subject)
         require(not os.path.lexists(path), "existing selected review: restore its preparation before continuing")
-        if policy.trusted()["mode"] != "select":
+        approval, spec = None, None
+        if delivery:
+            import admission
+            approval, spec = admission.review_policy(delivery, stage, subject)
+        if not approval and policy.trusted()["mode"] != "select":
             return
         work = uuid.uuid4().hex
-        pinned = policy.pin(work)
+        pinned = policy.pin(work, approved=spec, scope=approval and approval["revision"])
         require(pinned["mode"] == "select", "registration changed during preparation")
         state = dict(stage=stage, subject=subject, work=work, policyDigest=pinned["policyDigest"],
                      floors={}, reviewers={}, history=[])
+        if approval:
+            state["approval"] = approval
+    if stage == "integration" and state.get("approval"):
+        source = state["approval"]["source"]
+        require(source["head"] == meta["candidate"] and source["target"] == target,
+                "Integration candidate or target changed. Verify the current scope before preparing.")
     meta["selection"] = dict(stage=stage, subject=subject, preparation=uuid.uuid4().hex,
-                             policyDigest=state["policyDigest"])
+                             policyDigest=(policy.digest([state["work"], state["policyDigest"]])
+                                           if state.get("approval") else state["policyDigest"]))
     state["shorts"] = {lens: lenses[lens][0] for lens in meta["lenses"]}
     state.update(identity=identity(meta), active={}, consumed=None, folder=str(folder.resolve()),
                  continuations=dict(state["reviewers"]))
@@ -161,6 +186,16 @@ def attempt(state, lens, identifier):
 
 def review_file(state, active):
     return Path(state["folder"]) / f"result-{active['attempt']}.json"
+
+
+def brief_file(state, active):
+    return Path(state["folder"]) / f"brief-{active['attempt']}.md"
+
+
+def compatible(active):
+    import admission
+    admission.require(active["status"] not in ("conflict", "unconfirmed"),
+                      "Please reconcile the final model and effort with the lead before continuing this reviewer.")
 
 
 def stage_path(folder, meta, stage, subject, lens, identifier, legacy):
@@ -184,16 +219,31 @@ def sha(raw):
 
 
 def dispatch(state, lens, short, live, replace, resume):
+    require(not state.get("approval"), "Use admission.dispatch_review in the trusted host driver.")
+    return prepare_attempt(state, lens, short, live, replace, resume)
+
+
+def prepare_attempt(state, lens, short, live, replace, resume, *, authorized=None, recover=False):
     previous = state["active"].get(lens)
+    if recover:
+        # Only the admission writer can prove this pending attempt never reached reservation.
+        staged = previous
+        require(authorized and staged and staged["status"] == "pending" and staged["previous"] == replace
+                and not os.path.lexists(review_file(state, staged)), "reconcile the staged attempt first")
+        previous = next((row["active"][lens] for row in reversed(state["history"])
+                         if row["identity"] == state["identity"]
+                         and row["active"].get(lens, {}).get("attempt") == replace), None) if replace else None
     if previous:
-        attempt(state, lens, replace)
+        require(previous["attempt"] == replace, "stale or missing attempt")
         require(previous["status"] not in ("pending", "interrupted"), "reconcile the pending attempt first")
+        if state.get("approval"):
+            compatible(previous)
     else:
         require(not replace, "stale replacement")
     spec = policy.resume(state["work"], state["policyDigest"])
     policy.fields(live, "launch", "host surface fresh modelControl effortControl capabilities available",
                   "floor ceiling effort exact required pin inherited")
-    live["role"] = "adversarial" if lens == "lens.adversarial-testing" else "reviewer"
+    live = dict(live, role="adversarial" if lens == "lens.adversarial-testing" else "reviewer")
     if lens in state["floors"]:
         live["floor"] = max(state["floors"][lens], live.get("floor", "fast"), key=policy.CLASSES.index)
     if resume:
@@ -204,29 +254,46 @@ def dispatch(state, lens, short, live, replace, resume):
     if previous and previous["status"] == "refused":
         require(not previous.get("retry"), "refusal retry exhausted: hand off")
         live["exclude"] = previous["decision"]["selected"]["bindingDigest"]
+    if state.get("approval"):
+        require(authorized, "use the private delivery driver")
+        live, binding = authorized(live)
     decision = policy.resolve(spec, live)
+    if state.get("approval"):
+        require(decision["status"] == "selected" and decision["selected"]["bindingDigest"] == binding,
+                "The approved reviewer is unavailable. Hold this review for a fresh preview.")
     if decision["status"] != "selected":
         return decision
-    active = dict(attempt=uuid.uuid4().hex, decision=decision, status="pending",
+    active = dict(attempt=staged["attempt"] if recover else uuid.uuid4().hex, decision=decision, status="pending",
                   retry=bool(previous and previous["status"] == "refused"),
                   previous=previous["attempt"] if previous else None)
-    if previous:
-        state["history"].append(dict(identity=state["identity"], active={lens: previous}))
-    state["active"][lens] = active
     folder, n = Path(state["folder"]), state["identity"]["round"]
     result = review_file(state, active)
     brief = folder / f"brief-r{n}-{short}.md"
-    selected = folder / f"brief-{active['attempt']}.md"
-    text = brief.read_text()
+    selected = brief_file(state, active)
+    raw = read_bytes(brief)
+    if state.get("approval"):
+        require(sha(raw) == state["briefs"][lens], "Restore the original prepared review brief.")
+    text = raw.decode()
     # Only the result destination in the generated instructions changes. Preserve the charter.
     legacy = str(folder / f"result-r{n}-{short}.json")
-    selected.write_text(str(result).join(text.rsplit(legacy, 1)))
+    rendered = str(result).join(text.rsplit(legacy, 1)).encode()
+    if state.get("approval"):
+        active["briefDigest"] = sha(rendered)
+    if recover:
+        require(active == staged, "restore the original review decision before retrying")
+    else:
+        with selected.open("xb") as output:
+            output.write(rendered)
+        if previous:
+            state["history"].append(dict(identity=state["identity"], active={lens: previous}))
+        state["active"][lens] = active
     prompt = f"Read {selected} and follow it exactly. "
     if state["stage"] == "plan":
         prompt += "Your final message is only the JSON it asks for."
     else:
         prompt += f"As your last step, write your final JSON to {result}, then reply with only that same JSON."
-    write(state)
+    if not state.get("approval"):
+        write(state)
     return dict(decision, attempt=active["attempt"], previous=active["previous"], result=str(result), prompt=prompt)
 
 
@@ -236,6 +303,9 @@ def binding(state, lens, active, raw):
 
 def qualify(state, lens, identifier, response, invalid=False):
     active = attempt(state, lens, identifier)
+    if state.get("approval"):
+        import admission
+        admission.confirmed(state["approval"], identifier)
     require(active["status"] in ("pending", "interrupted"), "attempt already closed")
     decision = active["decision"]
     require(isinstance(response, dict), "supply a final response object")
@@ -249,7 +319,12 @@ def qualify(state, lens, identifier, response, invalid=False):
         active["digest"] = expected
     if invalid:
         require(response["status"] == "completed", "only a completed response can lack a valid result")
-        status = "invalid"
+        # A matching host disposition preserves continuity even if no result qualified.
+        # A conflicting disposition cannot fall back to an earlier session confirmation.
+        if state.get("approval") and status == "qualified":
+            state["reviewers"][lens] = decision["selected"]["bindingDigest"]
+        if not state.get("approval") or status == "qualified":
+            status = "invalid"
     if status == "refused":
         require(not os.path.lexists(review_file(state, active)), "result exists: reconcile the launch")
     if status == "qualified":
@@ -337,6 +412,13 @@ def consultation_result(decision, data):
 
 
 def consult(spec, work, delivery, story, obligation, candidate, tree, data):
+    import admission
+    with admission.locked(delivery) as approved:
+        admission.require(not approved, "Use admission.dispatch_advice in the original private host driver.")
+    return consultation(spec, work, delivery, story, obligation, candidate, tree, data)
+
+
+def consultation(spec, work, delivery, story, obligation, candidate, tree, data, *, assignment=None, authorize=None):
     """One locked transition per request. Only the first launch returns dispatch arguments."""
     policy.token(obligation, "obligation")
     policy.fields(data, "consult", "caller event", "question owner live repair attempt response advice")
@@ -346,6 +428,8 @@ def consult(spec, work, delivery, story, obligation, candidate, tree, data):
     identity = dict(delivery=delivery, story=story, obligation=obligation)
     path = policy.store() / ("consult-" + policy.digest(identity) + ".json")
     binding = dict(work=work, policyDigest=policy.digest(spec), **identity)
+    if assignment:
+        binding["assignment"] = assignment
     try:
         state = policy.read_json(path, "consultation")
         require(state["binding"] == binding, "restore the original consultation work and policy")
@@ -400,6 +484,8 @@ def consult(spec, work, delivery, story, obligation, candidate, tree, data):
     question = data["question"]
     require(isinstance(question, str) and question.strip(), "provide a focused question")
     decision = consultation_pair(spec, data["owner"], data["live"])
+    if authorize:
+        authorize(decision)
     if decision is None:
         return stop("no-stronger-pair")
     state.update(phase="pending", attempt=uuid.uuid4().hex, candidate=candidate, decision=decision)

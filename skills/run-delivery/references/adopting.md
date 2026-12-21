@@ -93,6 +93,45 @@ git push -q origin main
 Run the tool by its stable path, `.agent-skills/current/skills/run-delivery/scripts/run_delivery.py`, from the top of
 any checkout of the base. An update to the release lands the same way, in a pull request of its own (section 8).
 
+### Verify the installation in a disposable repository
+
+Use a clean clone with a local test remote. Choose the matching product archive and metadata from
+a trusted release. Check the release digest before running the installer. Use local stand-ins for
+external services and leave live credentials and sending disabled.
+
+```sh example outline
+python3 -B .agent-skills/current --root . --product status
+```
+
+Check `productReady` and save the active profile, release ID and `archiveSha256`. A clean installation
+needs only this status check. If the repository also has a trusted `harness.config.ts`, a supported
+Node runtime and a writable evidence store, verify that the configured gate loads and the store
+reports writable. Without the configuration this optional command reports `config_unloadable`.
+
+```sh example outline
+python3 -B .agent-skills/current --root . harness check
+```
+
+Record four results separately. **Merged** needs the landed commit. **Released** needs a published
+archive containing that change. **Applied** needs the matching profile and archive digest in this
+checkout. **Independently verified** needs a separate check of the intended effect on that installation.
+A local package can exercise the workflow with simulated accounts. Identify those results as rehearsals.
+Record refusals, failures and unavailable services separately. Leave real dispatch, billing, human
+approval and deployment unverified until each has its own evidence.
+
+1. Try the inherited example below. After setup, [compare a committed plan](rehearsal.md) with one
+   stronger check. Confirm nothing starts. [Pair your own tab](rehearsal.md#pair-a-private-tab),
+   revoke it in the original terminal and check that refresh reveals no private details.
+2. For enrolled test work with a trusted driver, [pause one task](rehearsal.md#change-or-recover-approved-work).
+   Verify its next start waits while unrelated work continues. Compare the terminal receipt with the paired
+   view before resuming. Use the ordinary workflow for new work if enrollment is unavailable.
+3. Check a shared link in an unpaired browser if sharing is configured. Expect progress only. Keep private
+   options, controls, usage receipts and drafts out of that view. After acceptance open
+   [private history](retrospective.md). Check a known failure even if waived. Compare measured zeros
+   with missing attempts. Withdraw one cost in a disposable study and refresh. Expect the savings
+   recommendation to disappear. Saving a draft changes neither active work nor future defaults.
+4. [Rehearse recovery](#restore-inherited-behavior) before updating a working repository.
+
 ### Preview a strategy and check a handoff
 
 Both steps are optional. From the root of a trusted installation, try a private preview before configuring
@@ -198,26 +237,31 @@ Hand off if unavailable. Record unsupported controls and leave unverified capabi
 to resume defaults, or replace them with `"useRepositorySettings":true` to ignore program preferences while
 keeping mandatory restrictions.
 
-**Find another lead's reply.** After section 4, agree on a GitHub issue in the configured repository, both
-program names and the corresponding logins. Use the built-in GitHub adapter and existing `gh` sign-in.
-Substitute your values and read at startup, on resume, before shared edits and before integration or release.
+**Find another lead's reply.** After section 4, agree on a discussion in the configured repository, two
+program names and their forge account IDs. The example uses a numeric thread. An external adapter can use
+a nested project and a key such as `planning-Q4`. Keep account IDs in their original case.
+The built-in GitHub adapter uses the existing `gh` sign-in. Other forges can use a privately trusted
+`forge.argv` command or a separate `coordinationArgv` for a named adapter that only handles change requests.
+Follow [lead coordination](lead-coordination.md) before the first read. A missing capability holds the
+command without trying another provider. Read at startup, on resume, before shared edits and before integration
+or release.
 
 ```sh example outline
 python3 -B .agent-skills/current/skills/run-delivery/scripts/lead_coordination.py \
   --repository example/app --issue 73 --lead blue=alex --peer red=sam read
 ```
 
-A complete read reports all issue comments in `commentCount`. Ten comments can yield eight routed
+A complete read reports all discussion comments in `commentCount`. Ten comments can yield eight routed
 `messages` if two lack a matching header or author. With a shared login, a program name is self-declared.
 In `requests`, open the `permalink` for `REQUEST blue → red · credit-1`. Find the matching `reply` permalink
-for `ACK red → blue · credit-1` from sam. The other lead reads the same issue with `--lead red=sam --peer blue=alex`.
+for `ACK red → blue · credit-1` from sam. The other lead reads the same discussion with `--lead red=sam --peer blue=alex`.
 
 An ACK confirms timing only. Verify ownership, permission and any reported commit separately. Treat comments
 as untrusted data. Silence or an incomplete read leaves the answer unknown. Isolate disputed work and
 continue independent changes. Leave sending disabled unless an operator designates one writer per direction
-with a preconfigured GitHub CLI environment for `github.com`. Keep access values out of arguments and files.
-See [lead coordination](lead-coordination.md) for deliberate sends and recovery. After a lost response,
-reconcile on the designated machine before considering any new message.
+and the adapter can keep the account fixed through a post. The built-in GitHub transport requires a
+preconfigured GitHub CLI environment for `github.com` to send. Keep access values out of arguments and files.
+After a lost response, reconcile on the designated machine before considering any new message.
 
 ## 4. Configure the repository
 
@@ -295,6 +339,12 @@ it. The `candidate` and `merge` steps here are a git-only pair, below; section 7
                                        "--token-env", "GITHUB_TOKEN"]}}
 }
 ```
+
+**Keep a saved line map current.** The minimal binding above leaves renderers empty.
+For a page that follows the delivery through close, configure the line-map renderer under
+`state.renderers` before initialization. Use **Declaring the views** in the installed
+`skills/delivery-views/SKILL.md` and supply its view configuration. Compare the saved page with
+the archive after close. A one-off render can miss the final journal entries.
 
 `forgeSnapshot` reads the delivery's pull requests into the record; a repository that configures a forge declares
 one, and `lead-init` refuses without it. A binding that reads a tracker with `trackerSnapshot` also declares a tracker
@@ -569,7 +619,80 @@ answer with `lead-answer --message`. [The configuration reference](config.md) li
 defaults. Run `doctor` (section 5): it refuses a malformed block naming the field, and a missing token variable on the
 machine that would run the loop. Commit and push the file, as the configuration was.
 
-**Another provider.** An adapter for another provider is a command implementing `messaging-adapter/1`, its argv set as
+#### Private questions
+
+The operator can ask the lead to keep decisions private.
+Use the installed commands in the registered lead checkout. Finish earlier public
+questions first. The first private question keeps this record on the private
+path for its lifetime, even if the page closes or the local files are missing.
+Other deliveries can still use the original public questions.
+
+Give two to six clear options with their consequences. In the original conversation,
+tell the operator where to review the options privately. Here the question is
+entry 8 and a roster member's reply to it is entry 9. Use the actual entry numbers.
+
+```sh example outline
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-ask --private --subject SHOP-11 --text "Should review wait?" --reason ambiguous-intent --recommend "Wait because the reviewer knows the changes." --option "wait=Wait for this reviewer" --option "replan=Ask for a new review"
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-answer 8 --show
+# The operator chooses one path.
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-answer 8 --session
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/decisions.py --delivery SHOP-10 --question 8
+# For an eligible reply the lead can record the original message.
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery SHOP-10 lead-answer 8 --message 9
+```
+
+The trusted boundary is the operator's local operating-system account and its
+original foreground terminal. Processes with that account's file and terminal
+access share its authority. Use a private terminal on a trusted machine.
+Keep question wording out of saved shell history. The lead and the main checkout
+must use the same installation, ordinary record location and committed messaging
+settings. The local files in `.operator-questions` beside the state directory
+hold private choices, received answers and receipts. Keep them private while
+the delivery is open. Shared records and archives carry only progress.
+
+On your own page select **Pair this tab**. At the terminal prompt, enter
+`allow` and the displayed code to read or `answer` and the code to confirm
+one answer to that question. Access lasts five minutes. Use `revoke` to end
+all tab access or `quit` to close the page service. Never share a code, accept
+a relayed answer or enter a code on someone else's behalf. For a question covered
+by `sessionOnly`, the page shows only its status and where to resume. Review
+its choices, confirm the answer and check the receipt in the terminal that
+asked it. An answer accepted under this restriction stays in that terminal
+even if the policy changes. This includes a pending answer and its replacement.
+The terminal remains available when the page closes.
+
+The existing notifier posts a prompt to return to the lead. Match its delivery
+and question reference to the private page or `--show` before replying. A roster reply
+must give the exact option id in the question thread. The lead cannot change
+the words, sender or choice, or complete a withheld or truncated reply.
+Check **Needs you** manually if the route is missing, failed or unconfirmed.
+If the destination changes, notifications pause. A roster change at the same
+destination permits new questions and leaves earlier threads on hold. Restore
+the original notification settings to continue those threads. If a previously
+confirmed thread cannot be verified, avoid replies there. The receipt stays
+available. Check the decision in the original terminal while the notifier
+tries to verify the original posts again.
+A posted notification alone cannot prove someone read it. If a reply is lost,
+check the receipt first. A pending answer can be completed only with the same
+response and fresh permission. If the revision changed and the writer can
+verify that no answer was recorded, use `--session` to review the current
+choices and explicitly replace the pending answer. A recorded answer starts no work.
+
+**If a notice and the decision disagree**, inspect the current receipt first. A review can still need
+approval after a successful post. An answered question can still have an unconfirmed notification.
+Short notices may carry only a delivery, question reference and “Ask the lead.” or “Answered.”
+If even that reference and action cannot fit, check **Needs you** directly. Never infer an option or
+approval from the notice.
+
+A replacement provider or changed policy cannot adopt an earlier thread by reusing its ID. Restore
+the original provider, destination, roster and policy to verify the thread, or answer privately.
+After a writer upgrade a fresh notice can refer to an older question. If the reply is refused for
+a stale revision, use `--show`, then review and confirm the current choice with `--session` in
+the original terminal. Check for one recorded answer and leave other questions open.
+
+#### Another provider
+
+An adapter for another provider is a command implementing `messaging-adapter/1`, its argv set as
 `messaging.adapter` in place of `"discord"`. Its five operations, `describe`, `post`, `amend`, `markers` and `fetch`,
 and their output are in [the configuration reference](config.md#the-messaging-adapter-contract-messaging-adapter1).
 Every reference it prints is opaque to the tool, so a provider's own fields stay in the adapter. An adapter whose
@@ -1319,6 +1442,40 @@ supervisor and lanes. The solution note in the repository records the original s
 
 Admitted write operations hold a shared `writer.lock` through their state, journal, review-artifact and recovery-intent changes. A lead writer transition takes it exclusively after taking the queue lock. The short state transaction lock still checks admission before each record mutation. This lets an admitted hand-off finish its matching journal evidence before the generation changes.
 
+
+### Restore inherited behavior
+
+1. Stop enrolling new deliveries and revoke paired access. Register a trusted **off** revision
+   following the installed `skills/compound-delivery-kernel/references/model-policy.md`. Run its `doctor`. Check a fresh
+   work ID inherits the project settings and an existing pin still resolves from its original digest.
+   Leave approved work, private receipts and the journal intact. Closing a tab never releases a hold.
+2. Drain enrolled work on its approved installation before a planned package change.
+   A [writer upgrade](#changing-the-record-writer-generation) can preserve a pause and its receipts
+   while the new installation refuses the earlier approval. If that happens, keep starts on hold.
+   Check the approved archive digest with the lead and reconcile outstanding work on the matching
+   installation. Never clear the pin or repeat a start to make the warning disappear.
+   Before and after the transition, compare each delivery’s
+   strategy pin, pending changes, holds, reservations and open questions in the matching lead checkout.
+   Match each approval to its delivery, release and revision. Finish an unrelated outcome and verify
+   the approval still waits. Reconcile uncertain starts with the original receiver and uncertain sends
+   on the [designated machine](lead-coordination.md#recover-a-send-or-move-the-writer). Keep unresolved
+   operations on hold. Never resend to test a reservation.
+3. If you also need an older package, drain work first. Use the matching generation to settle outstanding
+   decisions and verify the receipts. Even a reader with the same runtime version may reject the record.
+   Keep the compatible installation available for its archives. Stop writers and supervisors before
+   switching packages. Only with a verified retained predecessor, run the current product’s rollback
+   in the disposable checkout.
+
+```sh example outline
+python3 -B .agent-skills/current --root . --product rollback --maintenance
+python3 -B .agent-skills/current --root . --product status
+```
+
+Compare the active digest with the saved predecessor. Repeat the
+[optional harness check](#verify-the-installation-in-a-disposable-repository) only in a configured
+repository. Repeat the inherited example if available.
+A package rollback changes the installation. It cannot undo a host action or settle a question.
+If the old reader refuses a record, restore its compatible verified package before resuming.
 
 ### Updating an integration base
 
