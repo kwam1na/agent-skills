@@ -3288,19 +3288,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 586
+        "seq": 623
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3861 review round 1"
+      "value": "V26-3859: started"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 586
+        "seq": 623
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-21T15:47:09.947138Z"
+      "value": "2026-12-21T16:16:01.487457Z"
     },
     {
       "origin": {
@@ -3318,19 +3318,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 622
+        "seq": 623
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T16:15:38.859035Z"
+      "value": "2026-12-21T16:16:01.486900Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 622
+        "seq": 623
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "working"
     },
     {
       "origin": {
@@ -3345,10 +3345,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 622
+        "seq": 623
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-3861"
+      "value": null
     },
     {
       "origin": {
@@ -4376,10 +4376,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 10
+        "seq": 623
       },
       "path": "planned[subject=V26-3859]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
