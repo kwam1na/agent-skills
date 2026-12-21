@@ -469,6 +469,20 @@
       "after": [
         "V26-3711"
       ]
+    },
+    "V26-4381": {
+      "title": "Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one",
+      "lane": "lane-2",
+      "why": "V26-4030's bounded cut keeps no part of a whitespace-free secret; review (outcome-correctness-r3-1, P2) found a spaced or multi-line secret such as a PEM key straddling the cut would publish its leading lines.",
+      "criteria": [
+        {
+          "id": "v26-4381-1",
+          "text": "A hosted configuration whose secret value holds whitespace is refused, named by its configuration name and never its value, before anything publishes; a whitespace-free secret publishes unchanged."
+        }
+      ],
+      "after": [
+        "V26-4030"
+      ]
     }
   },
   "finish": [
