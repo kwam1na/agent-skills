@@ -5995,6 +5995,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 110
+      },
+      "path": "queue[subject=V26-4189]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "239d6b69a6ef7aa3d8eda5693f0fe801ddbdc808",
+        "reason": "pid-1 follow listener in hold_lease/parent_gone and messaging.py's lease reader; every test module naming hold_lease, parent_gone, starter or lead_listener selected by grep, plus the guide's reader test_orchestration_state."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 100
       },
       "path": "queue[subject=V26-4189]/checks",
