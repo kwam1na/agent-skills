@@ -75,6 +75,9 @@ def build() -> Fixture:
 def snapshot(checkout: Path) -> dict:
     """HEAD, the index, and every tracked and untracked file's bytes: what a run must leave as it found it."""
     git = lambda *a: sh("git", *a, cwd=checkout).stdout  # noqa: E731
+    # Settle the index's stat cache first: a restored fixture's files are newer than it, and the status below would
+    # rewrite it between two snapshots of an unchanged checkout.
+    git("update-index", "-q", "--refresh")
     files = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
     return {"head": git("rev-parse", "HEAD"), "index": (checkout / git("rev-parse", "--git-path", "index").strip()).read_bytes(),
             "status": git("status", "--porcelain", "--untracked-files=all"),
