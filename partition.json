@@ -2923,25 +2923,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1052
+        "seq": 1053
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "d3ecfb2a8598058a940a4d00c08c90845366c3e4",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-5771b023a7ae",
-            "seq": 932
-          },
-          "reason": "Load-timing rows; re-declared after V26-4385 landed.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*"
-          ]
-        },
         {
           "baseHead": "d3ecfb2a8598058a940a4d00c08c90845366c3e4",
           "check": "tests.test_run_delivery_hosted",
@@ -2954,6 +2939,21 @@
           "tests": [
             ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
+          ]
+        },
+        {
+          "baseHead": "d3ecfb2a8598058a940a4d00c08c90845366c3e4",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-5771b023a7ae",
+            "seq": 1053
+          },
+          "reason": "Load-timing rows; re-declared after V26-4385 landed.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*"
           ]
         }
       ]
@@ -48196,5 +48196,5 @@
       "removed": true
     }
   ],
-  "through": 1052
+  "through": 1053
 }
