@@ -3355,7 +3355,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 521
+        "seq": 545
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3365,7 +3365,8 @@
             "seconds": [
               414,
               388,
-              397
+              397,
+              384
             ]
           },
           "hosted.browser-install": {
@@ -3382,10 +3383,10 @@
             "flakes": 0,
             "seconds": [
               4,
+              8,
+              8,
               4,
-              8,
-              8,
-              4
+              3
             ]
           },
           "hosted.conformance": {
@@ -3394,7 +3395,8 @@
               48,
               34,
               85,
-              37
+              37,
+              27
             ]
           },
           "hosted.conformance-node": {
@@ -3403,17 +3405,18 @@
               10,
               10,
               15,
+              10,
               10
             ]
           },
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              8,
               2,
               17,
               7,
-              2
+              2,
+              3
             ]
           },
           "hosted.node-test": {
@@ -3422,6 +3425,7 @@
               16,
               11,
               12,
+              10,
               10
             ]
           },
@@ -3431,7 +3435,8 @@
               39,
               33,
               47,
-              30
+              30,
+              32
             ]
           },
           "hosted.typecheck": {
@@ -3440,17 +3445,18 @@
               5,
               6,
               4,
-              3
+              3,
+              4
             ]
           },
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              11,
               13,
               10,
               12,
-              10
+              10,
+              12
             ]
           },
           "tests.test_check_failures": {
@@ -3478,10 +3484,10 @@
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
-              3,
               5,
               3,
               3,
+              2,
               2
             ]
           },
@@ -3495,17 +3501,18 @@
           "tests.test_delivery_views_adopter": {
             "flakes": 0,
             "seconds": [
-              21
+              21,
+              19
             ]
           },
           "tests.test_delivery_views_hosted": {
             "flakes": 0,
             "seconds": [
-              13,
               14,
               13,
               13,
-              12
+              12,
+              13
             ]
           },
           "tests.test_delivery_views_hosted_projection": {
@@ -3513,6 +3520,7 @@
             "seconds": [
               6,
               6,
+              4,
               4
             ]
           },
@@ -3544,10 +3552,10 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              8,
               5,
               9,
               6,
+              5,
               5
             ]
           },
@@ -3580,17 +3588,17 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              99,
               62,
               113,
               92,
-              76
+              76,
+              114
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
-              1,
+              0,
               0,
               0,
               0,
@@ -3644,17 +3652,18 @@
               74,
               73,
               60,
-              48
+              48,
+              57
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              71,
               53,
               74,
               53,
-              42
+              42,
+              59
             ]
           },
           "tests.test_region_claims": {
@@ -3668,11 +3677,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              58,
               53,
               73,
               67,
-              55
+              55,
+              69
             ]
           },
           "tests.test_release_integration": {
@@ -3695,20 +3704,20 @@
             "flakes": 0,
             "seconds": [
               3,
-              3,
               2,
               3,
+              2,
               2
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              941,
               846,
               875,
               1069,
-              1070
+              1070,
+              937
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -3746,10 +3755,10 @@
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
-              4,
               8,
               4,
               5,
+              4,
               4
             ]
           },
@@ -3771,20 +3780,20 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
+              0,
+              0,
+              0,
               1,
-              0,
-              0,
-              0,
-              1
+              0
             ]
           }
         },
         "runs": [
-          2953,
           3315,
           1032,
           4071,
-          4346
+          4346,
+          2075
         ]
       }
     },
@@ -3989,8 +3998,10 @@
             },
             {
               "expectedSeconds": 0,
+              "finishedAt": "2026-12-21T15:24:23.687080Z",
               "label": "validate-registry",
-              "state": "pending"
+              "startedAt": "2026-12-21T15:24:19.514796Z",
+              "state": "passed"
             },
             {
               "expectedSeconds": 11,
@@ -23735,8 +23746,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
-          "state": "pending"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
