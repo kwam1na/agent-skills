@@ -1472,6 +1472,249 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4203]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4203]/reference",
+      "value": "V26-4203"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4203]/title",
+      "value": "Pin run-tests.py's progress record for a crashed unit: its failure carries the kept log under <record>.logs/, the same as a timed-out unit's."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4202]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4202]/reference",
+      "value": "V26-4202"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4202]/title",
+      "value": "Pin that run-tests.py --failures offers no rerun for a split unit id like Hang[1/2]."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4200]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4200]/reference",
+      "value": "V26-4200"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4200]/title",
+      "value": "Pin run-tests.py --failures for a setUpClass/setUpModule error: written under the owner's dotted id with a runnable rerun and a 'setUpClass failed:' message."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4199]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4199]/reference",
+      "value": "V26-4199"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4199]/title",
+      "value": "Add a queue case where a timed-out check declares a report, asserting found (read or unread) on its row and on check.failed."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4198]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4198]/reference",
+      "value": "V26-4198"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4198]/title",
+      "value": "Prove the base re-run clears a report its prepare steps left: one queue case where the base run fails without writing a report after a prepare step wrote one, asserting baseRerun's failures are the pa"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4196]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4196]/reference",
+      "value": "V26-4196"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4196]/title",
+      "value": "scripts/run-tests.py --failures should write nothing when no test ran (exit 5), so a declared report reads as unread rather than as '0 of 0 failed'; pin it with a runner case on an empty suite."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4162]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4162]/reference",
+      "value": "V26-4162"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-4162]/title",
+      "value": "Declare failure reports and the named-ids template in this repository's binding"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-3708]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-3708]/reference",
+      "value": "V26-3708"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-3708]/title",
+      "value": "Pin that a failing lead-suite and fullHealth run record their cost in the failed list, not the passed list."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-3707]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-3707]/reference",
+      "value": "V26-3707"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "followups[id=V26-3707]/title",
+      "value": "Pin the allow side of claim_waiting: an admitted fullHealth claim's running words carry no '(waiting for the machine)'."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 10
       },
       "path": "laneOwnership",
@@ -1779,6 +2022,24 @@
       },
       "path": "meta/releasedHead",
       "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "meta/sources",
+      "value": {
+        "forge": {
+          "since": "2026-12-21T02:42:41.527236Z",
+          "status": "observed"
+        },
+        "tracker": {
+          "since": "2026-12-21T02:42:41.527195Z",
+          "status": "observed"
+        }
+      }
     },
     {
       "origin": {
@@ -2529,6 +2790,68 @@
       },
       "path": "regionsSettled",
       "value": 0
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "tickets",
+      "value": {
+        "V26-3706": {
+          "summary": "Pin that lead-suite's and full-health-run's argv see AGENT_SKILLS_MACHINE_CLAIM naming their own claim, and that a failed run's cost is in the failed list. A test-only change; no product code changes (epic plan docs/plans/workflow-hardening/check-evidence.md, decision 19). V26-3707 and V26-3708 ride with it.",
+          "title": "Pin that lead-suite's and full-health-run's argv see AGENT_SKILLS_MACHINE_CLAIM naming their own claim."
+        },
+        "V26-3709": {
+          "summary": "Pin that delivery_option renders nothing for a config with no delivery, so a plan-review brief's claim command carries no --delivery. A test-only change; no product code changes (epic plan docs/plans/workflow-hardening/check-evidence.md, decision 19).",
+          "title": "Pin that delivery_option renders nothing for a config with no delivery, so a plan-review brief's claim command carries no --delivery."
+        },
+        "V26-3836": {
+          "summary": "scripts/run-tests.py takes one -p pattern; repeating -p silently keeps only the last, so a run meant for several modules runs one and reports OK. It will honour a repeated -p and write --failures only for what ran. Epic plan: docs/plans/workflow-hardening/check-evidence.md (decisions 17 and 18).",
+          "title": "scripts/run-tests.py takes one -p pattern; repeating -p silently keeps only the last, so a run meant for several modules runs one and reports OK"
+        },
+        "V26-3864": {
+          "summary": "Pin or relax candidate_ownership's surrogateescape read of git diff --name-only -z with no laneRegions. At the moment errors=\"replace\" survives the scoped suite. Add one row in which a non-UTF-8 name is committed and read back. A test-only change; no product code changes (epic plan docs/plans/workflow-hardening/check-evidence.md, decision 19).",
+          "title": "Pin or relax candidate_ownership's surrogateescape read of `git diff --name-only -z` with no laneRegions. At the moment errors=\"replace\" survives the scoped suite. Add one row in which a non-UTF-8 nam"
+        },
+        "V26-3868": {
+          "summary": "Cover accept_story's refusal for a repair accepted while its row is pending. Narrowed by epic plan docs/plans/workflow-hardening/check-evidence.md to the pending-row branch: the mark-already-carried branch (a row that already carries the mark from a --self-repair) is pinned since 160259d2. A test-only change; no product code changes (decision 19).",
+          "title": "Cover accept_story's post-accept branches: a row that is accepted but still pending or not queued (the Stop naming the later repair command), and a row that already carries the mark from a --self-repa"
+        },
+        "V26-4161": {
+          "summary": "A change to a lead command's arguments isn't caught by its story's checks when another module builds that command's arguments by hand, as tests/test_collab_colead_runtime.py does for lead_assign. check --proposed and lead-accept's proposal will add the test modules that name a definition, a direct caller or a command the story changes, each with why. Epic plan: docs/plans/workflow-hardening/check-evidence.md (decision 9).",
+          "title": "A change to a lead command's arguments isn't caught by its story's checks when another module builds that command's arguments by hand, as tests/test_collab_colead_runtime.py does for lead_assign"
+        },
+        "V26-4162": {
+          "summary": "Epic V26-4116 adds a check's report, fullHealthReports and V26-4131's named-ids template to the orchestration binding, and tests them on fixture bindings only. This repository's own binding can't declare them until a release carrying that epic is applied here, because the installed generation refuses a binding key it doesn't know. This follow-up sets them once that release is applied, and checks that a delivery run on it draws a failed check from its report.",
+          "title": "Declare failure reports and the named-ids template in this repository's binding"
+        },
+        "V26-4167": {
+          "summary": "In the delivery commands program, four hand-offs reached the merge queue with real failures in modules the lane had run only in part: V26-3839 (base moves) ran tests.test_run_delivery_peers as three classes. It missed PeerWaitsTests.test_every_caller_of_the_merge_slot_says_what_it_holds_it_for, and the record fixtures its new landedSha changed; V26-4064 (lane checks) missed the pinned escalation list in tests.test_orchestration_state; V26-3806 (close and wait) ran focused supervisor classes and missed seven SupervisorPostureRestoredTests and close cases.",
+          "title": "Tell a lane to run each module its story touches whole before hand-off, and show a class-scoped run as partial"
+        },
+        "V26-4177": {
+          "summary": "When an integration base merges main, two sides that each passed alone can break together. In the delivery commands program this happened in both integrations that merged a sibling epic through main: V26-4117: main's setup_checks_at_push replaced the fixture plan ahead of the epic's formatting flow in one LiveLeadChangesTests test. The integration review's first round found it; V26-4113: V26-3629 made lead-setup on a multi-base binding need --base-chosen-by, and epic 2's RunDeliveryPlanFormatTests integration-setup test, already on main, didn't pass it. Running the setup-reading modules at the merged head before pushing found it in about 20 minutes, before review or the full suite.",
+          "title": "Before an integration review, run the modules both sides changed at the merged head"
+        },
+        "V26-4201": {
+          "summary": "Pin the JUnit reader's testsuite-file fallback and its classname-prefix id rule with one row each. A test-only change; no product code changes (epic plan docs/plans/workflow-hardening/check-evidence.md, decision 19).",
+          "title": "Pin the JUnit reader's testsuite-file fallback and its classname-prefix id rule with one row each."
+        },
+        "V26-4207": {
+          "summary": "The subject of an integration review round is the delivery's key, but run_delivery.py's mutants refuses that key. During V26-4173's integration review on 2026-12-11, an outcome lens had to name a story key, V26-4031, for its mutant copy. That files the mutation record under a story it doesn't belong to.",
+          "title": "Let the mutants command run under an integration review"
+        },
+        "V26-4237": {
+          "summary": "A check stopped at its limit is recorded as timed out, with its limit, its elapsed time and what it reported before it stopped; a diff-scoped check's limit can follow its scope; and a check near its limit is announced before it runs. Epic plan: docs/plans/workflow-hardening/check-evidence.md (decisions 4 to 8).",
+          "title": "Gate: a check that times out at its limit records nothing for the head, and the limit doesn't grow with what the change selects"
+        },
+        "V26-4238": {
+          "summary": "A failed inline gate keeps its whole output, and a failed check or gate names its failing tests from a declared report or the binding's failure pattern; a failure with neither says why and names the report declaration. Epic plan: docs/plans/workflow-hardening/check-evidence.md (decisions 12 to 14).",
+          "title": "Gate: keep a failed check's whole log, and name the failing suites, instead of only its last lines"
+        }
+      }
     }
   ],
   "through": 14
