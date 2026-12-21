@@ -1784,6 +1784,24 @@
     {
       "origin": {
         "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 14
+      },
+      "path": "laneRegions",
+      "value": [
+        {
+          "baseHead": "97fe8131ed5c47beaff077dd5c7346e996b3a1cb",
+          "end": 457,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 456,
+          "story": "V26-4161"
+        }
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
         "seq": 1
       },
       "path": "lanes[]",
@@ -2892,5 +2910,5 @@
       }
     }
   ],
-  "through": 14
+  "through": 15
 }
