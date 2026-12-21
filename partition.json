@@ -3368,7 +3368,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 379
+        "seq": 406
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3459,11 +3459,11 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              19,
               10,
               11,
               13,
-              10
+              10,
+              12
             ]
           },
           "tests.test_collab_colead_runtime": {
@@ -3472,16 +3472,23 @@
               84,
               92,
               82,
-              87
+              87,
+              78
+            ]
+          },
+          "tests.test_collab_join": {
+            "flakes": 0,
+            "seconds": [
+              32
             ]
           },
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
-              5,
               3,
               3,
               5,
+              3,
               3
             ]
           },
@@ -3516,6 +3523,18 @@
               4
             ]
           },
+          "tests.test_delivery_views_page": {
+            "flakes": 0,
+            "seconds": [
+              196
+            ]
+          },
+          "tests.test_delivery_views_render": {
+            "flakes": 0,
+            "seconds": [
+              32
+            ]
+          },
           "tests.test_delivery_views_review_projection": {
             "flakes": 0,
             "seconds": [
@@ -3525,11 +3544,11 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              5,
               11,
               8,
               5,
-              9
+              9,
+              6
             ]
           },
           "tests.test_lane_changes": {
@@ -3554,37 +3573,56 @@
               46,
               55,
               43,
-              49
+              49,
+              46
             ]
           },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              88,
               93,
               99,
               62,
-              113
+              113,
+              92
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
               0,
-              0,
               1,
               0,
+              0,
               0
+            ]
+          },
+          "tests.test_merge_queue": {
+            "flakes": 0,
+            "seconds": [
+              777
+            ]
+          },
+          "tests.test_narrator": {
+            "flakes": 0,
+            "seconds": [
+              15
             ]
           },
           "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
-              0,
               1,
               0,
               0,
+              0,
               0
+            ]
+          },
+          "tests.test_orchestration_adopter": {
+            "flakes": 0,
+            "seconds": [
+              54
             ]
           },
           "tests.test_orchestration_render": {
@@ -3592,24 +3630,26 @@
             "seconds": [
               75,
               54,
-              51
+              51,
+              58
             ]
           },
           "tests.test_orchestration_state": {
             "flakes": 0,
             "seconds": [
               74,
-              73
+              73,
+              60
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              71,
               64,
               71,
               53,
-              74
+              74,
+              53
             ]
           },
           "tests.test_region_claims": {
@@ -3623,11 +3663,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              60,
               48,
               58,
               53,
-              73
+              73,
+              67
             ]
           },
           "tests.test_release_integration": {
@@ -3649,21 +3689,21 @@
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
-              3,
               4,
               3,
               3,
-              2
+              2,
+              3
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1000,
               1075,
               941,
               846,
-              875
+              875,
+              1069
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -3678,7 +3718,8 @@
             "flakes": 0,
             "seconds": [
               20,
-              21
+              21,
+              17
             ]
           },
           "tests.test_run_delivery_supervisor": {
@@ -3687,30 +3728,33 @@
               1044,
               1068,
               1227,
-              1226
+              1226,
+              1122
             ]
           },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
-              11,
               7,
               4,
               8,
-              4
+              4,
+              5
             ]
           },
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
               15,
-              11
+              11,
+              10
             ]
           },
           "tests.test_waits_review": {
             "flakes": 0,
             "seconds": [
-              50
+              50,
+              35
             ]
           },
           "validate-registry": {
@@ -3718,18 +3762,18 @@
             "seconds": [
               1,
               1,
-              1,
+              0,
               0,
               0
             ]
           }
         },
         "runs": [
-          1432,
           2606,
           2953,
           3315,
-          1032
+          1032,
+          4071
         ]
       }
     },
@@ -20962,5 +21006,5 @@
       "removed": true
     }
   ],
-  "through": 406
+  "through": 408
 }
