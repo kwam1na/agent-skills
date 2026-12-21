@@ -2,9 +2,9 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3711",
+        "V26-3637",
         "V26-3861",
-        "V26-4110"
+        "V26-4262"
       ],
       "closedEntry": null,
       "logs": {
@@ -45639,12 +45639,12 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 954
+        "seq": 962
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-5771b023a7ae",
-        "seq": 948
+        "seq": 952
       }
     },
     {
