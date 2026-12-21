@@ -651,3 +651,4 @@
 {"at":"2026-12-21T16:34:09.342652Z","data":{"path":"tests/fixtures/delivery-views/now/13-needs-your-call.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":651},"subject":null}
 {"at":"2026-12-21T16:34:20.287848Z","data":{"path":"tests/fixtures/delivery-views/now/14-work-stopped.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":652},"subject":null}
 {"at":"2026-12-21T16:34:29.492912Z","data":{"path":"tests/fixtures/delivery-views/now/15-out-of-date.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":653},"subject":null}
+{"at":"2026-12-21T16:34:38.603272Z","data":{"path":"tests/fixtures/delivery-views/now/16-tracker-lag-only.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":654},"subject":null}
