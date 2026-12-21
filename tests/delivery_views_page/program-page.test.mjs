@@ -837,19 +837,38 @@ test("decision identity, member route and keyboard return survive refresh and re
     "<body><script>window.deliveryProgramHosted = { subscribe: function (fn) { window.__push = fn; } };</script>");
   const doc = embedded(page);
   const lines = JSON.parse(/<script type="application\/json" id="program-lines">([^<]*)</.exec(page)[1]);
-  const need = { text: "Approve the base merge", rows: [2], since: NOW };
+  const hosted = `https://views.example/d/${"a".repeat(64)}`;
+  lines["1"] = {stories: [], live: hosted, opens: "hosted"};
+  lines["2"] = {stories: [], live: null, opens: null};
+  const need = { text: "Approve the base merge", rows: [1, 2], since: NOW };
   doc.program.attention.needs = [need, need, {...need, text: "Decide scope"}];
   const [, pushed] = await open(page, {steps: [{run(window) {
     window.__push(doc, lines);
     const find = () => window.document.querySelector(".attention-row");
+    function routes(count) {
+      const groups = [...window.document.querySelectorAll(".program-routes")];
+      expect(groups.length).toBe(count);
+      for (const route of groups) {
+        expect(route.querySelector("a").getAttribute("href")).toBe(hosted);
+        expect(route.querySelector("span").textContent).toContain("Link unavailable");
+      }
+    }
+    routes(3);
     find().focus();
     window.__push(doc, lines);
     expect(window.document.activeElement).toBe(find());
     window.__push({...doc, program: {...doc.program, attention: {needs: [doc.program.attention.needs[2]], waiting: []}}}, lines);
     expect(window.document.activeElement).toBe(find());
+    routes(1);
+    window.__push({...doc, updated: "2000-01-01T00:00:00Z"}, lines);
+    routes(0);
+    expect(window.document.querySelector(".program-attention").textContent).toContain("Older report");
+    window.__push({...doc, updated: "2000-01-01T00:00:00Z", program: {...doc.program, plan: "other.md"}}, lines);
+    routes(3);
     window.__push(doc, lines);
   }}]});
-  expect(attention(pushed.app).map(row => row[1])).toEqual(["Approve the base merge", "Decide scope"]);
+  expect(attention(pushed.app).map(row => row[1])).toEqual(["Approve the base merge", "Approve the base merge", "Decide scope"]);
+  expect(pushed.app.querySelector(".program-attention").textContent).toContain("Confirm open decisions in the member report");
   expect(pushed.app.querySelector(".program-coverage").textContent).toContain("Report");
   expect(pushed.app.querySelector(".program-attention").textContent).not.toContain("Needs you");
 });

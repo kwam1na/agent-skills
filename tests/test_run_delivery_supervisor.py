@@ -9382,3 +9382,189 @@ class DispatchRecoveryTests(unittest.TestCase):
             receipt = example.driver("settle_dispatch", second, reply="received")
             self.assertEqual(example.dispatch("FX-2"), receipt)
             self.assertEqual(len(example.received()), 2)
+
+
+def program_writer_trial():
+    """Run inside the installed fixture's terminal. Only the membership producer is absent."""
+    import contextlib
+    import sys
+    from unittest.mock import patch
+    sys.path.insert(0, sys.argv[1])
+    import program_controls as pc
+    import program_desk as desk
+    import program
+    mode, key = sys.argv[2], "FX-1"
+    writer = pc.writer
+    with writer.locked(key) as data:
+        source = data["pin"]["source"] if data else {}
+    row = dict(key=key if data else None, plan="docs/plan.md", slug=source.get("delivery", "plan"),
+               revision=source.get("head", "future"), stage="running" if data else "planning",
+               source="record" if data else "plan", marks=[])
+    program.current_members = lambda root, plan: dict(complete=True, problems=[], members=[row.copy()])
+
+    if mode == "starting":
+        import rehearse
+        sys.exit(rehearse.main(sys.argv[3:]))
+
+    if mode == "default":
+        sys.argv = ["program_controls.py", "shop", "default", "--intelligence", "quality", "--confirm"]
+        assert pc.main() == 0
+        return
+
+    if mode == "inspect":
+        assert desk.authorized_member("shop", row)[2]["questions"] == []
+        with writer.locked(key) as data:
+            grant = data["programGrants"]["shop"]
+        for replacement in (dict(actions=["pause"]), dict(expires=1), dict(scope="another")):
+            with writer.locked(key) as data:
+                data["programGrants"]["shop"] = dict(grant, **replacement)
+                writer.save(data)
+            assert desk.Desk("shop").read()["members"][0]["status"] == "Unavailable"
+            with writer.locked(key) as data:
+                data["programGrants"]["shop"] = grant
+                writer.save(data)
+        assert desk.Desk("shop").read()["members"][0]["status"] == "Report"
+        return
+
+    if mode == "interrupt":
+        change = pc.Change("shop", "pause")
+        with patch.object(change, "finish", side_effect=InterruptedError), contextlib.suppress(InterruptedError):
+            change.answer(1, change.read()["revision"], "session", "pause")
+        assert change.read()["members"][0]["status"] == "Accepted"
+        return
+
+    if mode == "withdrawn":
+        change = pc.Change("shop", "pause")
+        change.recover()
+        assert change.read()["members"][0]["status"] == "Held"
+        with writer.locked(key) as data:
+            assert "shop" not in data["programGrants"]
+            assert not data.get("history")
+        sys.argv = ["program_controls.py", "shop", "pause", "--retire-held"]
+        assert pc.main() == 0
+        assert pc.Change("shop", "pause").read()["restricted"]
+        return
+
+    if mode == "resume":
+        with writer.locked(key) as data:
+            context = writer.verified(data)
+            # The approval made with an explicit choice is still live. Verify
+            # the in-flight session and its receipt while new starts are held.
+            assert data["pin"]["edit"]["preferences"]["intelligence"] == "balanced"
+            assert writer.executor(data, context, "FX-2")[1]["session"]
+            assert data["controls"]["*"]["paused"]
+        sys.argv = ["program_controls.py", "shop", "resume", "--confirm"]
+        assert pc.main() == 0
+        return
+
+    if mode == "terminal":
+        sys.argv = ["program_controls.py", "shop", "pause", "--confirm"]
+        assert pc.main() == 0
+        return
+
+    change = pc.Change("shop", "pause")
+    with pc.decisions.QuestionDashboard(change, 1) as panel:
+        code, request = panel.begin()
+        assert panel.authorize_answer(code)
+        grant = panel.complete(code, request)
+        auth = {k: grant[k] for k in ("grant", "scope", "proof")}
+        status, result = panel.request("/read", dict(auth, serial=1, edit=None))
+        assert status == 200
+        view = result["view"]
+        body = dict(auth, serial=1, question=1, choice="pause", revision=view["revision"],
+                    confirmation=view["controls"]["pause"])
+        if mode == "stale":
+            # Read through the original lock. Withdraw between preflight and
+            # the lock-protected second comparison.
+            original = writer.locked
+            reads = []
+            @contextlib.contextmanager
+            def interleave(delivery):
+                reads.append(delivery)
+                if len(reads) == 2:
+                    with original(delivery) as data:
+                        data["programGrants"].pop("shop")
+                        writer.save(data)
+                with original(delivery) as data:
+                    yield data
+            with patch.object(writer, "locked", interleave):
+                assert panel.request("/answer", body)[0] == 409
+            with original(key) as data:
+                assert not data.get("history")
+            return
+        assert mode == "browser"
+        assert panel.request("/answer", body)[0] == 200
+        assert panel.question()["receipt"]["status"] == "Confirmed"
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class ProgramPauseTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_only_the_enrolled_member_writer_can_pause_peer_dispatch(self):
+        from tests.test_run_delivery import StrategyDelivery
+        from types import SimpleNamespace
+
+        def setup(fx):
+            path = setup_delivery(fx)
+            host = SimpleNamespace(case=self, fx=fx, root=fx.main, scripts=fx.tool.parent)
+            writer_id = StrategyDelivery.terminal(host, "program_controls.py", "shop", "identify").split("writerId ")[1].strip()
+            (fx.main / "docs/program.md").write_text(
+                "# Shop\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                "| 1 | [FX-1](plan.md): Test | One | none |\n")
+            registration = dict(writerId=writer_id, plan="docs/program.md", members={"FX-1": "docs/plan.md"},
+                                actions=["inspect", "default", "pause", "resume"])
+            (fx.main / ".agents/program-controls.json").write_text(json.dumps({"shop": registration}))
+            return path
+
+        shop = StrategyDelivery(self, setup=setup, autonomy="guided")
+        script = shop.fx.tmp / "proof.py"
+        script.write_text(inspect.getsource(program_writer_trial) + "\nprogram_writer_trial()\n")
+
+        def trial(name):
+            return shop.terminal(str(script), str(shop.scripts), name)
+
+        def permit():
+            shop.terminal("program_controls.py", "shop", "permit", "--member", shop.delivery,
+                          "--allow", "inspect", "--allow", "pause", "--allow", "resume")
+
+        shop.terminal("program_controls.py", "shop", "enroll")
+        self.assertIn("Confirmed", trial("default"))
+        def preview():
+            return json.loads(sh(sys.executable, "-I", "-B", script, shop.scripts, "starting", *shop.args,
+                                 "--json", cwd=shop.root, env=shop.fx.env).stdout)
+        shop.preview = preview
+        shop.read_observations()
+        self.assertEqual(shop.view["source"]["programIntelligence"], "quality")
+        shop.args = [*shop.args[:5], *shop.args[7:]]
+        self.assertEqual(shop.preview()["stories"][0]["proposal"]["choices"]["intelligence"]["value"], "quality")
+        shop.args += ["--intelligence", "balanced"]
+        shop.read_observations()
+        self.assertEqual(shop.view["stories"][0]["proposal"]["choices"]["intelligence"]["value"], "balanced")
+        shop.terminal(str(script), str(shop.scripts), "starting", *shop.args, "--accept", shop.view["approvalRevision"])
+        shop.go("lead-init")
+        permit()
+        trial("inspect")
+        trial("stale")
+        permit()
+        trial("interrupt")
+        shop.terminal("program_controls.py", "shop", "withdraw", "--member", shop.delivery)
+        self.assertIn("Retired", trial("withdrawn"))
+        permit()
+        shop.dispatch("FX-2")
+        self.assertEqual(len(shop.received()), 1)
+        for mode in ("terminal", "browser"):
+            trial(mode)
+            if mode == "terminal":
+                outside = StrategyDelivery(self, autonomy="guided")
+                outside.accept()
+                outside.go("lead-init")
+                outside.dispatch("FX-3")
+                self.assertEqual(len(outside.received()), 1)
+            self.assertIn("paused", shop.go("lead-assign", "FX-3", "--lane", "lane-2", "--title",
+                                           "Lane two", ok=False))
+            self.assertIn("paused", shop.dispatch("FX-3", ok=False))
+            self.assertEqual(len(shop.received()), 1)
+            self.assertIn("Confirmed", trial("resume"))
+        shop.dispatch("FX-3")
+        self.assertEqual(len(shop.received()), 2)

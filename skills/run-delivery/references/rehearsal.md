@@ -400,6 +400,13 @@ missing report. A changed selection needs a new preview. If confirmation was int
 the same action and value with `--recover` in the original terminal. Read each result. Accepted
 means the request was saved. Confirmed means the writer has a receipt. An unknown result requires
 a receipt check before any retry. A member whose permission or identity changed stays held.
+If a held member can no longer match the original revision, repeat the same command with
+`--retire-held` instead of `--recover`. Confirm at the registered writer. This closes only
+unapplied requests and keeps confirmed effects, including pauses. An unknown outcome without
+its original receipt blocks retirement. Restore the original writer and check that receipt.
+After withdrawal, enroll again with the same registration to retire outstanding work. A fresh
+enrollment cannot retry old requests. Renew member permissions and preview `resume` separately
+to lift confirmed pauses.
 
 
 To review decisions privately, enable `inspect` separately in both the program and the member

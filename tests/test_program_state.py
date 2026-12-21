@@ -759,6 +759,8 @@ class ProgramChanges(unittest.TestCase):
             def apply(self, program, row, token, via, authorize):
                 if token not in test.effects:
                     with authorize():
+                        if test.lost == "before":
+                            raise OSError()
                         test.effects.append(token)
                         if test.lost:
                             raise OSError()
@@ -770,6 +772,7 @@ class ProgramChanges(unittest.TestCase):
             (pc, "authority", lambda name: copy.deepcopy(self.policy)),
             (pc, "observe", lambda grant: dict(complete=self.complete, problems=list(self.problems), members=copy.deepcopy(self.rows))),
             (pc.decisions, "terminal_identity", lambda: "terminal"),
+            (pc.writer, "confirm", lambda prompt: None),
         ]:
             self.enterContext(patch.object(obj, attr, replacement))
         self.allow = contextlib.nullcontext
@@ -849,6 +852,46 @@ class ProgramChanges(unittest.TestCase):
         later.recover()
         later.recover()
         self.assertEqual(["initial-A", "initial-B"], self.effects)
+
+    def test_unknown_needs_original_receipt_or_unchanged_retry(self):
+        change = self.change()
+        self.lost = "before"
+        change.answer(1, change.read()["revision"], "terminal", "pause")
+        self.assertEqual([], self.effects)
+        self.lost = False
+        self.rows[0]["revision"] = "2"
+        change.recover()
+        self.assertEqual(["initial-B"], self.effects)
+        self.assertEqual("Unknown", change.read()["members"][0]["status"])
+        with self.assertRaises(self.pc.writer.Held):
+            change.retire()
+        self.rows[0]["revision"] = "1"
+        change.recover()
+        change.recover()
+        self.assertEqual(["initial-B", "initial-A"], self.effects)
+
+    def test_retiring_stale_rows_preserves_confirmed_pauses_across_renewal(self):
+        self.policy["actions"].append("resume")
+        self.policy["owner"] = "original"
+        change = self.change()
+        self.lost = True
+        change.answer(1, change.read()["revision"], "terminal", "pause")
+        self.lost = False
+        self.rows[1]["revision"] = "2"
+        change.recover()
+        self.assertEqual(["Confirmed", "Held"], [m["status"] for m in change.read()["members"]])
+        self.policy["owner"] = "new"
+        with self.assertRaises(self.pc.writer.Held):
+            change.recover()
+        self.policy["members"]["C"] = "C.md"
+        with self.assertRaises(self.pc.writer.Held):
+            change.retire()
+        del self.policy["members"]["C"]
+        self.assertEqual({"A": "Confirmed", "B": "Retired"}, change.retire())
+        self.assertEqual(["initial-A"], self.effects)
+        self.assertFalse(self.change("resume").read()["restricted"])
+        with self.assertRaises(self.pc.writer.Held):
+            change.retire()
 
     def test_two_previews_share_one_revision_even_for_different_defaults(self):
         self.rows[0].update(stage="planning", source="plan")
@@ -962,8 +1005,11 @@ class ProgramChanges(unittest.TestCase):
         from unittest.mock import patch
         pc = self.pc
         row = self.rows[0]
-        data = dict(pin=dict(delivery="A", source=dict(delivery="first", record="A", identity="local", plan=row["plan"]), rows={}, limit=5), requests={}, operations={},
-                    programGrants={"work": dict(actions=["pause", "resume"], expires=10**11, scope=pc.registration_scope(self.policy))})
+        self.policy["actions"].extend(["resume", "limit"])
+        data = dict(pin=dict(delivery="A", source=dict(delivery="first", record="A", identity="local",
+                                                       plan=row["plan"]), rows={}, limit=5), requests={}, operations={},
+                    programGrants={"work": dict(actions=["pause", "resume", "limit"], expires=10**11,
+                                                scope=pc.registration_scope(self.policy))})
         context = dict(state=dict(planned=[], meta=dict(headline="Delivery A")))
         with patch.object(pc.writer, "locked", lambda key: contextlib.nullcontext(data)), \
              patch.object(pc.writer, "verified", return_value=context), \
@@ -996,6 +1042,44 @@ class ProgramChanges(unittest.TestCase):
             resume.apply("work", row, resume.inspect("work", row)[2], "session", self.allow)
             pc.controls.admission(data, "story", starting=True)
             self.assertEqual(2, save.call_count)
+            cap = self.real_member("A", "limit", 3)
+            cap.apply("work", row, cap.inspect("work", row)[2], "session", self.allow)
+            self.assertEqual(3, data["limit"])
+            self.assertEqual("Already set", cap.inspect("work", row)[0])
+            with self.assertRaises(pc.writer.Held):
+                self.real_member("A", "limit", 6).inspect("work", row)
+            self.assertEqual(3, save.call_count)
+
+    def test_program_permission_and_member_expiry_at_commit_are_independent(self):
+        from unittest.mock import patch
+        import contextlib
+        pc = self.pc
+        self.rows.pop()
+        del self.policy["members"]["B"]
+        self.policy["actions"].remove("pause")
+        with self.assertRaises(pc.writer.Held):
+            self.change().read()
+        self.policy["actions"].append("pause")
+        data = dict(pin=dict(delivery="A", source=dict(delivery="A", record="A", identity="local", plan="A.md"),
+                             rows={}, limit=5), requests={}, operations={},
+                    programGrants={"work": dict(actions=["pause"], expires=10**11,
+                                                scope=pc.registration_scope(self.policy))})
+        @contextlib.contextmanager
+        def expire(*args, **kwargs):
+            data["programGrants"]["work"]["expires"] = 1
+            yield
+        context = dict(state=dict(planned=[], meta=dict(headline="Delivery A")))
+        with patch.object(pc, "Member", self.real_member), \
+             patch.object(pc.writer, "locked", lambda key: contextlib.nullcontext(data)), \
+             patch.object(pc.writer, "verified", return_value=context), \
+             patch.object(pc.writer, "committing", expire), patch.object(pc.writer, "save") as save:
+            change = self.change()
+            change.answer(1, change.read()["revision"], "session", "pause")
+            self.assertEqual("Unknown", change.read()["members"][0]["status"])
+            self.assertNotIn("controls", data)
+            data["programGrants"].clear()
+            change.recover()
+            save.assert_not_called()
 
     def test_future_default_only_reaches_selected_fresh_unpinned_delivery(self):
         from unittest.mock import patch

@@ -27,29 +27,37 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
       element("h1", "", receipt ? receipt.label : view.text), paragraph(view.title));
     if (view.parties) {
       panel.append(paragraph(view.effect));
-      for (const member of view.members) {
-        for (const question of member.questions || []) {
-          const reference = question.reference, key = member.key;
-          const title = key + " · " + reference + " · " + at(question.since);
-          const destination = details(reference, title, [
-            ({absent: "No notification route.", failed: "Notification failed.", held: "Notification thread unverified.",
-              sent: "Posted · Recipient confirmation unknown."})[question.notice] || "Notification unconfirmed.",
-            "Question " + question.number + " · Check " + reference + " in the original delivery.",
-            view.membershipIncomplete ? null : question.private ? "In the member’s terminal run python3 -I -B .agent-skills/current/skills/run-delivery/scripts/decisions.py --delivery " +
-              key + " --question " + question.number : "Return to the member’s lead to answer.",
-          ]);
-          panel.append(destination);
+      const attention = view.attention || view.members.flatMap(member =>
+        (member.questions || []).map(question => ({...question, key: member.key})));
+      for (const question of attention) {
+        const {reference, key, subject, holding, since} = question;
+        const title = [key, subject, holding && "Blocking", reference || question.label,
+          since ? at(since) : "Age unknown"].filter(Boolean).join(" · ");
+        if (!reference) {
+          panel.append(paragraph(title));
+          continue;
         }
+        const destination = details(reference, title, [
+          ({absent: "No notification route.", failed: "Notification failed.", held: "Notification thread unverified.",
+            sent: "Posted · Recipient confirmation unknown."})[question.notice] || "Notification unconfirmed.",
+          "Question " + question.number + " · Check " + reference + " in the original delivery.",
+          view.membershipIncomplete ? null : question.private ? "In the member’s terminal run python3 -I -B .agent-skills/current/skills/run-delivery/scripts/decisions.py --delivery " +
+            key + " --question " + question.number : "Return to the member’s lead to answer.",
+        ]);
+        panel.append(destination);
       }
       if (Object.keys(view.parties).length) panel.append(element("h2", "", "Waiting on"));
-      for (const [name, keys] of Object.entries(view.parties)) panel.append(paragraph(name + " · " + keys.join(", ")));
+      for (const [name, keys] of Object.entries(view.parties)) {
+        const since = view.waitSince?.[name];
+        panel.append(paragraph(name + " · " + keys.join(", ") + (since ? " · Since " + at(since) : " · Age unknown")));
+      }
       const tasks = view.members.flatMap(member => (member.lead || []).map(task => member.key + " · " + task));
       if (tasks.length) panel.append(element("h2", "", "With the lead"), ...tasks.map(line => paragraph(line)));
       return panel;
     }
     if (view.members) {
       if (view.default) panel.append(paragraph("Saved future intelligence · " + view.default));
-      if (receipt?.status === "Accepted") panel.append(element("p", "notice", "Check outstanding results with --recover in the original terminal."));
+      if (receipt?.status === "Accepted") panel.append(element("p", "notice", "Check outstanding results with --recover in the original terminal. Use --retire-held to close unapplied requests."));
     }
     if (receipt) {
       panel.append(paragraph(receipt.reason), paragraph(view.current),

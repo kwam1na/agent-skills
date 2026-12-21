@@ -1022,6 +1022,46 @@ class PrivateProgramDeskTests(unittest.TestCase):
         self.assertIn("Lead report missing or stale", read()["lead"])
         self.assertNotIn("Suite running at last report", read()["lead"])
 
+    def test_escalation_changes_the_order_without_reopening_a_settled_question(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        import io
+        import program_controls as pc
+
+        report = dict(at=AT, items=[dict(kind="trackerLag", who="lead", holding=False, text="secret")])
+        self.questions[0]["data"]["holding"] = False
+        self.state["lanes"][0]["since"] = AT
+        def member(program, row):
+            key = row["key"]
+            events = [self.questions[0 if key == "A" else 1]]
+            view = self.desk.agenda(key, events, self.state, report if key == "A" else self.report, NOW)
+            return key, Path.cwd(), view
+        rows = {k: dict(key=k, source="record") for k in ("A", "B")}
+        grant = dict(members={"A": "a.md", "B": "b.md"})
+        with patch.object(self.desk.Desk, "scope", return_value=(grant, rows, [])), \
+             patch.object(self.desk, "authorized_member", side_effect=member), \
+             patch.object(sys, "argv", ["program_controls.py", "shop", "inspect"]):
+            desk = self.desk.Desk("shop")
+            before = desk.read()
+            self.assertEqual([19, 12], [q["number"] for q in before["attention"]])
+            self.assertEqual([], before["members"][0]["lead"])
+            self.assertEqual({"Finance": AT}, before["waitSince"])
+            report["items"][0].update(who="operator", kind="drafts", subject="PH-16",
+                                      holding=True, since="2020-01-01T00:00:00Z")
+            after = desk.read()
+            self.assertEqual(["PH-16", "PH-13", "PH-13"], [q["subject"] for q in after["attention"]])
+            self.assertEqual([True, True, False], [q["holding"] for q in after["attention"]])
+            self.assertNotIn("secret", json.dumps(after))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(0, pc.main())
+            lines = output.getvalue()
+            self.assertLess(lines.index("Check draft changes"), lines.index("Question 19"))
+            self.assertLess(lines.index("Question 19"), lines.index("Question 12"))
+            self.assertIn("Since " + AT, lines)
+            report["running"] = False
+            self.assertEqual(before["attention"], desk.read()["attention"])
+
     def test_disabled_failed_and_posted_routes_use_the_original_question_receipt(self):
         from unittest.mock import patch
         desk = self.desk

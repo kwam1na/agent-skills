@@ -356,20 +356,31 @@ class Change:
                         members=members, default=(state.get("default") if state.get("defaultScope") == registration_scope(grant)
                                                  else None), options=[dict(id=action, label=label)])
 
+    @contextlib.contextmanager
+    def accepting(self, view, authorize):
+        # The member lock treats ValueError as a storage failure. Raise a
+        # stale comparison only after all member locks have been released.
+        refusal = None
+        with contextlib.ExitStack() as stack:
+            held = {}
+            for m in view["members"]:
+                if (self.action != "default" and m["observed"]["stage"] == "running"
+                        and m["observed"]["source"] == "record"):
+                    held[m["key"]] = stack.enter_context(writer.locked(m["key"]))
+            try:
+                with authorize():
+                    yield held
+            except decisions.Refused as error:
+                refusal = error
+        if refusal:
+            raise refusal
+
     def answer(self, number, revision, via, choice, *, authorize=contextlib.nullcontext):
         with locked(self.name) as (path, state):
             view = self.preview(state)
             decisions.require(choice == self.action and self.original == revision == view["revision"]
                               and not view["blocked"], decisions.STALE)
-            with contextlib.ExitStack() as stack:
-                # Lock in the same order for overlapping programs. No member grant
-                # can disappear between the final comparison and durable acceptance.
-                held = {}
-                for m in view["members"]:
-                    if (self.action != "default" and m["observed"]["stage"] == "running"
-                            and m["observed"]["source"] == "record"):
-                        held[m["key"]] = stack.enter_context(writer.locked(m["key"]))
-                stack.enter_context(authorize())
+            with self.accepting(view, authorize) as held:
                 decisions.require(self.preview(state, held) == view, decisions.STALE)
                 state["version"] += 1
                 state["last"] = view
@@ -400,6 +411,43 @@ class Change:
             if state["pending"]:
                 self.finish(path, state, contextlib.nullcontext)
 
+    def retire(self):
+        """Close only unapplied work. Re-enrollment can never replay earlier approvals."""
+        with locked(self.name) as (_, state):
+            grant = self.permission()
+            require(state.get("pending"), "No outstanding change.")
+            batch = state["last"]
+            require((self.action, self.value) == (batch["source"]["action"], batch["source"]["value"]))
+            # The designated writer and registered roster must be unchanged,
+            # even after revocation and a fresh local enrollment.
+            def registration(rule):
+                return {k: v for k, v in rule.items() if k not in ("owner", "expires")}
+            require(registration(grant) == registration(batch["grant"])
+                    and batch["source"]["writer"] == digest(str(private_root())), DENIED)
+            version = digest(state)
+        statuses = {item["key"]: item["status"] for item in batch["members"]}
+        writer.confirm("Retire outstanding " + self.action + " requests for " + writer.label(self.name)
+                       + " at " + batch["revision"] + " · " + writer.label(statuses)
+                       + ". Keep confirmed effects. Unknown results need the original receipts.")
+        with locked(self.name) as (path, state):
+            require(digest(state) == version and self.permission() == grant, DENIED)
+            batch = state["last"]
+            for item in batch["members"]:
+                if item["status"] == "Unknown":
+                    member = Member(item["key"], self.action, self.value)
+                    require(member.receipt(item["token"]),
+                            "Original result unknown. Restore the original receipt before retirement.")
+                    item.update(status="Confirmed", reason="Original receipt verified")
+                elif item["status"] in ("Accepted", "Held"):
+                    item.update(status="Retired", reason="No effect requested again")
+            require(self.permission() == grant, DENIED)
+            batch["receipt"].update(status="Partial" if any(m["status"] == "Retired" for m in batch["members"])
+                                    else "Confirmed", retiredAt=int(time.time()*1000), retiredBy=decisions.account())
+            state.setdefault("retired", {})[batch["revision"]] = batch
+            state.update(pending=False, version=state["version"] + 1)
+            decisions.persist(path, state)
+            return {item["key"]: item["status"] for item in batch["members"]}
+
     def finish(self, path, state, authorize):
         batch = state["last"]
         for item in batch["members"]:
@@ -418,7 +466,8 @@ class Change:
                 if (registration_scope(grant) != registration_scope(batch["grant"]) or gaps
                         or current.get(key) != row
                         or self.inspect(row)[2] != token):
-                    item.update(status="Held", reason="Check membership, report, permission and revision")
+                    if item["status"] != "Unknown":
+                        item.update(status="Held", reason="Check membership, report, permission and revision")
                     decisions.persist(path, state)
                     continue
                 @contextlib.contextmanager
@@ -523,7 +572,7 @@ def show(view):
     for item in view["members"]:
         print(writer.label(item["key"]), item["status"], writer.label(item["reason"]))
     if view["receipt"] and view["receipt"]["status"] == "Accepted":
-        print("Repeat this command with --recover in the original terminal to check outstanding results.")
+        print("Repeat with --recover to check results or --retire-held to close unapplied requests.")
 
 
 def main():
@@ -540,8 +589,10 @@ def main():
     mode.add_argument("--serve", action="store_true")
     mode.add_argument("--confirm", action="store_true")
     mode.add_argument("--recover", action="store_true")
+    mode.add_argument("--retire-held", action="store_true")
     args = parser.parse_args()
     try:
+        require(not args.retire_held or args.action in MEMBER_ACTIONS[:3])
         if args.action == "inspect":
             import program_desk
             require(not (args.member or args.allow or args.confirm or args.recover or args.intelligence
@@ -551,14 +602,17 @@ def main():
                 view = desk.read()
                 print(view["current"])
                 print(view["effect"])
+                for item in view["attention"]:
+                    print(writer.label(item["key"]), writer.label(item.get("subject") or ""),
+                          "Blocking" if item["holding"] else "Open", "· Since", item["since"] or "unknown",
+                          "·", item.get("label") or
+                          f'{item["reference"]} · Notification {item["notice"]} · Question {item["number"]}')
+                for party, keys in view["parties"].items():
+                    print("Waiting on", writer.label(party), writer.label(keys), "· Since", view["waitSince"][party] or "unknown")
                 for member in view["members"]:
                     print(writer.label(member["key"]), member["status"], member.get("reason", ""))
-                    for question in member.get("questions", []):
-                        print(question["reference"], "· Notification", question["notice"], "· Question", question["number"])
                     for item in member.get("lead", []):
                         print("Lead ·", item)
-                for party, keys in view["parties"].items():
-                    print("Waiting on", writer.label(party), writer.label(keys))
                 return decisions.serve(desk, 1) if args.serve else 0
         require(not args.history)
         if args.action in ("identify", "enroll", "revoke"):
@@ -577,6 +631,10 @@ def main():
         require(not args.member and not args.allow and (args.slots is not None) == (args.action == "limit")
                 and bool(args.intelligence) == (args.action == "default"))
         change = Change(args.program, args.action, args.slots if args.action == "limit" else args.intelligence)
+        if args.retire_held:
+            for key, status in change.retire().items():
+                print(writer.label(key), status)
+            return 0
         if args.recover:
             writer.confirm("Reconcile and complete outstanding members of " + writer.label(args.program)
                            + " · " + args.action + " · " + writer.label(change.value))

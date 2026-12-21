@@ -449,13 +449,15 @@
     var waiting = list(said.waiting).filter(function (row) { return isObject(row) && typeof row.party === "string"; })
       .map(function (row) { return { id: "party:" + row.party, kind: "wait", what: row.party, rows: rows(row.rows),
         since: row.since }; });
-    // Legacy cuts identify a decision only by its outcome rows and exact wording.
-    var unique = new Map();
+    // A legacy report has no public question identifier. Occurrence keys are
+    // only for keyboard focus. Never infer settlement or merge identical asks.
+    var occurrences = new Map();
     needs.forEach(function (need) {
-      var earlier = unique.get(need.id);
-      if (!earlier || (need.since && (!earlier.since || need.since < earlier.since))) { unique.set(need.id, need); }
+      var occurrence = occurrences.get(need.id) || 0;
+      occurrences.set(need.id, occurrence + 1);
+      need.id += ":" + occurrence;
     });
-    return { needs: Array.from(unique.values()), waiting: waiting };
+    return { needs: needs, waiting: waiting };
   }
   var focus = page.state("program:focus");
   var people = page.state("program:people");
@@ -484,6 +486,7 @@
    * up to three of its lines as numbered chips in their colours and "+N", then how long it has waited. Clicking a row
    * brings its lines forward and fades the rest; clicking it again clears that.
    */
+  var lastAttention;
   function drawAttention(doc) {
     var said = attentionOf(doc);
     if (!said) { return null; }
@@ -496,11 +499,27 @@
     var report = ageOf(doc.updated);
     box.appendChild(el("p", "program-coverage", (missing.length ? missing.length + " without a record · " : "") +
       members.length + " listed · Coverage unverified · Report " + (report ? report + " ago" : "age unknown")));
+    var identity = JSON.stringify([location.pathname, doc.schemaVersion, doc.program.plan, doc.program.folder, doc.program.default]);
+    var published = Date.parse(doc.updated);
+    if (doc.program.plan && Number.isFinite(published)) {
+      if (lastAttention && lastAttention.identity === identity && published < lastAttention.published) {
+        box.appendChild(el("p", "attention-none",
+          "Older report · Decision status unknown. Refresh the program or check the member reports."));
+        return box;
+      }
+      lastAttention = { identity: identity, published: published };
+    } else {
+      box.appendChild(el("p", "attention-none", "Report order unknown. Check each decision with the member."));
+    }
     if (!said.needs.length && !said.waiting.length) {
       box.appendChild(el("p", "attention-none", "No decisions or outside waits reported."));
       return box;
     }
     var all = people.get() === true;
+    if (said.needs.length) {
+      box.appendChild(el("p", "program-coverage",
+        "Reports can repeat a decision. Confirm open decisions in the member report."));
+    }
     var listed = all ? said.waiting : said.waiting.slice(0, PEOPLE);
     var now = focusedRow(doc);
     var rowsOf = function (rows, label) {

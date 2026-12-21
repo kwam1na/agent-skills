@@ -295,6 +295,12 @@ test("Program inspection groups decisions, waits and lead tasks, with separate m
   await tick();
   const app = get("app");
   assert.match(app.textContent, /Q-12.*Notification failed.*--question 12.*Q-19.*--question 19.*Finance · A, B.*With the lead/);
+  view.attention = [{key: "B", subject: "B-4", label: "Check draft changes before merging", holding: true},
+    ...view.members[0].questions.slice().reverse().map(item => ({...item, key: "AA-12"}))];
+  view.waitSince = {Finance: "2026-01-01T10:00:00Z"};
+  await client.refresh();
+  await tick();
+  assert.match(app.textContent, /B-4 · Blocking · Check draft changes.*Q-19.*--question 19.*Q-12.*--question 12.*Finance · A, B · Since/);
   assert.deepEqual([...app.querySelectorAll("a")].map(link => link.href), ["http://127.0.0.1:5829/"]);
   assert.equal(get("confirm"), null);
 });

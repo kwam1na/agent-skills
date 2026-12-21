@@ -1,6 +1,7 @@
 """Read authorized program questions without forwarding answers, history or credentials."""
 import contextlib
 import datetime
+import re
 from pathlib import Path
 import sys
 import threading
@@ -27,6 +28,16 @@ def route_status(key, directory, journal, event):
     return "unconfirmed"
 
 
+def subject_of(record):
+    value = record.get("subject")
+    return value if isinstance(value, str) and re.fullmatch("[A-Za-z0-9_.-]{1,100}", value) else None
+
+
+def priority(item):
+    since = sheet.parse_time(item.get("since"))
+    return not item.get("holding"), since is None, since
+
+
 def agenda(key, journal, state, report, now, directory=None):
     """The journal owns question identity and settlement, even after an older report reappears."""
     answered = {e["data"]["question"] for e in journal if e["kind"] == "question.answered"}
@@ -43,8 +54,9 @@ def agenda(key, journal, state, report, now, directory=None):
         ref = decisions.question_reference(key, start, event)
         status = route_status(key, directory, journal, event) if directory else "unconfirmed"
         questions[decisions.entry_ref(event)] = dict(reference=ref, number=event["id"], since=event["at"],
+                                                    subject=subject_of(event), holding=event["data"].get("holding", True),
                                                     private=bool(event["data"].get("private")), notice=status)
-    lead = []
+    lead, actions = [], []
     if last:
         kind = last["kind"]
         at = sheet.parse_time(last["at"])
@@ -56,16 +68,25 @@ def agenda(key, journal, state, report, now, directory=None):
         elif kind == "review.round":
             lead.append("Check the integration review result")
     stamp = sheet.parse_time(report.get("at"))
-    if stamp and 0 <= (now - stamp).total_seconds() <= sheet.STALE_SECONDS:
+    if report.get("running") is not False and stamp and 0 <= (now - stamp).total_seconds() <= sheet.STALE_SECONDS:
         for item in report.get("items", []):
-            if item.get("who") == "lead" and item.get("kind") == "suiteRunning":
+            if not isinstance(item, dict) or item.get("kind") == "question":
+                continue
+            if item.get("who") == "operator":
+                # Report text can include private prompts, paths and message payloads.
+                label = {"drafts": "Check draft changes before merging",
+                         "runnerHold": "Resolve the runner hold",
+                         "suiteRunning": "Check the running suite"}.get(item.get("kind"), "Review the operator request")
+                actions.append(dict(label=label, holding=item.get("holding") is True, subject=subject_of(item),
+                                    since=item.get("since") if sheet.parse_time(item.get("since")) else None))
+            elif item.get("who") == "lead" and item.get("kind") == "suiteRunning":
                 lead.append("Suite running at last report")
-            elif item.get("who") == "lead" and item.get("kind") not in ("listener", "question"):
+            elif item.get("who") == "lead" and item.get("holding") is True:
                 lead.append("Check the lead’s task list")
     else:
         lead.append("Lead report missing or stale")
     subjects = {item["subject"] for item in decisions.rows(state)}
-    return dict(questions=list(questions.values()), lead=list(dict.fromkeys(lead)),
+    return dict(questions=sorted(questions.values(), key=priority), actions=actions, lead=list(dict.fromkeys(lead)),
                 waiting=sheet.named_waits(state, journal, subjects), report=report.get("at"))
 
 
@@ -112,6 +133,8 @@ def summary(members, available, gaps):
         guidance = "Compare the registered roster with the plan links. Refresh the member reports and check inspect permission."
     elif available != expected:
         guidance = "Refresh missing reports and renew inspect permission in each affected member’s terminal."
+    elif any(m.get("actions") for m in members):
+        guidance = "Review the operator requests in the original member terminals."
     elif count:
         guidance = "Use the member’s original terminal to answer."
     else:
@@ -138,7 +161,7 @@ class Desk:
     def read(self, number=1):
         grant, current, gaps = self.scope()
         members, bindings = [], []
-        parties = {}
+        parties, since, attention = {}, {}, []
         for key in grant["members"]:
             member = dict(key=key, status="Unavailable")
             members.append(member)
@@ -150,17 +173,24 @@ class Desk:
                 continue
             bindings.append([key, binding])
             for wait in view.pop("waiting"):
-                parties.setdefault(wait["party"], []).append(key)
+                party = wait["party"]
+                parties.setdefault(party, []).append(key)
+                if party not in since or priority(wait) < priority(dict(since=since[party])):
+                    since[party] = wait["since"]
+            attention.extend(dict(item, key=key) for item in [*view["questions"], *view["actions"]])
             member.update(view, status="Report", reason="History unavailable")
             if not gaps and self.history and key == self.history.key and binding == self.history.binding:
                 member.update(history=self.history.panel.origin + "/", reason="Pair separately to read history")
         require((grant, current, gaps) == self.scope())
-        revision = digest([self.program, grant, bindings])
+        attention.sort(key=priority)
+        parties = dict(sorted(parties.items(), key=lambda pair: priority(dict(since=since[pair[0]]))))
+        revision = digest([self.program, grant, bindings, attention, parties, since])
         status, guidance = summary(members, len(bindings), gaps)
         source = dict(delivery=self.program, action="inspect")
         return dict(source=source, sourceRevision=revision, revision=revision, number=1, control=True,
                     title=self.program, headline="Member reports", text="Program decisions",
                     current=status, effect=guidance, membershipIncomplete=bool(gaps), members=members, parties=parties,
+                    attention=attention, waitSince=since,
                     restricted=True, unavailable="Read only", receipt=None, status="open", continues=[], waiting=[],
                     subject=None, options=[dict(id="inspect", label="Read only")])
 
