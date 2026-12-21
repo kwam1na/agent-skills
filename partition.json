@@ -1915,7 +1915,7 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 198
+        "seq": 199
       },
       "path": "knownFailures",
       "value": [
@@ -1935,6 +1935,10 @@
         {
           "baseHead": "f6a875124d6e120ba724b6c9b62501ab2ff70bc2",
           "check": "tests.test_merge_check",
+          "decision": {
+            "seat": "s-f83321b6ed37",
+            "seq": 199
+          },
           "reason": "Refusing-hook row poisons the runner's shared hooks directory; re-declared after the base moved. V26-4383 repairs it.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4383",
           "tests": [
@@ -10257,5 +10261,5 @@
       "removed": true
     }
   ],
-  "through": 198
+  "through": 200
 }
