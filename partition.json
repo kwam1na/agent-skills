@@ -31467,10 +31467,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 680
+        "seq": 814
       },
       "path": "queue[subject=V26-3861]/stage",
-      "value": "checking"
+      "value": "stopped"
     },
     {
       "origin": {
