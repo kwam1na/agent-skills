@@ -2274,64 +2274,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 98
+        "seq": 99
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "97fe8131ed5c47beaff077dd5c7346e996b3a1cb",
-            "ref": "integrate/check-evidence"
-          },
-          "startedAt": "2026-12-21T05:12:26.779735Z",
-          "steps": [
-            {
-              "label": "tests.test_run_tests",
-              "reusedFrom": "e0741efc432d17571b0528e69e476ac83d23f964",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_suite_budget",
-              "reusedFrom": "e0741efc432d17571b0528e69e476ac83d23f964",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_measure_test_writes",
-              "reusedFrom": "e0741efc432d17571b0528e69e476ac83d23f964",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "e0741efc432d17571b0528e69e476ac83d23f964",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "e0741efc432d17571b0528e69e476ac83d23f964",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "e0741efc432d17571b0528e69e476ac83d23f964",
-              "state": "reused"
-            },
-            {
-              "finishedAt": "2026-12-21T05:14:02.906801Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T05:13:56.979274Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-21T05:14:28.836883Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T05:14:08.312490Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-3836",
-          "title": "Honour a repeated -p in run-tests.py, and write --failures only for what ran"
-        }
+        "now": null
       }
     },
     {
@@ -4114,5 +4062,5 @@
       "removed": true
     }
   ],
-  "through": 98
+  "through": 99
 }
