@@ -2738,12 +2738,22 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 327
+        "seq": 342
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T11:34:46.055853Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4382",
+          "title": "Pin a stopped suite's report through the queue's check runner, once a check's stop has its grace"
+        }
       }
     },
     {
@@ -16353,5 +16363,5 @@
       "removed": true
     }
   ],
-  "through": 342
+  "through": 345
 }
