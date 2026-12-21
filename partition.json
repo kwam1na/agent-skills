@@ -3473,19 +3473,19 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1000
+        "seq": 1004
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-21T23:38:42.892003Z"
+      "value": "2026-12-21T23:40:07.929989Z"
     },
     {
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1000
+        "seq": 1004
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -3500,10 +3500,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1000
+        "seq": 1004
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-3859"
     },
     {
       "origin": {
@@ -33113,6 +33113,21 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 1004
+      },
+      "path": "queue[subject=V26-3859]/acceptedRegionPaths",
+      "value": [
+        "skills/delivery-views/SKILL.md",
+        "skills/delivery-views/scripts/hosted.py",
+        "skills/delivery-views/scripts/public_projection.py",
+        "skills/delivery-views/scripts/render.py",
+        "tests/test_delivery_views_render.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 775
       },
       "path": "queue[subject=V26-3859]/after",
@@ -34211,6 +34226,432 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 1001
+      },
+      "path": "queue[subject=V26-3859]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_render.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_render",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_render.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_hosted.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_hosted",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_hosted.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_hosted_projection.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_hosted_projection",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_hosted_projection.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_delivery_views_page.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_page",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_page.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_orchestration_state.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_orchestration_state",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_orchestration_state.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_declared_mechanics_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_declared_mechanics_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_declared_mechanics_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_lane_ruling_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lane_ruling_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lane_ruling_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_live_address_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_live_address_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_live_address_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_review_bound_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_review_bound_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_review_bound_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_round_brief_template_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_round_brief_template_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_round_brief_template_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_run_event_emission_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_event_emission_corpus",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_event_emission_corpus.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_needs_kinds_docs.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_needs_kinds_docs",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_needs_kinds_docs.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              "npm",
+              "ci",
+              "--ignore-scripts",
+              "--no-audit",
+              "--no-fund",
+              "--engine-strict"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.install",
+            "prerequisites": [],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.typecheck",
+            "prerequisites": [
+              "hosted.install"
+            ],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.build",
+            "prerequisites": [
+              "hosted.install"
+            ],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              "npm",
+              "test"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.test",
+            "prerequisites": [
+              "hosted.install"
+            ],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_SKIP_BROWSER_GC=1",
+              "npx",
+              "playwright",
+              "install",
+              "chromium",
+              "webkit"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.browser-install",
+            "prerequisites": [
+              "hosted.install"
+            ],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:browser"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.browser",
+            "prerequisites": [
+              "hosted.build",
+              "hosted.browser-install"
+            ],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              "node",
+              "test/conformance/check.mjs"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.conformance",
+            "prerequisites": [
+              "hosted.build"
+            ],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:node"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.node-test",
+            "prerequisites": [
+              "hosted.install"
+            ],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              "node",
+              "test/conformance/bundle.mjs"
+            ],
+            "cwd": "hosted/delivery-viewer",
+            "id": "hosted.conformance-node",
+            "prerequisites": [],
+            "reasons": [
+              "The separate hosted service and its trusted schema, assets and fixtures."
+            ],
+            "timeoutSeconds": 1200
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "823a20bbb78cb30ffa7035eea212f6572d0f6a21",
+        "reason": "base-merged onto ce1d2f4a with the review carried; all 22 checks pass at the merged head and its claims map",
+        "recordedAt": "2026-12-21T23:40:05.433180Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 775
       },
       "path": "queue[subject=V26-3859]/namedChecks",
@@ -34247,15 +34688,6 @@
       },
       "path": "queue[subject=V26-3859]/order",
       "value": 17
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 1000
-      },
-      "path": "queue[subject=V26-3859]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -47076,18 +47508,9 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1000
+        "seq": 1004
       },
-      "path": "queue[subject=V26-3859]/acceptedRegionPaths",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-5771b023a7ae",
-        "seen": {},
-        "seq": 1000
-      },
-      "path": "queue[subject=V26-3859]/leadSelection",
+      "path": "queue[subject=V26-3859]/pending",
       "removed": true
     },
     {
@@ -47298,5 +47721,5 @@
       "removed": true
     }
   ],
-  "through": 1001
+  "through": 1004
 }
