@@ -33411,10 +33411,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 779
+        "seq": 885
       },
       "path": "queue[subject=V26-4110]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -33765,10 +33765,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 818
+        "seq": 885
       },
       "path": "queue[subject=V26-3637]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -35585,10 +35585,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 860
+        "seq": 885
       },
       "path": "queue[subject=V26-4262]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
