@@ -218,13 +218,14 @@ def accept(args, edit, context, view):
             "Verify this setup, installation, sign-in and current observations before approving.")
     if context["observed"].get("estimate") is not None:
         require(view["cost"]["estimate"] is not None)
+    require(not any(a.get("blocking") and a.get("gates", "start") == "start" and a.get("state") != "done"
+                    for a in view["approvals"]),
+            "Complete mandatory start approvals through the lead and refresh the preview before accepting.")
     rows, choices, autonomy = {}, set(), set()
     for row in view["stories"]:
         proposal = row["proposal"]
         require(not row.get("reviewProblem") and proposal and proposal["status"] == "eligible"
                 and "assign" in proposal["permissions"] and row["lane"] and row["lane"] != "unassigned")
-        require(proposal["choices"]["assurance"]["value"] == "standard",
-                "Higher assurance requires an integration control. Keep this comparison advisory.")
         facts, _ = rehearsal.subject_facts(context, row)
         require(facts and not facts.get("retry"))
         roles = {r["role"]: r for r in proposal["roles"] if r["status"] == "recommended"}
@@ -440,6 +441,8 @@ def committing(data, context, *, lead=True, integration=False):
 def assess(data, context, key):
     pin = data["pin"]
     require(key in pin["rows"], "This assignment is outside the approved delivery. Request a fresh preview.")
+    import controls
+    controls.admission(data, key)
     row = pin["rows"][key]
     facts, missing = rehearsal.subject_facts(context, dict(row, subject=key))
     require(facts and not missing)
@@ -453,7 +456,7 @@ def assess(data, context, key):
                                   context["source"]["policyCommit"])
     require(comparable["revision"] == row["revision"])
     require(not context["state"].get("meta", {}).get("hold"), PAUSED)
-    require(not any(check.get("blocking") and check.get("state") != "done" for check in pin["approvals"]),
+    require(not any(check.get("blocking") and check.get("gates", "start") == "start" and check.get("state") != "done" for check in pin["approvals"]),
             "Complete the plan's mandatory approvals first.")
     if context["journal"]:
         import decisions
@@ -470,6 +473,8 @@ def request(data, key, lane, *, source, note=None, grants=(), queued=None, base=
                     strategy=data["pin"]["revision"], source=source)
     name = "waiting:" + lane if waiting else key
     old = data["requests"].get(name)
+    import controls
+    controls.admission(data, key)
     if not old or old["identity"] != identity or old["status"] == "ended":
         require(not old or old["status"] != "pending", UNCERTAIN)
         # A draft may replace a request, never the existing executor's claim on the subject.
@@ -479,7 +484,11 @@ def request(data, key, lane, *, source, note=None, grants=(), queued=None, base=
         require(not any(op["status"] == "pending" and key in op["subjects"] for op in data["operations"].values()),
                 UNCERTAIN)
         number = old["number"] + 1 if old else 1
-        pending = (waiting or grants or rows[key]["choices"]["autonomy"]["value"] == "supervised"
+        successor = data.get("controls", {}).get(key, {}).get("successor")
+        if successor:
+            require((lane == data["controls"][key]["priorLane"]) == (successor == "restart"),
+                    "Use the agreed successor lane and confirm its new assignment.")
+        pending = (waiting or grants or successor or rows[key]["choices"]["autonomy"]["value"] == "supervised"
                    or lane != rows[key]["lane"])
         data["requests"][name] = dict(identity=identity, number=number, consent=None if pending else "delegated",
                                       revision=model.digest([identity, number]), status="requested")
@@ -499,7 +508,7 @@ def available(data, lane, *, group=()):
             running.update(row.get("reviewSlots", []))
     running.update(row["identity"]["lane"] for row in data["requests"].values()
                    if row["status"] in ("assigned", "pending") and not row.get("operation"))
-    limit = data["pin"]["limit"]
+    limit = data.get("limit", data["pin"]["limit"])
     if lane not in running and not group:
         occupied = sum(not slot.startswith("review:") for slot in running)
         reason = ("The specialist needs a separate slot. Wait for another session to end or ask the lead for help."
@@ -526,6 +535,8 @@ def allowed(data, context, key, lane, **details):
     row = data["pin"]["rows"][key]
     # Even while paused, a proposed change supersedes the old revision. It grants no work by itself.
     condition = request(data, key, lane, source=context["source"]["identity"], **details)
+    import controls
+    controls.admission(data, key, starting=True)
     facts = assess(data, context, key)
     require(consented(data, condition), consent_step(data, key, lane))
     require(condition["status"] != "pending", UNCERTAIN)
@@ -816,6 +827,8 @@ def assigned(data, context, key, *, waiting=False):
     name = "waiting:" + key if waiting else key
     row = data["requests"].get(name)
     require(row, CONSENT)
+    if row["status"] == "ended":
+        raise Held("The prior session ended. Ask the lead to issue a new assignment with lead-assign.")
     require(row["status"] == ("requested" if waiting else "assigned")
             and row["consent"] in ("delegated", row["revision"]),
             CONSENT if waiting else consent_step(data, key, row["identity"]["lane"]))
@@ -854,9 +867,23 @@ def dispatch_lane(delivery, lane, subjects, live, receiver=None, *, waiting=Fals
         context, pin = verified(data), data["pin"]
         require(isinstance(subjects, list) and len(subjects) == len(set(subjects))
                 and waiting is (not subjects) and live["role"] == "executor")
+        import controls
+        for key in subjects or [lane]:
+            controls.admission(data, key, starting=True)
         work = [assigned(data, context, key, waiting=waiting) for key in subjects or [lane]]
         require(all(row["identity"]["lane"] == lane for row, _ in work))
         operation = model.digest([pin["work"], lane, [row["revision"] for row, _ in work]])
+        for row, facts in work:
+            if row.get("retryOf"):
+                require(len(work) == 1 and row["retryOf"] == operation and row.get("retryConsent") == row["revision"],
+                        "The operator must approve one retry of this assignment in the original session.")
+                key = row["identity"]["key"]
+                intent = dict(version=1, delivery=context["source"]["delivery"], outcome=pin["rows"][key]["title"],
+                              **pin["edit"])
+                result = strategy.resolve(intent, facts, context["policy"], context["strategy"],
+                                          context["source"]["policyCommit"])
+                require("retry" in result["permissions"], "The operator must restore retry permission.")
+                operation = model.digest([operation, "retry"])
         old = data["operations"].get(operation)
         if old:
             require(old["status"] == "received", UNCERTAIN)
@@ -883,6 +910,7 @@ def dispatch_lane(delivery, lane, subjects, live, receiver=None, *, waiting=Fals
         with committing(data, context):
             for key in subjects:
                 owning_checkout(pin, key)
+                data.get("controls", {}).get(key, {}).pop("successor", None)
             for row, _ in work:
                 row["operation"] = operation
             envelope = reserve(data, lane, subjects, operation, decision, lane=lane, work=pin["work"],
@@ -1006,6 +1034,10 @@ def review_request(state, lens, short, live, replace, resume):
         context = verified(data, integration=state["stage"] == "integration")
         require(context["source"] == approval["source"])
         keys = list(approval["assignments"])
+        import controls
+        if not resume:
+            for key in keys:
+                controls.admission(data, key, starting=True)
         require(review_scope(data, context, state["stage"], keys) == approval["assignments"]
                 and model.digest(context["spec"]) == state["policyDigest"])
         check_owner(data["pin"])
@@ -1091,6 +1123,8 @@ def dispatch_advice(delivery, story, obligation, data, receiver=None):
             def authorize(decision):
                 require(decision is not None and decision["selected"]["bindingDigest"] == binding,
                         "No permitted stronger specialist is available. Ask the lead for help.")
+                import controls
+                controls.admission(ledger, story, starting=True)
                 available(ledger, slot)
                 guard.enter_context(committing(ledger, context, lead=False))
                 owning_checkout(pin, story, lane)
@@ -1101,9 +1135,16 @@ def dispatch_advice(delivery, story, obligation, data, receiver=None):
             if outcome["status"] != "launch":
                 if outcome["status"] == "advice":
                     ledger["sessions"].pop(slot, None)
+                    request = ledger.get("controls", {}).get(story, {}).get("advice")
+                    if request and ledger["history"][request].get("attempt") == data["attempt"]:
+                        ledger["history"][request].update(status="Advice received", settledAt=int(time.time()*1000))
+                        del ledger["controls"][story]["advice"]
                     save(ledger)
                 return outcome
             operation = outcome["attempt"]
+            request = ledger.get("controls", {}).get(story, {}).get("advice")
+            if request:
+                ledger["history"][request].update(attempt=operation, status="Waiting for evidence")
             envelope = reserve(ledger, slot, [story], operation, outcome["dispatch"], work=pin["work"],
                                attempt=operation, prompt=outcome["prompt"], obligation=obligation, readOnly=True)
         return dict(deliver(envelope, receiver), attempt=operation, authority="owner")

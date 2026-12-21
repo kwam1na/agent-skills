@@ -50,8 +50,10 @@ not include a native agent service.
 Start in the original trusted lead checkout, after committing the delivery setup
 and before `lead-init`. Use the normal record location, a registered select policy
 and current [private observations](#private-inputs-for-the-originating-lead). Keep shared records,
-custom record locations, unverified pairings and higher assurance advisory.
-These controls need one private writer and currently enforce Standard assurance.
+custom record locations and unverified pairings advisory.
+A higher assurance level needs current independent evidence at integration.
+Verify the conditional receiver and approval readers below before enrolling.
+Without them the lead must handle integration manually.
 Off and observe keep their existing behavior.
 
 Verify the executor and both independent reviewer pairings for each story.
@@ -165,6 +167,96 @@ receipt = admission.dispatch_lane(delivery, lane, ["SHOP-12", "SHOP-13"], live, 
   consultation fields in the skill guide. The approved specialist must be
   stronger and read-only. Respect `readOnly` at the host. Return its final
   answer through the same API. Advice leaves approval with the owner.
+
+## Change or recover approved work
+
+Use the original lead terminal. Check the named task and what continues before
+confirming. Omit the subject to pause a delivery. Add `--serve` to pair a private
+tab for just that change. Check its code yourself. Use `allow CODE` for reading
+or `answer CODE` for this one control. Use `revoke` to close access.
+
+```sh example
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/controls.py pause --delivery SHOP-10 --subject SHOP-12 --serve
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/controls.py show --delivery SHOP-10 --subject SHOP-12
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/controls.py limit --delivery SHOP-10 --slots 3
+```
+
+- Use `pause` and `resume` for new assignments and starts. Running sessions
+  keep their claims. A lower limit never evicts work. Restore it only within
+  the approved ceiling. Use `hold` and `release` for integration alone.
+- Raise review with `thorough` or `critical`. The latter adds adversarial and
+  human review to the independent assessment. Use `advice` on a story to ask
+  its executor to use the read-only consultation above. It never counts as review.
+- Request `cancel`, `restart` or `reassign` on one issued assignment. These
+  requests block new work. Have the host stop that session and verify the
+  work, files, external effects and ownership before clearing its claim.
+  Shared sessions or queued work require separate reconciliation with the lead.
+  After a confirmed stop, use the original assignment command on the same lane
+  for restart or the new lane for reassignment. Confirm its new revision.
+  For a different model, stop and replan under a new delivery identity.
+  Record which evidence still applies and which reviews must be repeated.
+- After a lost reply use `show` and the trusted reader below. A confirmed
+  temporary failure with no effect permits one more attempt. Use `retry` on
+  that story for fresh consent unless Autonomous delegation still applies.
+  Dispatch through the same driver. An unknown outcome never permits retry.
+
+Import `controls` from the installed scripts beside `admission`. Use an independent
+status reader. Each reader receives a query and returns the exact query as
+`identity` with a verified `evidence` reference. Never derive proof from a receipt
+on the page. Keep the original operation id at the receiver.
+
+- Call `controls.reconcile(delivery, subject, inspect)` after the host confirms
+  a stop. The reader must verify `acknowledged`, `work`, `files`, `effects`,
+  `ownership` and `claimCleared` separately and return true for each.
+- Call `controls.settle_dispatch(delivery, operation, inspect)` for an uncertain
+  assignment. Return the received host receipt with the original envelope as
+  `request`. For a proven temporary failure return `status="temporary"` with
+  `fenced` and `noEffect` true only after preventing a late original call.
+
+### Conditional integration
+
+Use the adopter's trusted in-process receiver. Do not load it from the
+candidate. No receiver ships here. The ordinary queue commands cannot make
+the conditional guarantee for enrolled work. Keep automatic integration off
+until the installed writer can also verify merge waits and confirm that the
+approval journal matches the delivery file. Complete mandatory start approvals
+before accepting a fresh preview.
+
+```python example
+from pathlib import Path
+import controls
+import merge_queue
+
+runner = merge_queue.Runner(Path.cwd(), record, remote=remote, base=base, conditional=receiver)
+results = runner.run_command("run", [story])
+# Only after all stories settle and the integration review and suite pass:
+controls.promote(delivery, receiver)
+```
+
+The driver supplies `conditional_heads = True` only where it can atomically
+verify both refs. For `move`, `ready`, `merge` and separately `promote`,
+`inspect(request)` returns the same `request`, a Unix seconds `expiresAt`,
+and independent current `authority`, `checks` and `review` verdicts. Include
+`facts` by story with the exact requested scopes, fresh operator grants,
+assessment records and applicable integration and human decisions from the
+strategy resolver. Retain its registered delivery identifier. Use the current
+assurance level. A waiver counts only within its approved scope.
+
+In `apply(request, evidence_digest, authorize)` wait for any rate limit first.
+Verify the report digest, current permissions and refs at the receiving boundary.
+Call `authorize()` exactly once immediately before committing the conditional
+transaction. Stop on refusal. Use its returned operation id for deduplication.
+For a move compare the handed branch and base before installing the checked
+candidate. For later actions compare the candidate and base. Return `operation`,
+`status="applied"` and `evidence` only after independent confirmation.
+Use `controls.reconcile_forge(delivery, operation, inspect)` on a lost reply.
+Return `status="applied"` or, only for a fenced non-effect, `status="absent"`
+and `fenced=True`. Recheck all evidence before any new attempt.
+
+For manual integration the lead checks both exact heads, ownership, all
+holds, current checks, required reviewers and applicable human decisions again
+at the forge. If unable to verify them, stop. Recording a landing with
+`lead-integrate` only reports what happened. It never authorizes a merge.
 
 ## Pair a private tab
 

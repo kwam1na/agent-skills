@@ -12647,3 +12647,151 @@ class OwnLaneWaitingOnAnotherStoryTests(MergeQueueTestCase):
         state_tool.reconcile(self.record.state, [snapshot])
         self.assertEqual(self.record.item("feature")["stage"], "merged")
         self.assertEqual(state_tool.state_errors(state_tool.read_state(self.record.state)), [])
+
+
+class ConditionalIntegrationTests(unittest.TestCase):
+    """Installed writer and local atomic forge. Only the forthcoming wait and approval producers are simulated."""
+    run_quietly = True
+
+    def test_direct_and_final_require_current_decisions_and_both_heads(self):
+        from tests.test_run_delivery import StrategyDelivery, setup_delivery, sh
+
+        for final in (False, True):
+            def setup(fx):
+                path = setup_delivery(fx)
+                if final:
+                    doc = json.loads(path.read_text())
+                    doc["integrationTarget"] = "main"
+                    path.write_text(json.dumps(doc, indent=2) + "\n")
+                return path
+
+            example = StrategyDelivery(self, setup=setup, autonomy="guided")
+            example.accept()
+            example.go("lead-init")
+            example.terminal("controls.py", "critical", "--delivery", example.delivery)
+            state = example.show()
+            if final:
+                for item in state["planned"]:
+                    item.update(stage="settled", noChange=dict(evidence="covered", baseHead=example.head,
+                                handedAt="2026-12-01T00:00:00Z", settledAt="2026-12-01T00:00:00Z"))
+            else:
+                candidate = sh("git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "checked",
+                               cwd=example.root).stdout.strip()
+                sh("git", "push", "-q", "origin", f"{candidate}:refs/heads/story", cwd=example.root)
+                state["planned"] = [item for item in state["planned"] if item["subject"] != "FX-2"]
+                state["queue"] = [dict(order=0, subject="FX-2", title="Work", lane="lane-1", stage="merging",
+                                       head=candidate, syncedHead=candidate, leadInputs=[], reportedRounds=2,
+                                       runId=None, checks=[])]
+            (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+            if final:
+                example.refresh_grants(example.scope(integration=True))
+            driver = r"""
+import copy, json, sys, time, subprocess
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import controls
+import merge_queue as queue
+writer = controls.writer
+state = controls.decisions.state
+delivery = "FX-1"
+final = sys.argv[2] == "True"
+with writer.locked(delivery) as data:
+    pin = data["pin"]
+    context = writer.verified(data, integration=final)
+directory = Path(pin["directory"])
+remote = Path(subprocess.check_output(["git", "remote", "get-url", "origin"], text=True).strip())
+def git(*args, stdin=None):
+    return subprocess.check_output(["git", *args], text=True, cwd=remote, input=stdin).strip()
+class Conditional:
+    conditional_heads = True
+    omit = None
+    calls = 0
+    def inspect(self, request):
+        rows = {}
+        for key, scope in request["scopes"].items():
+            facts = copy.deepcopy(writer.assess(data, context, key))
+            facts["scope"] = facts["grant"]["scope"] = scope
+            facts["evidence"] = {
+              name: dict(scope=scope, check=name, role=role, actor="worker-"+name, independent=True,
+                         record="proof-"+name, attestation="signature-"+name, result="passed", fresh=True)
+              for name, role in (("tests","command"), ("smoke","command"), ("independent","reviewer"),
+                                 ("adversarial","adversarial")) if name != self.omit}
+            edit = copy.deepcopy(pin["edit"])
+            edit["preferences"]["assurance"] = "critical"
+            proposal = writer.strategy.proposal(dict(version=1, delivery=scope["delivery"], outcome=facts["outcome"], **edit),
+                                                facts, context["policy"], context["strategy"], context["source"]["policyCommit"])
+            facts["decisions"] = {name: dict(scope=scope, actor=facts["grant"]["operator"], fresh=True,
+                                      result="approved", revision=proposal["revision"], evidenceDigest=proposal["evidenceDigest"])
+                                  for name in ("integration", "human") if name != self.omit}
+            if self.omit in ("target","candidate"):
+                facts["decisions"]["human"]["scope"] = dict(scope, **{self.omit: "stale"})
+            rows[key] = facts
+        return dict(request=request, facts=rows, authority=True, checks=True, review=True, expiresAt=time.time()+60)
+    def apply(self, request, digest, authorize):
+        if self.omit == "late hold":
+            state.merge_held = lambda journal: {"FX-2"}
+        operation = authorize()
+        self.operation = operation
+        self.calls += 1
+        git("update-ref", "--stdin", stdin="start\nverify refs/heads/{branch} {candidate}\nupdate refs/heads/{base} {candidate} {target}\nprepare\ncommit\n".format(**request))
+        raise OSError("lost forge receipt")
+adapter = Conditional()
+if final:
+    target = "main"
+    candidate = context["source"]["head"]
+    def attempt():
+        controls.promote(delivery, adapter)
+else:
+    target = pin["branch"]
+    candidate = context["state"]["queue"][0]["head"]
+    runner = queue.Runner(Path.cwd(), directory, remote="origin", base=target, conditional=adapter)
+    values = runner.context("FX-2", context["source"]["head"]).with_values(expectedHead=candidate, handed=candidate, branch="story")
+    def attempt():
+        runner.forge_step("merge", ["unreachable"], Path.cwd(), values, 10)
+def refused():
+    try:
+        attempt()
+    except (writer.Held, queue.Stop) as error:
+        assert adapter.calls == 0, error
+        return str(error)
+    raise AssertionError("unexpected promotion")
+adapter.conditional_heads = False
+assert "unavailable" in refused()
+adapter.conditional_heads = True
+assert "Approval checks unavailable" in refused()
+state.approvals_current = lambda journal: True
+state.merge_held = lambda journal: {"FX-2"}
+assert "outstanding" in refused()
+state.merge_held = lambda journal: set()
+for item in ("target", "candidate", "tests", "smoke", "independent", "adversarial", "human", "integration"):
+    adapter.omit = item
+    reason = refused()
+    assert "human decisions" in reason, (item, reason)
+adapter.omit = "late hold"
+assert "outstanding" in refused()
+state.merge_held = lambda journal: set()
+adapter.omit = None
+original = git("rev-parse", target)
+assert original != candidate
+git("update-ref", "refs/heads/"+target, candidate, original)
+refused()
+git("update-ref", "refs/heads/"+target, original, candidate)
+try:
+    attempt()
+except (writer.Held, queue.Stop) as error:
+    assert "unknown" in str(error), error
+else:
+    raise AssertionError("lost receipt was confirmed")
+try:
+    attempt()
+except (writer.Held, queue.Stop):
+    pass
+assert controls.reconcile_forge(delivery, adapter.operation, lambda identity:
+    dict(identity=identity, evidence="forge record", status="applied")) == "applied"
+assert git("rev-parse", target) == candidate and adapter.calls == 1
+print("landed")
+"""
+            done = sh(PY, "-I", "-B", "-c", driver, example.scripts, final, cwd=example.root, env=example.fx.env,
+                      check=False)
+            self.assertEqual(done.returncode, 0, done.stderr[-1800:])
+            self.assertEqual(done.stdout.strip(), "landed")

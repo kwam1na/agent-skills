@@ -234,3 +234,25 @@ test("A stale confirmation retires the decision and explains how to check the cu
   assert.equal(client.get("pair").hidden, true);
   assert.equal(client.get("confirm"), null);
 });
+
+test("A scoped pause shows consequences in place and reads back after a lost reply", async t => {
+  const client = await tab(t);
+  const {view, get, d, requests} = client;
+  Object.assign(view, {control: true, current: "Open", text: "Pause starts?", waiting: ["Balance · Waiting"],
+    effect: "Work in progress continues.", controls: {pause: token}, options: [{id: "pause", label: "Pause starts"}]});
+  client.resolve = () => Object.assign(view, {status: "recorded", controls: {}, current: "Starts paused",
+    receipt: {...receipt, choice: "pause", label: "Pause starts", status: "Confirmed", reason: view.effect, before: "Open"}});
+  await client.refresh();
+  await tick();
+  assert.match(get("decision").textContent, /Review payments.*Balance · Waiting/);
+  await client.click("review");
+  await client.refresh();
+  await tick();
+  assert.equal(d.activeElement, get("confirm"));
+  await client.click("confirm");
+  await tick();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].choice, "pause");
+  assert.match(get("receipt").textContent, /Confirmed.*Starts paused/);
+  assert.equal(get("confirm"), null);
+});

@@ -1748,7 +1748,26 @@ def receive(request):
         receipt['confirmed'] = request['arguments']
     return receipt
 try:
-    if sys.argv[4] == "release_idle":
+    if sys.argv[4] == "settle_dispatch":
+        import controls
+        def inspect(query):
+            action = json.loads(Path(sys.argv[2]).read_text().splitlines()[-1])
+            if mode == "received":
+                return dict(identity=query, evidence="receipt", status="received", operation=query["operation"],
+                            session="observed", request=action)
+            if mode == "other":
+                query["operation"] = "not-this-one"
+            return dict(identity=query, evidence="host", status="temporary", noEffect=True, fenced=mode != "busy")
+        print(json.dumps(controls.settle_dispatch(inspect=inspect, **params)))
+    elif sys.argv[4] == "reconcile":
+        import controls
+        def inspect(query):
+            proof = dict(identity=query, acknowledged=True, work=True, files=True, effects=True,
+                         ownership=True, claimCleared=True, evidence="host-record")
+            proof.pop(sys.argv[3], None)
+            return proof
+        print(json.dumps(controls.reconcile(inspect=inspect, **params)))
+    elif sys.argv[4] == "release_idle":
         assignment = params.pop("assignment", None)
         def inspect(query):
             unlocked(query)
@@ -1781,6 +1800,36 @@ except admission.Held as error:
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ApprovedAssignmentTests(CharacterizationCase):
     run_quietly = True
+
+    def test_controls_preserve_independent_work_and_hold_unconfirmed_recovery(self):
+        example = StrategyDelivery(self, autonomy="guided")
+        example.accept()
+        example.go("lead-init")
+
+        def change(action, *args, ok=True):
+            return example.terminal("controls.py", action, "--delivery", example.delivery, *args, ok=ok)
+
+        one = ("--subject", "FX-2")
+        self.assertIn("Confirmed", change("pause", *one))
+        self.assertIn("paused", example.dispatch("FX-2", ok=False))
+        example.dispatch("FX-3")
+        change("resume", *one)
+        change("limit", "--slots", "1")
+        example.dispatch("FX-2", ok=False)
+        change("limit", "--slots", "99", ok=False)
+        change("limit", "--slots", str(example.view["concurrencyLimit"]))
+        change("hold")
+        example.dispatch("FX-2", lose=True, ok=False)
+        change("release")
+        self.assertIn("Waiting for evidence", change("cancel", *one))
+        self.assertIn("Waiting for evidence", change("show", *one))
+        params = dict(delivery=example.delivery, subject="FX-2")
+        for fact in ("identity", "acknowledged", "work", "files", "effects", "ownership", "claimCleared", "evidence"):
+            self.assertIn("unconfirmed", example.driver("reconcile", params, reply=fact, ok=False))
+        self.assertEqual(example.driver("reconcile", params)["status"], "Stop confirmed")
+        self.assertIn("Cancelled", change("show", *one))
+        example.dispatch("FX-2", ok=False)
+        self.assertEqual(len(example.received()), 2)
 
     def test_a_new_executor_requires_the_complete_compatible_batch(self):
         def setup(fx):

@@ -16186,6 +16186,14 @@ def accept_named(c, args) -> None:
                          + (f": {args.reason}" if args.reason else ""))
     ready = bool(authority().get("readyPullRequests"))
     if ready and not merged and not problems and pr.get("draft") is not False:
+        try:
+            if admission.enrolled(c.delivery):
+                # Only the queue sees the checked sync and both heads. Preserve the draft until then.
+                ready = False
+                decisions.append("kept the draft for the conditional integration check")
+        except admission.Held as error:
+            problems.append(str(error))
+    if ready and not merged and not problems and pr.get("draft") is not False:
         # Before the hand-off is released, so the runner never takes a draft the merge step would refuse.
         try:
             forge("ready", "--url", item.get("changeRequest") or "", within=clock().time() + WRITE_RETRY_SECONDS,

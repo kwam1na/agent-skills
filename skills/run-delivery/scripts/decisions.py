@@ -683,10 +683,15 @@ class QuestionDashboard(dashboard.Dashboard):
 
 def serve(lead, number):
     with QuestionDashboard(lead, number) as panel:
+        control = hasattr(lead, "action")
+        subject = lead.action if control else f"question {number}"
         print(f"Private decision {panel.origin}/\n{account()} · {ascii(Path.cwd().name)} · "
-              f"{panel.source['delivery']} · question {number} · revision {panel.revision[:10]}")
+              f"{panel.source['delivery']} · {subject} · revision {panel.revision[:10]}")
         print("Check the question in your own terminal. Never approve another person's code or a relayed code.")
-        print("allow grants five minutes of reading. answer permits only recording this answer. No work starts.")
+        if control:
+            print("allow grants five minutes of reading. answer permits only this change. No host command will run.")
+        else:
+            print("allow grants five minutes of reading. answer permits only recording this answer. No work starts.")
         thread = threading.Thread(target=panel.serve_forever, daemon=True)
         thread.start()
         try:
@@ -699,7 +704,7 @@ def serve(lead, number):
                     panel.revoke()
                     print("Access revoked.")
                 elif action == "answer" and panel.authorize_answer(code.upper()):
-                    print("Tab approved for this question.")
+                    print("Tab approved for this decision.")
                 elif action == "allow" and panel.authorize(code.upper()):
                     print("Tab approved for reading only.")
                 else:

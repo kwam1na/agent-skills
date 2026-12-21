@@ -247,6 +247,7 @@
         "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
         "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access.",
         "The private comparison explains terminal approval and when the operator should keep a draft.",
+        "The paired work page shows one proposed change and distinguishes a confirmed hold from a request awaiting host evidence.",
         "The private decision page confirms one answer in place. Closing or refreshing a tab never confirms work."
       ],
       "dependencies": [
@@ -633,6 +634,7 @@
         "Only loopback responses and local inspection show private model choices. Rendered files and archives omit them.",
         "A claim behind the machine's first waiting claim starts by backfill when it isn't exclusive, fits the slots free now, has a measured cost and ends, by its slowest passed run, before the first waiter could start or within the slots it leaves spare, never once that waiter has waited 1800 seconds; machine.py status, a waiting line, the ledger's blockedBy and a lead-wait claim wake say what each waiting claim waits on.",
         "A candidate queued while the queue's turn waits for machine slots joins that turn, unless the queue is held or its base awaits repair: the turn's claim keeps its place in the line and takes the larger set's slots and label, turn.joined names the joiner, and once the claim is admitted the members are fixed and run as one batch. A candidate queued after admission waits for the next turn.",
+        "Without verified approvals and conditional forge support an enrolled delivery cannot move a lane branch, mark a draft ready or merge automatically.",
         "The private live view shows only local assignment evidence for the current delivery or displayed runs and clears it on loss of access."
       ],
       "dependencies": [
@@ -817,6 +819,7 @@
         "A lead wake for a long claim wait says what the claim waits on, behind the first waiter and what that waits on, as the machine ledger words it.",
         "Preview and setup derive short finish labels from each outcome while preserving the full wording, authored names and stable ids.",
         "Handoff and acceptance of a run-bound story verify the original files and reduction against the registered product run.",
+        "The original lead controls starts, capacity and integration. Recovery preserves claims until the host and lead provide independent evidence.",
         "An approved strategy is private to its delivery. Assignment, launch and continued work require the current scoped authority.",
         "Rehearse a plan in the current host without starting work. The preview names any missing permissions, measurements or notification routes.",
         "A private dashboard needs confirmation in the trusted local terminal. The conversation remains available when pairing fails.",
