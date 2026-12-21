@@ -15633,10 +15633,10 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 326
+        "seq": 327
       },
       "path": "queue[subject=V26-3868]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
