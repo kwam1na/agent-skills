@@ -636,3 +636,4 @@
 {"at":"2026-12-21T16:31:28.254166Z","data":{"path":"tests/fixtures/delivery-views/hosted/valid-full-record.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":636},"subject":null}
 {"at":"2026-12-21T16:31:39.819719Z","data":{"path":"tests/test_delivery_views_hosted.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":637},"subject":null}
 {"at":"2026-12-21T16:31:50.778813Z","data":{"path":"tests/test_delivery_views_hosted_projection.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":638},"subject":null}
+{"at":"2026-12-21T16:32:01.189794Z","data":{"path":"tests/fixtures/delivery-views/now/01-stories-landing.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":639},"subject":null}
