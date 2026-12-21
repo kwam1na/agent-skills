@@ -2727,101 +2727,12 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
-        "seq": 484
+        "seq": 485
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "42544753712897c504ae4283062ff37d09c385bc",
-            "ref": "integrate/check-evidence"
-          },
-          "startedAt": "2026-12-21T17:18:20.566954Z",
-          "steps": [
-            {
-              "label": "tests.test_run_delivery",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery_mutants",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_round_brief_template_corpus",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_journal_shape",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_declared_mechanics_corpus",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_lane_ruling_corpus",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_live_address_corpus",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_review_bound_corpus",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_event_emission_corpus",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_needs_kinds_docs",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "745bf4764d2165129cc4fd6caabbe77c8010ce57",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-21T17:21:23.247717Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-21T17:21:17.320597Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 11,
-              "finishedAt": "2026-12-21T17:19:52.755185Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-21T17:19:31.742930Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4207",
-          "title": "Let mutants run under a prepared integration round, under the delivery's key"
-        }
+        "now": null
       }
     },
     {
@@ -21629,5 +21540,5 @@
       "removed": true
     }
   ],
-  "through": 484
+  "through": 485
 }
