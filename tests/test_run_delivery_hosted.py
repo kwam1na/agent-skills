@@ -522,6 +522,9 @@ class LifecycleTests(unittest.TestCase):
         with mock.patch.object(flow,'HOSTED_TOKENS',{old:TOKEN,('FIXTURE_PUBLISH_TOKEN','https://other.example.com','repo_C'):other}):
             self.assertIsNone(flow.hosted_token(member))
             self.assertIsNone(flow.hosted_credentials_pipe(self.c))
+        # The binding's own key comes first, whatever else its variable holds.
+        with mock.patch.object(flow,'HOSTED_TOKENS',{(old[0],old[1],'repo_B'):TOKEN,('FIXTURE_PUBLISH_TOKEN','https://other.example.com','repo_C'):other}):
+            self.assertEqual(flow.hosted_token(member),TOKEN)
         with mock.patch.object(flow,'HOSTED_TOKENS',{('OTHER_TOKEN',CFG['hosted']['origin'],'repo_B'):TOKEN}):
             self.assertIsNone(flow.hosted_token(member))
     def test_a_base_change_restart_hands_its_child_the_token_and_never_its_environment(self):

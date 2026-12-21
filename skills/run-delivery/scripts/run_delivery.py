@@ -17233,7 +17233,7 @@ def supervisor_off() -> bool:
 def resume_supervisor(c, resume: list[str]) -> subprocess.CompletedProcess:
     """Run `resume`, a `lead-run --resume`, after a base change, handing it the hosted token through the private pipe
     start_supervisor uses: this process quarantined the token from its environment, so the restarted publisher would
-    otherwise start without it. A hosted configuration that doesn't validate hands nothing, and the restart says so."""
+    otherwise start without it. A hosted configuration that doesn't validate hands nothing; the restarted `lead-run --resume` reports it."""
     try:
         descriptor = hosted_credentials_pipe(c)
     except Stop:
