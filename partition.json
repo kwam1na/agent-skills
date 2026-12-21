@@ -4294,12 +4294,22 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 955
+        "seq": 962
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-21T22:39:33.900297Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4033",
+          "title": "Batch of 2: V26-4033, V26-4356"
+        }
       }
     },
     {
@@ -45893,5 +45903,5 @@
       "removed": true
     }
   ],
-  "through": 961
+  "through": 962
 }
