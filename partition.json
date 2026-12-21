@@ -3598,7 +3598,7 @@
         "seq": 91
       },
       "path": "queue[subject=V26-3836]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
