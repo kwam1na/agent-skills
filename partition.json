@@ -27883,10 +27883,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 673
+        "seq": 674
       },
       "path": "queue[subject=V26-4236]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
