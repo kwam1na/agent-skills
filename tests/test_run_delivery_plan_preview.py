@@ -12,6 +12,7 @@ import datetime
 import fcntl
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -1685,6 +1686,77 @@ class ProgramViewTests(unittest.TestCase):
                                      "at": stamp}, fx.tmp / "kept-card.json")
         self.assertEqual(said, "member card: refs/agent-skills/cards/plan/same-slug is planning")
         self.assertEqual(sh("git", "-C", fx.origin, "rev-parse", "refs/agent-skills/cards/plan/same-slug^").stdout.strip(), own)
+
+    def test_a_member_closed_on_another_machine_reads_closed_from_its_card_and_stays_once_its_card_goes(self):
+        """A program of two, closed on another machine: a second clone of the origin, with its own work folder, archive
+        folder and HOME, closes PH-31 and PH-32 through `hub_after` with cards on. This clone holds no record or archive
+        of PH-31, and a record of PH-32 still running: the hub reads both Closed, then PH-31 Ended for a close with a
+        finish line unmet. Once PH-31's card is deleted on the origin, the hub keeps its line, naming where it closed."""
+        flow, fx = HostedMemberTests.load(), self.fx
+        folder = fx.main / "docs/plans/far"
+        hub = fx.main.resolve() / ".orchestration/program/far"
+        far = fx.tmp / "far-machine"
+        running = fx.main.resolve() / ".orchestration/deliveries/PH-32/.orchestration/state"
+        for path in (folder, hub, far, running.parents[1]):
+            self.addCleanup(shutil.rmtree, path, True)
+        folder.mkdir()
+        (folder / "plan.md").write_text(
+            "# Far\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+            "| 1 | [PH-31](PH-31-far.md): Closed elsewhere | a | none |\n"
+            "| 2 | [PH-32](PH-32-handed.md): Handed on, then closed elsewhere | b | none |\n")
+        running.mkdir(parents=True)
+        (running / "state.json").write_text("{}\n")
+        (running / "journal.jsonl").write_text(json.dumps({"kind": "lane.assigned", "at": "2026-12-01T00:00:00Z"}) + "\n")
+        sh("git", "clone", "-q", fx.origin, far / "clone")
+        quieten(far / "clone")
+        for key, name in (("PH-31", "far"), ("PH-32", "handed")):
+            plan = far / "clone/docs/plans/far" / f"{key}-{name}.md"
+            plan.parent.mkdir(parents=True, exist_ok=True)
+            plan.write_text(MEMBER.format(slug=f"far-{name}", title=key))
+            archive = far / "archive" / key / "latest/state"
+            archive.mkdir(parents=True)
+            (archive / "state.json").write_text("{}\n")
+        self.addCleanup(lambda: [sh("git", "-C", fx.origin, "update-ref", "-d", f"refs/agent-skills/cards/key/{key}")
+                                 for key in ("PH-32",)])
+
+        def close(key: str, name: str, met: bool = True) -> None:
+            archive = far / "archive" / key / "latest/state"
+            (archive / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": met}]}))
+            (archive / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
+            c = types.SimpleNamespace(delivery=key, plan=Path(f"docs/plans/far/{key}-{name}.md"), root=far / "clone",
+                                      main=far / "clone", state=far / "work" / key, release=ROOT, remote="origin",
+                                      flow_raw={"program": {"cards": True}}, flow_log=far / "work/logs")
+            with unittest.mock.patch.object(flow, "cfg", return_value=c), \
+                    unittest.mock.patch.object(flow, "program_record", return_value=None), \
+                    unittest.mock.patch.object(flow, "program_archive", return_value=archive), \
+                    unittest.mock.patch.object(flow, "program_plan_of", return_value=None), \
+                    unittest.mock.patch.object(flow, "kick_hub", return_value=None), \
+                    unittest.mock.patch.object(flow, "hubs_registered", return_value=False), \
+                    unittest.mock.patch.object(flow.socket, "gethostname", return_value="far-machine"), \
+                    unittest.mock.patch.dict(os.environ, {"HOME": str(far / "home")}), \
+                    unittest.mock.patch("sys.stdout", io.StringIO()) as said:
+                flow.hub_after(types.SimpleNamespace(command="lead-close"))
+            self.assertIn(f"refs/agent-skills/cards/key/{key} is {'closed' if met else 'ended'}", said.getvalue())
+
+        def lines() -> tuple[dict, dict]:
+            self.program_view("docs/plans/far/plan.md")
+            doc = json.loads((hub / "program.json").read_text())
+            return {line["key"]: line for line in doc["lines"]}, doc
+        close("PH-31", "far")
+        close("PH-32", "handed")
+        drawn, _ = lines()
+        self.assertEqual({key: (line["state"], line["found"]["source"], line["marks"]) for key, line in drawn.items()},
+                         {"PH-31": ("Closed", "card", []), "PH-32": ("Closed", "card", [])})
+        close("PH-31", "far", met=False)
+        drawn, _ = lines()
+        self.assertEqual(drawn["PH-31"]["state"], "Ended")
+        # PH-31's card is deleted on the origin: the hub keeps the line it last built, and says where it closed.
+        sh("git", "-C", fx.origin, "update-ref", "-d", "refs/agent-skills/cards/key/PH-31")
+        drawn, doc = lines()
+        self.assertEqual((drawn["PH-31"]["state"], drawn["PH-31"]["found"]["source"]), ("Ended", "card"))
+        archive = far / "archive/PH-31/latest/state"
+        self.assertIn(f"row 1: PH-31's card can't be read now, so its line is kept as last built; it closed on "
+                      f"far-machine, with its archive at {archive}", doc["warnings"])
 
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)

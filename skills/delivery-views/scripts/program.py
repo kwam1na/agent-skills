@@ -450,6 +450,7 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
           branch: Callable[[str], str | None] = lambda key: None,
           hosted: Callable[[str, str], dict | None] = lambda key, page: None,
           card: Callable[[str, str | None, str], dict | None] = lambda key, link, repository: None,
+          kept_card: Callable[[str], object] = lambda key: None,
           repository: str | None = None, remote: str | None = None, previous: object = None) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
 
@@ -477,10 +478,11 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     clock; `default` is the program's default branch; `check` answers stacking's git question; `branch(key)` names a
     member's integration branch when its record names none (None while it has none).
 
-    `previous` is the hub's document as last built, if any. A member whose line there was found in its record or
-    archive, and whose folder now gives nothing (found no longer, or a record that can't be read), keeps that line
-    (`kept_line`): a folder cleaned after close is no delivery under way. With no such line, a member whose record
-    can't be read is plan-side, with the `stale` mark."""
+    `previous` is the hub's document as last built, if any. A member whose line there was found in its record,
+    archive or card, and whose folder now gives nothing (found no longer, or a record that can't be read), keeps that
+    line (`kept_line`): a folder cleaned after close is no delivery under way, and a card read once stays read. A kept
+    card line is a warning naming where the card said it closed, from `kept_card(key)`, the card the hub last read for
+    it. With no such line, a member whose record can't be read is plan-side, with the `stale` mark."""
     if not epics_rows(text):
         raise ProgramError(f"{plan} has no Epics table, so it is no program plan")
     rows = program_rows(plan, text)
@@ -552,7 +554,7 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     for entry in lines:
         is_delivered = delivered(entry["found"])
         held = facts(entry["key"], entry["found"]) if is_delivered else None
-        before = built.get(entry["key"]) if entry["key"] and entry["plan"] is not None else None
+        before = built.get(entry["key"]) if entry["key"] else None
         release = (releases or {}).get(entry["key"]) if entry["key"] else None
         release = ({"state": release.get("state"), "branch": release.get("branch"),
                     "waiting": release.get("waiting") is True} if release else None)
@@ -561,6 +563,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
             kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"],
                                         release=release)
             entry.update(kept)
+            if kept["found"].get("source") == "card":
+                warnings.append(kept_card_warning(entry, kept_card(entry["key"])))
             sheet.append(read_line)
             members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
                             "dependsOn": entry["dependsOn"], "state": entry["state"],
@@ -604,9 +608,22 @@ def unfound_why(line: dict, remote: str | None) -> str:
             f"{line['plan']}")
 
 
+def kept_card_warning(line: dict, card: object) -> str:
+    """What the hub says of a line kept from a card it can't read now: where that card said the delivery closed, when
+    the card it kept says so."""
+    said = f"row {line['row']}: {line['key']}'s card can't be read now, so its line is kept as last built"
+    try:
+        validate_card(card)
+    except ProgramError:
+        return said
+    archive = card.get("archive")
+    return short(f"{said}; it closed on {archive['machine']}, with its archive at {archive['path']}", MAX_TEXT) \
+        if archive else said
+
+
 def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:
-    """The lines of the hub's last build that a record or an archive drew, by key, and when it was built. A previous
-    document that isn't one gives none."""
+    """The lines of the hub's last build that a record, an archive or a card drew, by key, and when it was built. A
+    previous document that isn't one gives none."""
     if not isinstance(previous, dict) or not isinstance(previous.get("program"), dict) \
             or not isinstance(previous.get("lines"), list):
         return {}, None
@@ -614,7 +631,8 @@ def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:
     built = {}
     for line in previous["lines"]:
         found = line.get("found") if isinstance(line, dict) else None
-        if isinstance(found, dict) and found.get("source") in ("record", "archive") and isinstance(line.get("key"), str) \
+        if isinstance(found, dict) and found.get("source") in ("record", "archive", "card") \
+                and isinstance(line.get("key"), str) \
                 and line.get("state") in DELIVERED_STATES:
             built[line["key"]] = line
     return built, since

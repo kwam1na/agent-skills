@@ -281,6 +281,11 @@ Membership:
   belongs to a program plan in its repository, or when that repository's
   `.agents/run-delivery.json` sets `program.cards`, as one whose deliveries are
   members of another repository's program does.
+- A member closed anywhere reads Closed, or Ended with a finish line unmet,
+  from its card, though this machine holds no record or archive of it, and
+  over a record here that hasn't closed. Once read, its line is kept: when its
+  card can't be read later, the hub keeps the line as last built and warns,
+  naming the machine and archive folder where it closed.
 - A keyed row whose plan sits elsewhere and that names no repository is no
   member: the hub leaves it out and says so in a warning.
 - A member with no record, archive or card is Proposed while its plan file is

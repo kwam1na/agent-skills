@@ -118,6 +118,8 @@ class Repository:
         # The member cards on the other repositories' remotes, and each card asked for, as (key, link).
         self.cards: list[dict] = []
         self.carded: list[tuple[str, str | None]] = []
+        # The card the hub last read for each key, kept beside it.
+        self.kept_cards: dict[str, dict] = {}
 
     def facts(self, key: str, found: dict) -> dict:
         return self.records.get(key) or facts(live=found["source"] == "record", stops=[0, 1])
@@ -144,7 +146,7 @@ class Repository:
         return program.build(plan, text, others=others or {}, updated=updated, find=self.find, read=self.read,
                              facts=self.facts, releases=self.releases, now=NOW, default="main",
                              check=lambda cut, branch: True, hosted=self.hosted, card=self.card,
-                             repository=repository, remote=remote, previous=previous)
+                             kept_card=self.kept_cards.get, repository=repository, remote=remote, previous=previous)
 
 
 def by_row(doc: dict) -> dict[int, dict]:
@@ -595,6 +597,44 @@ class MembershipTests(unittest.TestCase):
                          list(program.program_state.PROGRAM_STATES))
 
 
+    def test_a_member_closed_on_another_machine_reads_closed_from_its_card_with_no_stale_mark(self) -> None:
+        for phase, finish_met, state in (("closed", True, "Closed"), ("ended", False, "Ended")):
+            with self.subTest(phase=phase):
+                repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                                  {"PH-1": {"source": "card", "phase": phase, "page": None, "path": "/hub/members/PH-1"}})
+                repo.records = {"PH-1": facts(closed=True, finishMet=finish_met, stops=[3, 3])}
+                doc = repo.build(table("| 1 | [PH-1](PH-1-lists.md): One | s | none |"))
+                program.validate(copy.deepcopy(doc))
+                line = by_row(doc)[1]
+                self.assertEqual((line["state"], line["marks"], line["stops"]), (state, [], [3, 3]))
+
+    def test_a_line_built_from_a_card_is_kept_when_nothing_reads_and_names_where_it_closed(self) -> None:
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |")
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                          {"PH-1": {"source": "card", "phase": "closed", "page": None, "path": "/hub/members/PH-1"}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3])}
+        first = repo.build(text)
+        self.assertEqual(first["warnings"], [])
+        # The card is gone from the remote: find falls to the plan, and the card the hub kept says where it closed.
+        repo.found, repo.records = {}, {}
+        repo.kept_cards = {"PH-1": closed_card("PH-1", "docs/plans/data-layer/PH-1-lists.md")}
+        doc = repo.build(text, previous=first, updated="2026-12-03T13:00:00Z")
+        program.validate(copy.deepcopy(doc))
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["found"], line["marks"], line["stops"]),
+                         ("Closed", first["lines"][0]["found"], [], [3, 3]))
+        self.assertEqual(doc["warnings"], [
+            "row 1: PH-1's card can't be read now, so its line is kept as last built; it closed on other-mac, with its "
+            "archive at /Users/other/.archive/PH-1"])
+        # A kept card that isn't one, or none at all, still keeps the line, and the warning names no archive.
+        for kept in ({}, {"PH-1": {"spec": "member-card/1"}}):
+            with self.subTest(kept=kept):
+                repo.kept_cards = kept
+                again = repo.build(text, previous=doc)
+                self.assertEqual(by_row(again)[1]["state"], "Closed")
+                self.assertEqual(again["warnings"], [
+                    "row 1: PH-1's card can't be read now, so its line is kept as last built"])
+
 class ReleaseContractTests(unittest.TestCase):
     """A line's `release` as program.schema.json and program.validate both read it: the same keys, the same states,
     and an In QA release naming its dev-alt branch."""
@@ -673,6 +713,13 @@ def facts(**given) -> dict:
     return {"live": False, "closed": False, "finishMet": True, "needs": [], "listener": False, "lastEntry": AT,
             "listAt": AT, "readAt": None, "stops": [1, 3], "queued": False, "review": False, "building": False,
             "waits": [], "integration": None, **given}
+
+
+def closed_card(key: str | None, plan: str, phase: str = "closed") -> dict:
+    """A card written by the close of `key` on another machine, whose archive is there."""
+    return {"spec": "member-card/1", "key": key, "plan": plan, "program": None, "slug": "x", "phase": phase,
+            "page": None, "at": AT, "closedAt": AT, "finishMet": phase == "closed", "stops": [3, 3],
+            "integration": None, "archive": {"machine": "other-mac", "path": "/Users/other/.archive/PH-1"}}
 
 
 class CrossRepositoryTests(unittest.TestCase):
@@ -810,6 +857,26 @@ class CrossRepositoryTests(unittest.TestCase):
         earlier["lines"][0].update(state="Running", flags=["Needs you", "Waiting", "Quiet"], asks="Approve")
         program.validate(earlier)
 
+
+    def test_a_cross_repository_line_built_from_a_closed_card_is_kept_and_one_from_its_row_alone_is_not(self) -> None:
+        repo = self.repository()
+        card = closed_card("PH-11", "docs/plans/invoices.md")
+        repo.cards = [card]
+        repo.records["PH-11"] = facts(closed=True, stops=[3, 3])
+        first = repo.build(CROSS, repository="admin")
+        self.assertEqual((by_row(first)[2]["state"], by_row(first)[2]["found"]["source"]), ("Closed", "card"))
+        self.assertEqual(by_row(first)[3]["found"]["source"], "hosted")
+        # Nothing reads now: no card on billing's remote, and payroll's hosted page is gone.
+        repo.cards, repo.copies, repo.kept_cards = [], {}, {"PH-11": card}
+        doc = repo.build(CROSS, repository="admin", previous=first, updated="2026-12-03T13:00:00Z")
+        program.validate(copy.deepcopy(doc))
+        lines = by_row(doc)
+        self.assertEqual((lines[2]["state"], lines[2]["found"], lines[2]["marks"]),
+                         ("Closed", by_row(first)[2]["found"], []))
+        self.assertIn("row 2: PH-11's card can't be read now, so its line is kept as last built; it closed on "
+                      "other-mac, with its archive at /Users/other/.archive/PH-1", doc["warnings"])
+        # PH-12 was drawn from its row's hosted page alone: it is not kept, as before.
+        self.assertEqual((lines[3]["found"], lines[3]["state"]), ({"source": "none"}, "Proposed"))
 
 class MemberCardTests(unittest.TestCase):
     """A member from another repository found by its card: by key, else, while planning, by the plan path its row's

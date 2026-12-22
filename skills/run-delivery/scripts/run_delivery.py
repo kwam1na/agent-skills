@@ -10252,7 +10252,7 @@ def program_card(c, hub: Path, key: str, plan: str | None, repository: str | Non
         warning = None
         if fetch and not OFFLINE:
             with contextlib.suppress(subprocess.TimeoutExpired, OSError):
-                got = card_git(c.root, "fetch", "-q", "--no-tags", url, f"+{CARD_REFS}/*:{prefix}/*")
+                got = card_git(c.root, "fetch", "-q", "--no-tags", "--prune", url, f"+{CARD_REFS}/*:{prefix}/*")
                 if got.returncode != 0:
                     warning = f"{key}'s cards on {owner}/{name}'s remote couldn't be fetched, so its line reads as before"
         card = model.card_for(cards_at(c.root, f"{prefix}/"), key, link)
@@ -10337,7 +10337,8 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
     if fetch and not OFFLINE:  # stacking is checked against the remote's branches as they are now, and its cards
         with contextlib.suppress(subprocess.TimeoutExpired, OSError):
             run(["git", "fetch", "-q", c.remote], cwd=root, check=False, timeout=120)
-            run(["git", "fetch", "-q", "--no-tags", c.remote, f"+{CARD_REFS}/*:{CARD_REFS}/*"], cwd=root,
+            # A card gone from the remote goes here too, so its line is kept as last built rather than read afresh.
+            run(["git", "fetch", "-q", "--no-tags", "--prune", c.remote, f"+{CARD_REFS}/*:{CARD_REFS}/*"], cwd=root,
                 check=False, timeout=120)
     default = program_default(c)
     hub = hub_folder(c, plan)
@@ -10364,6 +10365,7 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                           find=lambda key, member: program_found(c, root, key, member,
                                                                  card=lambda: card(key, member, None)),
                           card=lambda key, link, repository: card(key, None, repository, link), remote=c.remote,
+                          kept_card=lambda key: load_json_quietly(hub / HOSTED_MEMBERS / key / CARD_FILE),
                           read=lambda path: program_read(root, path),
                           facts=lambda key, found: program_facts(model, found), releases=releases or {},
                           now=datetime.datetime.now(datetime.timezone.utc), default=default,
