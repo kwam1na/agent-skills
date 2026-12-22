@@ -3794,7 +3794,8 @@
             {
               "expectedSeconds": 74,
               "label": "tests.test_linear_qualification",
-              "state": "pending"
+              "startedAt": "2026-12-22T08:59:32.171777Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 50,
@@ -11360,7 +11361,8 @@
         },
         {
           "id": "tests.test_linear_qualification",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_own_deliveries",
@@ -13768,7 +13770,8 @@
         },
         {
           "id": "tests.test_linear_qualification",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_own_deliveries",
@@ -14529,5 +14532,5 @@
       "removed": true
     }
   ],
-  "through": 264
+  "through": 265
 }
