@@ -345,6 +345,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `hook.held` | None: a host hook held, or warned about, a lead's stop while no listener ran, and the entry shows in the record and the views. | nowhere | - |
 | `peer.merged` | None: the supervisor journals a merge by another delivery on the base that changed a file one of this delivery's open stories names, and the entry shows in the record and the views. | nowhere | - |
 | `target.settled` | None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views. | nowhere | - |
+| `program.claimed` | None: the delivery named its program plan with claim-program, as plan-open, lead-setup, lead-init or the supervisor's card step does, and the program's hub reconciles its Epics table with the claim; the entry shows in the record and the views. | nowhere | - |
 | `record.shared` | None: the lead shared the running record with lead-share, its seat first with every scope; another machine joins with collab join, and the entry shows in the record and the views. | nowhere | - |
 | `seat.requested` | None: a checkout joined a shared record's catch-up as a new seat; Needs you names it to the delivery holder, who admits it, and the entry shows in the record and the views. | nowhere | - |
 | `seat.admitted` | None: the delivery holder admitted a seat to the shared record, and the entry shows in the record and the views. | nowhere | - |

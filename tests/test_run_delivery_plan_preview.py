@@ -967,6 +967,26 @@ class MemberCardTests(unittest.TestCase):
                              {"source": "preview", "path": str(preview)})
             self.assertEqual(self.flow.program_found(c, main, "PH-2", "docs/plans/hub/PH-2.md"), {"source": "plan"})
 
+    def test_a_plan_claims_the_program_that_links_it_else_the_one_program_plan_in_its_folder(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        main = Path(temporary.name)
+        program_text = "# P\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n{rows}\n"
+        files = {"docs/plans/hub/plan.md": program_text.format(rows="| 1 | [PH-1](PH-1.md): One | a | none |"),
+                 "docs/plans/hub/PH-1.md": "# One\n", "docs/plans/hub/PH-2.md": "# Two, which no row names\n",
+                 "docs/plans/pair/one.md": program_text.format(rows="| 1 | Unnamed | a | none |"),
+                 "docs/plans/pair/two.md": program_text.format(rows="| 1 | Unnamed | a | none |"),
+                 "docs/plans/pair/PH-3.md": "# Three\n", "docs/plans/alone/PH-4.md": "# Four\n"}
+        for name, text in files.items():
+            (main / name).parent.mkdir(parents=True, exist_ok=True)
+            (main / name).write_text(text)
+        c = types.SimpleNamespace(main=main, work=".orchestration", release=ROOT, root=main)
+        for plan, expected in (("docs/plans/hub/PH-1.md", "docs/plans/hub/plan.md"),
+                               ("docs/plans/hub/PH-2.md", "docs/plans/hub/plan.md"),
+                               ("docs/plans/pair/PH-3.md", None), ("docs/plans/alone/PH-4.md", None)):
+            with self.subTest(plan=plan):
+                self.assertEqual(self.flow.program_claim(c, plan), expected)
+
     def repositories(self) -> tuple[Path, Path, Path]:
         """A bare remote and a clone of it, in a temporary folder: (folder, remote, clone)."""
         temporary = tempfile.TemporaryDirectory()
@@ -1217,6 +1237,36 @@ class ProgramViewTests(unittest.TestCase):
     def document(self) -> dict:
         return json.loads((self.fx.main.resolve() / ".orchestration/program/hub/program.json").read_text())
 
+    def test_a_record_claiming_the_program_with_no_row_naming_it_is_drawn_unlisted_from_where_it_is(self) -> None:
+        """A record in a lead checkout, and one where its delivery file's stateDirectory says, each claiming the
+        program while no Epics row names its key: the hub draws each after the table's lines, unlisted, read from
+        that folder, and its membership is incomplete."""
+        main = self.fx.main.resolve()
+        for key, folder, delivery in (("PH-20", main / "lanes/PH-20/.orchestration/state", None),
+                                      ("PH-21", main / "records/PH-21", {"stateDirectory": "records/PH-21",
+                                                                         "plan": "docs/plans/hub/PH-21.md"})):
+            path = main / ".agents/deliveries" / f"{key}.json"
+            with self.subTest(key=key):
+                try:
+                    folder.mkdir(parents=True)
+                    meta = {"program": self.PLAN, **({} if delivery else {"planFile": f"docs/plans/hub/{key}.md"})}
+                    (folder / "state.json").write_text(json.dumps({"meta": meta}) + "\n")
+                    if delivery:
+                        path.write_text(json.dumps(delivery) + "\n")
+                    self.program_view()
+                    doc = self.document()
+                    self.model.validate(doc)
+                    line = next(line for line in doc["lines"] if line["key"] == key)
+                    # Its record never wrote its "Needs you" list, so the hub's copy of it is stale, as PH-7's is.
+                    self.assertEqual((line["listed"], line["found"], [mark["kind"] for mark in line["marks"]]),
+                                     (False, {"source": "record", "path": str(folder)}, ["stale", "unlisted"]))
+                    self.assertGreater(line["row"], 9)
+                    self.assertEqual(doc["program"]["membership"]["unlisted"], 1)
+                    self.assertFalse(doc["program"]["membership"]["complete"])
+                finally:
+                    shutil.rmtree(folder if delivery else main / "lanes" / key, ignore_errors=True)
+                    path.unlink(missing_ok=True)
+
     def test_the_hubs_cut_links_only_the_members_this_publisher_holds_and_no_local_path(self) -> None:
         """`program-cut`, the hub's watcher's collect: the program as its members are now, projected for the hosted
         viewer. PH-1's live record holds this publisher's hosted identity, so its line opens PH-1's hosted page; PH-2's
@@ -1275,7 +1325,8 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/ and names no "
                       "repository, so it is no member of this program: give its repository after its title, as "
                       "`Title (repository)`", out)
-        self.assertEqual(doc["program"], {
+        membership = doc["program"]["membership"]
+        self.assertEqual({name: value for name, value in doc["program"].items() if name != "membership"}, {
             "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main",
             "repository": REPOSITORY_NAME, "state": "Needs you",
             "headline": "Line 8 needs you: Answer PH-8's question.",
@@ -1286,6 +1337,11 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn("program-view: Needs you: Line 8 needs you: Answer PH-8's question.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
+        # No record here claims the program, so its membership is the table's: PH-7's copy is stale, and the members
+        # with neither a plan file nor anything delivered are not seen yet.
+        self.assertEqual({name: value for name, value in membership.items() if name != "oldest"},
+                         {"complete": False, "listed": 7, "unlisted": 0, "unfound": 0, "stale": 1, "problems": []})
+        self.assertIsInstance(membership["oldest"], str)
         self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
         # The live record wins over the archive; the archive over the preview.
         self.assertEqual(lines[1]["found"], {"source": "record", "path": str(self.record.resolve())})

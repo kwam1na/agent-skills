@@ -140,15 +140,65 @@ class Repository:
 
     def build(self, text: str = ADMIN, plan: str = PLAN, others: dict[str, str] | None = None,
               repository: str | None = None, previous: dict | None = None, updated: str = AT,
-              remote: str | None = None) -> dict:
+              remote: str | None = None, claims: list[dict] | None = None,
+              problems: list[dict] | None = None) -> dict:
         return program.build(plan, text, others=others or {}, updated=updated, find=self.find, read=self.read,
                              facts=self.facts, releases=self.releases, now=NOW, default="main",
                              check=lambda cut, branch: True, hosted=self.hosted, card=self.card,
-                             repository=repository, remote=remote, previous=previous)
+                             repository=repository, remote=remote, previous=previous, claims=claims or [],
+                             problems=problems or [])
 
 
 def by_row(doc: dict) -> dict[int, dict]:
     return {line["row"]: line for line in doc["lines"]}
+
+
+# The shared membership case (op-026): a program of two members, each delivering from a running record that claims the
+# program, and the changes each case makes to it. The operator-experience program asserts its own reading against it.
+MEMBERS = table("| 1 | [PH-1](PH-1-lists.md): One | a | none |", "| 2 | [PH-2](PH-2-rest.md): Two | b | 1 |")
+MEMBER_RECORDS = {"PH-1": "/w/deliveries/PH-1/.orchestration/state", "PH-2": "/w/deliveries/PH-2/.orchestration/state"}
+MEMBER_HEARD = {"PH-1": "2026-12-03T11:50:00Z", "PH-2": "2026-12-03T11:40:00Z"}
+OTHER_PROGRAM = "docs/plans/other/plan.md"
+MEMBERSHIP_CASES = ("linked", "unlinked", "removed", "stale", "archive", "card", "keyless", "foreign", "unfetched")
+
+
+def membership(case: str = "linked") -> dict:
+    """The hub's document for the shared membership case `case`, one of MEMBERSHIP_CASES: `linked` as the program
+    stands; `unlinked`, row 2 naming PH-2 but linking its tracker page; `removed`, row 2 gone; `stale`, PH-2's record
+    last heard two hours ago; `archive` and `card`, a further member claiming the program from an archive or a card with
+    no row naming it; `keyless`, a claim with no key whose plan row 1 links; `foreign`, PH-2's record claiming another
+    program; `unfetched`, a member repository whose cards couldn't be fetched."""
+    if case not in MEMBERSHIP_CASES:
+        raise ValueError(f"no membership case {case}")
+    text = MEMBERS
+    if case == "unlinked":
+        text = text.replace("[PH-2](PH-2-rest.md)", "[PH-2](https://tracker.example/browse/PH-2)")
+    elif case == "removed":
+        text = text.replace("| 2 | [PH-2](PH-2-rest.md): Two | b | 1 |\n", "")
+    repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"},
+                      {key: {"source": "record", "path": path} for key, path in MEMBER_RECORDS.items()})
+    repo.records = {key: facts(live=True, listAt=heard, lastEntry=heard) for key, heard in MEMBER_HEARD.items()}
+    claims = [{"key": key, "plan": f"{FOLDER}/{name}", "slug": key.lower(), "source": "record",
+               "path": MEMBER_RECORDS[key]} for key, name in (("PH-1", "PH-1-lists.md"), ("PH-2", "PH-2-rest.md"))]
+    problems = []
+    if case == "stale":
+        repo.records["PH-2"] = facts(live=True, listAt="2026-12-03T10:00:00Z", lastEntry="2026-12-03T10:00:00Z")
+    elif case == "archive":
+        repo.records["PH-3"] = facts(closed=True, stops=[2, 2])
+        claims.append({"key": "PH-3", "plan": f"{FOLDER}/PH-3-old.md", "slug": "ph-3", "source": "archive",
+                       "path": "/a/PH-3/latest/state"})
+    elif case == "card":
+        repo.records["PH-4"] = facts(stops=[1, 2])
+        claims.append({"key": "PH-4", "plan": f"{FOLDER}/PH-4-new.md", "slug": "ph-4", "source": "card",
+                       "phase": "running", "page": HOSTED, "path": "/hub/members/PH-4"})
+    elif case == "keyless":
+        claims.append({"key": None, "plan": f"{FOLDER}/PH-1-lists.md", "slug": "ph-1-lists", "source": "preview",
+                       "path": "/w/plan-preview/ph-1-lists"})
+    elif case == "foreign":
+        claims[1] = {**claims[1], "foreign": True, "row": 2, "program": OTHER_PROGRAM}
+    elif case == "unfetched":
+        problems.append({"plan": PLAN, "cause": "acme/billing's cards couldn't be fetched"})
+    return repo.build(text, remote="origin", claims=claims, problems=problems)
 
 
 class EpicsTableTests(unittest.TestCase):
@@ -219,6 +269,90 @@ class EpicsTableTests(unittest.TestCase):
 
 
 class MembershipTests(unittest.TestCase):
+    def counts(self, doc: dict) -> dict:
+        held = doc["program"]["membership"]
+        return {name: held[name] for name in ("complete", "listed", "unlisted", "unfound", "stale")}
+
+    def test_both_rows_linked_and_claimed_make_a_complete_membership(self) -> None:
+        doc = membership("linked")
+        program.validate(copy.deepcopy(doc))
+        self.assertEqual([(line["row"], line["key"], line["found"]["source"]) for line in doc["lines"]],
+                         [(1, "PH-1", "record"), (2, "PH-2", "record")])
+        self.assertEqual(doc["program"]["membership"], {"complete": True, "listed": 2, "unlisted": 0, "unfound": 0,
+                                                        "stale": 0, "problems": [], "oldest": MEMBER_HEARD["PH-2"]})
+        self.assertNotIn("listed", doc["lines"][0])
+
+    def test_a_row_naming_its_key_but_linking_no_plan_is_proposed_and_unfound_naming_its_claim(self) -> None:
+        doc = membership("unlinked")
+        program.validate(copy.deepcopy(doc))
+        self.assertEqual(len(doc["lines"]), 2)
+        line = by_row(doc)[2]
+        self.assertEqual((line["key"], line["plan"], line["member"], line["found"], line["state"], line["marks"]),
+                         ("PH-2", None, True, {"source": "none"}, "Proposed", [{"kind": "unfound", "why": (
+                             "row 2 names PH-2 but links no plan; PH-2's record claims it for this program")}]))
+        self.assertIn("row 2 names PH-2 but links no plan", doc["warnings"])
+        self.assertEqual(self.counts(doc), {"complete": False, "listed": 2, "unlisted": 0, "unfound": 1, "stale": 0})
+
+    def test_a_claim_no_row_names_is_an_unlisted_line_read_from_its_record(self) -> None:
+        doc = membership("removed")
+        program.validate(copy.deepcopy(doc))
+        self.assertEqual(len(doc["lines"]), 2)
+        line = by_row(doc)[2]
+        self.assertEqual((line["key"], line["plan"], line["listed"], line["found"], line["state"], line["stops"]),
+                         ("PH-2", f"{FOLDER}/PH-2-rest.md", False,
+                          {"source": "record", "path": MEMBER_RECORDS["PH-2"]}, "Idle", [1, 3]))
+        self.assertEqual(line["marks"], [{"kind": "unlisted", "why": (
+            f"PH-2's record claims {PLAN} but no Epics row names PH-2")}])
+        self.assertEqual(self.counts(doc), {"complete": False, "listed": 1, "unlisted": 1, "unfound": 0, "stale": 0})
+
+    def test_a_running_line_read_from_evidence_over_an_hour_old_is_stale(self) -> None:
+        doc = membership("stale")
+        self.assertEqual(len(doc["lines"]), 2)
+        self.assertEqual(by_row(doc)[2]["marks"], [{"kind": "stale", "since": "2026-12-03T10:00:00Z"}])
+        self.assertEqual(self.counts(doc), {"complete": False, "listed": 2, "unlisted": 0, "unfound": 0, "stale": 1})
+        self.assertEqual(doc["program"]["membership"]["oldest"], "2026-12-03T10:00:00Z")
+
+    def test_an_archive_or_a_card_claiming_the_program_with_no_row_is_one_more_unlisted_line(self) -> None:
+        for case, key, found, state in (
+                ("archive", "PH-3", {"source": "archive", "path": "/a/PH-3/latest/state"}, "Closed"),
+                ("card", "PH-4", {"source": "card", "phase": "running", "page": HOSTED, "path": "/hub/members/PH-4"},
+                 "Idle")):
+            with self.subTest(case=case):
+                doc = membership(case)
+                program.validate(copy.deepcopy(doc))
+                self.assertEqual(len(doc["lines"]), 3)
+                line = by_row(doc)[3]
+                self.assertEqual((line["key"], line["listed"], line["found"], line["state"],
+                                  [mark["kind"] for mark in line["marks"]]), (key, False, found, state, ["unlisted"]))
+                self.assertEqual(self.counts(doc)["unlisted"], 1)
+                self.assertFalse(doc["program"]["membership"]["complete"])
+
+    def test_a_keyless_claim_whose_plan_a_row_links_is_that_row_s(self) -> None:
+        doc = membership("keyless")
+        self.assertEqual(len(doc["lines"]), 2)
+        self.assertEqual(self.counts(doc), {"complete": True, "listed": 2, "unlisted": 0, "unfound": 0, "stale": 0})
+
+    def test_a_claim_for_another_program_leaves_its_row_as_it_reads_and_warns_naming_both(self) -> None:
+        doc, plain = membership("foreign"), membership("linked")
+        self.assertEqual(doc["lines"], plain["lines"])
+        self.assertEqual(doc["program"]["membership"], plain["program"]["membership"])
+        self.assertEqual(doc["warnings"], [
+            f"row 2 names PH-2, but PH-2's record claims it for {OTHER_PROGRAM}, not {PLAN}"])
+
+    def test_a_read_that_failed_leaves_the_membership_incomplete_with_its_problem(self) -> None:
+        doc = membership("unfetched")
+        program.validate(copy.deepcopy(doc))
+        self.assertEqual([line["marks"] for line in doc["lines"]], [[], []])
+        self.assertEqual((doc["program"]["membership"]["complete"], doc["program"]["membership"]["problems"]),
+                         (False, [{"plan": PLAN, "cause": "acme/billing's cards couldn't be fetched"}]))
+
+    def test_every_membership_case_builds_a_document_the_contract_accepts(self) -> None:
+        for case in MEMBERSHIP_CASES:
+            with self.subTest(case=case):
+                program.validate(copy.deepcopy(membership(case)))
+        with self.assertRaisesRegex(ValueError, "no membership case"):
+            membership(SECRET)
+
     def test_a_plan_in_the_folder_the_table_does_not_name_is_no_member(self) -> None:
         repo = Repository({f"{FOLDER}/PH-9-stray.md": "# A stray plan\n", f"{FOLDER}/PH-1-lists.md": "# One\n"})
         doc = repo.build()
@@ -227,19 +361,20 @@ class MembershipTests(unittest.TestCase):
         self.assertIsNone(program.program_of(f"{FOLDER}/PH-9-stray.md", "PH-9", {PLAN: ADMIN}))
         self.assertEqual(program.program_of(f"{FOLDER}/PH-1-lists.md", "PH-1", {PLAN: ADMIN}), PLAN)
 
-    def test_a_key_whose_plan_sits_outside_the_folder_and_that_names_no_repository_is_no_member(self) -> None:
+    def test_a_key_whose_plan_sits_outside_the_folder_and_that_names_no_repository_is_no_member_and_a_link_to_no_plan_is_unfound(self) -> None:
         text = table("| 1 | [PH-1](PH-1-lists.md): In | s | none |",
                      "| 2 | [PH-5](../elsewhere/PH-5.md): Outside | s | none |",
                      "| 3 | [PH-6](sub/PH-6.md): Below | s | none |",
                      "| 4 | [PH-7](https://example.com/PH-7.md): A link | s | none |")
         repo = Repository({"docs/plans/elsewhere/PH-5.md": "# Five\n", f"{FOLDER}/sub/PH-6.md": "# Six\n"})
         doc = repo.build(text)
-        self.assertEqual([line["key"] for line in doc["lines"]], ["PH-1"])
+        # A link that is no plan's makes a member not seen yet, asked for nowhere.
+        self.assertEqual([line["key"] for line in doc["lines"]], ["PH-1", "PH-7"])
         self.assertEqual([key for key, _ in repo.asked], ["PH-1"])
         self.assertEqual(doc["warnings"], [
             f"row 2 names PH-5 with a plan outside {FOLDER}/ and names no repository, so it is no member of this program: give its repository after its title, as `Title (repository)`",
             f"row 3 names PH-6 with a plan outside {FOLDER}/ and names no repository, so it is no member of this program: give its repository after its title, as `Title (repository)`",
-            f"row 4 names PH-7 with a plan outside {FOLDER}/ and names no repository, so it is no member of this program: give its repository after its title, as `Title (repository)`"])
+            "row 4 names PH-7 but links no plan"])
         self.assertIsNone(program.program_of("docs/plans/elsewhere/PH-5.md", "PH-5", {PLAN: text}))
 
     def test_a_row_depending_on_a_row_outside_the_folder_still_builds(self) -> None:
@@ -576,14 +711,17 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(doc["program"], {"name": "Stacked program", "plan": PLAN, "folder": "data-layer",
                                           "default": "main", "repository": None, "state": "Drafting",
                                           "headline": "Planning line 1.", "note": None, "closed": [0, 3],
-                                          "attention": {"needs": [], "waiting": []}})
+                                          "attention": {"needs": [], "waiting": []},
+                                          "membership": {"complete": False, "listed": 3, "unlisted": 0, "unfound": 2,
+                                                         "stale": 0, "problems": [], "oldest": None}})
         schema = json.loads(SCHEMA.read_text())
         self.assertEqual(schema["properties"]["schemaVersion"]["const"], program.SCHEMA_VERSION)
         self.assertEqual(set(schema["properties"]["program"]["properties"]), set(doc["program"]))
         line = schema["properties"]["lines"]["items"]
-        # Every member a line holds, and what an earlier build wrote beside its state, which no new document writes.
+        # Every member a line holds, what an earlier build wrote beside its state, which no new document writes, and
+        # `listed`, which only a line no Epics row names holds.
         self.assertEqual(set(line["required"]) | set(line["properties"]),
-                         {key for entry in doc["lines"] for key in entry} | {"flags", "asks"})
+                         {key for entry in doc["lines"] for key in entry} | {"flags", "asks", "listed"})
         self.assertFalse({"flags", "asks"} & {key for entry in doc["lines"] for key in entry})
         self.assertEqual(line["properties"]["found"]["properties"]["source"]["enum"], list(program.SOURCES))
         self.assertEqual(line["properties"]["state"]["enum"],
@@ -716,11 +854,15 @@ class CrossRepositoryTests(unittest.TestCase):
                           ("A repository's own page", None), ("An issue's page", None), ("A forge's issue", None),
                           ("A pull request", None)])
         doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(text)
-        self.assertEqual([line["key"] for line in doc["lines"]], ["PH-1", "PH-7"])
-        # Only a link to a file in a forge's repository names it: every other link is a real problem.
+        # Only a link to a file in a forge's repository names it: a plan outside the folder is no member, and any other
+        # link is a member that links no plan, not seen yet.
+        self.assertEqual([line["key"] for line in doc["lines"]],
+                         ["PH-1", "PH-6", "PH-7", "ACME-2", "PH-8", "PH-9", "PH-10", "PH-11", "PH-12"])
         self.assertEqual([warning.split(" with ")[0] for warning in doc["warnings"]], [
-            "row 2 names PH-5", "row 3 names PH-6", "row 5 names ACME-2", "row 6 names PH-8", "row 7 names PH-9",
-            "row 8 names PH-10", "row 9 names PH-11", "row 10 names PH-12"])
+            "row 2 names PH-5", "row 3 names PH-6 but links no plan", "row 5 names ACME-2 but links no plan",
+            "row 6 names PH-8 but links no plan", "row 7 names PH-9 but links no plan",
+            "row 8 names PH-10 but links no plan", "row 9 names PH-11 but links no plan",
+            "row 10 names PH-12 but links no plan"])
 
     def test_members_from_other_repositories_are_lines_read_from_their_hosted_page_or_plan_side(self) -> None:
         repo = self.repository()
@@ -780,7 +922,7 @@ class CrossRepositoryTests(unittest.TestCase):
                 program.validate(changed)
             self.assertIn(said, str(caught.exception))
         line = lambda d, n: d["lines"][n - 1]
-        refused(lambda d: line(d, 2).update(repository=None), "$.lines[1].plan")
+        refused(lambda d: line(d, 2).update(repository=None), "$.lines[1]: a row naming its key but linking no plan")
         refused(lambda d: line(d, 2).update(repository="not a name"), "$.lines[1].repository")
         refused(lambda d: line(d, 1).update(hosted=HOSTED), "$.lines[0].hosted: only a member from another")
         refused(lambda d: line(d, 3).update(hosted="https://views.example/p/" + "a" * 64), "$.lines[2].hosted")
@@ -800,7 +942,7 @@ class CrossRepositoryTests(unittest.TestCase):
         earlier = copy.deepcopy(Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
                                            {"PH-1": {"source": "record", "path": "/r/PH-1/state"}}).build())
         earlier["program"].pop("repository")
-        for name in ("closed", "attention"):
+        for name in ("closed", "attention", "membership"):
             earlier["program"].pop(name)
         for entry in earlier["lines"]:
             for name in ("repository", "hosted", "group", "waitingOn", "marks"):

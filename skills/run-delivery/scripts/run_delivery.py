@@ -62,6 +62,7 @@ import difflib
 import fcntl
 import collections
 import fnmatch
+import glob
 import hashlib
 import importlib.util
 import json
@@ -10088,7 +10089,7 @@ def cards_wanted(c, plan) -> bool:
     if (((getattr(c, "flow_raw", None) or {}).get("program") or {}).get("cards")) is True:
         return True
     try:
-        return program_plan_of(c, plan) is not None
+        return program_claim(c, plan) is not None
     except (Stop, OSError, ValueError):
         return False
 
@@ -10110,8 +10111,12 @@ def plan_card(c, plan: Path, slug: str, page: str | None) -> dict:
 
 
 def card_program(c, plan) -> str | None:
+    """The program a card claims: the plan's claim, or none in a repository whose cards a program elsewhere reads
+    (`program.cards`), where only its row binds a member."""
+    if (((getattr(c, "flow_raw", None) or {}).get("program") or {}).get("cards")) is True:
+        return None
     try:
-        return program_plan_of(c, plan)
+        return program_claim(c, plan)
     except (Stop, OSError, ValueError):
         return None
 
@@ -10128,7 +10133,12 @@ def member_card(c) -> dict:
         slug = review_slug(c.plan, (c.root / c.plan).read_text(encoding="utf-8"))
     except (Stop, OSError, ValueError):
         slug = None
-    card = {"spec": "member-card/1", "key": key, "plan": c.plan.as_posix(), "program": card_program(c, c.plan),
+    # The record's own claim names its program, where a card claims one at all.
+    program = card_program(c, c.plan)
+    claimed = ((load_json_quietly(Path(folder) / "state.json") or {}).get("meta") or {}).get("program")
+    if program is not None and isinstance(claimed, str):
+        program = claimed
+    card = {"spec": "member-card/1", "key": key, "plan": c.plan.as_posix(), "program": program,
             "slug": slug or key.lower(), "phase": "running", "page": record_page(Path(folder)), "at": now(),
             "stops": list(facts.get("stops") or [0, 0]), "integration": facts.get("integration")}
     if facts.get("closed"):
@@ -10206,6 +10216,7 @@ def card_step(c) -> str:
     plan = getattr(c, "plan", None)
     if plan is None or not cards_wanted(c, plan):
         return "no program reads this delivery's card"
+    record_claim(c)  # a record set up before claims gains its own
     card = member_card(c)
     kept = c.flow_log / f"{c.delivery}.card.json"
     before = load_json_quietly(kept) or {}
@@ -10269,6 +10280,99 @@ def program_card(c, hub: Path, key: str, plan: str | None, repository: str | Non
         _, said = program_hosted(hub, key, card["page"], fetch=fetch)
         warning = warning or said
     return {"source": "card", "phase": card["phase"], "page": card["page"], "path": str(folder)}, warning
+
+
+def placed(template: str, name: str) -> list[tuple[str, Path]]:
+    """Each existing path a template names with any value for its one `{name}` placeholder, with the value it took."""
+    marker = "\0"
+    said = expand(template, **{name: marker})
+    shape = re.compile(re.escape(said).replace(re.escape(marker), "([^/]+)"))
+    found = []
+    for path in sorted(glob.glob(glob.escape(said).replace(marker, "*"))):
+        matched = shape.fullmatch(path)
+        if matched:
+            found.append((matched.group(1), Path(path)))
+    return found
+
+
+def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool = True) -> list[dict]:
+    """The deliveries that claim `plan` as their program, each {key, plan, slug, source, path} and a card's phase and
+    page, read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
+    checkout the binding's lane pattern names, each delivery file's stateDirectory (an absolute state directory being
+    one folder); then each archive under the binding's `cleanup.archive`; then each card on the refs the hub fetched.
+    A key's record outranks its archive, and either its card. `rows` maps this plan's row keys to their rows: a record,
+    archive or card claiming another program for a key a row names is returned flagged `foreign`, with that row and
+    its `program`. A card claiming nothing, as one under `program.cards` does, is no claim."""
+    places: list[tuple[str | None, Path]] = []
+    if Path(c.state_rel).is_absolute():
+        places.append((None, Path(c.state_rel)))
+    else:
+        places += placed(str(c.main / c.work / "deliveries" / "{key}" / c.state_rel), "key")
+        places += placed(str(c.main / expand(c.lane_pattern, key="{key}") / c.state_rel), "key")
+    for path in sorted((c.main / c.deliveries_rel).glob("*.json")):
+        named = (load_json_quietly(path) or {}).get("stateDirectory")
+        if isinstance(named, str):
+            places.append((path.stem, c.main / named))
+    claims, seen, keys = [], set(), set()
+
+    def claim(key: str | None, folder: Path, source: str) -> None:
+        state = load_json_quietly(folder / "state.json") or {}
+        meta = state.get("meta") if isinstance(state.get("meta"), dict) else {}
+        program = meta.get("program")
+        key = key or ((meta.get("collab") or {}).get("key") if isinstance(meta.get("collab"), dict) else None)
+        if not isinstance(program, str) or not isinstance(key, str):
+            return
+        planned = meta.get("planFile") or (c.shelf.json(f"{c.deliveries_rel}/{key}.json") or {}).get("plan")
+        if not isinstance(planned, str):
+            return
+        found = {"key": key, "plan": planned, "slug": key.lower(), "source": source, "path": str(folder)}
+        if program != plan:
+            if key in rows:
+                claims.append({**found, "foreign": True, "row": rows[key], "program": program})
+            keys.add(key)
+            return
+        claims.append(found)
+        keys.add(key)
+    for key, folder in places:
+        resolved = folder.resolve()
+        if resolved in seen or not (folder / "state.json").is_file():
+            continue
+        seen.add(resolved)
+        claim(key, folder, "record")
+    archive = (c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE)
+    for key, folder in placed(str(Path(expand(archive, repo=c.main.name, delivery="{delivery}")) / "latest"),
+                              "delivery"):
+        if key in keys:
+            continue
+        named = folder / Path(c.state_rel).name
+        copy_folder = named if (named / "state.json").is_file() else next(
+            (child for child in sorted(folder.iterdir()) if (child / "state.json").is_file()), None) \
+            if folder.is_dir() else None
+        if copy_folder is not None:
+            claim(key, copy_folder, "archive")
+    model = program_model(c)
+    for card in cards_at(c.root, f"{CARD_REFS}/") + cards_at(c.root, f"{PEER_CARD_REFS}/"):
+        try:
+            model.validate_card(card)
+        except model.ProgramError:
+            continue
+        if card["program"] is None or card["key"] in keys and card["key"] is not None:
+            continue
+        found = {"key": card["key"], "plan": card["plan"], "slug": card["slug"], "source": "card",
+                 "phase": card["phase"], "page": card["page"]}
+        if card["program"] != plan:
+            if card["key"] in rows:
+                claims.append({**found, "foreign": True, "row": rows[card["key"]], "program": card["program"]})
+            continue
+        folder = hub / HOSTED_MEMBERS / (card["key"] or card["slug"])
+        folder.mkdir(parents=True, exist_ok=True)
+        replace_file(folder / CARD_FILE, json.dumps(card, indent=2) + "\n")
+        if card["phase"] != "planning" and card["page"]:
+            program_hosted(hub, card["key"] or card["slug"], card["page"], fetch=fetch)
+        claims.append({**found, "path": str(folder)})
+        if card["key"]:
+            keys.add(card["key"])
+    return claims
 
 
 def program_repository(c) -> str | None:
@@ -10348,18 +10452,24 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
     except ValueError:
         before = None
 
+    problems: list[dict] = []
+
     def hosted(key: str, page: str) -> dict | None:
         found, warning = program_hosted(hub, key, page, fetch=fetch)
         if warning:
             print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            problems.append({"key": key, "cause": warning})
         return found
 
     def card(key: str, member: str | None, repository: str | None, link: str | None = None) -> dict | None:
         found, warning = program_card(c, hub, key, member, repository, link, fetch=fetch)
         if warning:
             print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            problems.append({"key": key, "cause": warning})
         return found
     try:
+        rows = {row["key"]: row["row"] for row in model.program_rows(plan, text) if row["key"]}
+        claims = program_claims(c, hub, plan, rows, fetch=fetch)
         doc = model.build(plan, text, others=others, updated=now(),
                           find=lambda key, member: program_found(c, root, key, member,
                                                                  card=lambda: card(key, member, None)),
@@ -10371,7 +10481,7 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                           branch=lambda key: program_branch(c, key), hosted=hosted,
                           repository=program_repository(c),
                           previous=before if isinstance(before, dict) and (before.get("program") or {}).get("plan") == plan
-                          else None)
+                          else None, claims=claims, problems=problems)
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
@@ -10979,6 +11089,47 @@ def program_plan_of(c, plan) -> str | None:
         except model.ProgramError:
             continue
     return naming[0] if len(naming) == 1 else None
+
+
+def program_claim(c, plan) -> str | None:
+    """The program plan a delivery's plan claims, repository-relative: the one whose Epics table links it
+    (`program_plan_of`), else the one program plan in its own folder, which a row naming its key but linking no plan
+    still belongs to. None for a plan in a folder with no program plan, or with two that don't link it."""
+    named = program_plan_of(c, plan)
+    if named is not None:
+        return named
+    plan = Path(plan)
+    if plan.is_absolute():
+        try:
+            plan = plan.resolve().relative_to(c.root.resolve())
+        except ValueError:
+            return None
+    relative = plan.as_posix()
+    folder = posixpath.dirname(relative)
+    model = program_model(c)
+    programs = [other for path in sorted((c.root / folder).glob("*.md"))
+                if (other := path.relative_to(c.root).as_posix()) != relative
+                and model.is_program(program_read(c.root, other) or "")]
+    return programs[0] if len(programs) == 1 else None
+
+
+def record_claim(c, folder: Path | None = None, plan=None) -> str | None:
+    """Claim the delivery's program in its record, `meta.program` and one `program.claimed`, when `program_claim` finds
+    one the record doesn't claim already: what it claimed, or None. The record is `folder`, else the delivery's, and
+    the plan `plan`, else the delivery's. Never fails the command."""
+    plan = plan if plan is not None else getattr(c, "plan", None)
+    folder = Path(folder) if folder is not None else getattr(c, "state", None)
+    if plan is None or folder is None or not (Path(folder) / "state.json").is_file():
+        return None
+    try:
+        program = program_claim(c, plan)
+        tool = _validator()
+        if program is None or tool.read_state(folder)["meta"].get("program") == program:
+            return None
+        tool.claim_program(Path(folder), program)
+    except Exception as error:  # noqa: BLE001 - the command stands; the reason is said, never lost
+        return f"program claim: not recorded: {type(error).__name__}: {' '.join(str(error).split())[:200]}"
+    return f"claimed {program} as this delivery's program"
 
 
 def hub_home(c, program: str) -> tuple[Path, list[str]]:
@@ -12840,6 +12991,8 @@ def lead_setup(args) -> None:
         raise Stop("--stacked-on needs --integration: only an integration setup cuts a base")
     if not args.integration:
         draft_delivery(c, args)
+        if (planning := planning_record_of(c, Path(args.plan))) and (claimed := record_claim(c, planning[1], args.plan)):
+            print(claimed)
         return
     # Validate the grant and heading pattern before creating a checkout.
     if not args.force:
@@ -12867,6 +13020,9 @@ def lead_setup(args) -> None:
     # Draft against the standing config first. Its served-base patterns are
     # the authority for this branch, including while the remote has no ref.
     draft_delivery(integration, args, integration_target=target, recorded=recorded, taken=snapshot_once())
+    if (planning := planning_record_of(integration, Path(args.plan))) \
+            and (claimed := record_claim(integration, planning[1], args.plan)):
+        print(claimed)
     stack = (load_json(existing) or {}).get("stackedOn") or {}
     if stack:
         print(f"stacked on {stack['branch']} at {stack['head'][:12]}: write {stack['branch']} in this delivery's row of "
@@ -13779,6 +13935,8 @@ def lead_init(args) -> None:
         if (key := seeded_story(planned, lane)) is not None:
             state_tool("journal", "--kind", "lane.assigned", "--lane", lane, "--subject", key,
                        "--data", json.dumps({"title": c.stories[key]["title"], "seeded": True}))
+    if (claimed := record_claim(c)):
+        print(claimed)
     if plan_declared(c):
         with plan_lock(c):
             if not any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
@@ -27554,6 +27712,8 @@ def plan_open(args) -> None:
         tool.patch(folder, writer="lead", version=state["version"], changes={"meta": {"planFile": plan.as_posix()}})
     except tool.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
+    if (claimed := record_claim(c, folder, plan)):
+        print(claimed)
     seat = tool.local_seat(folder, args.key)
     label = tool.read_state(folder)["meta"]["collab"]["seats"][seat]["label"]
     print(f"opened the planning record of {args.key} at {folder}: seat {seat} ({label}) holds every scope; the plan "

@@ -4798,6 +4798,25 @@ class StatusTests(unittest.TestCase):
                 self.assertEqual((code, refused["code"]), (1, "binding_invalid"))
         self.assertIsNone(state_tool.read_state(directory)["meta"].get("statusOverride"))
 
+    def test_claim_program_names_the_program_once_and_again_only_when_it_changes(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name) / "state"
+        state_tool.init(directory, "Epic")
+        program, other = "docs/plans/data-layer/plan.md", "docs/plans/billing/plan.md"
+
+        def claims() -> list[dict]:
+            return [entry["data"] for entry in state_tool.read_journal(directory) if entry["kind"] == "program.claimed"]
+        for plan, expected in ((program, [program]), (program, [program]), (other, [program, other])):
+            code, done = run_tool(directory, "claim-program", "--plan", plan)
+            self.assertEqual((code, done["state"]["meta"]["program"]), (0, plan))
+            self.assertEqual(claims(), [{"program": name} for name in expected])
+        version = state_tool.read_state(directory)["version"]
+        run_tool(directory, "claim-program", "--plan", other)
+        self.assertEqual(state_tool.read_state(directory)["version"], version)
+        code, refused = run_tool(directory, "claim-program", "--plan", " ")
+        self.assertEqual((code, refused["code"]), (1, "patch_invalid"))
+
     def test_the_lead_sets_an_override_that_expires(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

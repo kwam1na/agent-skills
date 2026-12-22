@@ -44,6 +44,7 @@ def _key(function: str, kinds: set[str]) -> tuple[str, str]:
 # Every call that writes an entry, by the function it sits in and the kind it writes, or the kinds it chooses between.
 INVENTORY = {
     "delivery_state.py": Counter({
+        _key("claim_program", {"program.claimed"}): 1,
         _key("complete_base_move_locked", {"base.moved"}): 1,
         _key("complete_base_switch_locked", {"base.switched"}): 1,
         _key("handoff", {"candidate.handed"}): 1,

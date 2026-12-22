@@ -525,7 +525,7 @@ class MarksTests(unittest.TestCase):
                          ("Idle", [{"kind": "page", "why": "unconfirmed"}]))
 
     def test_marks_keep_their_order_with_the_page_mark_last(self) -> None:
-        self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page", "unfound"))
+        self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page", "unfound", "unlisted"))
 
     def test_a_live_record_with_a_week_old_entry_and_no_wait_is_quiet_and_one_waiting_is_not(self) -> None:
         journal = [{"kind": "lane.assigned", "at": ago(hours=7)}]

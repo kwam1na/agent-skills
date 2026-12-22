@@ -195,6 +195,81 @@
               }
             }
           }
+        },
+        "membership": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "complete",
+            "listed",
+            "unlisted",
+            "unfound",
+            "stale",
+            "problems",
+            "oldest"
+          ],
+          "properties": {
+            "complete": {
+              "type": "boolean",
+              "description": "True only with no unlisted, unfound or stale line and no problem: the hub holds every member it can see, read from evidence under an hour old."
+            },
+            "listed": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The member lines the Epics table names."
+            },
+            "unlisted": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The lines drawn from a delivery that claims the program while no Epics row names it."
+            },
+            "unfound": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The member lines not seen yet, a row naming its key but linking no plan among them."
+            },
+            "stale": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The member lines read from evidence over an hour old, or from a record that can't be read."
+            },
+            "problems": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+                  },
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 600
+                  },
+                  "cause": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              },
+              "description": "The reads that failed while the hub was built, such as a member repository whose cards couldn't be fetched, each with the member's key or plan when it names one."
+            },
+            "oldest": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The earliest time the running lines' evidence was heard from; null with no running line."
+            }
+          },
+          "description": "The program's membership as the build reconciled its Epics table with the deliveries that claim it."
         }
       }
     },
@@ -267,6 +342,10 @@
           "member": {
             "type": "boolean"
           },
+          "listed": {
+            "const": false,
+            "description": "False on a line no Epics row names, drawn after the table's lines from a delivery that claims the program; absent on every other line."
+          },
           "found": {
             "type": "object",
             "additionalProperties": false,
@@ -337,7 +416,7 @@
           },
           "marks": {
             "type": "array",
-            "maxItems": 4,
+            "maxItems": 5,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -351,7 +430,8 @@
                     "stale",
                     "quiet",
                     "page",
-                    "unfound"
+                    "unfound",
+                    "unlisted"
                   ]
                 },
                 "since": {
@@ -366,7 +446,7 @@
                 }
               }
             },
-            "description": "A line's health marks, each once in the order listener, stale, quiet, page, unfound: the lead's not-listening item is on its list, the hub's copy is over an hour behind, no journal entry for 6 hours while it waits on nobody, its hosted page has fallen behind (its publisher failed or stopped, its watcher is gone, its final cut isn't published, or its viewer hasn't confirmed it for over an hour), with why, or a member the hub looked for and hasn't seen yet, with why: what it looked for and where. A running line carries any of them but unfound; a closed line only page; a plan-side line stale, when its record can't be read, or unfound. A mark never changes the state."
+            "description": "A line's health marks, each once in the order listener, stale, quiet, page, unfound, unlisted: the lead's not-listening item is on its list, the hub's copy is over an hour behind, no journal entry for 6 hours while it waits on nobody, its hosted page has fallen behind (its publisher failed or stopped, its watcher is gone, its final cut isn't published, or its viewer hasn't confirmed it for over an hour), with why, a member the hub looked for and hasn't seen yet, with why: what it looked for and where, or a line no Epics row names, drawn from a delivery that claims the program, with why. A running line carries any of them but unfound; a closed line only page; a plan-side line stale, when its record can't be read, or unfound; and a line no Epics row names unlisted beside those. A mark never changes the state."
           },
           "stops": {
             "type": [

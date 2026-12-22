@@ -73,6 +73,8 @@ PLAN_STATES = ("Proposed", "Planning", "Ready")
 DELIVERED_STATES = program_state.CLOSED_STATES + program_state.RUNNING_STATES + program_state.LEGACY_STATES
 MAX_KIND = 100
 MAX_SINCE = 64
+# The marks that say why at length: a member not seen yet, and a line no Epics row names.
+SAID_MARKS = ("unfound", "unlisted")
 ALIGNED = "unanimous-alignment"
 COLUMNS = {"#": "row", "epic": "epic", "scope": "scope", "depends on": "dependsOn", "cut from": "cutFrom",
            "group": "group"}
@@ -450,7 +452,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
           branch: Callable[[str], str | None] = lambda key: None,
           hosted: Callable[[str, str], dict | None] = lambda key, page: None,
           card: Callable[[str, str | None, str], dict | None] = lambda key, link, repository: None,
-          repository: str | None = None, remote: str | None = None, previous: object = None) -> dict:
+          repository: str | None = None, remote: str | None = None, previous: object = None,
+          claims: Iterable[dict] = (), problems: Iterable[dict] = ()) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
 
     `others` holds the folder's other plans (path to text), to refuse a delivery two programs name. `find(key, plan)`
@@ -480,7 +483,15 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     `previous` is the hub's document as last built, if any. A member whose line there was found in its record or
     archive, and whose folder now gives nothing (found no longer, or a record that can't be read), keeps that line
     (`kept_line`): a folder cleaned after close is no delivery under way. With no such line, a member whose record
-    can't be read is plan-side, with the `stale` mark."""
+    can't be read is plan-side, with the `stale` mark.
+
+    `claims` are the deliveries that name this program plan as theirs (`program_claims`), each {key, plan, slug,
+    source, path} with a card's phase and page, matched to a row by key, else by plan: one no row names is a line after
+    the table's, `listed: false`, marked `unlisted` and read from its claim's source; a keyed row that links no plan is
+    a Proposed member, `unfound`, naming the claim that matches it. A claim flagged `foreign`, naming another
+    `program` while its `row` names its key, leaves that row as it reads and is a warning. `problems` are the reads that
+    failed, each {key?, plan?, cause}. `program.membership` counts what reconciling found: it is `complete` only with
+    no unfound, stale or unlisted line and no problem."""
     if not epics_rows(text):
         raise ProgramError(f"{plan} has no Epics table, so it is no program plan")
     rows = program_rows(plan, text)
@@ -490,13 +501,21 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         raise ProgramError(f"{said}: a delivery two program plans name belongs to neither; keep it in one of {plan} "
                            f"and {', '.join(sorted({p for paths in clash.values() for p in paths}))}")
     lines, warnings = [], []
+    claimed, unlisted = match_claims(rows, claims, plan, warnings)
+    # A keyed row whose plan sits outside the folder and that names no repository is no member; one that links no plan
+    # at all is a member not seen yet.
     undrawn = {row["row"]: row["key"] for row in rows
-               if row["key"] is not None and row["plan"] is None and row["repository"] is None}
+               if row["key"] is not None and row["plan"] is None and row["repository"] is None and row["planLink"]}
     for row in rows:
         left = [n for n in row["dependsOn"] if n in undrawn]
         line = {"row": row["row"], "title": row["title"], "scope": row["scope"],
                 "dependsOn": [n for n in row["dependsOn"] if n not in undrawn], "cutFrom": row["cutFrom"],
                 "repository": row["repository"], "hosted": row["hosted"], "group": row["group"]}
+        if row["key"] is not None and row["plan"] is None and row["repository"] is None and not row["planLink"]:
+            warnings.append(unlinked_words(row))
+            lines.append({**line, "key": row["key"], "plan": None, "member": True, "found": {"source": "none"},
+                          "planFile": False, "reviewAligned": False, "state": "Proposed"})
+            continue
         if row["row"] in undrawn:
             warnings.append(f"row {row['row']} names {row['key']} with a plan outside {posixpath.dirname(plan) or '.'}"
                             f"/ and names no repository, so it is no member of this program: give its repository "
@@ -547,12 +566,22 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
                  "planFile": planned is not None, "reviewAligned": aligned(review),
                  "state": plan_state(planned is not None or planning(found), aligned(review))}
         lines.append(entry)
-    sheet, members = [], []
+    last = max((row["row"] for row in rows), default=0)
+    for number, claim in enumerate(unlisted, start=last + 1):  # read from its claim, after the table's lines
+        found = claim_found(claim)
+        planned = read(claim["plan"]) is not None
+        lines.append({"row": number, "title": claim.get("key") or posixpath.basename(claim["plan"]), "scope": "",
+                      "dependsOn": [], "cutFrom": None, "repository": None, "hosted": None, "group": None,
+                      "key": claim.get("key"), "plan": claim["plan"], "member": True, "found": found,
+                      "planFile": planned, "reviewAligned": False, "listed": False,
+                      "state": plan_state(planned or planning(found), False)})
+    sheet, members, heard = [], [], []
     built, since = previous_lines(previous)
     for entry in lines:
         is_delivered = delivered(entry["found"])
         held = facts(entry["key"], entry["found"]) if is_delivered else None
-        before = built.get(entry["key"]) if entry["key"] and entry["plan"] is not None else None
+        before = built.get(entry["key"]) if entry["key"] and entry["plan"] is not None \
+            and entry.get("listed") is not False else None
         release = (releases or {}).get(entry["key"]) if entry["key"] else None
         release = ({"state": release.get("state"), "branch": release.get("branch"),
                     "waiting": release.get("waiting") is True} if release else None)
@@ -574,7 +603,12 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         if unread:
             read_line["marks"] = [{"kind": "stale"}]
         elif entry["member"] and entry["found"]["source"] == "none":  # looked for, and not seen yet
-            read_line["marks"] = [{"kind": "unfound", "why": unfound_why(entry, remote)}]
+            read_line["marks"] = [{"kind": "unfound", "why": unfound_why(entry, remote, claimed.get(entry["row"]))}]
+        if entry.get("listed") is False:
+            claim = unlisted[entry["row"] - last - 1]
+            read_line["marks"] = read_line["marks"] + [{"kind": "unlisted", "why": unlisted_why(claim, plan)}]
+        if held is not None and read_line["state"] in program_state.RUNNING_STATES:
+            heard.append((held.get("listAt") if held.get("live") else held.get("readAt")) or held.get("lastEntry"))
         entry.update(sheet_line(read_line, is_delivered), release=release)
         sheet.append(read_line)
         members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
@@ -589,14 +623,77 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
            "program": {"name": program_name(plan, text), "plan": plan,
                        "folder": posixpath.basename(posixpath.dirname(plan)) or ".", "default": default,
                        "repository": repository if repository and re.fullmatch(REPOSITORY, repository) else None,
-                       **program_state.program_state(sheet), **attention(sheet)},
+                       **program_state.program_state(sheet), **attention(sheet),
+                       "membership": membership(lines, problems, heard)},
            "lines": lines, "warnings": warnings[:MAX_WARNINGS]}
     validate(doc)
     return doc
 
 
-def unfound_why(line: dict, remote: str | None) -> str:
-    """Why a member reads `unfound`: what the hub looked for and where, as not seen yet, never as no member."""
+def match_claims(rows: list[dict], claims: Iterable[dict], plan: str,
+                 warnings: list[str]) -> tuple[dict[int, dict], list[dict]]:
+    """Each claim matched to the row that names its key, else to the row that links its plan: {row: its claim}, and the
+    claims no row names, in the order given. A foreign claim, for another program, is a warning naming both plans and
+    is matched to nothing."""
+    by_key = {row["key"]: row["row"] for row in rows if row["key"]}
+    by_plan = {row["plan"]: row["row"] for row in rows if row["plan"]}
+    claimed, unlisted = {}, []
+    for claim in claims:
+        if claim.get("foreign"):
+            warnings.append(f"row {claim['row']} names {claim['key']}, but {claim_place(claim)} claims it for "
+                            f"{claim['program']}, not {plan}")
+            continue
+        number = by_key.get(claim.get("key")) or by_plan.get(claim.get("plan"))
+        if number is None:
+            unlisted.append(claim)
+        else:
+            claimed.setdefault(number, claim)
+    return claimed, unlisted
+
+
+def claim_found(claim: dict) -> dict:
+    """Where an unlisted line is read from: its claim's source, as `find` gives one."""
+    if claim["source"] == "card":
+        return {"source": "card", "phase": claim["phase"], "page": claim.get("page"),
+                **({"path": claim["path"]} if claim.get("path") else {})}
+    return {"source": claim["source"], "path": claim["path"]}
+
+
+def claim_place(claim: dict) -> str:
+    """The claim as a reason names it: its key's source, or the source of its plan, and never a local address, since
+    the reason reaches the hosted cut."""
+    return f"{claim['key']}'s {claim['source']}" if claim.get("key") else f"the {claim['source']} of {claim['plan']}"
+
+
+def unlinked_words(row: dict) -> str:
+    return f"row {row['row']} names {row['key']} but links no plan"
+
+
+def unlisted_why(claim: dict, plan: str) -> str:
+    """Why a line is `unlisted`: what claims the program, and that no Epics row names it."""
+    named = claim["key"] if claim.get("key") else f"or links {claim['plan']}"
+    return f"{claim_place(claim)} claims {plan} but no Epics row names {named}"
+
+
+def membership(lines: list[dict], problems: Iterable[dict], heard: list[object]) -> dict:
+    """The program's membership as reconciling read it: its listed member lines, its unlisted, unfound and stale ones,
+    the reads that failed, and the earliest time the running lines' evidence was heard."""
+    kinds = [[mark["kind"] for mark in line.get("marks") or []] for line in lines if line["member"]]
+    failed = [{name: problem[name] for name in ("key", "plan", "cause") if problem.get(name) is not None}
+              for problem in problems][:MAX_WARNINGS]
+    counts = {"listed": sum(1 for line in lines if line["member"] and line.get("listed") is not False),
+              **{kind: sum(1 for held in kinds if kind in held) for kind in ("unlisted", "unfound", "stale")}}
+    times = [(program_state.parse_time(at), at) for at in heard if isinstance(at, str)]
+    times = [(at, said) for at, said in times if at is not None]
+    return {"complete": not (counts["unlisted"] or counts["unfound"] or counts["stale"] or failed), **counts,
+            "problems": failed, "oldest": min(times)[1] if times else None}
+
+
+def unfound_why(line: dict, remote: str | None, claim: dict | None = None) -> str:
+    """Why a member reads `unfound`: what the hub looked for and where, as not seen yet, never as no member; for a row
+    that links no plan, that, and the claim that names its key."""
+    if line["plan"] is None and line["repository"] is None:
+        return unlinked_words(line) + (f"; {claim_place(claim)} claims it for this program" if claim else "")
     if line["plan"] is None:
         return (f"not seen yet: no card on {line['repository']}'s remote, and its row links no hosted page or plan "
                 "that reads")
@@ -718,7 +815,7 @@ def validate(value: object) -> dict:
     _need(isinstance(doc["updated"], str) and bool(TIMESTAMP.match(doc["updated"])), "$.updated",
           "must be a UTC timestamp")
     program = _keys(doc["program"], "$.program", ("name", "plan", "folder", "default", "state", "headline", "note"),
-                    ("repository", "closed", "attention"))
+                    ("repository", "closed", "attention", "membership"))
     _text(program["name"], "$.program.name", 200)
     _text(program["plan"], "$.program.plan", 600)
     _text(program["folder"], "$.program.folder", 200)
@@ -738,7 +835,11 @@ def validate(value: object) -> dict:
         where = f"$.lines[{i}]"
         _keys(line, where, ("row", "key", "title", "plan", "scope", "dependsOn", "cutFrom", "member", "found", "state",
                             "stops", "release", "from", "dashed"),
-              ("planFile", "reviewAligned", "repository", "hosted", "group", "waitingOn", "marks", "flags", "asks"))
+              ("planFile", "reviewAligned", "repository", "hosted", "group", "waitingOn", "marks", "flags", "asks",
+               "listed"))
+        _need("listed" not in line or line["listed"] is False, f"{where}.listed",
+              "is false on a line no Epics row names, and absent otherwise")
+        listed = "listed" not in line
         repository, page = line.get("repository"), line.get("hosted")
         _need(repository is None or isinstance(repository, str) and bool(re.fullmatch(REPOSITORY, repository)),
               f"{where}.repository", "must be null or a repository's name")
@@ -760,19 +861,22 @@ def validate(value: object) -> dict:
         _need(marks is None or isinstance(marks, list) and all(
             isinstance(mark, dict) and mark.get("kind") in program_state.MARKS
             and set(mark) <= ({"kind", "since", "why"} if mark.get("kind") == "page" else
-                              {"kind", "why"} if mark.get("kind") == "unfound" else {"kind", "since"})
+                              {"kind", "why"} if mark.get("kind") in SAID_MARKS else {"kind", "since"})
             and (mark.get("since") is None and "since" not in mark or isinstance(mark.get("since"), str)
                  and 0 < len(mark["since"]) <= MAX_SINCE)
             and ("why" not in mark or isinstance(mark["why"], str) and 0 < len(mark["why"]) <= (
-                MAX_TEXT if mark.get("kind") == "unfound" else MAX_KIND))
-            and (mark.get("kind") != "unfound" or "why" in mark)
+                MAX_TEXT if mark.get("kind") in SAID_MARKS else MAX_KIND))
+            and (mark.get("kind") not in SAID_MARKS or "why" in mark)
             for mark in marks)
               and [mark["kind"] for mark in marks] == sorted({mark["kind"] for mark in marks},
                                                              key=program_state.MARKS.index),
               f"{where}.marks", f"must list marks from {', '.join(program_state.MARKS[:-1])} and "
                                 f"{program_state.MARKS[-1]}, each once, in that order")
         kinds = [mark["kind"] for mark in marks or []]
-        _need(not marks or line["state"] in program_state.RUNNING_STATES and "unfound" not in kinds
+        _need(("unlisted" in kinds) is not listed, f"{where}.marks",
+              "a line no Epics row names is unlisted, and only such a line")
+        kinds = [kind for kind in kinds if kind != "unlisted"]
+        _need(not kinds or line["state"] in program_state.RUNNING_STATES and "unfound" not in kinds
               or line["state"] in PLAN_STATES and kinds in (["stale"], ["unfound"])
               or line["state"] in program_state.CLOSED_STATES and kinds == ["page"],
               f"{where}.marks", "only a running line carries health marks, but for a plan-side line whose record "
@@ -832,16 +936,17 @@ def validate(value: object) -> dict:
             _keys(found, f"{where}.found", ("source",))
         _need("unfound" not in kinds or found["source"] == "none" and line["member"] is True, f"{where}.marks",
               "only a member found nowhere is unfound")
-        if line["key"] is None:
+        if line["key"] is None and listed:
             _need(line["plan"] is None and line["member"] is False and found["source"] == "none"
                   and line.get("state") == "Proposed" and "planFile" not in line and "reviewAligned" not in line
                   and stops is None and release is None and page is None, where,
                   "a row without a key is a Proposed line, no member, with no plan, release or hosted page")
             continue
-        _need(isinstance(line["key"], str) and bool(KEY.match(line["key"])) and line["key"] not in keys,
-              f"{where}.key", "must be null or an issue key, unique among lines")
-        keys.add(line["key"])
-        _need(line["member"] is True, f"{where}.member", "a keyed line is a member")
+        if line["key"] is not None:
+            _need(isinstance(line["key"], str) and bool(KEY.match(line["key"])) and line["key"] not in keys,
+                  f"{where}.key", "must be null or an issue key, unique among lines")
+            keys.add(line["key"])
+        _need(line["member"] is True, f"{where}.member", "a keyed line, or one no row names, is a member")
         _need(isinstance(line.get("planFile"), bool) and isinstance(line.get("reviewAligned"), bool), where,
               "a member says whether its plan file exists and whether its review record is aligned")
         if repository is not None and line["plan"] is None:  # a member from another repository
@@ -851,10 +956,14 @@ def validate(value: object) -> dict:
                   "a hosted copy needs the hosted page it was read from")
             _need(line["reviewAligned"] is False, f"{where}.reviewAligned",
                   "no review record is read from another repository")
+        elif line["plan"] is None:  # a row that names its key but links no plan
+            _need(listed and line["state"] == "Proposed" and found["source"] == "none" and kinds == ["unfound"]
+                  and line["planFile"] is False and line["reviewAligned"] is False and page is None, where,
+                  "a row naming its key but linking no plan is a Proposed member, unfound")
         else:
             _text(line["plan"], f"{where}.plan", 600)
-            _need(posixpath.dirname(line["plan"]) == posixpath.dirname(program["plan"]), f"{where}.plan",
-                  "must sit in the program plan's folder, or the line names its repository")
+            _need(not listed or posixpath.dirname(line["plan"]) == posixpath.dirname(program["plan"]),
+                  f"{where}.plan", "must sit in the program plan's folder, or the line names its repository")
             _need(found["source"] != "hosted" and page is None, f"{where}.found",
                   "only a member from another repository is found on a hosted page")
         held = delivered(found)
@@ -873,6 +982,8 @@ def validate(value: object) -> dict:
                                        len(lines)], "$.program.closed", "must be [closed lines, lines]")
     if "attention" in program:
         _attention(program["attention"], rows)
+    if "membership" in program:
+        _membership(program["membership"], lines)
     warnings = doc["warnings"]
     _need(isinstance(warnings, list) and len(warnings) <= MAX_WARNINGS, "$.warnings",
           f"must be a list of at most {MAX_WARNINGS}")
@@ -891,6 +1002,34 @@ def _rows_named(value: object, where: str, rows: set) -> None:
 
 def _since(value: object, where: str) -> None:
     _need(value is None or isinstance(value, str) and 0 < len(value) <= MAX_SINCE, where, "must be null or a time")
+
+
+def _membership(value: object, lines: list[dict]) -> None:
+    """The program's membership: counts that agree with its lines' marks, the reads that failed, and the earliest
+    evidence a running line was read from; complete only with nothing unlisted, unfound or stale and no problem."""
+    where = "$.program.membership"
+    held = _keys(value, where, ("complete", "listed", "unlisted", "unfound", "stale", "problems", "oldest"))
+    kinds = [[mark.get("kind") for mark in line.get("marks") or []] for line in lines if line["member"]]
+    counts = {"listed": sum(1 for line in lines if line["member"] and "listed" not in line),
+              **{kind: sum(1 for marks in kinds if kind in marks) for kind in ("unlisted", "unfound", "stale")}}
+    for name, count in counts.items():
+        _need(held[name] == count and type(held[name]) is int, f"{where}.{name}",
+              f"must count the member lines that are {name}")
+    problems = held["problems"]
+    _need(isinstance(problems, list) and len(problems) <= MAX_WARNINGS, f"{where}.problems",
+          f"must be a list of at most {MAX_WARNINGS}")
+    for i, problem in enumerate(problems):
+        at = f"{where}.problems[{i}]"
+        _keys(problem, at, ("cause",), ("key", "plan"))
+        _text(problem["cause"], f"{at}.cause", MAX_TEXT)
+        _need("key" not in problem or isinstance(problem["key"], str) and bool(KEY.match(problem["key"])),
+              f"{at}.key", "must be an issue key")
+        if "plan" in problem:
+            _text(problem["plan"], f"{at}.plan", 600)
+    _need(held["complete"] is (not any(counts[name] for name in ("unlisted", "unfound", "stale")) and not problems),
+          f"{where}.complete", "is true only with no unlisted, unfound or stale line and no problem")
+    _need(held["oldest"] is None or isinstance(held["oldest"], str) and bool(TIMESTAMP.match(held["oldest"])),
+          f"{where}.oldest", "must be null or a UTC timestamp")
 
 
 def _attention(value: object, rows: set) -> None:
