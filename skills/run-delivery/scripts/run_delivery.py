@@ -12979,6 +12979,11 @@ def setup_headline(args, text: str) -> str:
 OUTCOME_SUMMARY, OUTCOME_TEXT = 600, 2000
 
 
+def outcome_summary(headline: str) -> str:
+    """The outcome summary drafted from a headline: the headline itself, cut to OUTCOME_SUMMARY with "…"."""
+    return headline if len(headline) <= OUTCOME_SUMMARY else headline[:OUTCOME_SUMMARY - 1] + "…"
+
+
 def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
     """The outcome lead-setup drafts: the headline as its summary, and as its text the epic's `## Outcome` paragraph
     when the tracker snapshot's parent gives it, else the first paragraph of the plan's `## Goal`; None with neither.
@@ -12986,8 +12991,9 @@ def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
     body = (parent or {}).get("outcome") or plan_goal(text)
     if not isinstance(body, str) or not body.strip():
         return None
-    bound = lambda words, room: words if len(words) <= room else words[:room - 1] + "…"
-    return {"summary": bound(headline, OUTCOME_SUMMARY), "text": bound(" ".join(body.split()), OUTCOME_TEXT)}
+    text = " ".join(body.split())
+    return {"summary": outcome_summary(headline),
+            "text": text if len(text) <= OUTCOME_TEXT else text[:OUTCOME_TEXT - 1] + "…"}
 
 
 def section_check(c, args, text: str, taken: tuple) -> tuple[dict | None, str | None]:
@@ -27233,9 +27239,12 @@ def lead_plan_headline(args) -> None:
     committed = raw.get("headline") != headline
     if committed:
         with plan_lock(c):
-            # An outcome whose summary is the old headline, as lead-setup drafts it, follows the headline.
-            if isinstance(raw.get("outcome"), dict) and raw["outcome"].get("summary") == raw.get("headline"):
-                raw["outcome"]["summary"] = headline
+            # An outcome whose summary is drafted from the old headline, as lead-setup drafts it, follows the
+            # headline at any length; one the lead wrote stays.
+            old = raw.get("headline")
+            if isinstance(raw.get("outcome"), dict) and isinstance(old, str) \
+                    and raw["outcome"].get("summary") == outcome_summary(old):
+                raw["outcome"]["summary"] = outcome_summary(headline)
             raw["headline"] = headline
             c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
             git("add", str(c.delivery_path), cwd=root)
