@@ -3132,7 +3132,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 761
+        "seq": 762
       },
       "path": "laneRegions",
       "value": [
@@ -3174,14 +3174,6 @@
           "lane": "lane-2",
           "path": "tests/delivery_views_page/line-map-story-state.test.mjs",
           "start": 205,
-          "story": "V26-4215"
-        },
-        {
-          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
-          "end": 494,
-          "lane": "lane-2",
-          "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "start": 493,
           "story": "V26-4215"
         },
         {
@@ -3590,6 +3582,22 @@
           "lane": "lane-3",
           "path": "skills/orchestrate-work/references/journal-kinds.json",
           "start": 3899,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
+          "end": 494,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 493,
+          "story": "V26-4215"
+        },
+        {
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
+          "end": 369,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 257,
           "story": "V26-4403"
         }
       ]
@@ -33284,5 +33292,5 @@
       "removed": true
     }
   ],
-  "through": 762
+  "through": 763
 }
