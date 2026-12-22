@@ -16112,23 +16112,28 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertFalse(held.exists())
         self.assertFalse(older.exists())
 
-        # An older generation held its decisions beside the record: the next lead command journals them once, with
-        # one the work directory holds too, and removes both files.
+        # An older generation held its decisions beside the record: the next lead command journals them once, alone
+        # or with one the work directory holds too, and removes both files.
         pushed = ("published abc without running the guards lint", "red for another delivery")
         older.parent.mkdir(parents=True, exist_ok=True)
         older.write_text("".join(json.dumps({"text": text, "why": why, "at": "2026-12-09T00:00:00Z"}) + "\n"
                                  for text, why in (stepped, pushed)))
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, pushed])
+        self.assertFalse(older.exists())
         later = ("published def without running the guards lint", "red again")
+        older.write_text(json.dumps({"text": pushed[0], "why": pushed[1], "at": "2026-12-09T00:00:00Z"}) + "\n")
         held.write_text(json.dumps({"text": later[0], "why": later[1], "from": "lead-push",
                                     "at": "2026-12-10T00:00:00Z"}) + "\n")
         code, out = fx.flow("lead-hints", cwd=m)
         self.assertEqual(code, 0, out)
-        self.assertEqual(decisions(), [stepped, later, pushed])
+        self.assertEqual(decisions(), [stepped, pushed, later])
         self.assertFalse(held.exists())
         self.assertFalse(older.exists())
         code, out = fx.flow("lead-hints", cwd=m)
         self.assertEqual(code, 0, out)
-        self.assertEqual(decisions(), [stepped, later, pushed])
+        self.assertEqual(decisions(), [stepped, pushed, later])
 
         # lead-init --replace: the work directory's held decisions stay where they are, and an older generation's in
         # the archived flow log joins them first, so the fresh record journals each once.
