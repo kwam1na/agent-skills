@@ -3842,7 +3842,7 @@
       },
       "explain": "The lead shared a running delivery's record, so other machines can join it; everything recorded before stays as it was.",
       "tracker": null,
-      "instruction": "None: the lead shared the running record with lead-share, as the first seat holding every scope; another machine joins with collab join, and the entry shows in the record and the views.",
+      "instruction": "None: the lead shared the running record with lead-share, its seat first with every scope; another machine joins with collab join, and the entry shows in the record and the views.",
       "messaging": null
     },
     "seat.requested": {

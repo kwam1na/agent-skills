@@ -610,15 +610,15 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "8ba5fad66869ef36d7331fb11965f5460c41baade6c4baf4ce2c79f71d52455b"
+          "sha256": "1391962cbea443c4435f1169b4c0afd23e747069ad3cb698e852ecb8d99a0d47"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "9900a69ac6fa8fed62ce6bd8350d5bfa678e11615e8b42b47c06ceb9c8509e81"
+          "sha256": "70c82ed5f733adbaf43ef09fa1af17031f66efce3606c9ff5990f4a888ec900e"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "d1a8019385039298b413cc43d68b698cf2082a3e57f078ec55d61892a008247e"
+          "sha256": "90b905fb253cbaf956a822dcf835494556476988f3ecf7160f80eec01540c34a"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
