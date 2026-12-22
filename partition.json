@@ -2725,64 +2725,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 319
+        "seq": 320
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "d3d0e4abddc7ff5c68ac5300e003cd61e66d9ec7",
-            "ref": "integrate/plans-docs"
-          },
-          "startedAt": "2026-12-22T09:14:32.605932Z",
-          "steps": [
-            {
-              "expectedSeconds": 892,
-              "finishedAt": "2026-12-22T09:41:04.654078Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-22T09:18:15.488418Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 49,
-              "finishedAt": "2026-12-22T09:41:59.281485Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-22T09:41:08.625226Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 54,
-              "finishedAt": "2026-12-22T09:16:58.261074Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-22T09:15:08.226662Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 41,
-              "finishedAt": "2026-12-22T09:18:10.648565Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-22T09:17:02.653157Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-22T09:42:23.720753Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-22T09:42:20.013001Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 9,
-              "finishedAt": "2026-12-22T09:42:16.772924Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-22T09:42:02.756997Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-3510",
-          "title": "Strengthen the squash-cleanup absence pin to the conditions the guide names"
-        }
+        "now": null
       }
     },
     {
@@ -13127,5 +13075,5 @@
       "removed": true
     }
   ],
-  "through": 319
+  "through": 320
 }
