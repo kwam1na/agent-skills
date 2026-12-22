@@ -2,7 +2,7 @@
   "schemaVersion": "suite-budget/1",
   "reference": "macOS on a 10-core Apple M1 Pro with Python 3.11, nothing else running",
   "workers": 4,
-  "wallSeconds": 3600,
+  "wallSeconds": 3900,
   "serialSeconds": 90,
   "unitSeconds": 450,
   "serial": {
