@@ -9292,6 +9292,8 @@ PREVIEW_CAPS = {"units": (200, "story", "stories"), "finish": (30, "finish line"
                 "approvals": (100, "approval", "approvals"), "outOfScope": (100, "out-of-scope item", "out-of-scope items"),
                 "decisions": (100, "decision", "decisions")}
 PREVIEW_CRITERIA = 1000  # every unit's criteria together
+# The labels a story's criteria lists open with, read in this order; plan-work's delivery format names them.
+PREVIEW_CRITERIA_LABELS = ("Scenarios:", "Done when")
 PREVIEW_OUTCOME_TEXT = 2000
 
 
@@ -9300,7 +9302,7 @@ def preview_folder(c, slug: str) -> Path:
 
 
 def plan_labelled_list(section: str, label: str) -> list[str]:
-    """The items of the list a story section opens with `label` (`Scenarios:`, `Done when`), each with its deeper lines
+    """The items of the list a story section opens with `label` (one of PREVIEW_CRITERIA_LABELS), each with its deeper lines
     joined to one line as plan_list_items joins them: the items nested under a bullet that opens with the label, or the
     list right after a paragraph line that does. A `Done when` bullet with nothing nested under it is its own one item.
     Only the first such list counts; none gives no items."""
@@ -9394,6 +9396,10 @@ def plan_finish_items(sections: list) -> list[str] | None:
     return None if body is None else plan_list_all(body)
 
 
+def preview_criteria(body: str) -> list[str]:
+    """A story section's criteria for the preview: the first list under each of PREVIEW_CRITERIA_LABELS, in order."""
+    return [item for label in PREVIEW_CRITERIA_LABELS for item in plan_labelled_list(body, label)]
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
@@ -9412,7 +9418,7 @@ def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, a
             continue
         key = found.group("key")
         seen.add(key)
-        criteria = [*plan_labelled_list(body, "Scenarios:"), *plan_labelled_list(body, "Done when")]
+        criteria = preview_criteria(body)
         unit_title = plan_line(found.group("title"))
         units.append({"subject": key, "title": unit_title,
                       "criteria": [{"id": f"{key.lower()}-{n}", "text": item} for n, item in enumerate(criteria, 1)],

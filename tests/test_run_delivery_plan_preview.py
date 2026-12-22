@@ -1397,6 +1397,63 @@ class PlanDecisionTests(unittest.TestCase):
         self.assertEqual(len(many[0]["body"][1]["items"]), self.rd.PLAN_DECISION_ITEMS)
 
 
+
+class PreviewCriteriaLabelTests(unittest.TestCase):
+    """The labels the plan preview reads a story's criteria from are the ones plan-work's delivery format names."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import importlib.util
+
+        root = Path(__file__).resolve().parents[1]
+        path = root / "skills/run-delivery/scripts/run_delivery.py"
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(path.parent))
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_for_criteria_labels", path)
+            cls.rd = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.rd)
+        finally:
+            sys.path.remove(str(path.parent))
+            sys.dont_write_bytecode = previous
+        skill = (root / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")
+        cls.format = skill.split("## Plan Format for a Delivery", 1)[1].split("\n## ", 1)[0]
+
+    def named(self) -> tuple:
+        """The backticked spans of the format's one bullet about the plan preview, in order."""
+        bullets = [b for b in re.split(r"\n(?=- )", self.format) if b.startswith("- ") and "plan preview" in b]
+        self.assertEqual(len(bullets), 1, bullets)
+        return tuple(re.findall(r"`([^`]+)`", bullets[0]))
+
+    def test_the_format_names_exactly_the_labels_the_preview_reads(self) -> None:
+        self.assertEqual(self.named(), self.rd.PREVIEW_CRITERIA_LABELS)
+        self.assertEqual(self.rd.PREVIEW_CRITERIA_LABELS, ("Scenarios:", "Done when"))
+        with unittest.mock.patch.object(self.rd, "PREVIEW_CRITERIA_LABELS",
+                                        (*self.rd.PREVIEW_CRITERIA_LABELS, "Acceptance criteria:")):
+            self.assertNotEqual(self.named(), self.rd.PREVIEW_CRITERIA_LABELS)
+        with unittest.mock.patch.object(self.rd, "PREVIEW_CRITERIA_LABELS", ("Scenarios:",)):
+            self.assertNotEqual(self.named(), self.rd.PREVIEW_CRITERIA_LABELS)
+
+    def test_only_a_named_label_gives_criteria(self) -> None:
+        body = ("Lane 1, tier 1, not blocked.\n\n"
+                "Acceptance criteria:\n\n- Saved addresses survive a sign-out.\n\n"
+                "Done when:\n\n- The address book lists them.\n\n"
+                "Scenarios:\n\n- Save one, sign out, sign in.\n")
+        self.assertEqual(self.rd.preview_criteria(body), ["Save one, sign out, sign in.", "The address book lists them."])
+        with unittest.mock.patch.object(self.rd, "PREVIEW_CRITERIA_LABELS",
+                                        (*self.rd.PREVIEW_CRITERIA_LABELS, "Acceptance criteria:")):
+            self.assertEqual(self.rd.preview_criteria(body), ["Save one, sign out, sign in.", "The address book lists them.",
+                                                              "Saved addresses survive a sign-out."])
+        self.assertEqual(self.rd.preview_criteria("Lane 1, tier 1, not blocked.\n"), [])
+
+    def test_build_preview_reads_its_labels_only_through_the_constant(self) -> None:
+        import inspect
+
+        source = inspect.getsource(self.rd.build_preview)
+        self.assertIn("preview_criteria(", source)
+        self.assertNotRegex(source, r"plan_labelled_list\(\s*[^,]+,\s*[\"']")
+
 class ServedPreviewTests(unittest.TestCase):
     """plan-view and the plan-review commands serving and publishing the preview, end to end: one fixture repository,
     a fake hosted origin that the publisher reaches through a shim, and real live servers and watchers, each stopped by
