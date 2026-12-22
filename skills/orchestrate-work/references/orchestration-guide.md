@@ -770,12 +770,17 @@ The close also waits on the compound-learning decision. Once nothing else holds
 it, the supervisor writes the friction stub among the lead-side files, with
 what "Needs you" showed without holding and every gap noted, and "Needs you"
 names its path. It rewrites the stub's generated sections on each later pass and
-keeps what the lead wrote under "What was hard". Note gaps as they happen. When the last story lands, write up the friction
+keeps what the lead wrote under "What was hard". Until the lead edits that
+section, the stub fills it from the record: a line starting `- (to confirm)`
+for each queue stop, check or full run run again, refused tracker update, file
+given and base break, then the placeholder. Note gaps as they happen. When the last story lands, write up the friction
 stub, run `$compound-learning` and record its decision; a note it preserves
 rides the integration change request and is reviewed with it. Then the close. The lead records
 the decision with run-delivery's `lead-compound --required --ref REF` or
 `lead-compound --not-required --why TEXT`, which refuses while a story is still
-open. A delivery reopened after a close needs a new decision. Once nothing holds
+open, and while "What was hard" still holds its placeholder or a line to
+confirm, naming the note, writing the stub first when no pass has. "Nothing was
+hard." is a write-up. `lead-close` says whether the note was written. A delivery reopened after a close needs a new decision. Once nothing holds
 the close, the supervisor runs
 `fullHealth` at the final head only when no run at that head has happened, as
 in a delivery that merged nothing, then files a follow-up for each finding
@@ -860,8 +865,10 @@ is journaled.
   rides the integration change request and is reviewed with it. Then the close. Record the decision as
   `compounding.recorded`, with run-delivery's `lead-compound` or by hand:
   `outcome` `required` with the note's `reference`, or `not-required` with
-  `why`. run-delivery's `lead-close` refuses while no decision stands since the
-  delivery last reopened, and `lead-close --without-compounding WHY` records it
+  `why`. run-delivery's `lead-compound` refuses while the friction stub's "What
+  was hard" still holds its placeholder or a `- (to confirm)` prompt, and
+  `lead-close` says whether the note was written. run-delivery's `lead-close`
+  refuses while no decision stands since the delivery last reopened, and `lead-close --without-compounding WHY` records it
   as skipped, with the reason in the journal and in its summary.
 - Record the docs response with the compounding decision, as `docs.recorded`,
   with run-delivery's `lead-docs` or by hand: `outcome` `required` with the

@@ -32,7 +32,7 @@ from tests import test_collab_partitions as partitions
 from tests.collab_remotes import assert_fast_forwards_only
 from tests.quiet_git import quiet_clone, quieten
 from tests.test_planning_record import B_SECTION, KEY, PlanningRecordCase, journal, record
-from tests.test_run_delivery import CACHED_MAIN, POSIX_ONLY, commit, plan_delivery, sh, write_results
+from tests.test_run_delivery import CACHED_MAIN, POSIX_ONLY, commit, nothing_was_hard, plan_delivery, sh, write_results
 from tests.test_run_delivery_supervisor import hand_off, supervised, wait_for
 from tests.test_run_delivery_plan_review import OC, results, slug_store
 from tests.test_run_delivery_tracker import FAKE_ADAPTER, WORKFLOW, blank_store
@@ -471,6 +471,7 @@ class TwoMachinesTests(PlanningRecordCase):
         for lane in ("lane-1", "lane-2"):
             sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", self.a,
                "focus", "--lane", lane, "--text", "done", "--state", "done", cwd=fx.main)
+        nothing_was_hard(self.a.parent / "flow-log", KEY)
         self.run_at(fx.main, "lead-compound", "--not-required", "--why", "the fixture taught nothing new")
         closed = self.a.parent / "flow-log" / f"{KEY}.closed.json"
         deadline = time.monotonic() + 120

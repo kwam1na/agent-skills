@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_run_delivery import Fixture, commit, installed_release, kept_fixture, sh
+from tests.test_run_delivery import Fixture, commit, installed_release, kept_fixture, nothing_was_hard, sh
 from tests.test_run_delivery_supervisor import (hand_off, kinds, listed, loaded_run_delivery, passes, queue_run,
                                                 record, state_tool, stop_supervisors, supervised)
 
@@ -147,19 +147,22 @@ class CompoundingCloseTests(unittest.TestCase):
 
     def test_with_the_decision_first_a_lead_held_line_alone_holds_and_lead_finish_releases_it(self) -> None:
         fx = self.fixture()
+        nothing_was_hard(fx.tmp / "flow-log")
         out = self.flow(fx, "lead-compound", "--not-required", "--why", "nothing new")
         self.assertEqual(kinds(fx, "compounding.recorded")[0]["data"], {"outcome": "not-required", "why": "nothing new"})
         self.assertNotIn(DECISION, status_line(out))
         self.settle(fx, ["finish lines not met: deploy"])
         self.assertEqual(kinds(fx, "delivery.closed"), [])
-        self.assertFalse(self.stub(fx).exists(), "a pass wrote the stub while a finish line held the close")
+        # The lead wrote the stub to record the decision, so each pass keeps it current, keeping the lead's write-up.
+        self.assertEqual(self.hard(fx), "\nNothing was hard.\n\n")
         self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
         last = self.once(fx)
         self.assertEqual(len(kinds(fx, "delivery.closed")), 1, last)
-        # No pass wrote the stub, so the close-out did, before the archive that holds it.
+        # The close-out archives the stub with the lead's write-up.
         closed = json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())
         self.assertTrue(Path(closed["friction"]).is_file(), closed)
         self.assertEqual(Path(closed["friction"]).parent.parent, Path(closed["archive"]))
+        self.assertIn("## What was hard\n\nNothing was hard.\n\n## Shown, never holding", Path(closed["friction"]).read_text())
         # Once the close is archived, a pass that finds something holding leaves the stub as it was archived.
         before = (self.stub(fx).read_bytes(), self.stub(fx).stat().st_mtime_ns)
         self.flow(fx, "lead-block", "--text", "a late blocker")
@@ -168,6 +171,7 @@ class CompoundingCloseTests(unittest.TestCase):
 
     def test_lead_close_without_compounding_leaves_a_recorded_decision_as_it_is(self) -> None:
         fx = self.fixture()
+        nothing_was_hard(fx.tmp / "flow-log")
         self.flow(fx, "lead-compound", "--required", "--ref", REF)
         self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
         state_tool(fx, "journal", "--kind", "delivery.closed", "--data", "{}")
@@ -196,6 +200,121 @@ class CompoundingCloseTests(unittest.TestCase):
         self.assertIn(DECISION, last["closeHeldBy"])
         self.assertEqual([item for item in last["needsYou"] if item["source"] == "compound-learning"], [])
         self.assertFalse(self.stub(fx).exists(), "a pass wrote the stub while stories were open")
+
+    def hard(self, fx: Fixture) -> str:
+        """The friction stub's "What was hard" section, without its heading."""
+        text = self.stub(fx).read_text()
+        return text[text.index("## What was hard\n") + len("## What was hard\n"):text.index("## Shown, never holding")]
+
+    def test_an_unwritten_friction_note_refuses_the_decision_naming_what_it_still_holds(self) -> None:
+        fx = self.fixture()
+        self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
+        self.settle(fx, [DECISION])
+        self.assertEqual(self.hard(fx), "\n- (yours: what was hard, and why)\n\n")
+        for argv in (["--required", "--ref", REF], ["--not-required", "--why", "nothing new"]):
+            with self.subTest(argv=argv):
+                out = self.flow(fx, "lead-compound", *argv, code=2)
+                self.assertIn(f"the friction note {self.stub(fx)} is not written", out)
+                self.assertIn('"What was hard" still holds:\n  - (yours: what was hard, and why)\n', out)
+        # One prompt left unconfirmed beside the lead's own words is named alone.
+        text = self.stub(fx).read_text()
+        self.stub(fx).write_text(text.replace("- (yours: what was hard, and why)\n",
+                                              "- The sync merge refused the push.\n- (to confirm) FX-2 ran again\n"))
+        out = self.flow(fx, "lead-compound", "--not-required", "--why", "nothing new", code=2)
+        self.assertIn('"What was hard" still holds:\n  - (to confirm) FX-2 ran again\n', out)
+        self.assertNotIn("(yours: what was hard, and why)", out)
+        self.assertEqual(kinds(fx, "compounding.recorded"), [])
+        # "Nothing was hard." is a write-up.
+        nothing_was_hard(fx.tmp / "flow-log")
+        self.flow(fx, "lead-compound", "--not-required", "--why", "nothing new")
+        self.assertEqual(len(kinds(fx, "compounding.recorded")), 1)
+
+    def test_with_no_stub_lead_compound_writes_it_and_refuses(self) -> None:
+        fx = self.fixture()
+        self.assertFalse(self.stub(fx).exists())
+        out = self.flow(fx, "lead-compound", "--not-required", "--why", "nothing new", code=2)
+        self.assertIn(f"the friction note {self.stub(fx)} is not written", out)
+        self.assertIn("- (yours: what was hard, and why)", self.hard(fx))
+        self.assertIn("## Shown, never holding", self.stub(fx).read_text())
+        self.assertEqual(kinds(fx, "compounding.recorded"), [])
+
+    def test_the_stub_is_pre_filled_with_prompts_from_the_record_until_the_lead_edits_it(self) -> None:
+        fx = self.fixture()
+        for subject, detail in (("FX-2", "the push was refused"), ("FX-3", "a check failed")):
+            state_tool(fx, "journal", "--kind", "candidate.stopped", "--subject", subject, "--data",
+                       json.dumps({"reason": "push_refused", "detail": detail}))
+        journal = record(fx)["journal"]
+        init = re.sub(r"[^0-9A-Za-z]", "", journal[0]["at"])
+        with (fx.tmp / "record/tracker-published.jsonl").open("a") as ledger:
+            ledger.write(json.dumps({"journal": journal[-1]["id"], "init": init, "outcome": "failed", "writer": "lead",
+                                     "kind": "candidate.stopped", "final": True, "error": "the ticket is archived"}) + "\n")
+        self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
+        self.settle(fx, [DECISION])
+        prompts = ["- (to confirm) FX-2 was stopped in the queue (push_refused): the push was refused",
+                   "- (to confirm) FX-3 was stopped in the queue (push_refused): a check failed",
+                   f"- (to confirm) the tracker refused the update for journal entry {journal[-1]['id']}: "
+                   "the ticket is archived"]
+        self.assertEqual(self.hard(fx), "\n" + "\n".join([*prompts, "- (yours: what was hard, and why)"]) + "\n\n")
+        # The lead deletes one prompt: the section is the lead's now, so the next pass keeps it deleted.
+        text = self.stub(fx).read_text()
+        self.stub(fx).write_text(text.replace(prompts[1] + "\n", ""))
+        self.settle(fx, [DECISION])
+        self.assertEqual(self.hard(fx), "\n" + "\n".join([prompts[0], prompts[2], "- (yours: what was hard, and why)"])
+                         + "\n\n")
+        # The lead's own words are kept as written.
+        text = self.stub(fx).read_text()
+        self.stub(fx).write_text(text.replace(prompts[0], "- Two queue stops: the remote refused pushes"))
+        self.settle(fx, [DECISION])
+        self.assertIn("- Two queue stops: the remote refused pushes\n", self.hard(fx))
+        self.assertNotIn(prompts[0], self.hard(fx))
+
+    def test_lead_close_says_whether_the_friction_note_was_written(self) -> None:
+        fx = self.fixture()
+        self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
+        self.settle(fx, [DECISION])
+        state_tool(fx, "journal", "--kind", "delivery.closed", "--data", "{}")
+        code, out = fx.flow("lead-close", "--without-compounding", "operator closed early", cwd=fx.main)
+        self.assertIn(code, (0, 1), out)  # 1 for what it leaves to the operator
+        self.assertIn("FX-1: closed out", out)
+        closed = json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())
+        note = Path(closed["archive"]) / "flow-log" / "FX-1.friction.md"
+        self.assertIn(f"done: friction note: {note}: still holds its placeholder", out)
+
+    def test_the_friction_note_reads_as_written_placeholder_or_unconfirmed(self) -> None:
+        tool = loaded_run_delivery(self, "run_delivery_for_friction_reads")
+        note = Path(self.enterContext(tempfile.TemporaryDirectory())) / "FX-1.friction.md"
+        for section, unwritten, said in (
+                ("- (yours: what was hard, and why)\n", ["- (yours: what was hard, and why)"],
+                 "still holds its placeholder"),
+                ("- (to confirm) one\n- (to confirm) two\n- (yours: what was hard, and why)\n",
+                 ["- (to confirm) one", "- (to confirm) two", "- (yours: what was hard, and why)"],
+                 "has 2 unconfirmed prompts"),
+                ("Nothing was hard.\n", [], "written")):
+            with self.subTest(section=section):
+                note.write_text(f"# FX-1: friction\n\n## What was hard\n\n{section}\n## Shown, never holding\n\n- (none)\n")
+                self.assertEqual(tool.friction_unwritten(note), unwritten)
+                self.assertEqual(tool.friction_said(note), said)
+
+    def test_each_source_gives_at_most_ten_prompts_then_how_many_more(self) -> None:
+        tool = loaded_run_delivery(self, "run_delivery_for_friction_prompts")
+        journal = [{"id": n, "kind": "ownership.granted", "lane": "lane-1", "subject": None, "at": "2026-12-22T00:00:00Z",
+                    "data": {"path": f"src/file{n}.py"}} for n in range(1, 13)]
+        journal += [{"id": 13, "kind": "check.retried", "lane": None, "subject": "FX-2", "at": "2026-12-22T00:00:00Z",
+                     "data": {"check": "unit", "failing": ["a"], "flake": ["a"], "onBase": False}},
+                    {"id": 14, "kind": "fullhealth.rerun", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
+                     "data": {"head": "b" * 40, "why": "a flaky port"}},
+                    {"id": 15, "kind": "base.broken", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
+                     "data": {"source": "lead", "head": "c" * 40, "why": "the lint step fails"}}]
+        c = types.SimpleNamespace(state=Path(self.enterContext(tempfile.TemporaryDirectory())))
+        prompts = tool.friction_prompts(c, {"journal": journal})
+        granted = [p for p in prompts if "was given" in p]
+        self.assertEqual(granted[0], "- (to confirm) lane-1 was given src/file1.py")
+        self.assertEqual(len(granted), 10)
+        self.assertIn("- (to confirm) and 2 more files given", prompts)
+        self.assertIn("- (to confirm) unit ran again for FX-2", prompts)
+        self.assertIn(f"- (to confirm) the full run ran again at {'b' * 10}: a flaky port", prompts)
+        self.assertIn(f"- (to confirm) the base broke at {'c' * 10}: the lint step fails", prompts)
+        self.assertTrue(all(p.startswith("- (to confirm) ") for p in prompts))
 
     def docs_needed(self, last: dict) -> list[dict]:
         return [item for item in last["needsYou"] if item["source"] == "docs response"]
@@ -236,6 +355,7 @@ class CompoundingCloseTests(unittest.TestCase):
         text = self.stub(fx).read_text()
         self.assertIn(needed["text"], text[text.index("## Shown, never holding"):text.index("## Gaps noted")])
         # The compound-learning decision alone closes the delivery.
+        nothing_was_hard(fx.tmp / "flow-log")
         self.flow(fx, "lead-compound", "--not-required", "--why", "nothing new")
         self.once(fx)
         self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
@@ -357,7 +477,9 @@ class DecisionReadsTests(unittest.TestCase):
         # journals, and the close condition holds on nothing open either.
         doc["state"]["planned"] = [{"subject": "S-2", "stage": "settled"}]
         journalled = []
+        note = nothing_was_hard(Path(self.enterContext(tempfile.TemporaryDirectory())))
         with mock.patch.object(self.tool, "removed_subjects", lambda c: {"S-3", "S-6"}), \
+                mock.patch.object(self.tool, "friction_stub_path", lambda c: note), \
                 mock.patch.object(self.tool, "cfg", lambda: None), mock.patch.object(self.tool, "load_state", lambda: doc), \
                 mock.patch.object(self.tool, "state_tool", lambda *argv, **_: journalled.append(argv) or
                                   types.SimpleNamespace(stdout=json.dumps({"entry": {"id": 9}}))):

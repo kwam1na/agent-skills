@@ -120,6 +120,18 @@ def commit(cwd: Path, message: str):
     sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message, cwd=cwd)
 
 
+def nothing_was_hard(flow_log: Path, key: str = "FX-1") -> Path:
+    """The lead's write-up of the friction note, "Nothing was hard." under "What was hard", which lead-compound needs
+    before it records a decision. The note is written with that section when no pass has written it yet."""
+    stub = flow_log / f"{key}.friction.md"
+    text = stub.read_text() if stub.exists() else f"# {key}: friction\n\n## What was hard\n\n"
+    head, _, rest = text.partition("## What was hard\n")
+    tail = rest[rest.find("\n## ") + 1:] if "\n## " in rest else ""
+    stub.parent.mkdir(parents=True, exist_ok=True)
+    stub.write_text(f"{head}## What was hard\n\nNothing was hard.\n\n{tail}")
+    return stub
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -18111,6 +18123,7 @@ class RunDeliveryAdoptionGuideTests(unittest.TestCase):
         log = repo / ".orchestration/flow-log/FX-1.supervisor.jsonl"
         self.assertTrue(stub.exists(), "the supervisor never wrote the friction stub: "
                         + (log.read_text()[-3000:] if log.exists() else "it never ran a pass"))
+        nothing_was_hard(stub.parent)
         decided = subprocess.run([sys.executable, "-B", ".agent-skills/current/skills/run-delivery/scripts/run_delivery.py",
                                   "lead-compound", "--not-required", "--why", "the guide's delivery taught nothing new"],
                                  cwd=repo, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
