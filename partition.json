@@ -12142,10 +12142,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 268
+        "seq": 282
       },
       "path": "queue[subject=V26-3834]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
