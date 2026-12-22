@@ -2749,39 +2749,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 154
+        "seq": 211
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 149
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
-        {
-          "baseHead": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
-          "check": "tests.test_run_delivery_hosted",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 150
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
-          "tests": [
-            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
-            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
-          ]
-        },
-        {
-          "baseHead": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
+          "baseHead": "1aafa048996a29fd48ecfed0d24ae43d109099f9",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2793,45 +2766,6 @@
             ".*EventTests\\..*",
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*"
-          ]
-        },
-        {
-          "baseHead": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 152
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 153
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
-          ]
-        },
-        {
-          "baseHead": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 154
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
           ]
         }
       ]
@@ -3417,10 +3351,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 117
+        "seq": 211
       },
       "path": "meta/baseHead",
-      "value": "862cf1f66cef58f6e452b0b3b112d1da76ec4359"
+      "value": "1aafa048996a29fd48ecfed0d24ae43d109099f9"
     },
     {
       "origin": {
@@ -10824,5 +10758,5 @@
       "removed": true
     }
   ],
-  "through": 211
+  "through": 212
 }
