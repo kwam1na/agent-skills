@@ -245,9 +245,14 @@ class CompoundingCloseTests(unittest.TestCase):
                        json.dumps({"reason": "push_refused", "detail": detail}))
         journal = record(fx)["journal"]
         init = re.sub(r"[^0-9A-Za-z]", "", journal[0]["at"])
-        with (fx.tmp / "record/tracker-published.jsonl").open("a") as ledger:
-            ledger.write(json.dumps({"journal": journal[-1]["id"], "init": init, "outcome": "failed", "writer": "lead",
-                                     "kind": "candidate.stopped", "final": True, "error": "the ticket is archived"}) + "\n")
+        ledger = fx.tmp / "record/tracker-published.jsonl"
+
+        def refused(entry: int, error: str, of: str = init) -> None:
+            with ledger.open("a") as lines:
+                lines.write(json.dumps({"journal": entry, "init": of, "outcome": "failed", "writer": "lead",
+                                        "kind": "candidate.stopped", "final": True, "error": error}) + "\n")
+        refused(journal[-1]["id"], "the ticket is archived")
+        refused(journal[-1]["id"], "an earlier record's refusal", of="0")  # another record's line: not this one's
         self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
         self.settle(fx, [DECISION])
         prompts = ["- (to confirm) FX-2 was stopped in the queue (push_refused): the push was refused",
@@ -255,11 +260,17 @@ class CompoundingCloseTests(unittest.TestCase):
                    f"- (to confirm) the tracker refused the update for journal entry {journal[-1]['id']}: "
                    "the ticket is archived"]
         self.assertEqual(self.hard(fx), "\n" + "\n".join([*prompts, "- (yours: what was hard, and why)"]) + "\n\n")
+        # Untouched, the section is written again from the record on each pass: a refusal the record gains is listed.
+        refused(journal[-2]["id"], "the ticket moved")
+        prompts.append(f"- (to confirm) the tracker refused the update for journal entry {journal[-2]['id']}: "
+                       "the ticket moved")
+        self.settle(fx, [DECISION])
+        self.assertEqual(self.hard(fx), "\n" + "\n".join([*prompts, "- (yours: what was hard, and why)"]) + "\n\n")
         # The lead deletes one prompt: the section is the lead's now, so the next pass keeps it deleted.
         text = self.stub(fx).read_text()
         self.stub(fx).write_text(text.replace(prompts[1] + "\n", ""))
         self.settle(fx, [DECISION])
-        self.assertEqual(self.hard(fx), "\n" + "\n".join([prompts[0], prompts[2], "- (yours: what was hard, and why)"])
+        self.assertEqual(self.hard(fx), "\n" + "\n".join([prompts[0], *prompts[2:], "- (yours: what was hard, and why)"])
                          + "\n\n")
         # The lead's own words are kept as written.
         text = self.stub(fx).read_text()
