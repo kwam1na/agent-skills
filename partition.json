@@ -2,7 +2,10 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [],
-      "closedEntry": null,
+      "closedEntry": {
+        "seat": "s-5771b023a7ae",
+        "seq": 1113
+      },
       "logs": {
         "acceptance": {
           "V26-3601": [
@@ -449,6 +452,94 @@
               "by": "s-5771b023a7ae",
               "lane": "lane-2",
               "subject": "V26-4356",
+              "tenure": null
+            }
+          ]
+        },
+        "tracker-marks": {
+          "V26-4249": [
+            {
+              "at": "2026-12-22T03:17:09.723650Z",
+              "by": "s-5771b023a7ae",
+              "followup": {
+                "finding": "outcome-correctness-r3-1",
+                "story": "V26-4030",
+                "title": "The hosted cut's `bounded` protects configured secrets only when they contain no whitespace. A multi-line or space-containing configured secret (for example a PEM key) that straddles character 65,000 "
+              },
+              "journal": {
+                "seat": "s-5771b023a7ae",
+                "seq": 1107
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:17:10.879132Z",
+              "by": "s-5771b023a7ae",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4381",
+                "title": "A `secret_unbounded` refusal at hosted `start` must reach the operator through the workflow commands: `start` writes status `failed`/`secret_unbounded` before raising, and run_delivery's `hosted_call`"
+              },
+              "journal": {
+                "seat": "s-5771b023a7ae",
+                "seq": 1108
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:17:11.813803Z",
+              "by": "s-5771b023a7ae",
+              "followup": {
+                "finding": "outcome-correctness-r1-3",
+                "story": "V26-4233",
+                "title": "Keep a pending final's live watcher when the close's remaining budget can't also start the archive's watcher, so the final is never left with no watcher."
+              },
+              "journal": {
+                "seat": "s-5771b023a7ae",
+                "seq": 1109
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:17:12.753256Z",
+              "by": "s-5771b023a7ae",
+              "followup": {
+                "finding": "adversarial-testing-r4-1",
+                "story": "V26-4233",
+                "title": "Pin that the secret-intake refusal statuses (the `watch` startup halt on `secret_unbounded` and `start`'s refusal write) carry `since` like every other away state."
+              },
+              "journal": {
+                "seat": "s-5771b023a7ae",
+                "seq": 1110
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:17:13.675082Z",
+              "by": "s-5771b023a7ae",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-3711",
+                "title": "Treat an empty exported hosted publishing token as unset: `remember_hosted` in skills/run-delivery/scripts/run_delivery.py stores '' from the docs/own-deliveries.md recipe (whose 2>/dev/null export yi"
+              },
+              "journal": {
+                "seat": "s-5771b023a7ae",
+                "seq": 1111
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:17:14.590475Z",
+              "by": "s-5771b023a7ae",
+              "followup": {
+                "finding": "adversarial-testing-r2-1",
+                "story": "V26-4262",
+                "title": "Pin the token carried by a mark's wake item (listener or page) equal to its key in attention_tokens."
+              },
+              "journal": {
+                "seat": "s-5771b023a7ae",
+                "seq": 1112
+              },
               "tenure": null
             }
           ]
@@ -1188,6 +1279,12 @@
             "why": "V26-4381's review (outcome-correctness-r1-1, P2) and its hand-off: the lead sees 'unavailable' and never learns which variable to fix."
           }
         ],
+        "closeOut": {
+          "fullHealth": "skipped",
+          "posture": "focused",
+          "reason": "V26-3406's close-out: the operator chose to skip the close-out full suite. The full local suite passed on b8a60a9 before the candidate was tagged, and the queue ran each candidate's selected checks.",
+          "source": "origin/integrate/push-stops"
+        },
         "evidence": {},
         "finish": [
           {
@@ -2190,7 +2287,7 @@
             "title": "Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log"
           }
         ],
-        "updated": "2026-12-21T12:55:22.219426Z"
+        "updated": "2026-12-22T03:17:07.502177Z"
       }
     }
   },
