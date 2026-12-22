@@ -2326,120 +2326,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 137
+        "seq": 138
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
-            "ref": "integrate/plans-docs"
-          },
-          "startedAt": "2026-12-22T05:46:19.661890Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-22T06:03:46.048369Z",
-              "label": "tests.test_run_delivery",
-              "startedAt": "2026-12-22T05:48:45.798364Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:04:12.057334Z",
-              "label": "tests.test_run_delivery_messaging",
-              "startedAt": "2026-12-22T06:03:50.931280Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:05:57.633521Z",
-              "label": "tests.test_run_delivery_plan_preview",
-              "startedAt": "2026-12-22T06:04:14.997044Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:06:07.605674Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-22T06:06:00.737168Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:06:17.583022Z",
-              "label": "tests.test_lane_ruling_corpus",
-              "startedAt": "2026-12-22T06:06:12.307349Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:06:25.524768Z",
-              "label": "tests.test_live_address_corpus",
-              "startedAt": "2026-12-22T06:06:21.419257Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:06:33.129290Z",
-              "label": "tests.test_review_bound_corpus",
-              "startedAt": "2026-12-22T06:06:29.506446Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:06:43.937985Z",
-              "label": "tests.test_round_brief_template_corpus",
-              "startedAt": "2026-12-22T06:06:36.496516Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:06:57.300058Z",
-              "label": "tests.test_run_event_emission_corpus",
-              "startedAt": "2026-12-22T06:06:47.850972Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:07:11.475863Z",
-              "label": "tests.test_journal_shape",
-              "startedAt": "2026-12-22T06:07:00.629991Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:07:21.138497Z",
-              "label": "tests.test_needs_kinds_docs",
-              "startedAt": "2026-12-22T06:07:15.703084Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T06:08:34.752184Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-22T06:07:27.321688Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T05:47:35.271325Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-22T05:46:41.282273Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T05:48:22.497469Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-22T05:47:38.052810Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-22T05:48:42.966212Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-22T05:48:39.648114Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 8,
-              "finishedAt": "2026-12-22T05:48:36.788581Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-22T05:48:25.235631Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4165",
-          "title": "Carry the drafted outcome summary when the headline changes, at any length"
-        }
+        "now": null
       }
     },
     {
@@ -8288,5 +8180,5 @@
       "removed": true
     }
   ],
-  "through": 137
+  "through": 138
 }
