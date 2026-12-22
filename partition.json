@@ -3857,7 +3857,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 576
+        "seq": 605
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3931,11 +3931,35 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              17,
               10,
               17,
               13,
-              13
+              13,
+              11
+            ]
+          },
+          "tests.test_collab_colead_runtime": {
+            "flakes": 0,
+            "seconds": [
+              87
+            ]
+          },
+          "tests.test_collab_join": {
+            "flakes": 0,
+            "seconds": [
+              34
+            ]
+          },
+          "tests.test_collab_partitions": {
+            "flakes": 0,
+            "seconds": [
+              57
+            ]
+          },
+          "tests.test_collab_scopes": {
+            "flakes": 0,
+            "seconds": [
+              43
             ]
           },
           "tests.test_collab_two_machines": {
@@ -3943,7 +3967,8 @@
             "seconds": [
               170,
               235,
-              211
+              211,
+              198
             ]
           },
           "tests.test_core_boundary": {
@@ -3955,6 +3980,7 @@
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
+              3,
               3
             ]
           },
@@ -4000,6 +4026,7 @@
           "tests.test_journal_kinds": {
             "flakes": 0,
             "seconds": [
+              2,
               2
             ]
           },
@@ -4007,28 +4034,31 @@
             "flakes": 0,
             "seconds": [
               7,
-              6
+              6,
+              7
             ]
           },
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
+              1,
               1
             ]
           },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              104,
               122,
               116,
               105,
-              112
+              112,
+              83
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           },
@@ -4039,9 +4069,16 @@
               1086
             ]
           },
+          "tests.test_narrator": {
+            "flakes": 0,
+            "seconds": [
+              17
+            ]
+          },
           "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0
             ]
@@ -4055,24 +4092,26 @@
           "tests.test_orchestration_render": {
             "flakes": 0,
             "seconds": [
-              46
+              46,
+              69
             ]
           },
           "tests.test_orchestration_state": {
             "flakes": 0,
             "seconds": [
               72,
-              62
+              62,
+              68
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              96,
               72,
               88,
               57,
-              70
+              70,
+              48
             ]
           },
           "tests.test_program_view": {
@@ -4084,11 +4123,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              75,
               53,
               74,
               75,
-              59
+              59,
+              56
             ]
           },
           "tests.test_release_integration": {
@@ -4100,20 +4139,23 @@
           "tests.test_review_bound_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           },
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
-              2
+              2,
+              3
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
               1053,
-              1331
+              1331,
+              1269
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -4141,13 +4183,15 @@
             "flakes": 0,
             "seconds": [
               1264,
-              1430
+              1430,
+              1400
             ]
           },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
-              5
+              5,
+              6
             ]
           },
           "tests.test_siblings": {
@@ -4165,20 +4209,20 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              1,
               0,
               1,
               0,
-              0
+              0,
+              1
             ]
           }
         },
         "runs": [
-          512,
           776,
           447,
           419,
-          529
+          529,
+          3863
         ]
       }
     },
@@ -21342,10 +21386,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 601
+        "seq": 605
       },
       "path": "queue[subject=V26-4172]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
@@ -21737,5 +21781,5 @@
       "removed": true
     }
   ],
-  "through": 605
+  "through": 606
 }
