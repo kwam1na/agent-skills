@@ -926,7 +926,7 @@
           "state": "aligned"
         },
         "preview": {
-          "approval": "agents-only",
+          "approval": "endorsed",
           "commit": "4e82ec44eae2b5a45f85901ea73e88ea568e679e",
           "decisions": [
             {
@@ -1155,7 +1155,13 @@
               "head": "V26-4327 is lane 2's tier-2 story, after V26-4244 and V26-4214."
             }
           ],
-          "endorsements": [],
+          "endorsements": [
+            {
+              "commit": "4e82ec44eae2b5a45f85901ea73e88ea568e679e",
+              "label": "Kwamina",
+              "seat": "s-e92c04690492"
+            }
+          ],
           "layout": "delivery",
           "plan": "docs/plans/workflow-hardening/plans-docs.md"
         },
@@ -1624,7 +1630,7 @@
             "title": "Strengthen the squash-cleanup absence pin to the conditions the guide names"
           }
         ],
-        "updated": "2026-12-22T03:39:24.991007Z"
+        "updated": "2026-12-22T03:41:08.350805Z"
       }
     }
   },
