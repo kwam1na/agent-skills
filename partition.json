@@ -3046,7 +3046,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 401
+        "seq": 402
       },
       "path": "laneRegions",
       "value": [
@@ -3132,14 +3132,6 @@
         },
         {
           "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
-          "end": 835,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 834,
-          "story": "V26-4172"
-        },
-        {
-          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
           "end": 3047,
           "lane": "lane-3",
           "path": "tests/fixtures/journal-kinds/vectors.json",
@@ -3208,6 +3200,22 @@
           "lane": "lane-2",
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
           "start": 5989,
+          "story": "V26-4215"
+        },
+        {
+          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
+          "end": 835,
+          "lane": "lane-3",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 834,
+          "story": "V26-4172"
+        },
+        {
+          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
+          "end": 554,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 553,
           "story": "V26-4215"
         }
       ]
@@ -17495,5 +17503,5 @@
       "removed": true
     }
   ],
-  "through": 402
+  "through": 403
 }
