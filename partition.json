@@ -5143,12 +5143,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 844
+        "seq": 937
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T22:11:54.827189Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4409",
+          "title": "Repair the program-lifecycle base: list the member card's files in the skill-text test"
+        }
       }
     },
     {
