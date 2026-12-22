@@ -2037,6 +2037,141 @@
       "origin": {
         "seat": "s-f83321b6ed37",
         "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4237-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4237-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4237-outcome-correctness-r1-1]/title",
+      "value": "Prove finish line 2 through the queue's candidate run: a diff check that takes 4s at `timeoutSeconds: 1, timeoutPerPath: 2` passes with a two-path candidate scope and times out with a one-path candida"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-adversarial-testing-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-adversarial-testing-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-adversarial-testing-r1-1]/title",
+      "value": "Pin lead-accept's caller proposal end to end: a hand-off changing a Python source that a catalogued test module names must show that module in lead-accept's proposed --checks line (accept_named's call"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-adversarial-testing-r3-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-adversarial-testing-r3-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-adversarial-testing-r3-1]/title",
+      "value": "Pin changed_names' caller walk over every definition of a repeated name: a callee change must mark a caller whose first, and whose last, definition alone calls it."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4167-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4167-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4167-outcome-correctness-r1-1]/title",
+      "value": "run-checks --tests: a skipped record of the named check (a failed prerequisite) should carry `only`, so it doesn't displace an earlier whole pass at the same tree in the proposal or the hand-off's evi"
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-gap-114]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-gap-114]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "followups[id=V26-4161-gap-114]/title",
+      "value": "tests.test_merge_check writes refusing pre-commit and commit-msg hooks through 'git rev-parse --git-path hooks'. Under merge_queue.py run-checks with hooks bypass, GIT_CONFIG_KEY_0=core.hooksPath points every check of the run at one shared hooks folder, so the refusing hooks poison test_merge_check's own later tests and every module after it in the same check run ('refused by the repository hook')."
+    },
+    {
+      "origin": {
+        "seat": "s-f83321b6ed37",
+        "seen": {},
         "seq": 545
       },
       "path": "knownFailures",
@@ -23571,5 +23706,5 @@
       "removed": true
     }
   ],
-  "through": 574
+  "through": 577
 }
