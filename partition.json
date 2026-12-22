@@ -3244,7 +3244,8 @@
             },
             {
               "label": "tests.test_run_delivery_tracker",
-              "state": "pending"
+              "startedAt": "2026-12-22T12:45:43.262140Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 4,
@@ -16106,7 +16107,8 @@
         },
         {
           "id": "tests.test_run_delivery_tracker",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
