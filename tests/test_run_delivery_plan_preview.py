@@ -626,6 +626,19 @@ class PlanPreviewTests(unittest.TestCase):
         self.assertEqual(json.loads((here / "state.json").read_text())["meta"]["writerGeneration"], older)
         self.assertEqual(len(journal(self.fx, "kept")), entries)
         self.assertNotIn("writer-upgrade", (here / "changes.jsonl").read_text())
+        # A receipt the step can't read identifies no running generation: nothing moves, and the record's writer refuses
+        # the build in its own words.
+        for slug, damage in (("unreadable", lambda: receipt_file.write_text("{not json")),
+                             ("listed", lambda: receipt_file.write_text("[1]")), ("missing", receipt_file.unlink)):
+            with self.subTest(receipt=slug):
+                damage()
+                here, before, entries, code, out = rebuilt_after_repin(slug)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("writer_generation_mismatch", out)
+                self.assertNotIn("Traceback", out)
+                self.assertEqual((here / "plan.json").read_bytes(), before)
+                self.assertEqual(json.loads((here / "state.json").read_text())["meta"]["writerGeneration"], older)
+                self.assertEqual(len(journal(self.fx, slug)), entries)
 
 
 LINE_MAP = {"id": "line-map", "argv": ["python3", "-B", ".agent-skills/current/skills/delivery-views/scripts/render.py",
@@ -1419,6 +1432,7 @@ class PreviewWriterMoveTests(unittest.TestCase):
         self.assertIsNone(move("a" * 64, applied, applied))
 
 
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class PlanDecisionTests(unittest.TestCase):
     """How the plan reader turns a plan's decisions section into headed decisions, without a fixture repository."""
 
