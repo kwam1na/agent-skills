@@ -936,3 +936,4 @@
 {"at":"2026-12-22T22:11:18.356278Z","because":[{"seat":"s-8858c5832b25","seq":935}],"data":{"settled":false},"kind":"handoff.accepted","lane":null,"origin":{"seat":"s-8858c5832b25","seen":{},"seq":936},"subject":"V26-4409"}
 {"at":"2026-12-22T22:11:46.218122Z","data":{"head":"fc26b68eb6e7648c03f17bb79495ff02e9abf590","lenses":["lens.outcome-correctness","lens.adversarial-testing"],"moved":2,"restart":false,"round":2},"kind":"review.started","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":937},"subject":"V26-4255"}
 {"at":"2026-12-22T22:13:23.210250Z","data":{},"kind":"check.started","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":938},"subject":"V26-4409"}
+{"at":"2026-12-22T22:14:19.203407Z","data":{"check":"tests.test_linear_qualification","from":"V26-4409","head":"6fa30ae1ea9acf7ea525a35e32abdda89c53fb51"},"kind":"check.reused","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":939},"subject":"V26-4409"}
