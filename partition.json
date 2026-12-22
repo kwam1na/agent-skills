@@ -1941,23 +1941,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 486
+        "seq": 491
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 480
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
         {
           "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
           "check": "tests.test_run_delivery_hosted",
@@ -2039,6 +2026,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4404",
           "tests": [
             ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
+          ]
+        },
+        {
+          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 491
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
+          "tests": [
+            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
           ]
         }
       ]
@@ -27960,10 +27960,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 486
+        "seq": 491
       },
       "path": "queue[subject=V26-4239]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
@@ -28306,5 +28306,5 @@
       "removed": true
     }
   ],
-  "through": 490
+  "through": 492
 }
