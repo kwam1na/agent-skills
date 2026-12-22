@@ -1020,7 +1020,7 @@
           "state": "aligned"
         },
         "preview": {
-          "approval": "agents-only",
+          "approval": "endorsed",
           "commit": "afb2ba0ec5f4148885163b7269eb651ea60d1d2a",
           "decisions": [
             {
@@ -1316,7 +1316,13 @@
               "head": "The hub page keeps to the regions agreed with the operator-experience program"
             }
           ],
-          "endorsements": [],
+          "endorsements": [
+            {
+              "commit": "afb2ba0ec5f4148885163b7269eb651ea60d1d2a",
+              "label": "Kwamina",
+              "seat": "s-8858c5832b25"
+            }
+          ],
           "layout": "delivery",
           "plan": "docs/plans/workflow-hardening/program-lifecycle.md"
         },
@@ -1551,7 +1557,7 @@
             "title": "Give follow-up pull requests after an epic closes a delivery path"
           }
         ],
-        "updated": "2026-12-22T03:36:49.291686Z"
+        "updated": "2026-12-22T03:38:51.568118Z"
       }
     }
   },
@@ -1663,5 +1669,5 @@
       "value": true
     }
   ],
-  "through": 8
+  "through": 9
 }
