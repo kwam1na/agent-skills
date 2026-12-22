@@ -208,9 +208,11 @@ than collapsing the delivery into implementation plus tests:
   when no repository- or host-selected independent review is available, say so
   and retain the bounded acceptance-criteria review instead of implying
   independent review occurred; and
-- record the compounding outcome and its reason or next action.
+- record the compounding outcome and its reason or next action, and the docs
+  response and its reason or what carries it.
 
 A missing posture, review, or compounding outcome leaves the delivery `partial`.
+A missing docs response does not.
 An unavailable review blocks completion only when repository authority, host
 policy, or the approved plan requires that review.
 

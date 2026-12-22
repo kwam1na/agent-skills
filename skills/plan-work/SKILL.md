@@ -65,6 +65,8 @@ Record:
 - real dependencies and their order;
 - representative test scenarios;
 - required approval handoffs;
+- the docs response: `required`, with the docs that change and what carries
+  them, or `not-required`, with why;
 - the smallest honest repository sensors; and
 - one execution posture: `test-first`, `characterization-first`, or
   `sensor-only`.

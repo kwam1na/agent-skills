@@ -875,6 +875,7 @@ class NeedsYouRowTests(unittest.TestCase):
             "report": ({"about": "APP-3", "detail": "moved"}, {}, "A report for the lead on APP-3"),
             "stale": ({"name": "tracker", "reason": "timed out"}, {}, "The tracker is not answering"),
             "compounding": ({"stub": "flow-log/APP.friction.md"}, {}, "The compound-learning decision is not recorded"),
+            "docsResponse": ({}, {}, "The docs response is not recorded"),
             "feedback": ({"entry": 9, "anchor": "## Decisions", "detail": "Not yet."}, {}, "Feedback on ## Decisions stops approval"),
             "feedbackOpen": ({"entry": 9, "anchor": "## Decisions", "detail": "A thought."}, {}, "Feedback on ## Decisions is open"),
             "planChanged": ({"seen": "1" * 40, "now": "3" * 40, "commits": ["2" * 40, "3" * 40], "settled": [],
@@ -1027,7 +1028,7 @@ class SeatStampTests(unittest.TestCase):
     def test_the_owner_of_each_kind_is_one_table(self) -> None:
         self.assertEqual(run_delivery.NEED_SCOPES, {
             "trackerLedger": "delivery", "trackerLag": "delivery", "trackerHeld": "delivery", "messagingLedger": "delivery",
-            "compounding": "delivery", "regrant": "delivery",
+            "compounding": "delivery", "docsResponse": "delivery", "regrant": "delivery",
             "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
             "assignmentStranded": "delivery",
             "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",

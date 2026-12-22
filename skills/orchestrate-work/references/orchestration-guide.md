@@ -339,6 +339,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `release.finished` | On the epic: the release shipped, its commit and targets, and who approved it. | the epic | Released |
 | `finish.met` | On the epic: the finish line and the evidence that met it. | the epic | Finish line met |
 | `compounding.recorded` | On the epic: whether a learning was preserved and where, or why none was, or why the decision was skipped. | the epic | Compounding decided |
+| `docs.recorded` | On the epic: which docs change and what carries them, or why no docs change. | the epic | Docs response decided |
 | `hook.held` | None: a host hook held, or warned about, a lead's stop while no listener ran, and the entry shows in the record and the views. | nowhere | - |
 | `peer.merged` | None: the supervisor journals a merge by another delivery on the base that changed a file one of this delivery's open stories names, and the entry shows in the record and the views. | nowhere | - |
 | `target.settled` | None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views. | nowhere | - |
@@ -862,6 +863,11 @@ is journaled.
   `why`. run-delivery's `lead-close` refuses while no decision stands since the
   delivery last reopened, and `lead-close --without-compounding WHY` records it
   as skipped, with the reason in the journal and in its summary.
+- Record the docs response with the compounding decision, as `docs.recorded`,
+  with run-delivery's `lead-docs` or by hand: `outcome` `required` with the
+  `reference` that carries the docs, or `not-required` with `why`. It doesn't
+  hold the close: "Needs you" shows a `docsResponse` item while none stands
+  once the work is done.
 - Journal `delivery.closed`, and render the views one last time.
 - Mark the close finished with `delivery_state.py close-finished --entry <its
   journal id>`, and render again; a close left with only its `started` mark
