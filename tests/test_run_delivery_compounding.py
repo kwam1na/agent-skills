@@ -179,6 +179,8 @@ class CompoundingCloseTests(unittest.TestCase):
         self.assertIn(code, (0, 1), out)  # 1 for what it leaves to the operator
         self.assertIn("FX-1: closed out", out)
         self.assertNotIn("as skipped", out)
+        closed = json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())
+        self.assertIn(f"done: friction note: {Path(closed['archive']) / 'flow-log/FX-1.friction.md'}: written", out)
         self.assertEqual([e["data"] for e in kinds(fx, "compounding.recorded")],
                          [{"outcome": "required", "reference": REF}])
 
@@ -235,7 +237,9 @@ class CompoundingCloseTests(unittest.TestCase):
         out = self.flow(fx, "lead-compound", "--not-required", "--why", "nothing new", code=2)
         self.assertIn(f"the friction note {self.stub(fx)} is not written", out)
         self.assertIn("- (yours: what was hard, and why)", self.hard(fx))
-        self.assertIn("## Shown, never holding", self.stub(fx).read_text())
+        # Written as a pass writes it: what "Needs you" shows without holding, the missing docs response here.
+        text = self.stub(fx).read_text()
+        self.assertIn("lead-docs. The close doesn't wait on it", text[text.index("## Shown, never holding"):])
         self.assertEqual(kinds(fx, "compounding.recorded"), [])
 
     def test_the_stub_is_pre_filled_with_prompts_from_the_record_until_the_lead_edits_it(self) -> None:
@@ -252,6 +256,11 @@ class CompoundingCloseTests(unittest.TestCase):
                 lines.write(json.dumps({"journal": entry, "init": of, "outcome": "failed", "writer": "lead",
                                         "kind": "candidate.stopped", "final": True, "error": error}) + "\n")
         refused(journal[-1]["id"], "the ticket is archived")
+        # A stub written before the prompts, with no default beside it, counts as untouched while it holds the bare
+        # placeholder.
+        self.stub(fx).parent.mkdir(parents=True, exist_ok=True)
+        self.stub(fx).write_text("# FX-1: friction\n\n## What was hard\n\n- (yours: what was hard, and why)\n\n"
+                                 "## Shown, never holding\n\n- (none)\n")
         refused(journal[-1]["id"], "an earlier record's refusal", of="0")  # another record's line: not this one's
         self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
         self.settle(fx, [DECISION])
@@ -278,6 +287,12 @@ class CompoundingCloseTests(unittest.TestCase):
         self.settle(fx, [DECISION])
         self.assertIn("- Two queue stops: the remote refused pushes\n", self.hard(fx))
         self.assertNotIn(prompts[0], self.hard(fx))
+        # A section the lead emptied is written again from the record, and the decision waits on it again.
+        text = self.stub(fx).read_text()
+        self.stub(fx).write_text(text.replace(self.hard(fx), "\n"))
+        self.settle(fx, [DECISION])
+        self.assertEqual(self.hard(fx), "\n" + "\n".join([*prompts, "- (yours: what was hard, and why)"]) + "\n\n")
+        self.assertIn("is not written", self.flow(fx, "lead-compound", "--not-required", "--why", "nothing new", code=2))
 
     def test_lead_close_says_whether_the_friction_note_was_written(self) -> None:
         fx = self.fixture()
@@ -290,6 +305,14 @@ class CompoundingCloseTests(unittest.TestCase):
         closed = json.loads((fx.tmp / "flow-log/FX-1.closed.json").read_text())
         note = Path(closed["archive"]) / "flow-log" / "FX-1.friction.md"
         self.assertIn(f"done: friction note: {note}: still holds its placeholder", out)
+
+    def test_lead_close_with_no_friction_note_says_none_was_written(self) -> None:
+        fx = self.fixture()
+        self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
+        state_tool(fx, "journal", "--kind", "delivery.closed", "--data", "{}")
+        code, out = fx.flow("lead-close", "--without-compounding", "operator closed early", cwd=fx.main)
+        self.assertIn(code, (0, 1), out)
+        self.assertIn("done: friction note: none was written", out)
 
     def docs_needed(self, last: dict) -> list[dict]:
         return [item for item in last["needsYou"] if item["source"] == "docs response"]
@@ -473,6 +496,9 @@ class DecisionReadsTests(unittest.TestCase):
                 ("- (to confirm) one\n- (to confirm) two\n- (yours: what was hard, and why)\n",
                  ["- (to confirm) one", "- (to confirm) two", "- (yours: what was hard, and why)"],
                  "has 2 unconfirmed prompts"),
+                ("- (to confirm) one\n", ["- (to confirm) one"], "has 1 unconfirmed prompt"),
+                ("  - (yours: what was hard, and why)  \n", ["  - (yours: what was hard, and why)  "],
+                 "still holds its placeholder"),
                 ("Nothing was hard.\n", [], "written"),
                 (None, ["## What was hard"], 'has no "What was hard" section')):
             with self.subTest(section=section):
@@ -489,7 +515,11 @@ class DecisionReadsTests(unittest.TestCase):
                     {"id": 14, "kind": "fullhealth.rerun", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
                      "data": {"head": "b" * 40, "why": "a flaky port"}},
                     {"id": 15, "kind": "base.broken", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
-                     "data": {"source": "lead", "head": "c" * 40, "why": "the lint step fails"}}]
+                     "data": {"source": "lead", "head": "c" * 40, "why": "the lint step fails"}},
+                    {"id": 16, "kind": "check.retried", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
+                     "data": {"check": "lint", "failing": ["b"], "flake": ["b"], "onBase": True}},
+                    {"id": 17, "kind": "base.broken", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
+                     "data": {"source": "fullHealth", "detail": "the suite timed out"}}]
         c = types.SimpleNamespace(state=Path(self.enterContext(tempfile.TemporaryDirectory())))
         prompts = self.tool.friction_prompts(c, {"journal": journal})
         granted = [p for p in prompts if "was given" in p]
@@ -499,6 +529,8 @@ class DecisionReadsTests(unittest.TestCase):
         self.assertIn("- (to confirm) unit ran again for FX-2", prompts)
         self.assertIn(f"- (to confirm) the full run ran again at {'b' * 10}: a flaky port", prompts)
         self.assertIn(f"- (to confirm) the base broke at {'c' * 10}: the lint step fails", prompts)
+        self.assertIn("- (to confirm) lint ran again on the base", prompts)
+        self.assertIn("- (to confirm) the base broke: the suite timed out", prompts)
         self.assertTrue(all(p.startswith("- (to confirm) ") for p in prompts))
 
     def test_the_archived_stub_gains_what_the_close_out_left_once(self) -> None:
