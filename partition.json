@@ -2726,7 +2726,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "d3d0e4abddc7ff5c68ac5300e003cd61e66d9ec7",
+            "ref": "integrate/plans-docs"
+          },
+          "startedAt": "2026-12-22T09:14:32.605932Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3510",
+          "title": "Strengthen the squash-cleanup absence pin to the conditions the guide names"
+        }
       }
     },
     {
@@ -12826,5 +12840,5 @@
       "removed": true
     }
   ],
-  "through": 314
+  "through": 315
 }
