@@ -3332,12 +3332,26 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 133
+        "seq": 134
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-22T06:28:11.502955Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4095",
+          "title": "Serve a program's hub from the folder the binding names, through one resolution"
+        }
       }
     },
     {
@@ -8194,10 +8208,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 133
+        "seq": 134
       },
       "path": "queue[subject=V26-4095]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
