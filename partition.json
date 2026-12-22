@@ -35725,6 +35725,137 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 933
+      },
+      "path": "queue[subject=V26-4409]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_orchestration_state.json",
+              "-p",
+              "test_orchestration_state.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_orchestration_state",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_orchestration_state.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_orchestration_state.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_orchestration_state.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_linear_qualification.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_own_deliveries.json"
+            },
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "6fa30ae1ea9acf7ea525a35e32abdda89c53fb51",
+        "reason": "Repairs the base broken at 300c0682 (entry 843): lists card.json and {key}.card.json in ADOPTER_FILES; round 1 aligned; test_orchestration_state passes at the head.",
+        "recordedAt": "2026-12-22T22:11:14.245071Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 932
       },
       "path": "queue[subject=V26-4409]/namedChecks",
@@ -36232,5 +36363,5 @@
       "removed": true
     }
   ],
-  "through": 933
+  "through": 934
 }
