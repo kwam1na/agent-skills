@@ -11715,11 +11715,11 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
                  "stories": {f"FX-{n}0": {"title": "Another", "lane": "lane-1"}}}, indent=2))
         commit(m, "FX-7..12: more deliveries")
         sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
-        self.closed_here(fx, "FX-9")
+        self.closed_here(fx, "FX-10")
         code, out, _ = self.picked(fx)
         self.assertEqual(code, 2, out)
         offered = [line.split(" --delivery ")[1].split()[0] for line in out.splitlines() if " --delivery FX-" in line]
-        self.assertEqual(offered, ["FX-1", "FX-10", "FX-11", "FX-12", "FX-5"], out)
+        self.assertEqual(offered, ["FX-1", "FX-11", "FX-12", "FX-5", "FX-7"], out)
         self.assertIn("  and 2 more", out)
         fx = self.fixture({"FX-1": "started", "FX-5": "started"})
         m = fx.main
