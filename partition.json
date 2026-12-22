@@ -3198,19 +3198,40 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 99
+        "seq": 117
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4208 review round 2"
+      "value": "V26-4208 merged"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 99
+        "seq": 117
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-22T05:21:01.447737Z"
+      "value": "2026-12-22T06:05:43.996270Z"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 117
+      },
+      "path": "lanes[id=lane-3]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 117
+      },
+      "path": "lanes[id=lane-3]/restedFrom",
+      "value": {
+        "at": "2026-12-22T05:21:01.447737Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -3243,10 +3264,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 107
+        "seq": 117
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4208"
+      "value": null
     },
     {
       "origin": {
@@ -3260,10 +3281,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 108
+        "seq": 117
       },
       "path": "meta/baseHead",
-      "value": "0620b5f51a225fe62b544e7d44d4463bc085d134"
+      "value": "862cf1f66cef58f6e452b0b3b112d1da76ec4359"
     },
     {
       "origin": {
@@ -5458,6 +5479,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 117
+      },
+      "path": "queue[subject=V26-4208]/landedSha",
+      "value": "862cf1f66cef58f6e452b0b3b112d1da76ec4359"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 103
       },
       "path": "queue[subject=V26-4208]/lane",
@@ -5756,7 +5786,7 @@
         "seq": 117
       },
       "path": "queue[subject=V26-4208]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
