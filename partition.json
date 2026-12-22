@@ -1862,7 +1862,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 117
+        "seq": 140
       },
       "path": "laneRegions",
       "value": [
@@ -1884,43 +1884,11 @@
         },
         {
           "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 575,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 574,
-          "story": "V26-4165"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
           "end": 532,
           "lane": "lane-3",
           "path": "skills/run-delivery/SKILL.md",
           "start": 531,
           "story": "V26-3821"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 12974,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 12972,
-          "story": "V26-4165"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 12984,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 12975,
-          "story": "V26-4165"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 27249,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 27215,
-          "story": "V26-4165"
         },
         {
           "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
@@ -1985,14 +1953,6 @@
           "path": "profiles/run-delivery.json",
           "start": 155,
           "story": "V26-4178"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 16013,
-          "lane": "lane-2",
-          "path": "tests/test_run_delivery.py",
-          "start": 15954,
-          "story": "V26-4165"
         },
         {
           "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
@@ -8072,12 +8032,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 98
+        "seq": 140
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-e92c04690492",
-        "seq": 98
+        "seq": 140
       }
     },
     {
@@ -8229,5 +8189,5 @@
       "removed": true
     }
   ],
-  "through": 140
+  "through": 145
 }
