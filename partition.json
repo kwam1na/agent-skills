@@ -2105,7 +2105,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 505
+        "seq": 506
       },
       "path": "laneRegions",
       "value": [
@@ -2395,6 +2395,14 @@
           "lane": "lane-2",
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
           "start": 778,
+          "story": "V26-4244"
+        },
+        {
+          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
+          "end": 865,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 863,
           "story": "V26-4244"
         }
       ]
@@ -28997,5 +29005,5 @@
       "removed": true
     }
   ],
-  "through": 506
+  "through": 507
 }
