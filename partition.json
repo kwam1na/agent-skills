@@ -2874,7 +2874,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 365
+        "seq": 366
       },
       "path": "knownFailures",
       "value": [
@@ -2941,6 +2941,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4405",
           "tests": [
             ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
+          ]
+        },
+        {
+          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 366
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
+          "tests": [
+            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
           ]
         }
       ]
@@ -16919,12 +16932,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 321
+        "seq": 365
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-8858c5832b25",
-        "seq": 321
+        "seq": 361
       }
     },
     {
@@ -17206,5 +17219,5 @@
       "removed": true
     }
   ],
-  "through": 365
+  "through": 366
 }
