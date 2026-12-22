@@ -3453,7 +3453,8 @@
             },
             {
               "label": "tests.test_collab_join",
-              "state": "pending"
+              "startedAt": "2026-12-22T20:05:38.972043Z",
+              "state": "running"
             },
             {
               "label": "tests.test_delivery_posture_vectors",
@@ -25172,7 +25173,8 @@
         },
         {
           "id": "tests.test_collab_join",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_posture_vectors",
