@@ -15986,6 +15986,46 @@ class RunDeliverySetupTests(unittest.TestCase):
         _, out = fx.flow("doctor", "--delivery", "FX-1", cwd=m)
         self.assertEqual(doctor_lines(out)["headline and outcome"], ("ok", "headline 'FX-1', with an outcome"))
 
+    def test_a_headline_change_carries_the_drafted_summary_at_any_length_and_bounds_the_new_one(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        path = plan_delivery(fx)
+        summary = lambda: json.loads(path.read_text())["outcome"]["summary"]
+        # A 700-character headline, its summary drafted by lead-setup's own drafting: cut to 600 with "…".
+        long = " ".join(["word"] * 140)[:700]
+        drafted = fx.call("setup_outcome", long, None, "# P\n\n## Goal\n\nThe goal.\n", cwd=m)["summary"]
+        self.assertEqual(drafted, long[:599] + "…")
+        # Its bound: 600 characters stay whole, 601 are cut to 600 ending "…".
+        self.assertEqual(fx.call("outcome_summary", "x" * 600, cwd=m), "x" * 600)
+        self.assertEqual(fx.call("outcome_summary", "x" * 601, cwd=m), "x" * 599 + "…")
+        d = json.loads(path.read_text())
+        d["headline"], d["outcome"]["summary"] = long, drafted
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: a long headline, drafted")
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things one and two", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), "Things one and two")
+        # A new headline over the bound writes its drafted form: 600 characters ending "…".
+        longer = " ".join(["more"] * 160)[:800]
+        code, out = fx.flow("lead-plan", "headline", "--text", longer, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["headline"], longer)
+        self.assertEqual(summary(), longer[:599] + "…")
+        self.assertEqual(len(summary()), 600)
+        # And its drafted form follows the next headline too.
+        code, out = fx.flow("lead-plan", "headline", "--text", "Both things work", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), "Both things work")
+        # A summary the lead wrote by hand, as long as the drafted form, stays through a headline change.
+        own = long[:598] + "!…"
+        d = json.loads(path.read_text())
+        d["headline"], d["outcome"]["summary"] = long, own
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: the lead's own summary")
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things work", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), own)
+
     def test_a_decision_held_at_setup_is_journalled_once_by_lead_init_or_the_next_lead_command(self) -> None:
         fx = self.fixture()
         m = fx.main
