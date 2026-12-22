@@ -3046,7 +3046,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 321
+        "seq": 397
       },
       "path": "laneRegions",
       "value": [
@@ -3168,6 +3168,14 @@
           "lane": "lane-3",
           "path": "tests/fixtures/journal-kinds/vectors.json",
           "start": 3044,
+          "story": "V26-4172"
+        },
+        {
+          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
+          "end": 1164,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/SKILL.md",
+          "start": 1163,
           "story": "V26-4172"
         }
       ]
@@ -17397,5 +17405,5 @@
       "removed": true
     }
   ],
-  "through": 397
+  "through": 398
 }
