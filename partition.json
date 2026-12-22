@@ -6757,10 +6757,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 137
+        "seq": 138
       },
       "path": "queue[subject=V26-4165]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
@@ -8180,5 +8180,5 @@
       "removed": true
     }
   ],
-  "through": 138
+  "through": 139
 }
