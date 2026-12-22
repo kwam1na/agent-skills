@@ -581,6 +581,65 @@ class PlanPreviewTests(unittest.TestCase):
         self.assertEqual([entry["kind"] for entry in journal(self.fx, slug)], ["plan.updated"])
         self.assertTrue((fresh / "plan.json").exists())
 
+    def test_a_preview_an_older_release_built_moves_to_the_applied_release_and_never_to_a_previous_one(self) -> None:
+        receipt_file = self.fx.main / ".agent-skills/active.json"
+        receipt = json.loads(receipt_file.read_text())
+        applied = {key: receipt["release"][key] for key in ("releaseId", "archiveSha256")}
+        older = {"releaseId": "an-older-release", "archiveSha256": "a" * 64}
+
+        def rebuilt_after_repin(slug: str) -> tuple[Path, bytes, int, int, str]:
+            """A built preview whose record an older release pins, then a plan commit; the folder, its plan.json, its
+            journal's length, and plan-view's exit code and output."""
+            path = f"docs/plans/{slug}.md"
+            self.write(path, PLAN.format(slug=slug), f"{slug}: the plan")
+            self.view(path)
+            here = folder(self.fx, slug)
+            state = json.loads((here / "state.json").read_text())
+            self.assertEqual(state["meta"]["writerGeneration"], applied)
+            state["meta"]["writerGeneration"] = older
+            (here / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+            before, entries = (here / "plan.json").read_bytes(), len(journal(self.fx, slug))
+            self.write(path, PLAN.format(slug=slug).replace("1. Saving addresses.", "1. Saving them."),
+                       f"{slug}: wording")
+            code, out = self.fx.flow("plan-view", "--plan", path, cwd=self.fx.main)
+            return here, before, entries, code, out
+
+        here, before, entries, code, out = rebuilt_after_repin("moved")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, f"plan preview: moved the preview record to {applied['releaseId']}\n{UNPUBLISHED}\n")
+        self.assertEqual(json.loads((here / "state.json").read_text())["meta"]["writerGeneration"], applied)
+        self.assertEqual([entry["kind"] for entry in journal(self.fx, "moved")][entries:], ["plan.updated"])
+        self.assertNotEqual((here / "plan.json").read_bytes(), before)
+        # The receipt has applied a newer release, and names this generation only as its previous: nothing moves, so
+        # the record's writer still refuses this generation's build, and the plan stays as it was.
+        newer = {**receipt, "generation": "0" * 64,
+                 "release": {**receipt["release"], "releaseId": "a-newer-release", "archiveSha256": "b" * 64},
+                 "previous": {"files": [], "generation": receipt["generation"], "release": receipt["release"]}}
+        self.assertEqual(receipt["generation"], self.generation.name)
+        self.addCleanup(receipt_file.write_bytes, receipt_file.read_bytes())
+        receipt_file.write_text(json.dumps(newer))
+        here, before, entries, code, out = rebuilt_after_repin("kept")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("writer_generation_mismatch", out)
+        self.assertNotIn("moved the preview record", out)
+        self.assertEqual((here / "plan.json").read_bytes(), before)
+        self.assertEqual(json.loads((here / "state.json").read_text())["meta"]["writerGeneration"], older)
+        self.assertEqual(len(journal(self.fx, "kept")), entries)
+        self.assertNotIn("writer-upgrade", (here / "changes.jsonl").read_text())
+        # A receipt the step can't read identifies no running generation: nothing moves, and the record's writer refuses
+        # the build in its own words.
+        for slug, damage in (("unreadable", lambda: receipt_file.write_text("{not json")),
+                             ("listed", lambda: receipt_file.write_text("[1]")), ("missing", receipt_file.unlink)):
+            with self.subTest(receipt=slug):
+                damage()
+                here, before, entries, code, out = rebuilt_after_repin(slug)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("writer_generation_mismatch", out)
+                self.assertNotIn("Traceback", out)
+                self.assertEqual((here / "plan.json").read_bytes(), before)
+                self.assertEqual(json.loads((here / "state.json").read_text())["meta"]["writerGeneration"], older)
+                self.assertEqual(len(journal(self.fx, slug)), entries)
+
 
 LINE_MAP = {"id": "line-map", "argv": ["python3", "-B", ".agent-skills/current/skills/delivery-views/scripts/render.py",
                                        "line-map", "--config", ".agents/delivery-views.json", "--binding",
@@ -1330,6 +1389,47 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn("has no Epics table, so it is no program plan", out)
         out = self.program_view("docs/plans/hub/missing.md", code=2)
         self.assertIn("no program plan at", out)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class PreviewWriterMoveTests(unittest.TestCase):
+    """`preview_writer_move`: whether plan-view moves a preview record's writer pin, without a fixture repository."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        path = Path(__file__).resolve().parents[1] / "skills/run-delivery/scripts/run_delivery.py"
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(path.parent))
+        try:
+            spec = importlib.util.spec_from_file_location("run_delivery_for_writer_moves", path)
+            cls.rd = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.rd)
+        finally:
+            sys.path.remove(str(path.parent))
+            sys.dont_write_bytecode = previous
+
+    def test_it_moves_an_older_or_missing_pin_only_to_the_applied_running_generation(self) -> None:
+        move = self.rd.preview_writer_move
+        older = {"releaseId": "an-older-release", "archiveSha256": "a" * 64}
+        applied = {"releaseId": "the-applied-release", "archiveSha256": "b" * 64}
+        previous = {"releaseId": "a-previous-release", "archiveSha256": "c" * 64}
+        # Running the applied generation: an older pin moves from its digest, and an unpinned record from `unpinned`.
+        self.assertEqual(move(older, applied, applied), "a" * 64)
+        self.assertEqual(move(None, applied, applied), "unpinned")
+        # Nothing moves when the pin is already the running generation's.
+        self.assertIsNone(move(applied, applied, applied))
+        # Nor when the running generation is the receipt's previous, whatever the record holds.
+        for pinned in (older, None, applied):
+            self.assertIsNone(move(pinned, previous, applied))
+        # Nor when the running generation can't be identified, or the receipt names no current one.
+        for pinned in (older, None):
+            self.assertIsNone(move(pinned, None, applied))
+            self.assertIsNone(move(pinned, applied, None))
+            self.assertIsNone(move(pinned, None, None))
+        # A malformed pin is left for the state tool to refuse.
+        self.assertIsNone(move({"releaseId": "no-digest"}, applied, applied))
+        self.assertIsNone(move("a" * 64, applied, applied))
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

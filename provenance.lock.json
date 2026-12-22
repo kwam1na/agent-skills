@@ -1149,7 +1149,11 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "c27c6d22b58c57db43683e32fa771f955553d928fd137980e8f687be655686c4"
+          "sha256": "aea556fc939a9f9f0a3a5a058eb74b21467fb691c38d61f91cced7e236432e24"
+        },
+        {
+          "path": "skills/plan-work/references/plan-template.md",
+          "sha256": "fc3289c7b2d4941e08814ebe9e61f0f952681a338e0e55ce16dcbbd2cd64ecb2"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1199,7 +1203,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "04e0cce41cd09dffeb2165e2c10050c962009d079f523944f0623009177f0acd"
+          "sha256": "afb011812ddc4c059cadbf7e788a6c7485a2da69ae6fb6af3e183967e4cee2ed"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1315,7 +1319,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "49ebe655fc415f0975be07136ac547d6e03c96b1265d06d38553d80c1b94238a"
+          "sha256": "567b3288a8338a42da02e58cf82093043c237400ffd6560148c6c619d86fd3e9"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

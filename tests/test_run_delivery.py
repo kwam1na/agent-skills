@@ -8596,6 +8596,40 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         commit(fx.main, "EX-1: the files a plan's paths reach")
         sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=fx.main)
 
+    def test_a_filled_plan_template_drafts_its_lanes_owns_order_and_finish_line_with_no_note(self) -> None:
+        """plan-work's template, its one story and units row repeated and its placeholders filled, drafts through
+        lead-setup with nothing left for the lead to add."""
+        template = (ROOT / "skills/plan-work/references/plan-template.md").read_text(encoding="utf-8")
+        story = template[template.index("### <KEY>."):template.index("## Tracker changes before setup")]
+        row = next(line + "\n" for line in template.splitlines() if line.startswith("| <tier> |"))
+        first = {"<KEY>": "EX-2", "<story title>": "Serve the greeting", "<lane>": "1", "<tier>": "1",
+                 "<path>": "src/api/"}
+        second = {**first, "<KEY>": "EX-3", "<story title>": "Show the greeting", "<lane>": "2", "<path>": "src/web/"}
+        fill = lambda text, values: [text := text.replace(name, value) for name, value in values.items()][-1]
+        plan = template.replace(story, fill(story, first) + fill(story, second).replace("not blocked.", "after EX-2."))
+        plan = plan.replace(row, fill(row, first) + fill(row, second))
+        plan = fill(plan, {"<title>": "Greet visitors", "<slug>": "greet-visitors", "<outcome>": "Visitors are greeted.",
+                           "<in-scope item>": "The greeting.", "<decision>": "English only", "<reason>": "For now.",
+                           "<out-of-scope item>": "Translations.", "<docs response>": "not-required: no doc changes.",
+                           "<finish line>": "Every story is merged into the base.", "<criterion>": "It greets.",
+                           "<scenario>": "A visit shows it.", "<sensor>": "The unit tests.",
+                           "<approval>": "The operator approves the plan."})
+        self.assertIsNone(re.search(r"<[^<>\n]+>", plan), plan)
+        # The template asks for the plan's own words in place of each mark line, so the Goal's paragraph is the outcome.
+        plan = re.sub(r"^\*(?!\*).*?\*\n\n?", "", plan, flags=re.MULTILINE | re.DOTALL)
+        self.assertNotIn("\n*", plan)
+        fx = self.fixture()
+        code, out, drafted = self.setup(fx, plan, key="EX-1")
+        self.assertEqual(code, 0, out)
+        self.assertEqual({key: (story["lane"], story.get("after", [])) for key, story in drafted["stories"].items()},
+                         {"EX-2": ("lane-1", []), "EX-3": ("lane-2", ["EX-2"])})
+        self.assertEqual({lane: entry["owns"] for lane, entry in drafted["lanes"].items()},
+                         {"lane-1": ["src/api/*"], "lane-2": ["src/web/*"]})
+        self.assertEqual([line["text"] for line in drafted["finish"]], ["Every story is merged into the base."])
+        self.assertEqual(drafted["outcome"]["text"], "Visitors are greeted.")
+        for note in ("left it unassigned", "has stories but no row", "drafted no finish lines"):
+            self.assertNotIn(note, out)
+
     def test_lead_setup_notes_a_story_whose_tracker_item_is_done_or_canceled(self) -> None:
         fx = self.fixture()
         snapshot = fx.tmp / "tracker.json"
@@ -15951,6 +15985,46 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertNotIn("headline", out)
         _, out = fx.flow("doctor", "--delivery", "FX-1", cwd=m)
         self.assertEqual(doctor_lines(out)["headline and outcome"], ("ok", "headline 'FX-1', with an outcome"))
+
+    def test_a_headline_change_carries_the_drafted_summary_at_any_length_and_bounds_the_new_one(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        path = plan_delivery(fx)
+        summary = lambda: json.loads(path.read_text())["outcome"]["summary"]
+        # A 700-character headline, its summary drafted by lead-setup's own drafting: cut to 600 with "…".
+        long = " ".join(["word"] * 140)[:700]
+        drafted = fx.call("setup_outcome", long, None, "# P\n\n## Goal\n\nThe goal.\n", cwd=m)["summary"]
+        self.assertEqual(drafted, long[:599] + "…")
+        # Its bound: 600 characters stay whole, 601 are cut to 600 ending "…".
+        self.assertEqual(fx.call("outcome_summary", "x" * 600, cwd=m), "x" * 600)
+        self.assertEqual(fx.call("outcome_summary", "x" * 601, cwd=m), "x" * 599 + "…")
+        d = json.loads(path.read_text())
+        d["headline"], d["outcome"]["summary"] = long, drafted
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: a long headline, drafted")
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things one and two", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), "Things one and two")
+        # A new headline over the bound writes its drafted form: 600 characters ending "…".
+        longer = " ".join(["more"] * 160)[:800]
+        code, out = fx.flow("lead-plan", "headline", "--text", longer, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["headline"], longer)
+        self.assertEqual(summary(), longer[:599] + "…")
+        self.assertEqual(len(summary()), 600)
+        # And its drafted form follows the next headline too.
+        code, out = fx.flow("lead-plan", "headline", "--text", "Both things work", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), "Both things work")
+        # A summary the lead wrote by hand, as long as the drafted form, stays through a headline change.
+        own = long[:598] + "!…"
+        d = json.loads(path.read_text())
+        d["headline"], d["outcome"]["summary"] = long, own
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: the lead's own summary")
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things work", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), own)
 
     def test_a_decision_held_at_setup_is_journalled_once_by_lead_init_or_the_next_lead_command(self) -> None:
         fx = self.fixture()
