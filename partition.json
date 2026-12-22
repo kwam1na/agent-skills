@@ -3156,7 +3156,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 851
+        "seq": 852
       },
       "path": "laneRegions",
       "value": [
@@ -4150,6 +4150,14 @@
           "lane": "lane-3",
           "path": "tests/test_program_view.py",
           "start": 584,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
+          "end": 721,
+          "lane": "lane-3",
+          "path": "tests/test_program_view.py",
+          "start": 719,
           "story": "V26-4403"
         }
       ]
