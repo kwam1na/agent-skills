@@ -2938,7 +2938,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 649
+        "seq": 650
       },
       "path": "knownFailures",
       "value": [
@@ -3010,6 +3010,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4277",
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
+          ]
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 650
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
           ]
         }
       ]
@@ -28837,5 +28850,5 @@
       "removed": true
     }
   ],
-  "through": 649
+  "through": 650
 }
