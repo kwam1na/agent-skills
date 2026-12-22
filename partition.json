@@ -996,6 +996,33 @@
               "V26-4403"
             ],
             "why": "V26-4403 was filed for the placeholder PL-1 after the draft; its criteria are the plan's finish lines 13 and 14 and its ticket's acceptance (plan review rounds 5-7 P2)."
+          },
+          {
+            "at": "2026-12-22T21:47:19.882315Z",
+            "by": "lead",
+            "id": "c5",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4408"
+            ],
+            "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape",
+            "why": "The operator-experience lead's consumer trial (#743 op-037) found approvals_current answers True for these three cases; a corrective story on V26-4215's reader, which epic 7 doesn't integrate without."
+          },
+          {
+            "after": "The op-021 controls fixture refuses each of those cases, and a current well-formed plan with matching holds still answers True",
+            "at": "2026-12-22T21:47:28.832753Z",
+            "by": "lead",
+            "criteria": [
+              "v26-4408-2"
+            ],
+            "id": "c6",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4408"
+            ],
+            "why": "V26-4408's second criterion, from #743 op-037"
           }
         ],
         "evidence": {},
@@ -2246,6 +2273,25 @@
             "title": "Give follow-up pull requests after an epic closes a delivery path"
           },
           {
+            "criteria": [
+              {
+                "id": "v26-4408-1",
+                "text": "A wait.named whose holds doesn't match its approval, a plan.json with no approvals shape, and approvals false each make approvals_current answer False, and doctor's approvals row names why"
+              },
+              {
+                "id": "v26-4408-2",
+                "text": "The op-021 controls fixture refuses each of those cases, and a current well-formed plan with matching holds still answers True"
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4408",
+            "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
+          },
+          {
             "criteria": [],
             "proofs": [
               "review",
@@ -2257,7 +2303,7 @@
             "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
           }
         ],
-        "updated": "2026-12-22T03:51:51.924136Z"
+        "updated": "2026-12-22T21:47:29.498657Z"
       }
     }
   },
