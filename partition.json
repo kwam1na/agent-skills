@@ -2472,58 +2472,28 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 332
+        "seq": 337
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4329 stopped: candidate_moved"
+      "value": ""
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 332
-      },
-      "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-22T10:15:32.932007Z"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 332
-      },
-      "path": "lanes[id=lane-3]/focusBy",
-      "value": "runner"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 332
-      },
-      "path": "lanes[id=lane-3]/restedFrom",
-      "value": {
-        "at": "2026-12-22T10:01:54.741942Z",
-        "state": "reviewing"
-      }
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 332
+        "seq": 337
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-22T10:15:32.843877Z"
+      "value": "2026-12-22T10:19:06.362730Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 332
+        "seq": 337
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "handed"
     },
     {
       "origin": {
@@ -2538,19 +2508,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 332
-      },
-      "path": "lanes[id=lane-3]/waitingBy",
-      "value": "runner"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 332
+        "seq": 337
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -12813,17 +12774,6 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 329
-      },
-      "path": "queue[subject=V26-4329]/acceptedRegionPaths",
-      "value": [
-        "skills/run-delivery/SKILL.md"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
         "seq": 325
       },
       "path": "queue[subject=V26-4329]/after",
@@ -12853,12 +12803,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 325
+        "seq": 337
       },
       "path": "queue[subject=V26-4329]/evidence",
       "value": [
         {
-          "at": "2026-12-22T09:50:08.257437Z",
+          "at": "2026-12-22T10:08:25.332321Z",
           "check": "tests.test_declared_mechanics_corpus",
           "definition": "sha256:2a7819396bc7ec7acb1412ec63d34dfe5dc25a0594448be222a65f645971dd70",
           "environment": {
@@ -12882,7 +12832,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -12893,14 +12843,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.276272Z",
+          "recordedAt": "2026-12-22T10:19:06.362384Z",
           "result": "passed",
-          "seconds": 4.469,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 2.929,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:51:17.590406Z",
+          "at": "2026-12-22T10:08:25.962112Z",
           "check": "tests.test_lane_ruling_corpus",
           "definition": "sha256:26d0c92cde6a1fb0b8fb0680504beb533291afb7f2c4cf0efd96b154fc3293d3",
           "environment": {
@@ -12924,7 +12874,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -12935,14 +12885,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.277980Z",
+          "recordedAt": "2026-12-22T10:19:06.362684Z",
           "result": "passed",
-          "seconds": 0.69,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 0.596,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:16:21.224692Z",
+          "at": "2026-12-22T10:04:29.828208Z",
           "check": "tests.test_linear_qualification",
           "definition": "sha256:003cd4c27313d4dc61b07a1a18e47cc477998f52f18a10398ddbd9f4a4b42ee0",
           "environment": {
@@ -12966,7 +12916,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -12977,14 +12927,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.277986Z",
+          "recordedAt": "2026-12-22T10:19:06.362690Z",
           "result": "passed",
-          "seconds": 109.969,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 95.169,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:53:18.638271Z",
+          "at": "2026-12-22T10:08:26.359271Z",
           "check": "tests.test_live_address_corpus",
           "definition": "sha256:ba47d4f71736ab366e5b05c0d650e5b18942290d97f116c2bc6917a71107418a",
           "environment": {
@@ -13008,7 +12958,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -13019,14 +12969,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.277990Z",
+          "recordedAt": "2026-12-22T10:19:06.362694Z",
           "result": "passed",
-          "seconds": 0.725,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 0.371,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:57:21.905051Z",
+          "at": "2026-12-22T10:08:34.848558Z",
           "check": "tests.test_needs_kinds_docs",
           "definition": "sha256:b416c6622f0bdb426a2083e96c29a702c201d39ff0a660b49aa5c1316c8aebf4",
           "environment": {
@@ -13050,7 +13000,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -13061,14 +13011,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.277993Z",
+          "recordedAt": "2026-12-22T10:19:06.362697Z",
           "result": "passed",
-          "seconds": 0.421,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 0.317,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:58:46.184584Z",
+          "at": "2026-12-22T10:09:22.725294Z",
           "check": "tests.test_own_deliveries",
           "definition": "sha256:42dbbd7f1dfc6ddbed362cfb7269e71a2bced2286a7a915bc8e3e00544f67ad0",
           "environment": {
@@ -13092,7 +13042,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -13103,14 +13053,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.277996Z",
+          "recordedAt": "2026-12-22T10:19:06.362700Z",
           "result": "passed",
-          "seconds": 84.257,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 47.83,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:17:29.055725Z",
+          "at": "2026-12-22T10:05:27.321485Z",
           "check": "tests.test_registry",
           "definition": "sha256:47c421e535862f54df58cb1971e3ae6281d8cff257d9b3aadd77c16ff523a38d",
           "environment": {
@@ -13134,7 +13084,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -13145,14 +13095,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.277999Z",
+          "recordedAt": "2026-12-22T10:19:06.362704Z",
           "result": "passed",
-          "seconds": 67.734,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 57.358,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:53:19.089187Z",
+          "at": "2026-12-22T10:08:26.690501Z",
           "check": "tests.test_review_bound_corpus",
           "definition": "sha256:9239407a35e5400b61a19e119c17699f7b8b5c1b7962f104ae9525054bf7b367",
           "environment": {
@@ -13176,7 +13126,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -13187,14 +13137,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.278002Z",
+          "recordedAt": "2026-12-22T10:19:06.362707Z",
           "result": "passed",
-          "seconds": 0.425,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 0.306,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:57:14.816877Z",
+          "at": "2026-12-22T10:08:29.429354Z",
           "check": "tests.test_round_brief_template_corpus",
           "definition": "sha256:ca224cb06dd42e4026e51c794bbbd2eadd1cd77a861f9a5cd7d063d82ddc59bb",
           "environment": {
@@ -13218,7 +13168,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -13229,14 +13179,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.278005Z",
+          "recordedAt": "2026-12-22T10:19:06.362710Z",
           "result": "passed",
-          "seconds": 2.144,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 2.713,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:47:07.690033Z",
+          "at": "2026-12-22T10:08:22.217438Z",
           "check": "tests.test_run_delivery_pr_review_gates",
           "definition": "sha256:75b28819ec60560cbc77f771b824d612fdf41aa26b5c4d155ce3135e6f6abfaf",
           "environment": {
@@ -13260,7 +13210,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -13271,14 +13221,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.278008Z",
+          "recordedAt": "2026-12-22T10:19:06.362712Z",
           "result": "passed",
-          "seconds": 207.996,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 136.01,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:57:21.460344Z",
+          "at": "2026-12-22T10:08:34.506174Z",
           "check": "tests.test_run_event_emission_corpus",
           "definition": "sha256:78f7afcd72359824bc0344ce1389508b5b8bdb1e233734d8ddca243e4f4d14c5",
           "environment": {
@@ -13302,7 +13252,7 @@
               "USER"
             ]
           },
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -13313,21 +13263,21 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T09:59:19.278011Z",
+          "recordedAt": "2026-12-22T10:19:06.362716Z",
           "result": "passed",
-          "seconds": 6.62,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 5.052,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T09:17:30.233693Z",
+          "at": "2026-12-22T10:05:28.974149Z",
           "check": "validate-registry",
           "definition": "sha256:8cb0ed2803a9dd77bd256c7ae6bf3a79e0041e524bf5096c69cacefd8932ac15",
-          "head": "439d161edde5d519c970f452db5f33eeead1f3af",
-          "recordedAt": "2026-12-22T09:59:19.278014Z",
+          "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
+          "recordedAt": "2026-12-22T10:19:06.362719Z",
           "result": "passed",
-          "seconds": 0.552,
-          "tree": "60a4e160fc80d5d096962ecd1685ea41c5307896",
+          "seconds": 0.78,
+          "tree": "85445fbced60dda3e0d16d5630becf8b1980feba",
           "where": "checkout"
         }
       ]
@@ -13336,10 +13286,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 325
+        "seq": 337
       },
       "path": "queue[subject=V26-4329]/head",
-      "value": "439d161edde5d519c970f452db5f33eeead1f3af"
+      "value": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570"
     },
     {
       "origin": {
@@ -13358,375 +13308,6 @@
       },
       "path": "queue[subject=V26-4329]/leadInputs",
       "value": []
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 326
-      },
-      "path": "queue[subject=V26-4329]/leadSelection",
-      "value": {
-        "checks": [
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_run_delivery_pr_review_gates.json",
-              "-p",
-              "test_run_delivery_pr_review_gates.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_run_delivery_pr_review_gates",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_run_delivery_pr_review_gates.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_run_delivery_pr_review_gates.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_run_delivery_pr_review_gates.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_declared_mechanics_corpus.json",
-              "-p",
-              "test_declared_mechanics_corpus.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_declared_mechanics_corpus",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_declared_mechanics_corpus.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_declared_mechanics_corpus.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_declared_mechanics_corpus.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_lane_ruling_corpus.json",
-              "-p",
-              "test_lane_ruling_corpus.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_lane_ruling_corpus",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_lane_ruling_corpus.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_lane_ruling_corpus.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_lane_ruling_corpus.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_live_address_corpus.json",
-              "-p",
-              "test_live_address_corpus.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_live_address_corpus",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_live_address_corpus.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_live_address_corpus.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_live_address_corpus.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_review_bound_corpus.json",
-              "-p",
-              "test_review_bound_corpus.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_review_bound_corpus",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_review_bound_corpus.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_review_bound_corpus.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_review_bound_corpus.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_round_brief_template_corpus.json",
-              "-p",
-              "test_round_brief_template_corpus.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_round_brief_template_corpus",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_round_brief_template_corpus.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_round_brief_template_corpus.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_round_brief_template_corpus.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_run_event_emission_corpus.json",
-              "-p",
-              "test_run_event_emission_corpus.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_run_event_emission_corpus",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_run_event_emission_corpus.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_run_event_emission_corpus.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_run_event_emission_corpus.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_needs_kinds_docs.json",
-              "-p",
-              "test_needs_kinds_docs.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_needs_kinds_docs",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_needs_kinds_docs.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_needs_kinds_docs.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_needs_kinds_docs.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_own_deliveries.json",
-              "-p",
-              "test_own_deliveries.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_own_deliveries",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_own_deliveries.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "The tests in tests/test_own_deliveries.py."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_own_deliveries.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_linear_qualification.json",
-              "-p",
-              "test_linear_qualification.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_linear_qualification",
-            "namedTests": [
-              ".venv/bin/python",
-              "-B",
-              "scripts/run-tests.py",
-              "--workers",
-              "4",
-              "--failures",
-              ".failures-tests.test_linear_qualification.json",
-              "{ids}"
-            ],
-            "prerequisites": [],
-            "reasons": [
-              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
-            ],
-            "report": {
-              "format": "check-failures/1",
-              "path": ".failures-tests.test_linear_qualification.json"
-            },
-            "timeoutSeconds": 3600
-          },
-          {
-            "argv": [
-              ".venv/bin/python",
-              "-B",
-              "tests/test_registry.py"
-            ],
-            "cwd": ".",
-            "id": "tests.test_registry",
-            "prerequisites": [],
-            "reasons": [
-              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
-            ],
-            "timeoutSeconds": 3600
-          }
-        ],
-        "head": "439d161edde5d519c970f452db5f33eeead1f3af",
-        "reason": "aligned review; the pr-review gate's exit 4 named for a pending pipeline in the command reference and config.md, with its pin; every check passed",
-        "recordedAt": "2026-12-22T10:00:01.915136Z"
-      }
     },
     {
       "origin": {
@@ -13760,10 +13341,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 325
+        "seq": 337
+      },
+      "path": "queue[subject=V26-4329]/pending",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 337
       },
       "path": "queue[subject=V26-4329]/reportedRounds",
-      "value": 1
+      "value": 2
     },
     {
       "origin": {
@@ -13778,10 +13368,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 332
+        "seq": 337
       },
       "path": "queue[subject=V26-4329]/stage",
-      "value": "stopped"
+      "value": "queued"
     },
     {
       "origin": {
@@ -13938,6 +13528,42 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 337
+      },
+      "path": "lanes[id=lane-3]/focusAt",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 337
+      },
+      "path": "lanes[id=lane-3]/focusBy",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 337
+      },
+      "path": "lanes[id=lane-3]/restedFrom",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 337
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 305
       },
       "path": "planned[subject=V26-3510]",
@@ -14073,11 +13699,20 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 329
+        "seq": 337
       },
-      "path": "queue[subject=V26-4329]/pending",
+      "path": "queue[subject=V26-4329]/acceptedRegionPaths",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 337
+      },
+      "path": "queue[subject=V26-4329]/leadSelection",
       "removed": true
     }
   ],
-  "through": 337
+  "through": 338
 }
