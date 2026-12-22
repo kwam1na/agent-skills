@@ -2971,33 +2971,6 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 852
-      },
-      "path": "followups[id=V26-4408]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 852
-      },
-      "path": "followups[id=V26-4408]/reference",
-      "value": "V26-4408"
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 852
-      },
-      "path": "followups[id=V26-4408]/title",
-      "value": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
         "seq": 725
       },
       "path": "knownFailures",
@@ -5863,6 +5836,54 @@
       },
       "path": "planned[subject=V26-3947]/trackerStarted",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 906
+      },
+      "path": "planned[subject=V26-4408]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 906
+      },
+      "path": "planned[subject=V26-4408]/after",
+      "value": [
+        "V26-4215",
+        "V26-4247"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 906
+      },
+      "path": "planned[subject=V26-4408]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 906
+      },
+      "path": "planned[subject=V26-4408]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 906
+      },
+      "path": "planned[subject=V26-4408]/title",
+      "value": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
     },
     {
       "origin": {
@@ -35471,6 +35492,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 906
+      },
+      "path": "followups[id=V26-4408]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 742
       },
       "path": "lanes[id=lane-1]/focusBy",
@@ -35765,5 +35795,5 @@
       "removed": true
     }
   ],
-  "through": 906
+  "through": 908
 }
