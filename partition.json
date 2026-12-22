@@ -2877,7 +2877,8 @@
           "steps": [
             {
               "label": "tests.test_collab_colead",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:43:29.050878Z",
+              "state": "running"
             },
             {
               "label": "tests.test_collab_colead_runtime",
@@ -14549,7 +14550,8 @@
       "value": [
         {
           "id": "tests.test_collab_colead",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_collab_colead_runtime",
