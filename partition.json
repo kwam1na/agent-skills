@@ -2729,7 +2729,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 35
+        "seq": 37
       },
       "path": "laneRegions",
       "value": [
@@ -2748,6 +2748,14 @@
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 10461,
           "story": "V26-4095"
+        },
+        {
+          "baseHead": "0620b5f51a225fe62b544e7d44d4463bc085d134",
+          "end": 880,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/journal-kinds.json",
+          "start": 879,
+          "story": "V26-4240"
         }
       ]
     },
@@ -4580,5 +4588,5 @@
       "removed": true
     }
   ],
-  "through": 37
+  "through": 38
 }
