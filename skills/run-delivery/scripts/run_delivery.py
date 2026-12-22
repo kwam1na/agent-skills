@@ -12163,6 +12163,9 @@ def setup_problems(c) -> list[str]:
     ready = ready_problem(c)
     if ready:
         problems.append(ready)
+    approvals = approvals_problem(c)
+    if approvals:
+        problems.append(approvals)
     binding = c.shelf.json(".agents/orchestration.json")
     if binding is not None:
         problems += publishing_problems(c, binding)
@@ -12193,6 +12196,29 @@ def headline_problem(c) -> str | None:
         f"has the headline {headline.strip()!r}, only its key"
     return (f"{c.delivery_where} {said}; fix: run lead-setup {c.delivery} --force --headline TEXT, or write the "
             "delivery file's `headline`, saying what the delivery delivers")
+
+
+def approvals_problem(c) -> str | None:
+    """A waiting merge-gating approval lead-init can't journal a wait for, in a delivery not started yet: one with no
+    `id`, which nothing could clear, or naming a story the delivery lacks. What lead-init refuses before anything is
+    journalled, and doctor --delivery reports."""
+    if getattr(c, "state", None) is None:
+        return None
+    record = c.state / "state.json"
+    if record.exists() and (json_object(record).get("meta") or {}).get("phase") != "planning":
+        return None
+    said = []
+    for i, approval in enumerate(c.raw.get("approvals") or []):
+        if not isinstance(approval, dict) or approval.get("gates") != "merge" or approval.get("state") != "waiting":
+            continue
+        if "id" not in approval:
+            said.append(f"approvals[{i}] gates merges with no `id`, so nothing could record it done")
+        elif unknown := [key for key in approval.get("stories") or [] if key not in c.stories]:
+            said.append(f"approval {approval['id']} gates {', '.join(unknown)}, which isn't a story of {c.delivery}")
+    if not said:
+        return None
+    return (f"{c.delivery_where}: " + "; ".join(said) + "; fix: give each merge-gating approval an `id` and name only "
+            "this delivery's stories in its `stories`")
 
 
 # -- lead ----------------------------------------------------------------------------------

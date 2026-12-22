@@ -15825,6 +15825,24 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.record(fx)["journal"][0]["id"], 1)
 
+    def test_lead_init_refuses_a_waiting_merge_gating_approval_with_no_id_or_naming_a_story_it_lacks(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        path = setup_delivery(fx)
+        d = json.loads(path.read_text())
+        for approval, said in (
+                ({"text": "Legal clears the terms", "state": "waiting", "gates": "merge"},
+                 "approvals[0] gates merges with no `id`"),
+                ({"id": "legal", "text": "Legal clears the terms", "state": "waiting", "gates": "merge",
+                  "stories": ["FX-2", "FX-99"]}, "approval legal gates FX-99, which isn't a story of FX-1")):
+            with self.subTest(approval=approval):
+                path.write_text(json.dumps({**d, "approvals": [approval]}, indent=2))
+                commit(m, "FX-1: a merge-gating approval")
+                code, out = fx.flow("lead-init", cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertFalse((fx.tmp / "record/state.json").exists())
+
     def test_lead_init_and_the_doctor_refuse_a_headline_that_is_missing_empty_or_the_key(self) -> None:
         fx = self.fixture()
         m = fx.main
