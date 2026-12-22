@@ -995,7 +995,8 @@ class MemberCardTests(unittest.TestCase):
         c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), root=clone, main=clone,
                                   state=record, release=ROOT, flow_raw={})
         with unittest.mock.patch.object(self.flow, "program_record", return_value=record), \
-                unittest.mock.patch.object(self.flow, "program_archive", return_value=None):
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=None), \
+                unittest.mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(root / "state")}):
             card = self.flow.member_card(c)
             self.assertEqual({name: card[name] for name in ("key", "plan", "slug", "phase", "page", "stops")},
                              {"key": "PH-1", "plan": "docs/plans/hub/PH-1.md", "slug": "hub-one", "phase": "running",
@@ -1003,8 +1004,10 @@ class MemberCardTests(unittest.TestCase):
             self.assertNotIn("closedAt", card)
             (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": self.AT}) + "\n")
             closed = self.flow.member_card(c)
-            self.assertEqual((closed["phase"], closed["closedAt"], closed["finishMet"], closed["archive"]["path"]),
-                             ("closed", self.AT, True, str(record)))
+            # The card names its archive by a locator only this machine's map resolves.
+            mapped = json.loads((root / "state/agent-skills/archive-locators.json").read_text())
+            self.assertEqual((closed["phase"], closed["closedAt"], closed["finishMet"],
+                              mapped[closed["archive"]["locator"]]["path"]), ("closed", self.AT, True, str(record)))
             (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": False}]}))
             ended = self.flow.member_card(c)
             self.assertEqual((ended["phase"], ended["finishMet"]), ("ended", False))
