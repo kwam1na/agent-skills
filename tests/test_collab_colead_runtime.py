@@ -520,6 +520,14 @@ class ShareRunningTests(CoLeadFixture):
         first = self.a.seat()
         self.assertIn(f"shared {KEY} as seat {first}", said)
         self.assertIn(f"collab join --key {KEY}", said)
+        # With no supervisor running, nothing is asked of one.
+        self.assertIn("supervisor: not running", said)
+        self.assertFalse((self.a.repo / "flow-log" / f"{KEY}.{rd.SUPERVISOR_RESTART}").exists())
+        # Sharing again passes the state tool's refusal on, naming the record.
+        with self.assertRaises(rd.Stop) as refused:
+            self.command(self.a, rd.lead_share, types.SimpleNamespace(label=None))
+        self.assertTrue(str(refused.exception).startswith("collab.record_shared: "), refused.exception)
+        self.assertIn(KEY, str(refused.exception))
         # collab join on b builds the record from a's pushed partition and asks for a seat.
         c = self.config(self.b, release_override=None)
         out = io.StringIO()
@@ -569,6 +577,19 @@ class ShareRunningTests(CoLeadFixture):
         self.assertEqual(json.loads(request.read_text())["why"], "lead-share")
         self.assertIn("asked the supervisor (pid 4242) to restart its children", said)
         self.assertEqual(self.a.state()["meta"]["collab"]["seats"][self.a.seat()]["label"], "Ama")
+
+    def test_a_push_that_fails_after_the_share_is_said_and_leaves_the_record_shared(self) -> None:
+        tool = rd._validator(ROOT)
+        link = tool._collab()
+
+        def refused(directory, *, remote):
+            raise tool.StateError("collab.git_failed", "git push failed: the remote hung up")
+        link.push = refused
+        with mock.patch.object(tool, "_collab", return_value=link):
+            said = self.command(self.a, rd.lead_share, types.SimpleNamespace(label=None))
+        self.assertIn("its partition isn't pushed yet (git push failed: the remote hung up); the sync loop pushes it",
+                      said)
+        self.assertEqual(self.a.state()["meta"]["collab"]["key"], KEY)
 
 
 class PassFixture(CoLeadFixture):

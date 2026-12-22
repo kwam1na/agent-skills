@@ -1102,7 +1102,7 @@ class ShareInPlaceTests(SharedFixture):
         state_tool.patch(directory, writer="lead", version=state_tool.read_state(directory)["version"],
                          changes={"lanes": [LANE], "queue": [queue_element("APP-1")],
                                   "planned": [planned_element("APP-2")]})
-        machine.decide("Before the share.")
+        machine.decide("Before the share, Kofi’s call — décidé.")
         (directory / "hosted-identity.json").write_text('{"publicId": "kept"}\n', encoding="utf-8")
         return directory
 
@@ -1115,18 +1115,17 @@ class ShareInPlaceTests(SharedFixture):
         collab.share_record(directory, key=KEY)
         seat = self.a.seat()
         journal = self.a.journal()
-        for line, entry in zip(lines, journal):
-            origin = {"seat": seat, "seq": entry["id"], "seen": {}}
-            self.assertEqual(entry["origin"], origin)
-            self.assertEqual(json.dumps({**json.loads(line), "origin": origin}, ensure_ascii=True, sort_keys=True,
-                                        separators=(",", ":")), json.dumps(entry, ensure_ascii=True, sort_keys=True,
-                                                                           separators=(",", ":")))
+        # Each line is its earlier bytes with the origin added, in the writer's own serialization; a non-ASCII word
+        # in the fixture's decision shows the escaping is kept too.
         new = (directory / state_tool.JOURNAL_FILE).read_text(encoding="utf-8").splitlines()
-        self.assertEqual([json.loads(line) for line in new[:len(lines)]],
-                         [{**json.loads(line), "origin": {"seat": seat, "seq": number, "seen": {}}}
-                          for number, line in enumerate(lines, start=1)])
+        self.assertTrue(any("\\u" in line for line in lines))
+        for number, (old, line) in enumerate(zip(lines, new), start=1):
+            origin = {"seat": seat, "seq": number, "seen": {}}
+            self.assertEqual(line, json.dumps({**json.loads(old), "origin": origin}, ensure_ascii=True,
+                                              sort_keys=True, separators=(",", ":")))
         self.assertEqual([(entry["kind"], entry["origin"]["seq"]) for entry in journal[len(lines):]],
                          [("record.shared", len(lines) + 1), ("seat.admitted", len(lines) + 2)])
+        self.assertEqual(journal[len(lines)]["data"], {"seat": seat, "label": "A", "through": len(lines)})
         # Only meta.collab is new; the version and updatedAt move with any write.
         after = self.a.state()
         self.assertEqual(after["meta"]["collab"], {"key": KEY, "peers": {},
@@ -1174,6 +1173,13 @@ class ShareInPlaceTests(SharedFixture):
         self.assertIn(str(pending), str(refused.exception))
         self.assertEqual(files(directory), before)
         self.assertIsNone(self.a.seat())
+        # An intent that can't be read may be this record's: refused the same way.
+        pending.write_text("{not json", encoding="utf-8")
+        with self.assertRaises(state_tool.StateError) as refused:
+            collab.share_record(directory, key=KEY)
+        self.assertEqual(refused.exception.code, "collab.share_busy")
+        self.assertIn("can't be read", str(refused.exception))
+        self.assertEqual(files(directory), before)
         # Another record's pending move holds nothing here.
         pending.write_text(json.dumps({"recordDirectory": str(self.b.directory.resolve())}), encoding="utf-8")
         collab.share_record(directory, key=KEY)
