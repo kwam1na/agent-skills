@@ -2666,8 +2666,43 @@
           "startedAt": "2026-12-22T07:48:41.621192Z",
           "steps": [
             {
-              "label": "selecting checks",
+              "label": "tests.test_delivery_views_render",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_delivery_views_page",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 43,
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 51,
+              "label": "tests.test_linear_qualification",
+              "startedAt": "2026-12-22T07:48:55.680792Z",
               "state": "running"
+            },
+            {
+              "expectedSeconds": 41,
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 2,
+              "label": "tests.test_declared_mechanics_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 9,
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-3838",
@@ -10469,10 +10504,57 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 247
+        "seq": 270
+      },
+      "path": "queue[subject=V26-3838]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "c553eaf039fcf86f6b8f36621815875c8bd34717",
+        "reason": "two aligned rounds; test-only; every check passed at the handed head, the page lane included"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 270
       },
       "path": "queue[subject=V26-3838]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_delivery_views_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_page",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "limitSeconds": 3600,
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -11009,10 +11091,57 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 263
+        "seq": 270
+      },
+      "path": "queue[subject=V26-3834]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "9dfee8e67ff04e924c2b9ccab1f7d6cb72b8039d",
+        "reason": "aligned review; every check passed at the handed head; the repository's lane-row instructions"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 270
       },
       "path": "queue[subject=V26-3834]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_delivery_views_render",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_delivery_views_page",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "limitSeconds": 3600,
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
