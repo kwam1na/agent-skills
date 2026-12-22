@@ -74,3 +74,4 @@
 {"at":"2026-12-22T05:00:59.969137Z","data":{"findings":{"P0":0,"P1":0,"P2":0,"P3":0},"lens":"lens.outcome-correctness","round":2,"verdict":"approve"},"kind":"review.lens.returned","lane":"lane-2","origin":{"seat":"s-e92c04690492","seen":{},"seq":74},"subject":"V26-4165"}
 {"at":"2026-12-22T05:03:48.900404Z","data":{},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-e92c04690492","seen":{},"seq":75},"subject":"V26-4179"}
 {"at":"2026-12-22T05:03:53.651899Z","data":{"findings":{"P0":0,"P1":0,"P2":1,"P3":0},"lens":"lens.outcome-correctness","round":1,"verdict":"approve"},"kind":"review.lens.returned","lane":"lane-3","origin":{"seat":"s-e92c04690492","seen":{},"seq":76},"subject":"V26-3821"}
+{"at":"2026-12-22T05:04:06.891012Z","data":{"check":"tests.test_linear_qualification","from":"V26-4179","head":"cc39b30532d709b154bc5967d9171d26553b10f9"},"kind":"check.reused","lane":"lane-1","origin":{"seat":"s-e92c04690492","seen":{},"seq":77},"subject":"V26-4179"}
