@@ -3338,37 +3338,37 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 146
+        "seq": 203
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3947 review round 1"
+      "value": "V26-3944: started"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 146
+        "seq": 203
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-22T07:08:27.609458Z"
+      "value": "2026-12-22T07:57:42.519311Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 200
+        "seq": 203
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-22T07:57:20.350364Z"
+      "value": "2026-12-22T07:57:42.519018Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 200
+        "seq": 203
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
@@ -3641,7 +3641,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 202
+        "seq": 203
       },
       "path": "meta/checking",
       "value": {
@@ -3783,8 +3783,10 @@
             },
             {
               "expectedSeconds": 1,
+              "finishedAt": "2026-12-22T07:57:45.230165Z",
               "label": "hosted.browser-install",
-              "state": "pending"
+              "startedAt": "2026-12-22T07:57:41.647674Z",
+              "state": "passed"
             },
             {
               "expectedSeconds": 401,
@@ -3792,9 +3794,9 @@
               "state": "pending"
             },
             {
-              "expectedSeconds": 23,
               "label": "hosted.conformance",
-              "state": "pending"
+              "reusedFrom": "78bbe3288b0d30d248347c573fc44fa994373504",
+              "state": "reused"
             },
             {
               "label": "hosted.node-test",
@@ -4812,10 +4814,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 203
       },
       "path": "planned[subject=V26-3944]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
@@ -6181,7 +6183,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 202
+        "seq": 203
       },
       "path": "queue[subject=V26-4095]/checks",
       "value": [
@@ -7020,16 +7022,80 @@
           "state": "reused"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              "env": "sha256:6e506aec3c0cff703ac1e66cedc6f1945354ad41339a38db4425c7c88227128f",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "hosted.browser-install",
-          "state": "pending"
+          "limitSeconds": 1200,
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "id": "hosted.browser",
           "state": "pending"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "hosted.conformance",
-          "state": "pending"
+          "reusedFrom": "78bbe3288b0d30d248347c573fc44fa994373504",
+          "state": "reused"
         },
         {
           "environment": {
@@ -10649,5 +10715,5 @@
       "removed": true
     }
   ],
-  "through": 203
+  "through": 204
 }
