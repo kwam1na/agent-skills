@@ -197,6 +197,56 @@ class CompoundingCloseTests(unittest.TestCase):
         self.assertEqual([item for item in last["needsYou"] if item["source"] == "compound-learning"], [])
         self.assertFalse(self.stub(fx).exists(), "a pass wrote the stub while stories were open")
 
+    def docs_needed(self, last: dict) -> list[dict]:
+        return [item for item in last["needsYou"] if item["source"] == "docs response"]
+
+    def test_lead_docs_records_either_response_while_work_is_open_and_refuses_an_empty_one(self) -> None:
+        fx = self.fixture(merged=False)
+        for argv, words in ((["--required"], "--ref is required"), (["--required", "--ref", "  "], "--ref is required"),
+                            (["--not-required"], "--why is required"),
+                            (["--not-required", "--why", " "], "--why is required")):
+            with self.subTest(argv=argv):
+                self.assertIn(words, self.flow(fx, "lead-docs", *argv, code=2))
+        self.assertEqual(kinds(fx, "docs.recorded"), [])
+        # With the stories still open, "Needs you" doesn't ask for it, and it records all the same.
+        self.assertEqual(self.docs_needed(self.once(fx)), [])
+        out = self.flow(fx, "lead-docs", "--required", "--ref", "V26-X docs story")
+        out += self.flow(fx, "lead-docs", "--not-required", "--why", "no reader-facing change")
+        recorded = kinds(fx, "docs.recorded")
+        self.assertEqual([(e["subject"], e["data"]) for e in recorded],
+                         [(None, {"outcome": "required", "reference": "V26-X docs story"}),
+                          (None, {"outcome": "not-required", "why": "no reader-facing change"})])
+        for entry in recorded:
+            self.assertIn(f"recorded the docs response, {entry['data']['outcome']} (journal entry {entry['id']})", out)
+        # The latest stands.
+        tool = loaded_run_delivery(self, "run_delivery_docs_decision")
+        self.assertEqual(tool.docs_decision(record(fx)["journal"])["data"]["outcome"], "not-required")
+
+    def test_a_missing_docs_response_is_shown_never_holding_and_the_close_goes_on_without_it(self) -> None:
+        fx = self.fixture()
+        self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")
+        last = self.settle(fx, [DECISION])
+        [needed] = self.docs_needed(last)
+        self.assertFalse(needed["holding"])
+        self.assertEqual(needed["kind"], "docsResponse")
+        self.assertIn("lead-docs", needed["clears"])
+        self.assertEqual(needed["said"]["headline"], "The docs response is not recorded")
+        self.assertEqual(needed["said"]["clears"], "Clears when the lead records the docs response.")
+        # The friction stub lists it among what was shown and never held.
+        text = self.stub(fx).read_text()
+        self.assertIn(needed["text"], text[text.index("## Shown, never holding"):text.index("## Gaps noted")])
+        # The compound-learning decision alone closes the delivery.
+        self.flow(fx, "lead-compound", "--not-required", "--why", "nothing new")
+        self.once(fx)
+        self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
+        self.assertEqual(kinds(fx, "docs.recorded"), [])
+
+    def test_a_recorded_docs_response_clears_its_item(self) -> None:
+        fx = self.fixture()
+        self.assertEqual(len(self.docs_needed(self.once(fx))), 1)
+        self.flow(fx, "lead-docs", "--not-required", "--why", "no reader-facing change")
+        self.assertEqual(self.docs_needed(self.once(fx)), [])
+
     def test_a_close_journalled_by_hand_waits_for_the_decision_under_the_supervisor_and_lead_close(self) -> None:
         fx = self.fixture()
         self.flow(fx, "lead-finish", "deploy", "--evidence", "release v3.4.0 applied")

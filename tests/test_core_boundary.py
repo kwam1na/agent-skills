@@ -362,6 +362,7 @@ class CoreBoundaryTests(unittest.TestCase):
             "review outcome",
             "who or what produced it",
             "compounding outcome",
+            "docs response",
             "leaves the delivery `partial`",
             "incidental sensor mechanics",
             "without weakening that behavior",

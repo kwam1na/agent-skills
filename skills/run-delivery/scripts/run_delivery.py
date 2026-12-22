@@ -3826,8 +3826,12 @@ def plan_checkout_problem(path: Path, candidate: str, tree: str) -> str | None:
     return None
 
 
+# What plan review says of a plan with no docs response: flagged, never refused.
+PLAN_NO_DOCS = "the plan records no docs response (`## Docs response`)"
+
+
 def plan_brief(c, n: int, lens: str, candidate: str, tree: str, checkout: Path, prior: list[dict],
-               prior_candidate: str | None) -> str:
+               prior_candidate: str | None, docs: bool = True) -> str:
     short, charter_file = c.lenses[lens]
     rel = release_tuple()
     subject = plan_review_subject(c)
@@ -3861,6 +3865,8 @@ def plan_brief(c, n: int, lens: str, candidate: str, tree: str, checkout: Path, 
     whose = "" if getattr(c, "plan_store", None) else f", the plan of delivery {c.delivery}"
     context = (f"The plan under review is `{c.plan}` in your checkout{whose}. Judge whether it is ready to approve: its outcome, scope, contract decisions, units, sensors and finish line. The plan "
                "is the whole subject; there is no ticket or code diff to review beyond it.")
+    context += (" Judge its docs response with the rest." if docs else
+                f" Note: {PLAN_NO_DOCS}. Raise that as a finding if the plan changes what its readers rely on.")
     values = {
         "lens": lens, "short": short, "key": subject, "round": str(n), "candidate": candidate, "tree": tree,
         "releaseId": rel["releaseId"], "profile": str(rel["profile"]), "archiveSha256": rel["archiveSha256"],
@@ -3912,6 +3918,8 @@ def plan_review_prepare(args) -> None:
     prior_candidate = rounds[-1]["candidate"] if rounds else None
     if prior_candidate == candidate:
         raise Stop(f"HEAD {candidate[:10]} is the candidate of round {n - 1}; commit the plan's revision first")
+    docs = any(level == 2 and name == "Docs response"
+               for level, name, _ in plan_sections(git("show", f"{candidate}:{c.plan.as_posix()}", cwd=root)))
     folder.mkdir(parents=True, exist_ok=True)
     if getattr(c, "plan_store", None) and not (folder / "store.json").exists():
         slug = folder.name
@@ -3939,10 +3947,12 @@ def plan_review_prepare(args) -> None:
         checks[lens] = "passed"
         prior = [e for r in rounds for e in r["entries"] if e["lens"] == lens]
         path = folder / f"brief-r{n}-{short}.md"
-        path.write_text(plan_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate))
+        path.write_text(plan_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate, docs=docs))
         briefs.append((lens, path, result_path(folder, n, short)))
     model_review.publish(meta_path, {**preparation, "startedAt": now(), "startChecks": checks}, selection)
     print(f"{plan_review_name(c)} plan review round {n}: candidate {candidate[:10]}, tree {tree[:10]}; no round bound")
+    if not docs:
+        print(f"note: {PLAN_NO_DOCS}; each brief asks its lens to raise it if the plan changes what readers rely on")
     print()
     context = {"reviewSlug": folder.name} if getattr(c, "plan_store", None) else {"delivery": c.delivery}
     observation_handoff("plan-review", plan_review_subject(c), n, candidate, **context)
@@ -19976,6 +19986,12 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                       f"decision with {flow_command()} lead-compound",
                       "clears": f"{flow_command()} lead-compound --required --ref REF, or --not-required --why TEXT",
                       "kind": "compounding", "who": "lead", "fields": {"stub": str(stub)}})
+    if docs_owed(c, doc) and not open_work(c, doc):
+        items.append({"holding": False, "source": "docs response",
+                      "text": f"The docs response: record which docs change and what carries them, or why none do, "
+                      f"with {flow_command()} lead-docs. The close doesn't wait on it",
+                      "clears": f"{flow_command()} lead-docs --required --ref REF, or --not-required --why TEXT",
+                      "kind": "docsResponse", "who": "lead", "fields": {}})
     items += lane_change_needs(c, doc["state"])
     items += format_needs(c, doc, record_needs(doc, items))
     return mark_overdue(say_needs(c, doc, items + waits_needing(c, doc, items)), time.time(), attention_limits(c))
@@ -20479,7 +20495,7 @@ NEED_WORDS = ("headline", "why", "clears", "who")
 # scope asked for is its holder's: `<scope>` is the scope the item names.
 NEED_SCOPES = {
     "trackerLedger": "delivery", "trackerLag": "delivery", "trackerHeld": "delivery", "messagingLedger": "delivery",
-    "compounding": "delivery", "regrant": "delivery",
+    "compounding": "delivery", "docsResponse": "delivery", "regrant": "delivery",
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "assignmentStranded": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
@@ -22127,6 +22143,16 @@ def compounding_decision(journal: list[dict]) -> dict | None:
                  if e["kind"] == COMPOUNDING_KIND and e["id"] > since), None)
 
 
+DOCS_KIND = "docs.recorded"
+
+
+def docs_decision(journal: list[dict]) -> dict | None:
+    """The latest docs response recorded since the delivery last reopened, or None."""
+    since = reopened_at(journal)
+    return next((e for e in sorted(journal, key=lambda e: e["id"], reverse=True)
+                 if e["kind"] == DOCS_KIND and e["id"] > since), None)
+
+
 def close_finished(c, doc: dict) -> bool:
     """Whether the delivery's close has finished: its delivery.closed entry is named by a finished mark or by
     closed.json. Such a close stands as it is, with or without a decision, as a record kept before decisions does."""
@@ -22140,6 +22166,14 @@ def decision_owed(c, doc: dict) -> bool:
     if (doc["state"].get("meta") or {}).get("phase") == "planning":
         return False
     return compounding_decision(doc["journal"]) is None and not close_finished(c, doc)
+
+
+def docs_owed(c, doc: dict) -> bool:
+    """Whether the delivery is flagged for its docs response: none recorded since the latest reopening, and no
+    finished close. Like the compound-learning decision, a planning record owes none; unlike it, no close waits on it."""
+    if (doc["state"].get("meta") or {}).get("phase") == "planning":
+        return False
+    return docs_decision(doc["journal"]) is None and not close_finished(c, doc)
 
 
 def open_work(c, doc: dict) -> list[str]:
@@ -24816,6 +24850,19 @@ def lead_compound(args) -> None:
                    "gap noted")
     done = state_tool("journal", "--kind", COMPOUNDING_KIND, "--data", json.dumps(data))
     print(f"recorded {DECISION_HOLD}, {data['outcome']} (journal entry {journal_id(done)})")
+
+
+def lead_docs(args) -> None:
+    """Record the delivery's docs response: the docs that change, with the story, file or tracked follow-up that
+    carries them, or none, with why. Refused, with nothing journalled, for a missing or empty reference or reason. It
+    may be recorded while work is open, since a plan knows its docs response before the work ends; the latest
+    stands. No close waits on it."""
+    if args.required:
+        data = {"outcome": "required", "reference": worded(args.ref, "--ref").strip()}
+    else:
+        data = {"outcome": "not-required", "why": worded(args.why, "--why")}
+    done = state_tool("journal", "--kind", DOCS_KIND, "--data", json.dumps(data))
+    print(f"recorded the docs response, {data['outcome']} (journal entry {journal_id(done)})")
 
 
 def lead_block(args) -> None:
@@ -28374,6 +28421,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--ref", help="with --required: where the learning is, such as a solution note's path")
     p.add_argument("--why", help="with --not-required: why no learning needs preserving")
     p.set_defaults(fn=lead_compound)
+    p = command(sub, "lead-docs", help="record the delivery's docs response, which nothing waits on")
+    decided = p.add_mutually_exclusive_group(required=True)
+    decided.add_argument("--required", action="store_true", help="docs change: give --ref")
+    decided.add_argument("--not-required", action="store_true", help="no docs change: give --why")
+    p.add_argument("--ref", help="with --required: what carries the docs, such as a story, a file or a tracked item")
+    p.add_argument("--why", help="with --not-required: why no docs change")
+    p.set_defaults(fn=lead_docs)
     p = command(sub, "lead-close", help="close the delivery by hand, once delivery.closed is journalled")
     p.add_argument("--without-compounding", metavar="WHY",
                    help="close with the compound-learning decision recorded as skipped, for this reason")

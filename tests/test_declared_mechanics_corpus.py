@@ -52,6 +52,13 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "Where the repository tracks plans, commit the saved plan under its rules before plan review or removing the"
         " checkout",
         "Whether plans are tracked stays the repository's call",
+        "the docs response: `required`, with the docs that change and what carries them, or `not-required`, with why;",
+    ),
+    "skills/compound-delivery-kernel/SKILL.md": (
+        "Decide the docs response at the same time: name the behaviour the delivery changes for the people and agents"
+        " who rely on it, and either the docs that change and the story or tracked item that carries them, or why none"
+        " do.",
+        "Review against acceptance criteria, repository authority, sensor evidence, and the docs response.",
     ),
     "README.md": (
         "On Windows, which is not validated (see below), use `.venv\\Scripts\\python.exe`",

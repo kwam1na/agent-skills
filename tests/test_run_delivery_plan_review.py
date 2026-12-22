@@ -589,6 +589,30 @@ class PlanReviewWithoutDeliveryTests(PlanReviewCase):
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class PlanReviewCommandTests(PlanReviewCase):
 
+    def test_a_plan_with_no_docs_response_is_flagged_and_prepared_and_one_with_it_is_not_flagged(self) -> None:
+        fx = self.fixture()
+        review_delivery(fx)
+        flag = "the plan records no docs response (`## Docs response`)"
+        asked = "Raise that as a finding if the plan changes what its readers rely on."
+        judged = "Judge its docs response with the rest."
+        self.assertNotIn("## Docs response", (fx.main / "docs/plan.md").read_text())
+        code, out = self.flow(fx, "prepare")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"note: {flag}", out)
+        for lens in (OC, AT):
+            brief = (store(fx) / f"brief-r1-{SHORT[lens]}.md").read_text()
+            self.assertIn(f"Note: {flag}. {asked}", brief)
+            self.assertNotIn(judged, brief)
+        # With the section, the round is prepared with neither the flag nor the request.
+        revise(fx, "## Docs response\n\n`not-required`: nothing a reader relies on changes.")
+        code, out = self.flow(fx, "prepare", "--restart")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn(flag, out)
+        for lens in (OC, AT):
+            brief = (store(fx) / f"brief-r1-{SHORT[lens]}.md").read_text()
+            self.assertIn(judged, brief)
+            self.assertNotIn(flag, brief)
+
     def test_three_rounds_to_alignment_record_each_fix_commit_and_leave_no_checkout(self) -> None:
         fx = self.fixture()
         review_delivery(fx)

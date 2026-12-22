@@ -30,7 +30,8 @@ Plan -> Work -> Review -> Compound.
 
 ## Review
 
-- Review against acceptance criteria, repository authority, and sensor evidence.
+- Review against acceptance criteria, repository authority, sensor evidence,
+  and the docs response.
 - Declare the delivery-review round bound before its first round; every round
   of delivery review counts, except one grace round obtained at the bound and a round reopened
   because the base moved under an unchanged deliverable identity; the default is
@@ -40,6 +41,9 @@ Plan -> Work -> Review -> Compound.
   block; the lens, not the executor, closes or defers a finding.
 - Decide the compounding response before the final review-and-merge loop, so a
   note is part of the reviewed candidate.
+- Decide the docs response at the same time: name the behaviour the delivery
+  changes for the people and agents who rely on it, and either the docs that
+  change and the story or tracked item that carries them, or why none do.
 - Use specialized review only when the change's risk warrants it.
 - Treat concrete findings as work, then rerun the proving sensor.
 - Do not expand scope for speculative hardening or unrelated cleanup.
@@ -167,7 +171,8 @@ Within the run, every workflow emits:
 
 - `decision.recorded` at every fork resolved by judgement rather than by a
   discovered rule, naming the fork and the choice. Each workflow names its own
-  forks.
+  forks. The docs response is one such fork in every delivery workflow, named
+  `docs response`, with the choice made.
 - `blocker.recorded` for each typed blocker raised, naming its token.
 
 ### Stages
@@ -206,7 +211,8 @@ in neither.
 ## Handoff
 
 Report the changed outcome, sensors run, review result, residual risk,
-compounding decision, and any blocked validation with its exact cause.
+compounding decision, docs response, and any blocked validation with its exact
+cause.
 
 ## Optional model selection
 
