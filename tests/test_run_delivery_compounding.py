@@ -280,42 +280,6 @@ class CompoundingCloseTests(unittest.TestCase):
         note = Path(closed["archive"]) / "flow-log" / "FX-1.friction.md"
         self.assertIn(f"done: friction note: {note}: still holds its placeholder", out)
 
-    def test_the_friction_note_reads_as_written_placeholder_or_unconfirmed(self) -> None:
-        tool = loaded_run_delivery(self, "run_delivery_for_friction_reads")
-        note = Path(self.enterContext(tempfile.TemporaryDirectory())) / "FX-1.friction.md"
-        for section, unwritten, said in (
-                ("- (yours: what was hard, and why)\n", ["- (yours: what was hard, and why)"],
-                 "still holds its placeholder"),
-                ("- (to confirm) one\n- (to confirm) two\n- (yours: what was hard, and why)\n",
-                 ["- (to confirm) one", "- (to confirm) two", "- (yours: what was hard, and why)"],
-                 "has 2 unconfirmed prompts"),
-                ("Nothing was hard.\n", [], "written")):
-            with self.subTest(section=section):
-                note.write_text(f"# FX-1: friction\n\n## What was hard\n\n{section}\n## Shown, never holding\n\n- (none)\n")
-                self.assertEqual(tool.friction_unwritten(note), unwritten)
-                self.assertEqual(tool.friction_said(note), said)
-
-    def test_each_source_gives_at_most_ten_prompts_then_how_many_more(self) -> None:
-        tool = loaded_run_delivery(self, "run_delivery_for_friction_prompts")
-        journal = [{"id": n, "kind": "ownership.granted", "lane": "lane-1", "subject": None, "at": "2026-12-22T00:00:00Z",
-                    "data": {"path": f"src/file{n}.py"}} for n in range(1, 13)]
-        journal += [{"id": 13, "kind": "check.retried", "lane": None, "subject": "FX-2", "at": "2026-12-22T00:00:00Z",
-                     "data": {"check": "unit", "failing": ["a"], "flake": ["a"], "onBase": False}},
-                    {"id": 14, "kind": "fullhealth.rerun", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
-                     "data": {"head": "b" * 40, "why": "a flaky port"}},
-                    {"id": 15, "kind": "base.broken", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
-                     "data": {"source": "lead", "head": "c" * 40, "why": "the lint step fails"}}]
-        c = types.SimpleNamespace(state=Path(self.enterContext(tempfile.TemporaryDirectory())))
-        prompts = tool.friction_prompts(c, {"journal": journal})
-        granted = [p for p in prompts if "was given" in p]
-        self.assertEqual(granted[0], "- (to confirm) lane-1 was given src/file1.py")
-        self.assertEqual(len(granted), 10)
-        self.assertIn("- (to confirm) and 2 more files given", prompts)
-        self.assertIn("- (to confirm) unit ran again for FX-2", prompts)
-        self.assertIn(f"- (to confirm) the full run ran again at {'b' * 10}: a flaky port", prompts)
-        self.assertIn(f"- (to confirm) the base broke at {'c' * 10}: the lint step fails", prompts)
-        self.assertTrue(all(p.startswith("- (to confirm) ") for p in prompts))
-
     def docs_needed(self, last: dict) -> list[dict]:
         return [item for item in last["needsYou"] if item["source"] == "docs response"]
 
@@ -489,6 +453,40 @@ class DecisionReadsTests(unittest.TestCase):
         self.assertEqual(said.getvalue(), f"recorded {DECISION}, not-required (journal entry 9)\n")
         self.assertEqual(journalled, [("journal", "--kind", "compounding.recorded", "--data",
                                        json.dumps({"outcome": "not-required", "why": "nothing new"}))])
+
+    def test_the_friction_note_reads_as_written_placeholder_or_unconfirmed(self) -> None:
+        note = Path(self.enterContext(tempfile.TemporaryDirectory())) / "FX-1.friction.md"
+        for section, unwritten, said in (
+                ("- (yours: what was hard, and why)\n", ["- (yours: what was hard, and why)"],
+                 "still holds its placeholder"),
+                ("- (to confirm) one\n- (to confirm) two\n- (yours: what was hard, and why)\n",
+                 ["- (to confirm) one", "- (to confirm) two", "- (yours: what was hard, and why)"],
+                 "has 2 unconfirmed prompts"),
+                ("Nothing was hard.\n", [], "written")):
+            with self.subTest(section=section):
+                note.write_text(f"# FX-1: friction\n\n## What was hard\n\n{section}\n## Shown, never holding\n\n- (none)\n")
+                self.assertEqual(self.tool.friction_unwritten(note), unwritten)
+                self.assertEqual(self.tool.friction_said(note), said)
+
+    def test_each_source_gives_at_most_ten_prompts_then_how_many_more(self) -> None:
+        journal = [{"id": n, "kind": "ownership.granted", "lane": "lane-1", "subject": None, "at": "2026-12-22T00:00:00Z",
+                    "data": {"path": f"src/file{n}.py"}} for n in range(1, 13)]
+        journal += [{"id": 13, "kind": "check.retried", "lane": None, "subject": "FX-2", "at": "2026-12-22T00:00:00Z",
+                     "data": {"check": "unit", "failing": ["a"], "flake": ["a"], "onBase": False}},
+                    {"id": 14, "kind": "fullhealth.rerun", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
+                     "data": {"head": "b" * 40, "why": "a flaky port"}},
+                    {"id": 15, "kind": "base.broken", "lane": None, "subject": None, "at": "2026-12-22T00:00:00Z",
+                     "data": {"source": "lead", "head": "c" * 40, "why": "the lint step fails"}}]
+        c = types.SimpleNamespace(state=Path(self.enterContext(tempfile.TemporaryDirectory())))
+        prompts = self.tool.friction_prompts(c, {"journal": journal})
+        granted = [p for p in prompts if "was given" in p]
+        self.assertEqual(granted[0], "- (to confirm) lane-1 was given src/file1.py")
+        self.assertEqual(len(granted), 10)
+        self.assertIn("- (to confirm) and 2 more files given", prompts)
+        self.assertIn("- (to confirm) unit ran again for FX-2", prompts)
+        self.assertIn(f"- (to confirm) the full run ran again at {'b' * 10}: a flaky port", prompts)
+        self.assertIn(f"- (to confirm) the base broke at {'c' * 10}: the lint step fails", prompts)
+        self.assertTrue(all(p.startswith("- (to confirm) ") for p in prompts))
 
     def test_the_archived_stub_gains_what_the_close_out_left_once(self) -> None:
         archive = Path(self.enterContext(tempfile.TemporaryDirectory()))
