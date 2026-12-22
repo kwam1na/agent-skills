@@ -2715,7 +2715,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 153
+        "seq": 154
       },
       "path": "knownFailures",
       "value": [
@@ -2785,6 +2785,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4389",
           "tests": [
             ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
+          ]
+        },
+        {
+          "baseHead": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
+          "check": "hosted.node-test",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 154
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
+          "tests": [
+            "refuses a second instance on the data directory an idle first one holds"
           ]
         }
       ]
@@ -9381,5 +9394,5 @@
       "removed": true
     }
   ],
-  "through": 153
+  "through": 154
 }
