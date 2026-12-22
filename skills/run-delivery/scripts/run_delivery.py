@@ -10259,9 +10259,8 @@ def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[
     reads its release: built first from the last snapshot, and again only when the new one changes a release. With
     `forge_after`, the snapshot is taken only once the last is that many seconds old, as the hub's watcher asks on
     every pass. Returns the document, where it is, whether this wrote it, and a warning about the snapshot."""
-    folder = posixpath.basename(posixpath.dirname(plan)) or "."
     keys = program_keys(c, plan)
-    forge = c.main / c.work / PROGRAM_FOLDER / folder / PROGRAM_FORGE_FILE
+    forge = hub_folder(c, plan) / PROGRAM_FORGE_FILE
     first = program_releases(c, keys, load_json_quietly(forge))
     try:
         fresh = forge_after is not None and time.time() - forge.stat().st_mtime < forge_after

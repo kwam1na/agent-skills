@@ -1622,6 +1622,8 @@ class HubTriggerTests(unittest.TestCase):
                 with contextlib.suppress(SystemExit):flow.main(command)
                 self.assertEqual(restart.called,expected)
     def test_the_watchers_collect_fetches_and_takes_the_forge_snapshot_only_when_one_is_due(self):
+        # The snapshot sits beside the hub, where the binding puts it, whatever work directory the delivery file names.
+        self.c.work='.work'
         forge=self.root/'.orchestration/program/admin/forge.json';forge.parent.mkdir(parents=True);forge.write_text('{}')
         with mock.patch.object(flow,'program_keys',return_value=[]),mock.patch.object(flow,'program_releases',return_value={}), \
                 mock.patch.object(flow,'build_program_view',return_value=({},forge.with_name('program.json'),False)) as build, \

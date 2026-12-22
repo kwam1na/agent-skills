@@ -1869,6 +1869,10 @@ class LiveInProcessTests(DeliveryStateFixture):
         """A program member's crumb links its neighbours' live views, so the views are drawn with the live servers the
         repository's entries name, and drawn again when a hub's program.json or those entries move."""
         main = self.root / "main"
+        # A real repository: the hubs' folder is the one delivery-views resolves, by asking git for the main checkout.
+        main.mkdir()
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        quieten(main)
         (main / ".orchestration" / "program" / "admin").mkdir(parents=True)
         (main / ".git" / render_state.LIVE_ENTRIES).mkdir(parents=True)
         common = main / ".git"
