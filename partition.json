@@ -32166,10 +32166,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 682
+        "seq": 683
       },
       "path": "queue[subject=V26-4234]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
