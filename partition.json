@@ -3979,17 +3979,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T00:00:51.894332Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4224",
-          "title": "Say a publisher has stopped wherever the lead looks, and never call it current"
-        }
+        "now": null
       }
     },
     {
