@@ -46,6 +46,16 @@
               "ready": true,
               "tenure": null
             }
+          ],
+          "V26-4240": [
+            {
+              "at": "2026-12-22T08:28:33.959276Z",
+              "blocked": {},
+              "by": "s-8858c5832b25",
+              "head": "3628a1441fbcd75afbbbafe5afad9a1afbff0584",
+              "ready": true,
+              "tenure": null
+            }
           ]
         },
         "lane-starts": {
@@ -109,6 +119,13 @@
               "by": "s-8858c5832b25",
               "lane": "lane-3",
               "subject": "V26-3944",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T08:29:04.122322Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-2",
+              "subject": "V26-4215",
               "tenure": null
             }
           ]
@@ -3661,26 +3678,33 @@
           "startedAt": "2026-12-22T08:29:46.115079Z",
           "steps": [
             {
+              "expectedSeconds": 135,
               "label": "tests.test_run_delivery_plan_preview",
               "state": "pending"
             },
             {
+              "expectedSeconds": 53,
               "label": "tests.test_own_deliveries",
               "state": "pending"
             },
             {
+              "expectedSeconds": 61,
               "label": "tests.test_linear_qualification",
-              "state": "pending"
+              "startedAt": "2026-12-22T08:30:13.765245Z",
+              "state": "running"
             },
             {
+              "expectedSeconds": 50,
               "label": "tests.test_registry",
               "state": "pending"
             },
             {
+              "expectedSeconds": 1,
               "label": "validate-registry",
               "state": "pending"
             },
             {
+              "expectedSeconds": 11,
               "label": "plan-record-fixtures",
               "state": "pending"
             }
@@ -9687,7 +9711,8 @@
         },
         {
           "id": "tests.test_linear_qualification",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_registry",
