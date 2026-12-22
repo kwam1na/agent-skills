@@ -2458,19 +2458,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 475
+        "seq": 486
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-22T16:39:47.448949Z"
+      "value": "2026-12-22T18:25:54.425413Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 475
+        "seq": 486
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "working"
+      "value": "handed"
     },
     {
       "origin": {
@@ -3137,79 +3137,6 @@
       },
       "path": "planned[]",
       "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 25
-      },
-      "path": "planned[subject=V26-4239]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 25
-      },
-      "path": "planned[subject=V26-4239]/after",
-      "value": [
-        "V26-4164"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 427
-      },
-      "path": "planned[subject=V26-4239]/changeRequest",
-      "value": "https://github.com/kwam1na/agent-skills/pull/853"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 25
-      },
-      "path": "planned[subject=V26-4239]/files",
-      "value": [
-        "skills/run-delivery/scripts/run_delivery.py",
-        "skills/run-delivery/templates/lane-brief.md",
-        "skills/run-delivery/SKILL.md",
-        "tests/test_run_delivery.py",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
-      ]
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 25
-      },
-      "path": "planned[subject=V26-4239]/lane",
-      "value": "lane-2"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 362
-      },
-      "path": "planned[subject=V26-4239]/stage",
-      "value": "building"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 25
-      },
-      "path": "planned[subject=V26-4239]/title",
-      "value": "Carry --delivery in every lane command, and say the assignment message is what a lane is handed"
     },
     {
       "origin": {
@@ -23339,6 +23266,2719 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/after",
+      "value": [
+        "V26-4164"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/changeRequest",
+      "value": "https://github.com/kwam1na/agent-skills/pull/853"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/checks",
+      "value": []
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/evidence",
+      "value": [
+        {
+          "at": "2026-12-22T18:05:55.392983Z",
+          "check": "tests.test_collab_colead",
+          "definition": "sha256:634a0ae8b5513ee0c8315852ca4f99b073eef1d81b9a5e6e13807b19e61cf14b",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.424962Z",
+          "result": "passed",
+          "seconds": 32.95,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:11:07.303310Z",
+          "check": "tests.test_collab_colead_runtime",
+          "definition": "sha256:74557ebc99c270af861cb40dd1aa648ab48c292f78eb7af8351f1e66cea57902",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425246Z",
+          "result": "passed",
+          "seconds": 86.264,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:06:25.280628Z",
+          "check": "tests.test_collab_join",
+          "definition": "sha256:0ac28aa53d34c761f0e93151941c81c2121c5558669c8087762a6ac3d3d8806f",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425251Z",
+          "result": "passed",
+          "seconds": 29.865,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:49:39.768656Z",
+          "check": "tests.test_collab_scopes",
+          "definition": "sha256:ea472d2b663adf2fcdd35c5ec9531d09c1f55616f28b444b261229feaefceedb",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425255Z",
+          "result": "passed",
+          "seconds": 37.373,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:12:20.158272Z",
+          "check": "tests.test_collab_two_machines",
+          "definition": "sha256:3d8a274063ef3f0f64332efd63ddee1fb27aabddfd75848ff6ef60cf252ecaf8",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425258Z",
+          "result": "passed",
+          "seconds": 155.346,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:09:39.049133Z",
+          "check": "tests.test_declared_mechanics_corpus",
+          "definition": "sha256:2a7819396bc7ec7acb1412ec63d34dfe5dc25a0594448be222a65f645971dd70",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425261Z",
+          "result": "passed",
+          "seconds": 1.968,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:11:37.248709Z",
+          "check": "tests.test_delivery_key_collision",
+          "definition": "sha256:1417fdef1a012463a6af4b7ba4d656292d5e57af11364054615b8b6ae7192e5c",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425264Z",
+          "result": "passed",
+          "seconds": 29.919,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:07:10.096930Z",
+          "check": "tests.test_delivery_posture_vectors",
+          "definition": "sha256:b5203876c325e2c696d0df86baedf17d62bdbd7fa5b6e2451efb575d91999919",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425266Z",
+          "result": "passed",
+          "seconds": 44.794,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:49:44.417562Z",
+          "check": "tests.test_delivery_views_hosted_projection",
+          "definition": "sha256:771710286298954327f13a60a3a7efacac6213634c7fb9eaaec1bce762c225ae",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425269Z",
+          "result": "passed",
+          "seconds": 4.624,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:59:51.803252Z",
+          "check": "tests.test_delivery_views_snapshots",
+          "definition": "sha256:502e7e6e2f9fb79c53c33c95c8eb515cc9341d272dfad5e8b9328bdb9c4fe658",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425272Z",
+          "result": "passed",
+          "seconds": 4.102,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:13:17.431505Z",
+          "check": "tests.test_handoff_listing",
+          "definition": "sha256:7b06815ac62924960f044b384587de5bacc0d01d8238b806015277fcb5493bd5",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425275Z",
+          "result": "passed",
+          "seconds": 57.249,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:50:26.687695Z",
+          "check": "tests.test_journal_shape",
+          "definition": "sha256:d56dca1f1e0c013e0f30f14caeb014934c0fc94253f51a84b626188982d87370",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425278Z",
+          "result": "passed",
+          "seconds": 5.346,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:14:17.929095Z",
+          "check": "tests.test_lane_rows",
+          "definition": "sha256:ffb80bf78d8e0eaa4bb758cbc7930889bbd8d5c9d3e0422429a2175c114830ef",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425280Z",
+          "result": "passed",
+          "seconds": 60.476,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:09:39.561267Z",
+          "check": "tests.test_lane_ruling_corpus",
+          "definition": "sha256:26d0c92cde6a1fb0b8fb0680504beb533291afb7f2c4cf0efd96b154fc3293d3",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425283Z",
+          "result": "passed",
+          "seconds": 0.491,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:50:52.901789Z",
+          "check": "tests.test_lead_add_lane",
+          "definition": "sha256:cb6f9a296845bdf6d725702ee971ab180ee77682f16bcd359449025222fb74c9",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425285Z",
+          "result": "passed",
+          "seconds": 26.191,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:15:37.558723Z",
+          "check": "tests.test_lead_assign_owns",
+          "definition": "sha256:74839a0c514eb53bdee0e6220d00c47230122e079d28bc94b73226583eee26aa",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425288Z",
+          "result": "passed",
+          "seconds": 79.607,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:12:55.305418Z",
+          "check": "tests.test_lead_plan_changes",
+          "definition": "sha256:cb3ffda4e63dab4c6ba14861bfab6cf55126ca40e8ee478eef9021facca80e6e",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425291Z",
+          "result": "passed",
+          "seconds": 78.029,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:14:06.037524Z",
+          "check": "tests.test_lead_wait",
+          "definition": "sha256:eac2402e81d587199b908fda99fff56cb3e2ead33b08db0dd87224943f87f427",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425294Z",
+          "result": "failed",
+          "seconds": 70.704,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:08:39.342897Z",
+          "check": "tests.test_linear_profile",
+          "definition": "sha256:4f60e01607bbaeddabd947df3ebc0079b8f552c3d34034941df8a588035b6a18",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425297Z",
+          "result": "passed",
+          "seconds": 8.624,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:09:37.059283Z",
+          "check": "tests.test_linear_qualification",
+          "definition": "sha256:003cd4c27313d4dc61b07a1a18e47cc477998f52f18a10398ddbd9f4a4b42ee0",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425300Z",
+          "result": "passed",
+          "seconds": 57.694,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:09:39.839752Z",
+          "check": "tests.test_live_address_corpus",
+          "definition": "sha256:ba47d4f71736ab366e5b05c0d650e5b18942290d97f116c2bc6917a71107418a",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425302Z",
+          "result": "passed",
+          "seconds": 0.256,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:05:22.422337Z",
+          "check": "tests.test_merge_check",
+          "definition": "sha256:50ab89d8cd6f94b779edb77a27cd4889a3ff8e95d3b298ede60c8897db0a64a6",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425305Z",
+          "result": "passed",
+          "seconds": 20.438,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:09:44.791103Z",
+          "check": "tests.test_needs_kinds_docs",
+          "definition": "sha256:b416c6622f0bdb426a2083e96c29a702c201d39ff0a660b49aa5c1316c8aebf4",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425307Z",
+          "result": "passed",
+          "seconds": 0.3,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:16:22.991934Z",
+          "check": "tests.test_orchestration_state",
+          "definition": "sha256:36d7514584575ead5323518f785bf4ea5c68b99dd2e82339abb3540631230b2f",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425310Z",
+          "result": "passed",
+          "seconds": 45.411,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:00:38.423764Z",
+          "check": "tests.test_own_deliveries",
+          "definition": "sha256:42dbbd7f1dfc6ddbed362cfb7269e71a2bced2286a7a915bc8e3e00544f67ad0",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425313Z",
+          "result": "passed",
+          "seconds": 46.596,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:07:58.338084Z",
+          "check": "tests.test_plan_sync",
+          "definition": "sha256:53645647d7944ab1e77b722c174eba63f53bc457c1c415a2d287cb0cfd726990",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425315Z",
+          "result": "passed",
+          "seconds": 48.214,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:59:47.680077Z",
+          "check": "tests.test_planning_record",
+          "definition": "sha256:db83ca4b2b309052a98833bb040c5b76dd9e0f70d6986437587bbbc4f17a4cf2",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425318Z",
+          "result": "passed",
+          "seconds": 38.451,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:49:46.733517Z",
+          "check": "tests.test_program_state",
+          "definition": "sha256:ab3c0785307bf8488c26a5112004f793cc91721857183d138ab4c9a25ac1407a",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425321Z",
+          "result": "passed",
+          "seconds": 2.295,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:51:08.753514Z",
+          "check": "tests.test_program_view",
+          "definition": "sha256:fdaa70667855e177034b03586d8758157bed413115fcff27a43ca93e544b54b0",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425323Z",
+          "result": "passed",
+          "seconds": 15.83,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:53:03.374869Z",
+          "check": "tests.test_region_claims",
+          "definition": "sha256:640e43c9d00c213b5c6b2fca60e0a3c5682ac67df208767c1c7a55ddb49f952c",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425326Z",
+          "result": "passed",
+          "seconds": 114.598,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:54:01.826774Z",
+          "check": "tests.test_region_grants",
+          "definition": "sha256:e0d84a8c2fc5fb444dc9c0e874dfc56b45c5faf348ebe846522facbd4c994ec3",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425329Z",
+          "result": "passed",
+          "seconds": 58.428,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:54:37.408090Z",
+          "check": "tests.test_registry",
+          "definition": "sha256:47c421e535862f54df58cb1971e3ae6281d8cff257d9b3aadd77c16ff523a38d",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425331Z",
+          "result": "passed",
+          "seconds": 35.561,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:16:41.419286Z",
+          "check": "tests.test_release_integration",
+          "definition": "sha256:a9a6497b4aad1d91a857a0ba70931212b696eea6d1205e47618358279bfe4aca",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425334Z",
+          "result": "passed",
+          "seconds": 18.403,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:16:41.876616Z",
+          "check": "tests.test_review_and_compounding",
+          "definition": "sha256:0fe44d3148be87d1d984586ff066185421948510b934a2db542d784ff8b22c4c",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425337Z",
+          "result": "passed",
+          "seconds": 0.436,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:09:40.098574Z",
+          "check": "tests.test_review_bound_corpus",
+          "definition": "sha256:9239407a35e5400b61a19e119c17699f7b8b5c1b7962f104ae9525054bf7b367",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425339Z",
+          "result": "passed",
+          "seconds": 0.235,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:18:52.250289Z",
+          "check": "tests.test_review_orchestration",
+          "definition": "sha256:4dc19fba484b412f2b28441ddf548a44d1a522bf342bad18006fa2f9cbd13c0b",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425342Z",
+          "result": "passed",
+          "seconds": 130.341,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:49:48.360986Z",
+          "check": "tests.test_round_brief_template_corpus",
+          "definition": "sha256:ca224cb06dd42e4026e51c794bbbd2eadd1cd77a861f9a5cd7d063d82ddc59bb",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425345Z",
+          "result": "passed",
+          "seconds": 1.608,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:01:05.090542Z",
+          "check": "tests.test_run_delivery",
+          "definition": "sha256:8bcd076734a025d815a59f14893269a3ea1e8ed749b39d8dde1abe47105e88ca",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425347Z",
+          "result": "passed",
+          "seconds": 1159.24,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:19:49.388888Z",
+          "check": "tests.test_run_delivery_compounding",
+          "definition": "sha256:50a356f8683a465f467929646307f78b3cc6c99d3879723b91f096f6f86ee0e8",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425350Z",
+          "result": "passed",
+          "seconds": 57.115,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:19:51.994325Z",
+          "check": "tests.test_run_delivery_format",
+          "definition": "sha256:a8c1ae221cfbc07850b7417e2251d9b42a6e7ebaf8b6d531d2fafbce4717c53a",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425353Z",
+          "result": "passed",
+          "seconds": 2.584,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:20:19.308712Z",
+          "check": "tests.test_run_delivery_gaps",
+          "definition": "sha256:348c1fe65d00afb27e010e0b961399ad66a75690198dae3f7aae07b22b2e32a4",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425355Z",
+          "result": "passed",
+          "seconds": 27.292,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:01:53.392692Z",
+          "check": "tests.test_run_delivery_hooks",
+          "definition": "sha256:a2f1d968548b3179380c95834e6fa47b04c66fdfb3830c461871c24eb9143072",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425358Z",
+          "result": "passed",
+          "seconds": 71.005,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:02:34.759849Z",
+          "check": "tests.test_run_delivery_hosted",
+          "definition": "sha256:46fe75873a705255d11a989453acbf912895d8d568908ad26be1cf4ebd4432b2",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425361Z",
+          "result": "failed",
+          "seconds": 89.52,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:21:36.110616Z",
+          "check": "tests.test_run_delivery_lens_request",
+          "definition": "sha256:4b981ebdae90a5d57b28ca87839d6fbba7373fa9744bf190c99eae83c7e4e000",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425363Z",
+          "result": "passed",
+          "seconds": 76.781,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:14:28.359522Z",
+          "check": "tests.test_run_delivery_messaging",
+          "definition": "sha256:227d68a18d9218d4bf452e186a5fb4bd81a959b74e9324451bd2a9fbc3ecf980",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425366Z",
+          "result": "passed",
+          "seconds": 22.293,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:17:01.824049Z",
+          "check": "tests.test_run_delivery_peers",
+          "definition": "sha256:09aba294297627436eb43e62ad7bd322ebe69bc1deb974ec7d14a75eed3e97b7",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425368Z",
+          "result": "failed",
+          "seconds": 153.437,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:19:39.397725Z",
+          "check": "tests.test_run_delivery_plan_preview",
+          "definition": "sha256:46028cc8a81bd84040bc3ea174a93b787aefc52bf1d14be2c74db6e092687a40",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425371Z",
+          "result": "passed",
+          "seconds": 157.544,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:55:31.740051Z",
+          "check": "tests.test_run_delivery_plan_review",
+          "definition": "sha256:f589c5d268bfa0b9d9a8409995f8baba9b18144bbba440a54a34aa841aa83802",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425373Z",
+          "result": "passed",
+          "seconds": 54.311,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:04:39.783251Z",
+          "check": "tests.test_run_delivery_pr_review",
+          "definition": "sha256:121a5d43613a42c78200eb44dfc06f4bb35db7d8e96471ab2c75e37cd981d581",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425376Z",
+          "result": "passed",
+          "seconds": 166.385,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:23:16.830762Z",
+          "check": "tests.test_run_delivery_pr_review_gates",
+          "definition": "sha256:75b28819ec60560cbc77f771b824d612fdf41aa26b5c4d155ce3135e6f6abfaf",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425379Z",
+          "result": "passed",
+          "seconds": 100.697,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:20:31.310920Z",
+          "check": "tests.test_run_delivery_questions",
+          "definition": "sha256:5f1706e234b806c99e9c37ac4a1e954fe5b47a1f6c3d5c358a0f4102ae10858d",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425382Z",
+          "result": "passed",
+          "seconds": 51.886,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:05:01.962525Z",
+          "check": "tests.test_run_delivery_review_wait",
+          "definition": "sha256:d2920732b138b7f723afd9b33b4dc44d07be22091262bea302c60cd009d35e46",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425385Z",
+          "result": "passed",
+          "seconds": 22.158,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:49:02.368255Z",
+          "check": "tests.test_run_delivery_supervisor",
+          "definition": "sha256:176e7896e39ae7978738f35c9d08e1f780da774d4d98863052d39d1a9541e1d9",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425387Z",
+          "result": "failed",
+          "seconds": 1117.292,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:08:30.697688Z",
+          "check": "tests.test_run_delivery_tool_commits",
+          "definition": "sha256:4aca65dba34769b2ca13af2f5e06b10ae86e33f65b3e22e8eee332f7dbec4709",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425390Z",
+          "result": "passed",
+          "seconds": 32.337,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:59:00.251884Z",
+          "check": "tests.test_run_delivery_tracker",
+          "definition": "sha256:f23ff7b89c2449ba538296e85f005dc9139688318e588d5b20e0266be58a4e74",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425393Z",
+          "result": "passed",
+          "seconds": 208.489,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:09:44.469091Z",
+          "check": "tests.test_run_event_emission_corpus",
+          "definition": "sha256:78f7afcd72359824bc0344ce1389508b5b8bdb1e233734d8ddca243e4f4d14c5",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425395Z",
+          "result": "passed",
+          "seconds": 4.346,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T18:24:13.486876Z",
+          "check": "tests.test_shared_outputs",
+          "definition": "sha256:fced79d8ea5ba218d3edad71fdddc69dda1334acede6a6563c1388ff2e839de8",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425398Z",
+          "result": "passed",
+          "seconds": 56.632,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:50:21.320259Z",
+          "check": "tests.test_siblings",
+          "definition": "sha256:745d0e497f0db008e5ae7723b830ed807b99ba8f4a0d0da1297e66648651cecb",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425401Z",
+          "result": "passed",
+          "seconds": 32.935,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T17:59:09.208094Z",
+          "check": "tests.test_waits",
+          "definition": "sha256:75bfb228164404e4d547a68b0eb3393954a1b54fc0c49335e7b11244ac065c98",
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
+          "recordedAt": "2026-12-22T18:25:54.425403Z",
+          "result": "passed",
+          "seconds": 8.934,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "runner"
+        },
+        {
+          "at": "2026-12-22T16:41:27.777384Z",
+          "check": "validate-registry",
+          "definition": "sha256:8cb0ed2803a9dd77bd256c7ae6bf3a79e0041e524bf5096c69cacefd8932ac15",
+          "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+          "recordedAt": "2026-12-22T18:25:54.425406Z",
+          "result": "passed",
+          "seconds": 0.465,
+          "tree": "0248c6c0e8243c9b861c51afd6fd29750eead83f",
+          "where": "checkout"
+        }
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/templates/lane-brief.md",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/head",
+      "value": "b39c9c6d0c815c546d27004985424e5874929a79"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/leadInputs",
+      "value": []
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/namedChecks",
+      "value": [
+        "tests.test_run_delivery",
+        "tests.test_run_delivery_hosted",
+        "tests.test_collab_colead_runtime",
+        "tests.test_delivery_key_collision",
+        "tests.test_lead_plan_changes",
+        "tests.test_lead_wait",
+        "tests.test_run_delivery_messaging",
+        "tests.test_run_delivery_peers",
+        "tests.test_run_delivery_plan_preview",
+        "tests.test_run_delivery_questions",
+        "tests.test_run_delivery_supervisor",
+        "tests.test_collab_scopes",
+        "tests.test_delivery_views_hosted_projection",
+        "tests.test_program_state",
+        "tests.test_round_brief_template_corpus",
+        "tests.test_siblings",
+        "tests.test_journal_shape",
+        "tests.test_lead_add_lane",
+        "tests.test_program_view",
+        "tests.test_region_claims",
+        "tests.test_region_grants",
+        "tests.test_registry",
+        "tests.test_run_delivery_plan_review",
+        "tests.test_run_delivery_tracker",
+        "tests.test_waits",
+        "tests.test_planning_record",
+        "tests.test_delivery_views_snapshots",
+        "tests.test_own_deliveries",
+        "tests.test_run_delivery_hooks",
+        "tests.test_run_delivery_pr_review",
+        "tests.test_run_delivery_review_wait",
+        "tests.test_merge_check",
+        "tests.test_collab_colead",
+        "tests.test_collab_join",
+        "tests.test_delivery_posture_vectors",
+        "tests.test_plan_sync",
+        "tests.test_run_delivery_tool_commits",
+        "tests.test_linear_profile",
+        "tests.test_linear_qualification",
+        "tests.test_declared_mechanics_corpus",
+        "tests.test_lane_ruling_corpus",
+        "tests.test_live_address_corpus",
+        "tests.test_review_bound_corpus",
+        "tests.test_run_event_emission_corpus",
+        "tests.test_needs_kinds_docs",
+        "tests.test_collab_two_machines",
+        "tests.test_handoff_listing",
+        "tests.test_lane_rows",
+        "tests.test_lead_assign_owns",
+        "tests.test_orchestration_state",
+        "tests.test_release_integration",
+        "tests.test_review_and_compounding",
+        "tests.test_review_orchestration",
+        "tests.test_run_delivery_compounding",
+        "tests.test_run_delivery_format",
+        "tests.test_run_delivery_gaps",
+        "tests.test_run_delivery_lens_request",
+        "tests.test_run_delivery_pr_review_gates",
+        "tests.test_shared_outputs"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/order",
+      "value": 11
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/pending",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/reportedRounds",
+      "value": 3
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/runId",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/stage",
+      "value": "queued"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/syncedHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 486
+      },
+      "path": "queue[subject=V26-4239]/title",
+      "value": "Carry --delivery in every lane command, and say the assignment message is what a lane is handed"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 454
       },
       "path": "regionsSettled",
@@ -23544,6 +26184,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 486
+      },
+      "path": "planned[subject=V26-4239]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 325
       },
       "path": "planned[subject=V26-4329]",
@@ -23640,5 +26289,5 @@
       "removed": true
     }
   ],
-  "through": 486
+  "through": 487
 }
