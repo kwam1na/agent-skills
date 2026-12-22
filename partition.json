@@ -35514,6 +35514,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 938
+      },
+      "path": "queue[subject=V26-4409]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "6fa30ae1ea9acf7ea525a35e32abdda89c53fb51",
+        "reason": "Repairs the base broken at 300c0682 (entry 843): lists card.json and {key}.card.json in ADOPTER_FILES; round 1 aligned; test_orchestration_state passes at the head."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 932
       },
       "path": "queue[subject=V26-4409]/checks",
