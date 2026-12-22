@@ -20033,7 +20033,8 @@ class LiveDeliveryOutOfReachTests(unittest.TestCase):
         # setting()'s earlier names, from the tool's own table of them.
         legacy = re.search(r"^LEGACY_NAMES = \((.*?)^\)", source, re.MULTILINE | re.DOTALL).group(1)
         read |= {name for pair in re.findall(r"\(" + quoted + r"\s*," + quoted + r"\s*\)", legacy) for name in pair}
-        read -= {"PATH"}  # the runner's own, which every case needs
+        # the runner's own, which every case needs, and where this machine keeps its private archive-locator map
+        read -= {"PATH", "XDG_STATE_HOME"}
         self.assertLessEqual(read, set(TOOL_SETTINGS), "the tool reads a setting this list doesn't name")
         probe = ("os.getenv('A_ONE')\nos.environ.get(\"A_TWO\")\nos.environ['A_THREE']\nif 'A_FOUR' in os.environ: pass\n"
                  "os.environ.pop(\"A_FIVE\", None)\nsetting('A_SIX')\n")
