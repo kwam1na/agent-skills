@@ -20702,7 +20702,8 @@ class SquashCleanupWordingTests(unittest.TestCase):
     MUTANTS = {"one": "Cleanup reports a squashed story unmerged when the forge squashes it.",
                "split": "Cleanup handles a squashed story. It reports it unmerged."}
     ALLOWED = ("Cleanup reports a squashed story unmerged when the adapter has no `get`.",
-               "Cleanup handles a squashed story. It reports it unmerged when the queue row has no recorded change request.")
+               "Cleanup handles a squashed story. It reports it unmerged when the queue row has no recorded change request.",
+               "Cleanup handles a squashed story when the adapter has no `get`. It reports it unmerged.")
 
     def guide(self) -> str:
         return " ".join((ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8").split())
