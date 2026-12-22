@@ -23,61 +23,35 @@
         "skills/plan-work/references/*",
         "skills/compound-delivery-kernel/SKILL.md",
         "skills/execute-work/SKILL.md",
-        "skills/run-delivery/scripts/run_delivery.py",
-        "skills/run-delivery/SKILL.md",
         "skills/orchestrate-work/references/journal-kinds.json",
         "skills/orchestrate-work/references/wait-words.json",
-        "skills/orchestrate-work/references/orchestration-guide.md",
         "AGENTS.md",
-        "tests/test_run_delivery_plan_preview.py",
         "tests/test_run_delivery_plan_review.py",
-        "tests/test_run_delivery.py",
-        "tests/test_run_delivery_compounding.py",
         "tests/test_journal_kinds.py",
         "tests/fixtures/journal-kinds/vectors.json",
-        "tests/test_journal_shape.py",
         "tests/test_waits.py",
         "tests/test_needs_kinds_docs.py",
         "tests/test_core_boundary.py",
         "tests/test_registry.py",
         "tests/test_declared_mechanics_corpus.py",
-        "tests/test_run_event_emission_corpus.py",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        "tests/test_run_event_emission_corpus.py"
       ]
     },
     "lane-2": {
       "owns": [
-        "skills/run-delivery/scripts/run_delivery.py",
         "skills/run-delivery/templates/lane-brief.md",
-        "skills/run-delivery/SKILL.md",
         "skills/run-delivery/references/adopting.md",
-        "skills/orchestrate-work/references/orchestration-guide.md",
-        "tests/test_run_delivery.py",
-        "tests/test_run_delivery_compounding.py",
-        "tests/test_journal_shape.py",
         "tests/test_run_delivery_gaps.py",
         "tests/test_run_delivery_finish.py",
         "tests/test_run_delivery_supervisor.py",
         "tests/test_collab_two_machines.py",
-        "tests/test_run_delivery_hosted.py",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        "tests/test_run_delivery_hosted.py"
       ]
     },
     "lane-3": {
       "owns": [
-        "skills/run-delivery/scripts/run_delivery.py",
-        "skills/run-delivery/SKILL.md",
-        "tests/test_run_delivery_plan_preview.py",
-        "tests/test_run_delivery.py",
         "tests/test_delivery_views_render.py",
-        "tests/delivery_views_page/*",
-        "catalog.json",
-        "profiles/*",
-        "provenance.lock.json"
+        "tests/delivery_views_page/*"
       ]
     }
   },
