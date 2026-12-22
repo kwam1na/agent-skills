@@ -5,6 +5,16 @@
       "closedEntry": null,
       "logs": {
         "acceptance": {
+          "V26-3947": [
+            {
+              "at": "2026-12-22T07:57:54.049026Z",
+              "blocked": {},
+              "by": "s-8858c5832b25",
+              "head": "cf3269855fa7d2a84f2c9c1997300d2eb3572000",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4091": [
             {
               "at": "2026-12-22T07:53:12.703184Z",
@@ -90,6 +100,13 @@
               "by": "s-8858c5832b25",
               "lane": "lane-1",
               "subject": "V26-4084",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T07:57:42.815118Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-3",
+              "subject": "V26-3944",
               "tenure": null
             }
           ]
