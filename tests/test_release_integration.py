@@ -140,6 +140,8 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/run-delivery/scripts/pr_review_gates.py",
             "skills/run-delivery/scripts/admission.py",
             "skills/run-delivery/scripts/controls.py",
+            "skills/run-delivery/scripts/program_controls.py",
+            "skills/run-delivery/scripts/program_desk.py",
             "skills/run-delivery/scripts/decisions.py",
             "skills/run-delivery/scripts/gaps.py",
             "skills/run-delivery/scripts/lead_coordination.py",

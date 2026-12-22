@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 
 import agent_skills
+from tests.quiet_git import quieten
 
 
 PRODUCT_ROOT = Path(agent_skills.__file__).resolve().parents[1]
@@ -959,6 +960,7 @@ class InstalledProgramWriterTests(unittest.TestCase):
         peer = clone(shop)
         peer.root = root.parent / "peer-writer"
         sh("git", "clone", "-q", "--no-local", root, peer.root)
+        quieten(peer.root)
         peer.scripts = peer.root / ".agent-skills/current/skills/run-delivery/scripts"
         (peer.root / ".git/model-selection").mkdir(mode=0o700)
         shutil.copy2(shop.registration, peer.root / ".git/model-selection/source.json")
