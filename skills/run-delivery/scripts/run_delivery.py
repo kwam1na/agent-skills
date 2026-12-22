@@ -12894,6 +12894,8 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     print(f"drafted {path}: {len(stories)} stories")
     held_path = held_decisions_file(c, key)
     hold_setup_decision(held_path, held)
+    # Setup's own decision an older generation held beside the record is replaced too; other commands' stay.
+    hold_setup_decision(held_decisions_path(c.state_of(key, delivery).parent / "flow-log"), None)
     if held:
         print(f"held for lead-init to journal, in {held_path}: {held['text']}; why: {held['why']}")
     added = add_tracker_publisher(c, base=base if integration_target else None)

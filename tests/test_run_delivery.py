@@ -9202,6 +9202,16 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         code, out = rerun("--tracker-snapshot", str(every))
         self.assertEqual(code, 0, out)
         self.assertEqual([json.loads(line) for line in held.read_text().splitlines()], [pushed])
+        # Setup's own decision an older generation held beside the record is replaced by a redraft too; another
+        # command's stays there.
+        older = fx.main / "lanes/EX-1/.orchestration/flow-log/held-decisions.jsonl"
+        older.parent.mkdir(parents=True, exist_ok=True)
+        older.write_text("".join(json.dumps(entry) + "\n" for entry in (
+            {"text": "set up past missing sections", "why": "withdrawn", "from": "lead-setup", "at": pushed["at"]},
+            pushed)))
+        code, out = rerun("--tracker-snapshot", str(every))
+        self.assertEqual(code, 0, out)
+        self.assertEqual([json.loads(line) for line in older.read_text().splitlines()], [pushed])
 
         # Only the plan's stories are checked: an item the plan doesn't name, or a canceled one, stops nothing.
         outside = fx.tmp / "outside.json"
@@ -16134,6 +16144,15 @@ class RunDeliverySetupTests(unittest.TestCase):
         code, out = fx.flow("lead-hints", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertEqual(decisions(), [stepped, pushed, later])
+        # One decision held in both files at once is journalled once.
+        both = ("published fed without running the guards lint", "held twice")
+        for path in (held, older):
+            path.write_text(json.dumps({"text": both[0], "why": both[1], "at": "2026-12-11T00:00:00Z"}) + "\n")
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, pushed, later, both])
+        self.assertFalse(held.exists())
+        self.assertFalse(older.exists())
 
         # lead-init --replace: the work directory's held decisions stay where they are, and an older generation's in
         # the archived flow log joins them first, so the fresh record journals each once.
