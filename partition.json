@@ -74,6 +74,13 @@
               "lane": "lane-3",
               "subject": "V26-3947",
               "tenure": null
+            },
+            {
+              "at": "2026-12-22T07:53:01.054728Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-1",
+              "subject": "V26-4084",
+              "tenure": null
             }
           ]
         }
@@ -3195,37 +3202,37 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 156
+        "seq": 170
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4091 review round 2"
+      "value": "V26-4084: started"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 156
+        "seq": 170
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T07:19:50.876589Z"
+      "value": "2026-12-22T07:53:00.786904Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 169
+        "seq": 170
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T07:52:39.211026Z"
+      "value": "2026-12-22T07:53:00.786631Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 169
+        "seq": 170
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
@@ -3768,10 +3775,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 170
       },
       "path": "planned[subject=V26-4084]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
@@ -10065,6 +10072,137 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 170
+      },
+      "path": "queue[subject=V26-4091]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_plan_preview.json",
+              "-p",
+              "test_run_delivery_plan_preview.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_plan_preview",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_plan_preview.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_plan_preview.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_plan_preview.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_own_deliveries.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_linear_qualification.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "b2e7749241acfb07ab749e07cb816167115d0bb8",
+        "reason": "two aligned rounds; test-only pin of the program forge snapshot's timeout; every check passed at the handed head",
+        "recordedAt": "2026-12-22T07:53:09.302195Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 169
       },
       "path": "queue[subject=V26-4091]/namedChecks",
@@ -10319,5 +10457,5 @@
       "removed": true
     }
   ],
-  "through": 170
+  "through": 171
 }
