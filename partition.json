@@ -2505,7 +2505,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 184
+        "seq": 276
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2516,7 +2516,8 @@
               8,
               9,
               9,
-              9
+              9,
+              12
             ]
           },
           "tests.test_core_boundary": {
@@ -2530,7 +2531,20 @@
             "seconds": [
               3,
               2,
+              2,
               2
+            ]
+          },
+          "tests.test_delivery_views_page": {
+            "flakes": 0,
+            "seconds": [
+              191
+            ]
+          },
+          "tests.test_delivery_views_render": {
+            "flakes": 0,
+            "seconds": [
+              33
             ]
           },
           "tests.test_journal_shape": {
@@ -2553,7 +2567,8 @@
             "seconds": [
               51,
               61,
-              48
+              48,
+              57
             ]
           },
           "tests.test_live_address_corpus": {
@@ -2577,7 +2592,8 @@
             "seconds": [
               60,
               42,
-              43
+              43,
+              55
             ]
           },
           "tests.test_planning_record": {
@@ -2591,7 +2607,8 @@
             "seconds": [
               41,
               44,
-              34
+              34,
+              42
             ]
           },
           "tests.test_review_bound_corpus": {
@@ -2650,6 +2667,7 @@
               0,
               0,
               0,
+              0,
               0
             ]
           }
@@ -2657,7 +2675,8 @@
         "runs": [
           1321,
           525,
-          1121
+          1121,
+          446
         ]
       }
     },
@@ -12370,5 +12389,5 @@
       "removed": true
     }
   ],
-  "through": 276
+  "through": 278
 }
