@@ -2780,7 +2780,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+            "ref": "integrate/plans-docs"
+          },
+          "startedAt": "2026-12-22T11:03:40.993084Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4214",
+          "title": "Make every delivery decide its docs response, like its compounding response"
+        }
       }
     },
     {
@@ -17813,5 +17827,5 @@
       "removed": true
     }
   ],
-  "through": 359
+  "through": 360
 }
