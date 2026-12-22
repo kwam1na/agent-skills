@@ -1941,23 +1941,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 485
+        "seq": 486
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
-          "check": "tests.test_collab_two_machines",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 409
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
-          "tests": [
-            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
-          ]
-        },
         {
           "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
           "check": "tests.test_run_delivery_peers",
@@ -2039,6 +2026,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4391",
           "tests": [
             "refuses a second instance on the data directory an idle first one holds"
+          ]
+        },
+        {
+          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
+          "check": "tests.test_collab_two_machines",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 486
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
+          "tests": [
+            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
           ]
         }
       ]
@@ -23640,5 +23640,5 @@
       "removed": true
     }
   ],
-  "through": 485
+  "through": 486
 }
