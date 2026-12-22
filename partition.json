@@ -675,6 +675,51 @@
             "subjects": [
               "PL-1"
             ]
+          },
+          {
+            "after": "On a fixture shaped like the 2026-12-17 hub (one plan-opened and one set-up delivery for its keys, 0 members), the hub reconciles within one pass, or the mismatch reaches the lead and the operator as attention; the same case against the base shows 0 members with no attention.",
+            "at": "2026-12-22T03:51:41.857851Z",
+            "by": "lead",
+            "criteria": [
+              "v26-4403-1"
+            ],
+            "id": "c2",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4403"
+            ],
+            "why": "V26-4403 was filed for the placeholder PL-1 after the draft; its criteria are the plan's finish lines 13 and 14 and its ticket's acceptance (plan review rounds 5-7 P2)."
+          },
+          {
+            "after": "The shared membership test in tests/test_program_view.py: with two active deliveries, one plan link disappearing leaves both listed, one unfound; a removed row leaves that line unlisted and membership incomplete.",
+            "at": "2026-12-22T03:51:46.522377Z",
+            "by": "lead",
+            "criteria": [
+              "v26-4403-2"
+            ],
+            "id": "c3",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4403"
+            ],
+            "why": "V26-4403 was filed for the placeholder PL-1 after the draft; its criteria are the plan's finish lines 13 and 14 and its ticket's acceptance (plan review rounds 5-7 P2)."
+          },
+          {
+            "after": "program.current_members(root, plan) returns {complete, members: [{key, plan, slug, stage, revision, source, marks}], problems} and writes nothing; a record's revision moves with its journal.",
+            "at": "2026-12-22T03:51:51.713483Z",
+            "by": "lead",
+            "criteria": [
+              "v26-4403-3"
+            ],
+            "id": "c4",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4403"
+            ],
+            "why": "V26-4403 was filed for the placeholder PL-1 after the draft; its criteria are the plan's finish lines 13 and 14 and its ticket's acceptance (plan review rounds 5-7 P2)."
           }
         ],
         "evidence": {},
@@ -1623,7 +1668,20 @@
             "title": "Read a member closed on another machine"
           },
           {
-            "criteria": [],
+            "criteria": [
+              {
+                "id": "v26-4403-1",
+                "text": "On a fixture shaped like the 2026-12-17 hub (one plan-opened and one set-up delivery for its keys, 0 members), the hub reconciles within one pass, or the mismatch reaches the lead and the operator as attention; the same case against the base shows 0 members with no attention."
+              },
+              {
+                "id": "v26-4403-2",
+                "text": "The shared membership test in tests/test_program_view.py: with two active deliveries, one plan link disappearing leaves both listed, one unfound; a removed row leaves that line unlisted and membership incomplete."
+              },
+              {
+                "id": "v26-4403-3",
+                "text": "program.current_members(root, plan) returns {complete, members: [{key, plan, slug, stage, revision, source, marks}], problems} and writes nothing; a record's revision moves with its journal."
+              }
+            ],
             "proofs": [
               "review",
               "handed",
@@ -1923,7 +1981,7 @@
             "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
           }
         ],
-        "updated": "2026-12-22T03:50:43.128461Z"
+        "updated": "2026-12-22T03:51:51.924136Z"
       }
     }
   },
