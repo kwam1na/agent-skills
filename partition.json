@@ -3756,19 +3756,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 450
+        "seq": 599
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4172 review round 2"
+      "value": "assigned V26-4403"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 450
+        "seq": 599
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-22T11:16:13.406431Z"
+      "value": "2026-12-22T15:01:24.074104Z"
     },
     {
       "origin": {
@@ -3777,7 +3777,7 @@
         "seq": 599
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-22T15:00:23.567170Z"
+      "value": "2026-12-22T15:01:20.050542Z"
     },
     {
       "origin": {
@@ -3786,16 +3786,16 @@
         "seq": 599
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 599
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "lane-3"
+      "value": "Reconcile a program hub's members with the deliveries that claim its program, and report what it can't place"
     },
     {
       "origin": {
@@ -3804,7 +3804,7 @@
         "seq": 599
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4172"
+      "value": null
     },
     {
       "origin": {
@@ -4526,10 +4526,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 599
       },
       "path": "planned[subject=V26-4403]/lane",
-      "value": "lane-1"
+      "value": "lane-3"
     },
     {
       "origin": {
@@ -20585,5 +20585,5 @@
       "removed": true
     }
   ],
-  "through": 599
+  "through": 600
 }
