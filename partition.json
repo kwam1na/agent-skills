@@ -3221,7 +3221,8 @@
             {
               "expectedSeconds": 40,
               "label": "tests.test_merge_check",
-              "state": "pending"
+              "startedAt": "2026-12-22T16:11:48.879867Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 105,
@@ -20199,7 +20200,8 @@
         },
         {
           "id": "tests.test_merge_check",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
