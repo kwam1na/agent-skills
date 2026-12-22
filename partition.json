@@ -2788,6 +2788,33 @@
         "seen": {},
         "seq": 258
       },
+      "path": "followups[id=V26-4404]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 258
+      },
+      "path": "followups[id=V26-4404]/reference",
+      "value": "V26-4404"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 258
+      },
+      "path": "followups[id=V26-4404]/title",
+      "value": "TwoMachinesTests' first-draft row misses its 10s convergence bound under machine load"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 259
+      },
       "path": "knownFailures",
       "value": [
         {
@@ -2869,6 +2896,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4391",
           "tests": [
             "refuses a second instance on the data directory an idle first one holds"
+          ]
+        },
+        {
+          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
+          "check": "tests.test_collab_two_machines",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 259
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
+          "tests": [
+            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
           ]
         }
       ]
@@ -14278,5 +14318,5 @@
       "removed": true
     }
   ],
-  "through": 258
+  "through": 259
 }
