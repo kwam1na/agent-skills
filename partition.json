@@ -2318,7 +2318,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "9d74d463128448e2de7beaa3ee1cdb2d41b8720e",
+            "ref": "integrate/plans-docs"
+          },
+          "startedAt": "2026-12-22T06:35:25.885632Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4178",
+          "title": "Give plan-work a plan template that says which sections are required, read by run-delivery, or optional"
+        }
       }
     },
     {
@@ -9645,10 +9659,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 172
+        "seq": 173
       },
       "path": "queue[subject=V26-4178]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
