@@ -3893,7 +3893,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 605
+        "seq": 682
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3902,12 +3902,14 @@
             "flakes": 0,
             "seconds": [
               401,
-              430
+              430,
+              385
             ]
           },
           "hosted.browser-install": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1,
               1
@@ -3918,6 +3920,7 @@
             "seconds": [
               4,
               3,
+              3,
               3
             ]
           },
@@ -3925,14 +3928,16 @@
             "flakes": 0,
             "seconds": [
               23,
-              20
+              20,
+              21
             ]
           },
           "hosted.conformance-node": {
             "flakes": 0,
             "seconds": [
               6,
-              9
+              9,
+              6
             ]
           },
           "hosted.install": {
@@ -3940,50 +3945,62 @@
             "seconds": [
               4,
               2,
-              3
+              3,
+              2
             ]
           },
           "hosted.node-test": {
             "flakes": 0,
             "seconds": [
               9,
-              9
+              9,
+              10
             ]
           },
           "hosted.test": {
             "flakes": 0,
             "seconds": [
               36,
-              32
+              32,
+              27
             ]
           },
           "hosted.typecheck": {
             "flakes": 0,
             "seconds": [
               4,
+              3,
               3
             ]
           },
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              10,
               17,
               13,
               13,
-              11
+              11,
+              10
+            ]
+          },
+          "tests.test_collab_colead": {
+            "flakes": 0,
+            "seconds": [
+              35
             ]
           },
           "tests.test_collab_colead_runtime": {
             "flakes": 0,
             "seconds": [
-              87
+              87,
+              71
             ]
           },
           "tests.test_collab_join": {
             "flakes": 0,
             "seconds": [
-              34
+              34,
+              29
             ]
           },
           "tests.test_collab_partitions": {
@@ -4010,26 +4027,30 @@
           "tests.test_core_boundary": {
             "flakes": 0,
             "seconds": [
-              10
+              10,
+              5
             ]
           },
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
               3,
-              3
+              3,
+              2
             ]
           },
           "tests.test_delivery_views_hosted": {
             "flakes": 0,
             "seconds": [
+              11,
               11
             ]
           },
           "tests.test_delivery_views_hosted_projection": {
             "flakes": 0,
             "seconds": [
-              5
+              5,
+              4
             ]
           },
           "tests.test_delivery_views_page": {
@@ -4038,7 +4059,8 @@
               232,
               310,
               306,
-              285
+              285,
+              207
             ]
           },
           "tests.test_delivery_views_plan": {
@@ -4050,12 +4072,14 @@
           "tests.test_delivery_views_render": {
             "flakes": 0,
             "seconds": [
-              30
+              30,
+              31
             ]
           },
           "tests.test_delivery_views_snapshots": {
             "flakes": 0,
             "seconds": [
+              4,
               4
             ]
           },
@@ -4071,12 +4095,20 @@
             "seconds": [
               7,
               6,
-              7
+              7,
+              6
+            ]
+          },
+          "tests.test_lane_changes": {
+            "flakes": 0,
+            "seconds": [
+              8
             ]
           },
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1
             ]
@@ -4084,25 +4116,33 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              122,
               116,
               105,
               112,
-              83
+              83,
+              73
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
               0,
+              0,
               0
+            ]
+          },
+          "tests.test_machine": {
+            "flakes": 0,
+            "seconds": [
+              3
             ]
           },
           "tests.test_merge_queue": {
             "flakes": 0,
             "seconds": [
               762,
-              1086
+              1086,
+              876
             ]
           },
           "tests.test_narrator": {
@@ -4114,6 +4154,7 @@
           "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0
@@ -4129,7 +4170,8 @@
             "flakes": 0,
             "seconds": [
               46,
-              69
+              69,
+              48
             ]
           },
           "tests.test_orchestration_state": {
@@ -4143,38 +4185,71 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              72,
               88,
               57,
               70,
-              48
+              48,
+              42
+            ]
+          },
+          "tests.test_planning_record": {
+            "flakes": 0,
+            "seconds": [
+              37
+            ]
+          },
+          "tests.test_program_hub_docs": {
+            "flakes": 0,
+            "seconds": [
+              0
+            ]
+          },
+          "tests.test_program_state": {
+            "flakes": 0,
+            "seconds": [
+              2
             ]
           },
           "tests.test_program_view": {
             "flakes": 0,
             "seconds": [
-              33
+              33,
+              16
+            ]
+          },
+          "tests.test_region_claims": {
+            "flakes": 0,
+            "seconds": [
+              113
+            ]
+          },
+          "tests.test_region_grants": {
+            "flakes": 0,
+            "seconds": [
+              59
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              53,
               74,
               75,
               59,
-              56
+              56,
+              40
             ]
           },
           "tests.test_release_integration": {
             "flakes": 0,
             "seconds": [
-              19
+              19,
+              18
             ]
           },
           "tests.test_review_bound_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0
             ]
@@ -4183,6 +4258,7 @@
             "flakes": 0,
             "seconds": [
               2,
+              3,
               3
             ]
           },
@@ -4191,14 +4267,40 @@
             "seconds": [
               1053,
               1331,
-              1269
+              1269,
+              1114
+            ]
+          },
+          "tests.test_run_delivery_format": {
+            "flakes": 0,
+            "seconds": [
+              3
+            ]
+          },
+          "tests.test_run_delivery_gaps": {
+            "flakes": 0,
+            "seconds": [
+              28
+            ]
+          },
+          "tests.test_run_delivery_hooks": {
+            "flakes": 0,
+            "seconds": [
+              69
             ]
           },
           "tests.test_run_delivery_hosted": {
             "flakes": 0,
             "seconds": [
               62,
-              81
+              81,
+              56
+            ]
+          },
+          "tests.test_run_delivery_messaging": {
+            "flakes": 0,
+            "seconds": [
+              16
             ]
           },
           "tests.test_run_delivery_peers": {
@@ -4212,7 +4314,14 @@
             "seconds": [
               115,
               156,
-              139
+              139,
+              111
+            ]
+          },
+          "tests.test_run_delivery_questions": {
+            "flakes": 0,
+            "seconds": [
+              29
             ]
           },
           "tests.test_run_delivery_supervisor": {
@@ -4220,14 +4329,22 @@
             "seconds": [
               1264,
               1430,
-              1400
+              1400,
+              1293
+            ]
+          },
+          "tests.test_run_delivery_tracker": {
+            "flakes": 0,
+            "seconds": [
+              216
             ]
           },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
               5,
-              6
+              6,
+              4
             ]
           },
           "tests.test_siblings": {
@@ -4239,26 +4356,33 @@
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
-              12
+              12,
+              10
+            ]
+          },
+          "tests.test_waits_review": {
+            "flakes": 0,
+            "seconds": [
+              31
             ]
           },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              0,
               1,
               0,
               0,
-              1
+              1,
+              0
             ]
           }
         },
         "runs": [
-          776,
           447,
           419,
           529,
-          3863
+          3863,
+          5723
         ]
       }
     },
@@ -4511,9 +4635,10 @@
               "state": "passed"
             },
             {
+              "finishedAt": "2026-12-22T18:19:17.024354Z",
               "label": "tests.test_waits_review",
               "startedAt": "2026-12-22T18:18:42.569879Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 3,
@@ -27661,9 +27786,41 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "tests.test_waits_review",
           "limitSeconds": 3600,
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
