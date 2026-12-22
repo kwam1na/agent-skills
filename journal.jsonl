@@ -576,3 +576,4 @@
 {"at":"2026-12-22T13:37:01.749875Z","data":{},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":576},"subject":"V26-4086"}
 {"at":"2026-12-22T13:46:33.706497Z","because":[{"seat":"s-8858c5832b25","seq":576}],"data":{},"kind":"check.finished","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":577},"subject":"V26-4086"}
 {"at":"2026-12-22T13:47:29.379400Z","data":{"head":"9dc7757ada3fba7d4e3921bb54e7d6db399539c4"},"kind":"candidate.merged","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":578},"subject":"V26-4086"}
+{"at":"2026-12-22T13:47:53.692361Z","data":{"path":"tests/delivery_views_page/program-crumb.test.mjs"},"kind":"ownership.revoked","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":579},"subject":null}
