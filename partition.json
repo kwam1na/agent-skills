@@ -2316,22 +2316,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 140
+        "seq": 146
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T06:10:22.689988Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-3821",
-          "title": "Move a plan preview's record to the applied release when plan-view rebuilds it"
-        }
+        "now": null
       }
     },
     {
@@ -8005,19 +7995,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 140
+        "seq": 145
       },
       "path": "queue[subject=V26-3821]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 129
+        "seq": 145
       },
       "path": "queue[subject=V26-3821]/syncedHead",
-      "value": null
+      "value": "ead902954d94111311a55885405b33ec01149e3a"
     },
     {
       "origin": {
@@ -8189,5 +8179,5 @@
       "removed": true
     }
   ],
-  "through": 145
+  "through": 147
 }
