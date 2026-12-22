@@ -24,6 +24,10 @@ delivery says what it changed for the people and agents who rely on it:
   plan without one, the delivery's record holds it as its own journal entry, and the run report carries it;
 - a close-out never archives a friction note whose "What was hard" still holds its placeholder: `lead-compound` refuses
   it, the stub arrives pre-filled with what the record knows was hard, and `lead-close` says the note's state;
+- a lead who expedites the merge still lands the learning with the delivery: the change request into the target isn't
+  recorded before the compound-learning decision, a required note must be on the candidate, a skipped integration
+  review still gives the note a review of its own, and compound-learning offers a follow-up only when no change request
+  is open to carry the note;
 - a lane brief carries `--delivery` on every command, the brief says its handover is the assignment message, and a
   command that can't tell which delivery it is for prints the command to run again;
 - a decision held at setup is journalled by `lead-init` wherever the record ends up, and a headline change carries the
@@ -32,16 +36,18 @@ delivery says what it changed for the people and agents who rely on it:
 - the chapter-pages views and the squash-cleanup wording keep the test rows their reviews deferred.
 
 This is epic 8 of the workflow hardening program (`docs/plans/workflow-hardening/plan.md`) and answers epic V26-4254.
-Its stories are V26-4179, V26-4178, V26-3834, V26-4214, V26-4165, V26-4164, V26-4239, V26-4244, V26-3821, V26-3838 and
-V26-3510. V26-3828 rides with V26-3834. V26-3835 closes as a duplicate of V26-3821, and twelve items close as obsolete
+Its stories are V26-4179, V26-4178, V26-3834, V26-4214, V26-4165, V26-4164, V26-4239, V26-4244, V26-4327, V26-3821,
+V26-3838 and V26-3510. V26-4327 joined after the plan was approved (see Tracker changes before setup). V26-3828 rides
+with V26-3834. V26-3835 closes as a duplicate of V26-3821, and twelve items close as obsolete
 (see Tracker changes before setup). V26-3833 moved to epic 1 and is not planned here.
 
 ## How it works today
 
-Read from main at `12a782df` (linear-v4.12.0 applied; wave 2's plans approved). Epic 8 is set up in wave 4, after
-epics 1 to 6 land; where an earlier epic's approved plan changes a function this epic reads, that is said in place, and
-each lane re-reads those functions at the wave-4 base before it starts. Functions are named by file; line numbers are
-left out because they move.
+Read from main at `12a782df` (linear-v4.12.0 applied; wave 2's plans approved), and read again at `f3db06e4`
+(linear-v4.15.0 applied) when V26-4327 joined on 2026-12-22. By then epics 1 to 6 had landed, in waves 1 to 3
+(linear-v4.13.0 to linear-v4.15.0), and this section says where they moved what this epic reads; each lane still
+re-reads its functions at the wave-4 base before it starts. Functions are named by file; line numbers are left out
+because they move.
 
 **What plan-work says a plan holds (V26-4178, V26-4179).**
 
@@ -118,8 +124,9 @@ left out because they move.
   `flow_command()`, which never carries `--delivery`. `{{machine}}` is derived from `flow_command()` by replacing the
   script path, so a flag added to `flow_command()` would leak into the machine ledger's command.
 - The assignment message `lead_assign` prints ("Read the lane brief first", then `lane-start <key> --base <base>` per
-  story) carries no `--delivery` either. Epic 4 moves that message into a new `assign_stories(...) -> str`, which
-  `lead_assign` prints; this epic edits the message where epic 4's plan puts it.
+  story) carries no `--delivery` either. Epic 4 moved it into `assign_stories(...) -> str`, which `lead_assign` and
+  `assignments_step` (a queued assignment) call; the message's lines are written by its helper `write_assignment`,
+  and this epic edits them there.
 - `--delivery KEY` before the command is accepted by every command (the parser's top-level option, which `main` also
   takes after `lead-wait`). `delivery_option(c)` already renders it for a lens's commands.
 - `Config.pick_delivery` refuses a command it can't place: "can't tell which delivery this is (branch ...; ... aren't
@@ -166,6 +173,41 @@ left out because they move.
   supervisor, no queue and no lane: only `plan-view` writes it.
 - `start_preview_live` already restarts a preview's live view that runs another generation's `render_state.py`.
 
+**The learning when a lead expedites the merge (V26-4327).**
+
+- What happened: on 2026-12-19 epic 2 merged to main without an integration suite or review round, on the operator's
+  ruling. The lead reached the compound-learning decision only after opening the change request, and with no review
+  round left the skill's only path was a follow-up item, so the learning was deferred. The operator ruled that
+  learnings happen with the delivery.
+- What exists. `lead_compound` journals `compounding.recorded` and refuses while `open_work` names a story (above).
+  Once no work is open, `needs_you` adds the holding `compounding` item ("The compound-learning decision: write up the
+  friction stub ..., run compound-learning on it, and record its decision with ... lead-compound"), which the live
+  view shows and every lead command names from the supervisor's last pass. The guide's close-out says, twice (the close
+  paragraph and "Reviewing an integration base for the default branch"), "When the last story lands, write up the
+  friction stub, run `$compound-learning` and record its decision; a note it preserves rides the integration change
+  request and is reviewed with it"; `tests/test_run_delivery_compounding.py` pins that sentence.
+- What doesn't. The `compounding` item's text names the close and never the change request into the target, so on a
+  delivery with an integration step nothing says the decision comes before that request. `lead-integrate merged`,
+  `review-prepare` and `review-reduce` print nothing about the decision. `lead-hints` prints the delivery's
+  `work-hints/1` for orchestrate-work's `next`, which ranks a lane's stories; it holds no lead step.
+- `lead_integrate`'s `requested` branch fetches the target, checks `--head` is a commit, and journals
+  `integration.requested`; it reads no decision and no note. Its callers in the tests are two rows of
+  `IntegrationStepTests` in `tests/test_run_delivery.py` (the journalling row, with three `requested` runs, and the
+  refusal row) and one row in `tests/test_run_delivery_peers.py`.
+- `integration_review_prepare` takes `integration_lenses(c, folder, n)`: every declared story lens not on request at
+  round 1, fixed for later rounds by round 1's meta. Round 1 reviews the commits from `meta.baseHead` (or `--since`) to
+  the clean HEAD, through `integration_scope`, and `integration_brief` lists them. Nothing prepares a round on one lens
+  or on one file. `review.started` already carries an optional `why` and the round's `lenses`.
+- `compounding.recorded`'s `reference` is the registry's `compoundingReference`: any text with a non-space, "such as a
+  solution note's path". Its `outcome` is `required`, `not-required` or `skipped` (`lead-close --without-compounding`).
+- `skills/compound-learning/SKILL.md`, under Decide: "A learning first seen there goes through review with its note
+  while a round and an open change remain to carry it. Where none does, such as at an exhausted review bound or at
+  close-out, it goes to a follow-up item, which carries the note through a review of its own. No note lands
+  unreviewed." `tests/test_compound_learning_corpus.py` pins all three sentences, and pins the kernel's "Decide the
+  compounding response before the final review-and-merge loop, so a note is part of the reviewed candidate". An
+  operator's ruling that skips the review reads, under that text, as "no round remains", which is how the epic 2 note
+  became a follow-up while its change request was still open.
+
 **The deferred test rows (V26-3838, V26-3510).**
 
 - V26-3838 named five gaps in the chapter-pages views. One is closed at `12a782df`: wheel and touch paging have rows
@@ -209,6 +251,14 @@ delivery record and close-out each carry a docs response: `required`, with what 
 
 **V26-4244: a friction note that was written.** `lead-compound` refuses while "What was hard" holds its placeholder or
 an unconfirmed prompt; the stub is pre-filled with prompts from the record; `lead-close` says the note's state.
+
+**V26-4327: the learning stays with an expedited merge.** Built on what exists (`lead-compound`, the `compounding`
+item, the guide's close-out sentence): on a delivery with an integration step, the `compounding` item and the
+integration commands name the decision as the step before the change request; `lead-integrate requested` refuses
+while no decision stands, or while a required decision's note path isn't in `--head`'s tree; `lead-integrate
+review-prepare --round 1 --note --why TEXT` prepares a round on one lens and the note alone, for a lead who skips the
+integration review; compound-learning and the kernel say a note with an open change request rides it, reviewed on its
+own if the review was skipped, and the follow-up path is for a learning with no change request open.
 
 **V26-4239: a lane brief that works beside other deliveries.** Every command in the lane brief and the assignment
 message carries `--delivery <key>`; `lead-brief` says the brief is handed over by the assignment message and names each
@@ -390,7 +440,60 @@ The lead's rulings, under the operator's standing grant for this program:
     one before it.
 28. **Three lanes.** Lane 1 holds plan-work, the kernel and the docs response, whose stories edit the same skill pages
     in turn. Lane 2 holds the lead's setup, brief and close-out commands, each a different function of `run_delivery.py`
-    and none of lane 1's. Lane 3 holds the preview's rebuild and the test-only rows.
+    and none of lane 1's. Lane 3 holds the preview's rebuild and the test-only rows. V26-4327, added on 2026-12-22, is
+    lane 2's tier-2 story (decision 34).
+
+Decisions for V26-4327, the lead's under the same grant, recorded when it joined:
+
+29. **The decision is named where the lead looks once the last story lands; `lead-hints` is left alone.** On a record
+    with an integration step, the `compounding` item's text gains one clause, "the change request into <target> waits
+    on it, and a note it keeps rides that request", and its `clears` is unchanged. `lead-integrate merged`,
+    `review-prepare` and `review-reduce` each print one line while no decision stands: "next: the compound-learning
+    decision (<stub path>), before lead-integrate requested; <flow> lead-compound records it". A record without an
+    integration step reads as today. The ticket also names `lead-hints`; it prints `work-hints/1`, a document of a
+    lane's stories and their order that orchestrate-work's `next` ranks, and a lead step there would read as a story, so
+    the outcome is carried by the item, which the live view shows, and by the integration commands. Tracker changes
+    before setup rewords the criterion.
+30. **`lead-integrate requested` refuses two things, journalling nothing.** First, no decision since the delivery last
+    reopened (`compounding_decision`): "the compound-learning decision isn't recorded: run $compound-learning on the
+    friction stub <path> and record it with <flow> lead-compound before the change request into <target>; a note it
+    keeps rides that request". A `skipped` decision counts as recorded, since `lead-close --without-compounding WHY`
+    journalled the lead's reason. Second, a `required` decision whose reference names a file, read as a note path, that
+    `--head`'s tree doesn't hold: "the note <path> the compound-learning decision names isn't in <head>: commit it on
+    <base> and record the request at the head that holds it". A reference names a file when it has a `/`, no whitespace
+    and no `://`; any other reference (a skill, a follow-up item's key) isn't checked. Both refusals run before the
+    journal write, after the head check, so a bad `--head` is still refused first.
+31. **A note no round reviewed is said, not refused.** When `requested` records and the decision's note path changed
+    since `meta.baseHead` but no reduced integration round's candidate holds it, the output gains "the note <path> has
+    had no integration review: <flow> lead-integrate review-prepare --round 1 --note --why TEXT reviews it alone". The
+    ticket's refusals are the two in decision 30; holding the request on a review is the operator's to rule.
+32. **A note round is integration round 1 narrowed to the note.** `lead-integrate review-prepare --round 1 --note --why
+    TEXT` takes the first lens `integration_lenses` gives (the delivery's first declared story lens not on request) as
+    the round's one lens, which round 1's meta then fixes as every integration round's lenses do. Its scope is the
+    standing `required` decision's note path, read whole at the clean HEAD, in place of `integration_scope`'s commits:
+    `integration_brief` gains a `note` argument and its scope section names the file and says the round reviews the
+    note alone because the integration review was skipped, with `--why` as the reason. `--why` is required with
+    `--note` and lands in `review.started`'s `why`. Rounds 2 and on are prepared without `--note` and review the delta
+    from round 1's candidate, as today. Reduce, journalling (`review.started`, `review.round` under the delivery's key)
+    and the epic post are unchanged, so no record shape moves. `--note` is refused, writing nothing: past round 1;
+    beside `--since`; when no `required` decision with a note path stands; when HEAD's tree lacks the note; and when
+    round 1 already exists without `--note` (its rounds carry the note).
+33. **The skill's follow-up path is for no open change request.** compound-learning's Decide paragraph replaces "Where
+    none does, such as at an exhausted review bound or at close-out, it goes to a follow-up item, which carries the note
+    through a review of its own" with: a learning whose change request is open rides it even when no review round
+    remains, because the review was skipped on a ruling or its bound was reached, and gets a review of its own on the
+    note alone before the change merges; only a learning with no change request open, such as one first seen after the
+    merge, goes to a follow-up item, which carries the note through a review of its own. "No note lands unreviewed"
+    stays. The kernel's Review bullet gains "A merge expedited past that loop still carries the note, with a review of
+    its own." Both pages are core outputs and name no run-delivery command; `skills/run-delivery/SKILL.md` and the guide
+    name `--note`. This withdraws a fallback, so the story searches every skill of the profiles that carry
+    compound-learning by meaning for the "no round left, so a follow-up" path, and pins absent, sentence by sentence,
+    the withdrawn sentence and any sentence that names a follow-up item together with an exhausted or reached bound, a
+    skipped review, or no round remaining, unless it also names no change request being open.
+34. **V26-4327 is lane 2's tier-2 story, after V26-4244 and V26-4214.** It edits `lead_compound`'s output after
+    V26-4244's refusal, the `compounding` item beside lane 1's `docsResponse` item in `needs_you`, the kernel's Review
+    bullet beside lane 1's docs sentence, and the guide's close-out beside both lanes' edits. Starting it once both have
+    merged gives it every one of those regions at its final text, with no region claim between lanes.
 
 ## Out of scope
 
@@ -401,6 +504,9 @@ The lead's rulings, under the operator's standing grant for this program:
 - Moving a planning record's writer pin from `plan-view`.
 - Measuring or recording how long a lead waited.
 - View source changes for V26-3838's rows; a row that finds a defect files it as a follow-up.
+- A lead step in `lead-hints`' `work-hints/1` (decision 29).
+- Refusing `lead-integrate requested` for a note no round reviewed (decision 31), or for a decision that isn't
+  `required`.
 - Rewriting the twelve `docs/solutions/` notes that name ticket ids: the check that refused them was removed at
   `a47e3bff` as policy, and outcome names stay a review judgement.
 
@@ -417,6 +523,12 @@ Required. Each story carries its own docs:
   lead to run `lead-compound`, in `skills/orchestrate-work/references/orchestration-guide.md` (the close-out paragraph
   and the closing checklist's compounding bullet) and `skills/run-delivery/references/adopting.md` (the close-out
   paragraph before its `lead-compound` example), to say it refuses while "What was hard" is unwritten.
+- V26-4327: `skills/compound-learning/SKILL.md` (Decide), the kernel's Review bullet, the `lead-integrate` and
+  `lead-integrate review-prepare` rows of `skills/run-delivery/SKILL.md` (the refusals, the "no integration review"
+  line, `--note`) and its `lead-compound` row (what it prints on a record with an integration step), and both
+  close-out passages of `skills/orchestrate-work/references/orchestration-guide.md` that say a note rides the
+  integration change request: each gains that the change request waits on the decision and that a skipped integration
+  review leaves the note a round of its own with `lead-integrate review-prepare --round 1 --note`.
 - V26-3821: the `plan-view` row of `skills/run-delivery/SKILL.md`.
 - V26-3838, V26-3510: none; they add tests only.
 
@@ -447,11 +559,17 @@ Required. Each story carries its own docs:
     unchanged.
 11. The four V26-3838 rows and the strengthened squash-cleanup pin pass, the two squash mutants fail it, and the two
     allowed forms pass it.
-12. Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason. The one
+12. `lead-integrate requested` with no compound-learning decision is refused naming the step, and with a required
+    decision whose note isn't in `--head` is refused naming the note, journalling nothing either way; with the
+    integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` and `review-reduce` leave a
+    reviewed note on the candidate; on a record with an integration step the `compounding` item and the integration
+    commands name the decision before the change request; and compound-learning sends a learning to a follow-up item
+    only when no change request is open.
+13. Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason. The one
     exception: if `hosted.browser` fails at the wave-4 base, V26-3831 and V26-3832 stay open as tracked follow-ups with
     the failing run on each, outside this epic, and the finish line is met with them named that way at the close. The
     epic does not fix the hosted viewer's tests.
-13. The full suite passes on the integration candidate inside `tests/suite-budget.json`, with no number in it raised.
+14. The full suite passes on the integration candidate inside `tests/suite-budget.json`, with no number in it raised.
 
 ## Units and order
 
@@ -459,10 +577,13 @@ Required. Each story carries its own docs:
 | --- | --- | --- | --- |
 | 1 | 1 | V26-4179, V26-4178, V26-3834, V26-4214 | `skills/plan-work/SKILL.md`, `skills/plan-work/references/`, `skills/compound-delivery-kernel/SKILL.md`, `skills/execute-work/SKILL.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `AGENTS.md`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery_plan_review.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_compounding.py`, `tests/test_journal_kinds.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_journal_shape.py`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_core_boundary.py`, `tests/test_registry.py`, `tests/test_declared_mechanics_corpus.py`, `tests/test_run_event_emission_corpus.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 2 | V26-4165, V26-4164, V26-4239, V26-4244 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/templates/lane-brief.md`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_compounding.py`, `tests/test_journal_shape.py`, `tests/test_run_delivery_gaps.py`, `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_collab_two_machines.py`, `tests/test_run_delivery_hosted.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 2 | 2 | V26-4327 | `skills/compound-learning/SKILL.md`, `skills/compound-delivery-kernel/SKILL.md`, `tests/test_compound_learning_corpus.py`, `tests/test_run_delivery_peers.py` |
 | 1 | 3 | V26-3821, V26-3838, V26-3510 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery.py`, `tests/test_delivery_views_render.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
-`skills/plan-work/references/plan-template.md` is new; every other path exists at `12a782df`. The files three lanes
-share are split by function and by row under Shared resources.
+`skills/plan-work/references/plan-template.md` is new; every other path exists at `12a782df` and at `f3db06e4`. The
+files three lanes share are split by function and by row under Shared resources. Lane 2's tier-2 row lists only what it
+gains for V26-4327, which starts once V26-4244 (lane 2) and V26-4214 (lane 1) have merged (decision 34); the rest of
+what V26-4327 edits is already in lane 2's tier-1 row.
 
 ## Stories
 
@@ -704,7 +825,7 @@ Lane 2, tier 1, after V26-4164. Test-first. Files: `skills/run-delivery/scripts/
 - `authority_text` (push and open-pr), `pr_review_text` (pr-review, in both its forms) and `brief_format` (format)
   each write `flow_command() + delivery_option(c)`, using the config they already read; their commands are filled into
   the brief directly, not through `{{flow}}`.
-- The assignment message (in epic 4's `assign_stories` at the wave-4 base; in `lead_assign` if that split moved) and
+- The assignment message (its lines in `write_assignment`, under epic 4's `assign_stories`) and
   `assign_command`, both its `lead-assign` and its `lead-own --seed` prefix, add `delivery_option(c)` after
   `flow_command()`.
 - `lane-brief.md`'s opening says a lane starts only from its assignment message, which names its stories and this
@@ -776,6 +897,87 @@ Scenarios:
   `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py` (through its `decided` helper, and its
   direct call), `tests/test_collab_two_machines.py` and `tests/test_run_delivery_hosted.py`; the guide's end-to-end row
   in `tests/test_run_delivery.py` does the same before its `lead-compound`. Each then passes as before.
+
+### V26-4327. Keep the compound-learning note on the integration branch when a lead expedites the merge
+
+Lane 2, tier 2, after V26-4244 and V26-4214. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
+`skills/run-delivery/SKILL.md`, `skills/orchestrate-work/references/orchestration-guide.md`,
+`skills/compound-learning/SKILL.md`, `skills/compound-delivery-kernel/SKILL.md`, `tests/test_run_delivery.py`,
+`tests/test_run_delivery_peers.py`, `tests/test_run_delivery_compounding.py`, `tests/test_compound_learning_corpus.py`,
+`catalog.json`, `profiles/` and `provenance.lock.json`.
+
+Already on main, and kept: `lead-compound` and its open-work refusal, the holding `compounding` item once no work is
+open, and the guide's "When the last story lands ... a note it preserves rides the integration change request and is
+reviewed with it" (How it works today). This story adds only what is missing.
+
+**Design.** Decisions 29 to 34.
+
+- `compounding_note(decision) -> str | None`: the decision's reference when it is `required` and names a file
+  (decision 30's rule), else None. Pure.
+- `compounding_next(c, doc) -> str | None`: decision 29's "next:" line on a record with an integration step and no
+  standing decision, else None. `lead_integrate`'s `merged` branch, `integration_review_prepare` and
+  `integration_review_reduce` print it last.
+- `needs_you`: the `compounding` item's text gains decision 29's clause when `record_integration()` names a target.
+- `lead_integrate`'s `requested` branch: after the head check and before the journal write, decision 30's two
+  refusals; after the write, decision 31's line when it applies.
+- `integration_review_prepare` and its parser entry: `--note`, with decision 32's lens, scope and refusals;
+  `integration_brief` takes `note` and writes the scope section for it.
+- `lead_compound`: after it journals a `required` decision on a record with an integration step, one line naming what
+  comes next: "commit <note> on <base> if it isn't there yet; the change request into <target> must hold it, and
+  lead-integrate review-prepare --round 1 --note reviews it alone if the integration review is skipped" (the note named
+  only when `compounding_note` gives one).
+- compound-learning's Decide paragraph and the kernel's Review bullet, as decision 33 words them.
+- The guide's two close-out passages each keep their pinned sentence and gain one after it: "The change request into
+  the target waits on the decision: `lead-integrate requested` refuses without it, or without the note on its head. A
+  lead who skips the integration review on a ruling still reviews the note, alone, with `lead-integrate review-prepare
+  --round 1 --note --why <the ruling>`." Step 3 of the integration steps ("Merge to the default branch") says the same
+  in its `lead-integrate requested` sentence.
+- `skills/run-delivery/SKILL.md`: the `lead-integrate` row names `requested`'s two refusals and its line; the
+  `lead-integrate review-prepare` row names `--note`; the `lead-compound` row names its line on an integration record.
+
+Done when:
+
+- `lead-integrate requested` with no compound-learning decision recorded is refused, naming the decision as the step
+  before the change request and the command that records it, with nothing journalled.
+- With a `required` decision naming a note path that `--head` doesn't hold, it is refused naming the note; with the
+  note committed, it records.
+- With the integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` prepares one lens's
+  brief on the note alone, and `review-reduce` journals the round, so a reviewed note is on the candidate.
+- On a record with an integration step, the `compounding` item and `lead-integrate merged` name the decision as the
+  step before the change request.
+- compound-learning's follow-up path is reached only when no change request is open, and the kernel says an expedited
+  merge still carries the note.
+
+Scenarios:
+
+- In `IntegrationStepTests` (`tests/test_run_delivery.py`), on its fixture, with a class helper that journals a
+  `compounding.recorded` through the state tool, since `lead-compound` reads open work and, after V26-4244, the friction
+  note: `requested` with no decision exits 2 naming "the compound-learning decision" and `lead-compound`, and the
+  journal gains no `integration.requested`; with a `required` decision whose reference is
+  `docs/solutions/x/note-2026-12-22.md`, absent at the merge head, it exits 2 naming that path; after a commit adding
+  the note, `requested` at the new head records and says the note had no integration review; with a `not-required`
+  decision, and with a `skipped` one, it records; with a reference `V26-1 follow-up`, it records without a note check.
+- The same fixture, with that `required` decision and the note committed: `review-prepare --round 1 --note` without
+  `--why` is refused; with `--why` it writes one brief, for the first declared lens, whose scope names the note's path
+  and no commit, and journals `review.started` with that lens and the reason; `review-reduce --round 1` journals one
+  `review.round`; `--note` at round 2, and `--note` after a round 1 prepared without it, are refused writing nothing.
+  The rows reuse the class's existing prepare and reduce steps and build no new fixture.
+- `lead-integrate merged` on a record with no decision prints the "next:" line; after a decision it doesn't. The
+  `compounding` item's text on that record carries the change-request clause; on
+  `tests/test_run_delivery_compounding.py`'s fixture, which has no integration step, the item's text is unchanged.
+- Each existing `requested` caller that records one gets a decision first through the helper and passes as before:
+  `test_lead_integrate_journals_each_fact_under_the_delivery_s_key` (its three `requested` runs) and
+  `tests/test_run_delivery_peers.py`'s `test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle`.
+  `test_lead_integrate_refuses_what_it_cannot_record_and_journals_nothing` needs none: its head and no-integration
+  refusals still come first, and it gains the no-decision case.
+- In-process: `compounding_note` gives the path for `docs/solutions/a/b.md` and `skills/x/SKILL.md`, and None for
+  `V26-1`, `https://example.test/a/b`, `a note in docs/solutions/a.md`, and any `not-required` or `skipped` decision.
+- `tests/test_compound_learning_corpus.py`: the kernel's new sentence and compound-learning's new Decide sentences are
+  pinned present; decision 33's sentence check finds nothing in any skill of the profiles that carry compound-learning,
+  and refuses two mutants appended to compound-learning's text, the withdrawn sentence and "When the review was
+  skipped, the learning goes to a follow-up item.", while the new Decide sentences pass it; "No note lands unreviewed"
+  stays pinned. `tests/test_run_delivery_compounding.py`'s guide pin gains the new
+  sentence, and its existing sentence stays.
 
 ### V26-3821. Move a plan preview's record to the applied release when plan-view rebuilds it
 
@@ -886,9 +1088,16 @@ Scenarios:
 - **V26-3831 and V26-3832.** `8f3ba631` rewrote the hosted viewer's tests to reach each chapter through its tab, as a
   reader does, after the chapter-pages redesign, and later deliveries edited and ran `hosted.browser`
   (`02b4851f`). The lead runs `hosted.browser` once at the wave-4 base before closing them. If it fails, both stay open
-  as tracked follow-ups outside this epic, with the failing run on each, and finish line 12 names them that way.
+  as tracked follow-ups outside this epic, with the failing run on each, and finish line 13 names them that way.
 
 **Close as a duplicate:** V26-3835 of V26-3821 (decision 25).
+
+**V26-4327 joins epic 8.** Filed after this plan was approved, from the 2026-12-19 ruling that learnings land with the
+delivery. Move it under V26-4254, and add a comment that it joins wave 4 as lane 2's tier-2 story (decision 34). Its
+Acceptance criteria stand, with one change: outcome (1)'s "the live view and lead-hints name it as the next step"
+becomes "the live view's Needs you item and the integration commands name it as the next step", with a comment giving
+decision 29's reason. The program plan's epic 8 row, in `docs/plans/workflow-hardening/plan.md`, doesn't list
+V26-4327 yet; the lead adds it there before setup.
 
 **Acceptance criteria to add** (each from its story's "Done when" list above), with Execution Posture and Expected
 Sensors from its story and Sensors:
@@ -899,6 +1108,8 @@ Sensors from its story and Sensors:
   the story's list. V26-4239's drops "refuse to emit a brief" in favour of decision 20's line; V26-4244's adds
   decision 18's `lead-close` report.
 - **V26-4178, V26-4179:** their criteria stand.
+- **V26-4327:** rename its "Acceptance" section to "## Acceptance Criteria", with the story's "Done when" list, and add
+  Execution Posture and Expected Sensors from the story and Sensors.
 - **V26-3828:** a comment that it rides with V26-3834 and closes with it.
 
 ## Shared resources
@@ -912,46 +1123,65 @@ Sensors from its story and Sensors:
   words, the held line in `draft_delivery`, `lead_push`'s pre-record branch, `lead_brief`, `authority_text`,
   `pr_review_text`, `brief_format`, `assign_command` (its `lead-assign` and its `lead-own --seed` prefix), the
   assignment message, `Config.pick_delivery`, new `friction_prompts` and `friction_unwritten`, `write_friction_stub`,
-  `lead_compound`, `lead_close`. Lane 3: `rebuild_preview`, new `preview_writer_move` and `preview_writer_step`. No
-  function is edited by two lanes; `build_preview` (lane 1) and `rebuild_preview` (lane 3) are neighbours, and lane 1's
-  `lead_docs` sits beside lane 2's `lead_compound`: each is claimed by region.
+  `lead_compound`, `lead_close`. Lane 2, tier 2 (V26-4327): `lead_integrate`'s `requested` and `merged` branches,
+  `integration_review_prepare`, `integration_review_reduce`, `integration_brief`, the `lead-integrate review-prepare`
+  parser entry, the `compounding` item in `needs_you`, `lead_compound`'s printed lines, and new `compounding_note` and
+  `compounding_next`. Lane 3: `rebuild_preview`, new `preview_writer_move` and `preview_writer_step`. No
+  function is edited by two lanes at once; `build_preview` (lane 1) and `rebuild_preview` (lane 3) are neighbours, and
+  lane 1's `lead_docs` sits beside lane 2's `lead_compound`: each is claimed by region. `needs_you` gains lane 1's
+  `docsResponse` item and has lane 2's `compounding` item edited, and `lead_compound` is edited by V26-4244 and then
+  V26-4327; V26-4327 starts after both V26-4214 and V26-4244 merge, so it edits them at their merged text.
 - **`skills/run-delivery/SKILL.md`.** Lane 1: the `plan-review prepare` row and a new `lead-docs` row after
-  `lead-compound`'s. Lane 2: the `lead-compound`, `lead-close`, `lead-brief` and `lead-plan headline` rows. Lane 3: the
+  `lead-compound`'s. Lane 2: the `lead-compound`, `lead-close`, `lead-brief` and `lead-plan headline` rows, and for
+  V26-4327 the `lead-integrate` and `lead-integrate review-prepare` rows and the `lead-compound` row again. Lane 3: the
   `plan-view` row. The second lane accepted re-runs `tests/test_declared_mechanics_corpus.py`.
 - **`skills/orchestrate-work/references/orchestration-guide.md`.** Lane 1: the kinds table row and one docs-response
   sentence added after the close-out paragraph's "A delivery reopened after a close needs a new decision." Lane 2: the
   close-out paragraph's `lead-compound` sentence ("which refuses while a story is still open") and the closing
   checklist's compounding bullet. Each is claimed by region; whichever merges second re-runs
-  `tests/test_orchestration_state.py` and `tests/test_declared_mechanics_corpus.py`.
+  `tests/test_orchestration_state.py` and `tests/test_declared_mechanics_corpus.py`. Lane 2, tier 2 (V26-4327): one
+  sentence after "a note it preserves rides the integration change request and is reviewed with it" in both the close
+  paragraph and "Reviewing an integration base for the default branch", and step 3's `lead-integrate requested`
+  sentence; it starts after both lanes' guide edits merge and re-runs both modules.
+- **`skills/compound-learning/SKILL.md` and `tests/test_compound_learning_corpus.py`.** Lane 2, tier 2 alone
+  (V26-4327). No other story of this epic edits them.
+- **`skills/compound-delivery-kernel/SKILL.md`.** Lane 1 (V26-4214) edits the Review bullets, "Report the Run" and
+  Handoff; lane 2, tier 2 (V26-4327) edits the compounding Review bullet after V26-4214 merges.
+  `tests/test_core_boundary.py` and `tests/test_run_event_emission_corpus.py` read the page; V26-4327 re-runs them.
+- **`tests/test_run_delivery_peers.py`.** Lane 2, tier 2 alone: the one `lead-integrate requested` row gains a
+  decision first.
 - **`skills/run-delivery/references/adopting.md`.** Lane 2 alone, in its close-out paragraph before the `lead-compound`
   example. Lane 3's V26-3510 reads the Merge strategy paragraph and edits nothing there; it re-runs
   `SquashCleanupWordingTests` if lane 2 merges first.
 - **`tests/test_run_delivery.py`.** Lane 1: `RunDeliverySetupTests` (the template round trip) and the guide's
   command-exists row. Lane 2: the headline rows beside `test_lead_plan_headline_...`, the held-decision rows, the
   lane-brief rows, an `assign_command` row, a `pick_delivery` row, and the guide's end-to-end row's write of "Nothing
-  was hard." before its `lead-compound`. Lane 3: `SquashCleanupWordingTests`. Different classes or methods, no fixture
-  helper edited by two lanes.
+  was hard." before its `lead-compound`. Lane 2, tier 2: `IntegrationStepTests` (a decision helper, the `requested`
+  and `--note` rows, and the existing `requested` callers). Lane 3: `SquashCleanupWordingTests`. Different classes or
+  methods, no fixture helper edited by two lanes.
 - **`tests/test_run_delivery_gaps.py`, `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py`,
   `tests/test_collab_two_machines.py`, `tests/test_run_delivery_hosted.py`.** Lane 2 alone (V26-4244): each existing
   `lead-compound` caller writes "Nothing was hard." first. No other lane in this plan owns them. Epics that edit them
   before wave 4 are read at the base.
 - **`tests/test_run_delivery_compounding.py`.** Lane 1: the `lead-docs` and `docsResponse` rows; lane 2: the friction
   rows and the edit to the existing close row. Lane 2's edit of the existing row lands first only if lane 2 merges
-  first; whichever merges second runs the module whole.
+  first; whichever merges second runs the module whole. Lane 2, tier 2: the guide pin's new sentence and the
+  unchanged-item row, after both.
 - **`tests/test_run_delivery_plan_preview.py`.** Lane 1: a new fixture-free class; lane 3: one in-process class and one
   row in an existing fixture class.
 - **`tests/test_journal_shape.py`.** Lane 1 adds `lead_docs`; lane 2 keeps `journal_held_decisions`' count.
 - **`plan-work/SKILL.md` and the template.** Lane 1 alone, in story order.
-- **Epics that land before this one.**
-  - Epic 4 (wave 2) moves the assignment message into `assign_stories` and edits `lead_plan` (not
-    `lead_plan_headline`). Lane 2 edits the message where it lives at the wave-4 base.
-  - Epic 6 (wave 2) edits `lead_init` (`backfill_assignments`) and `write_friction_stub`'s "Shown, never holding" source
-    (`tracker_item` for held creates). Lane 2 edits only `journal_held_decisions`, which `lead_init` calls, and
-    `write_friction_stub`'s "What was hard" default; its prompt for refused posts reads the ledger's `failed` lines
-    only, so a create epic 6 holds (outcome `held`) is not a refusal.
-  - Epic 3 (wave 3) edits `needs_you`'s attention and the views. Lane 1 adds one item at the end of `needs_you`'s list;
-    lane 3's rows read the views as epic 3 leaves them.
-  - Epic 5 (wave 3) edits gates and checks; nothing here.
+- **Epics that landed before this one** (on main at `f3db06e4`).
+  - Epic 4 (wave 2) moved the assignment message into `assign_stories`, written by `write_assignment`, and edited
+    `lead_plan` (not `lead_plan_headline`). Lane 2 edits the message there.
+  - Epic 6 (wave 2) edited `lead_init` (`backfill_assignments`) and what the friction stub shows of the tracker
+    (`tracker_item` for a held create, and `tracker_left` and `tracker_words`, which keep held creates apart). Lane 2
+    edits only `journal_held_decisions`, which `lead_init` calls, and `write_friction_stub`'s "What was hard" default;
+    its prompt for refused posts reads the ledger's `failed` lines only, so a create epic 6 holds (outcome `held`) is
+    not a refusal.
+  - Epic 3 (wave 3) edited `needs_you`'s attention (`attention_needs`) and the views. Lane 1 adds one item at the end of
+    `needs_you`'s list; lane 3's rows read the views as epic 3 left them.
+  - Epic 5 (wave 3) edited gates and checks; nothing here.
 - **Epic 7 (wave 4, beside this one).** It edits `program.py`, `program_state.py`, `program.js`, `lead_setup` for shared
   bases, `collab.py` and plan-work's "Handoff" and "Plan Format for a Program" (decision 6). Lane 2's one line in
   `draft_delivery` (the held path) and lane 1's plan-work sections are the seams; whichever epic integrates second takes
@@ -979,6 +1209,11 @@ This epic changes record shapes, so wave 4 goes out as a candidate first (decisi
   initialized by one generation in practice, and the record shows the decision once the next lead command runs under
   this one.
 - **The friction note's text:** prompt lines, a file not a record.
+- **V26-4327 adds no kind and no field.** A note round journals `review.started` and `review.round` under the
+  delivery's key as an integration round does, its one lens in `lenses` and its reason in the existing `why`. What
+  changes for an adopter is a refusal: `lead-integrate requested` now needs the compound-learning decision first, and a
+  required note on its head. The guide already orders the decision before the change request, so a lead following it
+  does nothing new; the release notes name the refusal.
 - No binding or configuration key is added. Every record addition is a new kind, so a record written before it stays
   valid: a minor version. A record holding `docs.recorded` is refused by an older generation, as any new kind is. This
   repository starts recording docs responses once the release is applied (`best-practices/set-new-binding-keys-after-their-release-is-applied-2026-11-20.md`).
@@ -1002,13 +1237,19 @@ Discovered from `AGENTS.md`, `.agents/orchestration.json` and `.agents/run-deliv
   `test_run_delivery_supervisor.py` (its friction-step row and the `decided` callers), `test_collab_two_machines.py`,
   `test_run_delivery_hosted.py`, `test_run_delivery.py` (the guide's end-to-end row), `test_orchestration_state.py`,
   `test_declared_mechanics_corpus.py`.
+- **V26-4327:** `test_run_delivery.py` (`IntegrationStepTests`), `test_run_delivery_peers.py`,
+  `test_run_delivery_compounding.py`, `test_merge_check.py` and `test_run_delivery_mutants.py` (both run
+  `lead-integrate review-prepare`), `test_compound_learning_corpus.py`, `test_knowledge_library.py`,
+  `test_core_boundary.py`, `test_run_event_emission_corpus.py`, `test_orchestration_state.py`,
+  `test_declared_mechanics_corpus.py`.
 - **V26-3821:** `test_run_delivery_plan_preview.py`.
 - **V26-3838:** `test_delivery_views_render.py`, `test_delivery_views_page.py`.
 - **V26-3510:** `test_run_delivery.py` (`SquashCleanupWordingTests`).
 - **Every story:** `.venv/bin/python scripts/validate-registry.py` and `.venv/bin/python scripts/update-provenance.py
   --check`. Each lane greps `tests/` for every symbol it changes (`build_preview`, `write_friction_stub`,
-  `lead_compound`, `flow_command`, `pick_delivery`, `held_decisions_path`, `setup_outcome`, `rebuild_preview`, the kind
-  and item names) and adds the modules that read it.
+  `lead_compound`, `flow_command`, `pick_delivery`, `held_decisions_path`, `setup_outcome`, `rebuild_preview`,
+  `lead_integrate`, `integration_review_prepare`, `integration_brief`, `compounding_decision`, the kind and item names)
+  and adds the modules that read it.
 - **The epic:** `.venv/bin/python scripts/run-tests.py --workers 4 --budget tests/suite-budget.json` on the integration
   candidate, on macOS with Python 3.11, and `scripts/cut-release.py` exiting 0 after clearing bytecode under `skills/`.
 
@@ -1019,6 +1260,10 @@ Discovered from `AGENTS.md`, `.agents/orchestration.json` and `.agents/run-deliv
 - The template round trip is one `lead-setup` on `RunDeliverySetupTests`' fixture; the preview pin move and its refusal
   are two `plan-view` runs on a fixture class that already builds a preview; the docs, friction and headline rows run
   commands the classes already run, on their fixtures; the existing `lead-compound` callers gain one file write each.
+- V26-4327's rows run on `IntegrationStepTests`' kept fixture: its `requested` cases are a few more `lead-integrate`
+  runs, its note round is one prepare and one reduce, as the class's review rows already run, and its decisions are
+  state-tool journal writes; `compounding_note` and the sentence check are in-process. The existing `requested`
+  callers gain one journal write each.
 - The four view rows join page files and render classes that already build their pages and records.
 - No class is marked `run_serially`. If a full run still goes over, the story that tips it makes its own cases cheaper
   before it merges.
@@ -1026,9 +1271,10 @@ Discovered from `AGENTS.md`, `.agents/orchestration.json` and `.agents/run-deliv
 ## Approval handoffs
 
 1. The lead approves this plan under the operator's standing grant once its review aligns, and records that it did.
+   The V26-4327 amendment of 2026-12-22 is approved the same way before `lead-setup`.
 2. The tracker edits above are made before `lead-setup`, and the delivery base is asked at setup.
 3. The lead runs `hosted.browser` at the wave-4 base before closing V26-3831 and V26-3832; if it fails, they stay open
-   as tracked follow-ups (finish line 12).
+   as tracked follow-ups (finish line 13).
 4. Wave 4's candidate, carrying this epic and epic 7, is cut, applied here, and promoted on the same commit (program
    decision 4).
 5. After the release is applied, this repository records a docs response for each later delivery with `lead-docs`.
@@ -1045,6 +1291,9 @@ Discovered from `AGENTS.md`, `.agents/orchestration.json` and `.agents/run-deliv
   it; the lane greps `tests/` for `lane-brief` and `flow_command` and updates them in the same story.
 - **Moving a preview's pin.** A preview is written only by `plan-view`, and a planning record is excluded, so moving its
   pin can't let a stale lane write. A plan-view from the receipt's previous generation still refuses, as before.
+- **A note read from a reference.** `compounding_note` takes a reference with a `/` and no space as a file; one that
+  names a file outside the repository, or a directory, is refused by `requested` until the lead records the decision
+  again with the note's path. The refusal names the reference it read, so the lead sees why.
 - **Held decisions moved.** The reader takes both places for one release, so nothing held is lost across the upgrade.
 - **Wave 4 shares plan-work with epic 7.** The sections are split by decision 6; a conflict there is text, and the
   second epic resolves it at integration.
