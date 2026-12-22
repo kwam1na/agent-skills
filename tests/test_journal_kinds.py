@@ -143,6 +143,7 @@ TABLE = {
     "hook.held": ("S", "note", "hook verdict lanes? pieces?", "", "-"),
     "peer.merged": ("S", "note", "peer head files", "", "-"),
     "target.settled": ("S", "note", "target peers stories seconds", "", "-"),
+    "record.shared": ("B", "decision", "seat label through", "", "-"),
     "seat.requested": ("B", "note", "seat label", "", "-"),
     "seat.admitted": ("B", "decision", "seat label approver", "answers:seat.requested", "-"),
     "seat.labeled": ("B", "note", "seat label", "", "-"),

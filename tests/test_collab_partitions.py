@@ -1087,6 +1087,117 @@ class RefusalTests(SharedFixture):
         self.assertEqual(refused.exception.code, "field_not_owned")
 
 
+class ShareInPlaceTests(SharedFixture):
+    """A running record shared where it stands: it gains its first seat's origins and changes nothing else."""
+
+    cli = RefusalTests.cli
+
+    def running(self) -> Path:
+        """a's unshared running record, with a lane, a queue row, a planned story, entries after its start and a
+        hosted identity, as a delivery set up the ordinary way has them."""
+        directory = self.a.directory
+        state_tool.init(directory, "Running")
+        state_tool.append_journal(directory, kind="record.started", data={"base": self.base})
+        state_tool.patch(directory, writer="lead", version=state_tool.read_state(directory)["version"],
+                         changes={"lanes": [LANE], "queue": [queue_element("APP-1")],
+                                  "planned": [planned_element("APP-2")]})
+        self.a.decide("Before the share.")
+        (directory / "hosted-identity.json").write_text('{"publicId": "kept"}\n', encoding="utf-8")
+        return directory
+
+    def test_sharing_stamps_each_entry_with_the_first_seats_origin_and_leaves_every_other_byte(self) -> None:
+        directory = self.running()
+        lines = (directory / state_tool.JOURNAL_FILE).read_text(encoding="utf-8").splitlines()
+        before = self.a.state()
+        values = state_tool.partition_paths(before)
+        identity = (directory / "hosted-identity.json").read_bytes()
+        collab.share_record(directory, key=KEY)
+        seat = self.a.seat()
+        journal = self.a.journal()
+        for line, entry in zip(lines, journal):
+            origin = {"seat": seat, "seq": entry["id"], "seen": {}}
+            self.assertEqual(entry["origin"], origin)
+            self.assertEqual(json.dumps({**json.loads(line), "origin": origin}, ensure_ascii=True, sort_keys=True,
+                                        separators=(",", ":")), json.dumps(entry, ensure_ascii=True, sort_keys=True,
+                                                                           separators=(",", ":")))
+        new = (directory / state_tool.JOURNAL_FILE).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(line) for line in new[:len(lines)]],
+                         [{**json.loads(line), "origin": {"seat": seat, "seq": number, "seen": {}}}
+                          for number, line in enumerate(lines, start=1)])
+        self.assertEqual([(entry["kind"], entry["origin"]["seq"]) for entry in journal[len(lines):]],
+                         [("record.shared", len(lines) + 1), ("seat.admitted", len(lines) + 2)])
+        # Only meta.collab is new; the version and updatedAt move with any write.
+        after = self.a.state()
+        self.assertEqual(after["meta"]["collab"], {"key": KEY, "peers": {},
+                                                   "seats": {seat: {"label": "A", "admitted": True, "approver": True}}})
+        for state in (before, after):
+            state.pop("version")
+            state["meta"] = {name: value for name, value in state["meta"].items() if name not in ("collab", "updatedAt")}
+        self.assertEqual(after, before)
+        self.assertEqual((directory / "hosted-identity.json").read_bytes(), identity)
+        origins = state_tool.read_field_origins(directory)
+        self.assertEqual({path: origins[path] for path in values},
+                         {path: {"seat": seat, "seq": len(lines)} for path in values})
+        _, text = collab.build_partition(directory)
+        self.assertEqual([json.loads(line)["origin"]["seq"] for line in text.splitlines()],
+                         list(range(1, len(journal) + 1)))
+        self.assertEqual(state_tool.journal_errors(journal), [])
+        # It holds every scope, and a second machine joins it as it would a record opened shared.
+        for scope in ("delivery", "queue", "lane:lane-1"):
+            self.assertEqual(state_tool.holder(journal, scope), seat)
+        self.a.push()
+        self.join(self.b)
+        self.give("lane:lane-1", self.b)
+        self.exchange(self.a, self.b)
+        self.assertConverged(self.a, self.b)
+        self.assertEqual(self.b.state()["queue"][0]["subject"], "APP-1")
+        before = self.a.surfaces(self.remote)
+        with self.assertRaises(state_tool.StateError) as refused:
+            collab.share_record(directory, key=KEY)
+        self.assertEqual(refused.exception.code, "collab.record_shared")
+        self.assertIn(KEY, str(refused.exception))
+        self.assertEqual(self.a.surfaces(self.remote), before)
+
+    def test_a_record_mid_base_move_or_mid_close_is_refused_and_left_byte_for_byte(self) -> None:
+        directory = self.running()
+        common = Path(git(self.a.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        pending = common / "run-delivery" / f"base-move-{KEY}.json"
+        pending.parent.mkdir(parents=True)
+        pending.write_text(json.dumps({"schemaVersion": "delivery-base-move/1",
+                                       "recordDirectory": str(directory.resolve()), "phase": "merging"}),
+                           encoding="utf-8")
+        before = files(directory)
+        with self.assertRaises(state_tool.StateError) as refused:
+            collab.share_record(directory, key=KEY)
+        self.assertEqual(refused.exception.code, "collab.share_busy")
+        self.assertIn(str(pending), str(refused.exception))
+        self.assertEqual(files(directory), before)
+        self.assertIsNone(self.a.seat())
+        # Another record's pending move holds nothing here.
+        pending.write_text(json.dumps({"recordDirectory": str(self.b.directory.resolve())}), encoding="utf-8")
+        state_tool.append_journal(directory, kind="delivery.closed", data={})
+        before = files(directory)
+        with self.assertRaises(state_tool.StateError) as refused:
+            collab.share_record(directory, key=KEY)
+        self.assertEqual(refused.exception.code, "collab.share_busy")
+        self.assertIn("close", str(refused.exception))
+        self.assertEqual(files(directory), before)
+
+    def test_the_state_tools_share_shares_and_a_record_never_started_is_refused(self) -> None:
+        unstarted = self.a.directory
+        state_tool.init(unstarted, "Unstarted")
+        before = files(unstarted)
+        code, said = self.cli(unstarted, dict(os.environ), "share", "--key", KEY)
+        self.assertEqual((code, said["code"]), (1, "collab.record_unstarted"), said)
+        self.assertEqual(files(unstarted), before)
+        state_tool.append_journal(unstarted, kind="record.started", data={"base": self.base})
+        code, said = self.cli(unstarted, dict(os.environ), "share", "--key", KEY, "--label", "Ama")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said["state"]["meta"]["collab"]["seats"][self.a.seat()]["label"], "Ama")
+        self.assertEqual([entry["kind"] for entry in self.a.journal()], ["record.started", "record.shared",
+                                                                         "seat.admitted"])
+
+
 class RecoveryTests(SharedFixture):
     """The base-move writer checks the seat, a refused push still reads the peers, and a lost record comes back whole."""
 

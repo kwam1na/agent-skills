@@ -490,6 +490,87 @@ class LeadCommandScopeTests(CoLeadFixture):
         self.assertLess(printed.index(line), printed.index("Your stories, in order"))
 
 
+class ShareRunningTests(CoLeadFixture):
+    """lead-share on a's running record, set up unshared, then b joins it by its commands as it would a record opened
+    shared (decision 13)."""
+
+    def setUp(self) -> None:
+        partitions.SharedFixture.setUp(self)
+        directory = self.a.directory
+        state_tool.init(directory, "Running")
+        state_tool.append_journal(directory, kind="record.started", data={"base": self.base})
+        state_tool.patch(directory, writer="lead", version=state_tool.read_state(directory)["version"],
+                         changes={"lanes": [lane_row("lane-1"), lane_row("lane-2")],
+                                  "planned": [planned("APP-1", "lane-1"), planned("APP-2", "lane-2")]})
+        for machine in (self.a, self.b):
+            (machine.repo / "flow-log").mkdir()
+
+    def command(self, machine, command, args: types.SimpleNamespace, **extra) -> str:
+        """``command`` on ``machine``, as its checkout's lead runs it: what it printed."""
+        c = self.config(machine, release_override=None, **extra)
+        out = io.StringIO()
+        with mock.patch.object(rd, "cfg", return_value=c), mock.patch.object(rd, "require_lead_checkout"), \
+                mock.patch.object(rd, "collab_config", return_value=(c, KEY, machine.directory)), \
+                contextlib.redirect_stdout(out):
+            command(args)
+        return out.getvalue()
+
+    def test_a_shared_running_record_is_joined_and_admitted_and_its_holder_gives_the_joiner_a_lane(self) -> None:
+        said = self.command(self.a, rd.lead_share, types.SimpleNamespace(label=None))
+        first = self.a.seat()
+        self.assertIn(f"shared {KEY} as seat {first}", said)
+        self.assertIn(f"collab join --key {KEY}", said)
+        # collab join on b builds the record from a's pushed partition and asks for a seat.
+        c = self.config(self.b, release_override=None)
+        out = io.StringIO()
+        with mock.patch.object(rd, "Config", return_value=c), mock.patch.object(rd, "repo", return_value=self.b.repo), \
+                mock.patch.object(rd, "collab_folder", return_value=self.b.directory), \
+                mock.patch.object(rd, "supervisor_off", return_value=True), mock.patch.object(rd, "register_delivery"), \
+                mock.patch.object(rd, "catch_up", return_value=([], None)), contextlib.redirect_stdout(out):
+            rd.collab_join(types.SimpleNamespace(key=KEY, label=None))
+        second = self.b.seat()
+        self.assertIn(f"collab admit --seat {second} --key {KEY}", out.getvalue())
+        self.assertEqual([(entry["origin"], entry["kind"]) for entry in self.b.journal()[:len(self.a.journal())]],
+                         [(entry["origin"], entry["kind"]) for entry in self.a.journal()])
+        self.b.push()
+        self.a.take()
+        said = self.command(self.a, rd.collab_scope, types.SimpleNamespace(collab_action="admit", seat=second,
+                                                                           no_approver=False))
+        self.assertTrue(said.startswith("seat.admitted (entry "), said)
+        said = self.command(self.a, rd.collab_scope, types.SimpleNamespace(collab_action="give", scope="lane:lane-2",
+                                                                           to=second, wait=5.0))
+        self.assertTrue(said.startswith("scope.transferred (entry "), said)
+        self.a.push()
+        self.b.take()
+        journal = self.b.journal()
+        self.assertTrue(state_tool.derived_seats(journal)[second]["admitted"])
+        self.assertEqual(state_tool.holder(journal, "lane:lane-2"), second)
+        self.assertEqual(state_tool.holder(journal, "delivery"), first)
+        self.assertEqual([item["subject"] for item in self.b.state()["planned"]], ["APP-1", "APP-2"])
+
+    def test_lead_share_refuses_a_checkout_with_no_remote_and_asks_a_running_supervisor_to_restart_after_the_push(
+            self) -> None:
+        before = partitions.files(self.a.directory)
+        with self.assertRaises(rd.Stop) as refused:
+            self.command(self.a, rd.lead_share, types.SimpleNamespace(label=None), remote="nowhere")
+        self.assertTrue(str(refused.exception).startswith("collab.remote_missing: "), refused.exception)
+        self.assertEqual(partitions.files(self.a.directory), before)
+        self.assertIsNone(self.a.seat())
+        tool = rd._validator(ROOT)
+        link, steps = tool._collab(), []
+        pushed = link.push
+        link.push = lambda directory, *, remote: steps.append("push") or pushed(directory, remote=remote)
+        held = (True, {"pid": 4242})
+        with mock.patch.object(tool, "_collab", return_value=link), \
+                mock.patch.object(rd, "read_lock", side_effect=lambda path: steps.append("restart") or held):
+            said = self.command(self.a, rd.lead_share, types.SimpleNamespace(label="Ama"))
+        self.assertEqual(steps, ["push", "restart"])
+        request = self.a.repo / "flow-log" / f"{KEY}.{rd.SUPERVISOR_RESTART}"
+        self.assertEqual(json.loads(request.read_text())["why"], "lead-share")
+        self.assertIn("asked the supervisor (pid 4242) to restart its children", said)
+        self.assertEqual(self.a.state()["meta"]["collab"]["seats"][self.a.seat()]["label"], "Ama")
+
+
 class PassFixture(CoLeadFixture):
     """A supervisor on either seat, and one pass of it with its steps recorded; ``PLANNING`` says which phase."""
 
@@ -577,6 +658,25 @@ class SupervisorRoleTests(PassFixture):
                 supervisor.keep_alive()
         self.assertEqual(restarted, [])
         self.assertEqual(list(supervisor.children), ["collab"])
+
+    def test_the_restart_lead_share_asks_for_stops_each_child_once_and_the_pass_starts_the_wanted_ones(self) -> None:
+        supervisor = self.supervisor(self.a)
+        serve = mock.Mock(poll=lambda: None)
+        supervisor.children = {"serve": serve}
+        request = rd.lead_file(supervisor.c, rd.SUPERVISOR_RESTART)
+        request.parent.mkdir(exist_ok=True)
+        started: list[str] = []
+        with mock.patch.object(rd.Supervisor, "write_lock"), \
+                mock.patch.object(rd.Supervisor, "start", lambda this, name: started.append(name)):
+            supervisor.restart_if_asked()
+            self.assertEqual(supervisor.children, {"serve": serve})
+            request.write_text("{}\n")
+            supervisor.restart_if_asked()
+            supervisor.align_children()
+            supervisor.restart_if_asked()
+        serve.terminate.assert_called_once_with()
+        self.assertFalse(request.exists())
+        self.assertEqual(started, ["collab", "serve"])
         self.assertEqual(supervisor.flapping(), ())
 
     def test_the_run_loop_starts_the_queue_on_the_pass_after_the_seat_ingests_the_queue(self) -> None:

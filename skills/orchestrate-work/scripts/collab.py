@@ -189,6 +189,67 @@ def open_record(directory: Path, *, key: str, headline: str, base: dict, phase: 
     return tool.read_state(directory)
 
 
+def _share_busy(directory: Path, state: dict) -> str | None:
+    """What keeps a running record from being shared now: a base move pending for it, which run-delivery keeps beside
+    its checkout's git directory, or its close; None when nothing does."""
+    closing = (state["meta"].get("closing") or {})
+    if closing.get("started"):
+        return (f"its close {'finished' if closing.get('finished') else 'is in progress'}, from journal entry "
+                f"{closing['started'].get('entry')}")
+    found = _git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False)
+    if found.returncode != 0:
+        return None
+    for path in sorted((Path(found.stdout.strip()) / "run-delivery").glob("base-move-*.json")):
+        try:
+            intent = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return f"a pending base move at {path} that can't be read"
+        named = intent.get("recordDirectory") if isinstance(intent, dict) else None
+        if isinstance(named, str) and Path(named).resolve() == directory.resolve():
+            return f"a base move pending at {path}"
+    return None
+
+
+def share_record(directory: Path, *, key: str, label: str | None = None) -> dict:
+    """Share an unshared running record where it stands (decision 13), with this checkout's seat as its first,
+    admitted seat holding every scope. Under the state lock, each entry gains ``origin: {seat, seq: id}`` in one
+    rewrite of the journal, every other byte kept; ``meta.collab`` is written; and every current value's origin is
+    that seat's last entry. ``record.shared`` and ``seat.admitted`` follow. A shared record, a record never started,
+    and one with a base move or a close in progress are refused, writing nothing."""
+    tool = _state_tool()
+    _check_key(key)
+    with tool.file_lock(directory / tool.STATE_LOCK):
+        current = tool.read_state(directory)
+        shared = tool.collab_of(current)
+        if shared is not None:
+            raise _refuse("collab.record_shared", f"the record at {directory} is shared already, as {shared['key']}")
+        busy = _share_busy(directory, current)
+        if busy is not None:
+            raise _refuse("collab.share_busy", f"the record at {directory} can't be shared during {busy}; share it "
+                          "once that is done")
+        journal = tool.read_journal(directory)
+        if not any(entry["kind"] == "record.started" for entry in journal):
+            raise _refuse("collab.record_unstarted", f"the record at {directory} has no record.started entry, which "
+                          "names a shared record's first seat")
+        seat = ensure_seat(directory, key)
+        label = label or default_label(directory, seat)
+        through = len(journal)
+        tool._write_atomically(directory / tool.JOURNAL_FILE, "".join(
+            json.dumps({**entry, "origin": {"seat": seat, "seq": entry["id"], "seen": {}}}, ensure_ascii=True,
+                       sort_keys=True, separators=(",", ":")) + "\n" for entry in journal))
+        updated = copy.deepcopy(current)
+        updated["meta"]["collab"] = {"key": key, "seats": {seat: {"label": label, "admitted": True, "approver": True}},
+                                     "peers": {}}
+        with _as_sync():
+            written = tool._with_state(directory, current, updated)
+        tool._write_atomically(directory / tool.FIELD_ORIGINS_FILE, tool.dumps(
+            {path: {"seat": seat, "seq": through} for path in tool.partition_paths(written)}))
+        tool._note_change(directory, "journal", version=written["version"], journal=through)
+    tool.append_journal(directory, kind="record.shared", data={"seat": seat, "label": label, "through": through})
+    tool.append_journal(directory, kind="seat.admitted", data={"seat": seat, "label": label, "approver": True})
+    return tool.read_state(directory)
+
+
 def request_seat(directory: Path, *, label: str | None = None) -> dict:
     """Give this checkout a seat on the shared record it has ingested, and journal its request to join, whose seen
     names everything ingested so far. Asked again, it returns the request already made."""

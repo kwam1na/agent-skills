@@ -614,11 +614,11 @@
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "b3cc2128620d1248c6eaddd62ffa3f2bbd6fa0692e5aa286d5135b0ec40788d0"
+          "sha256": "9900a69ac6fa8fed62ce6bd8350d5bfa678e11615e8b42b47c06ceb9c8509e81"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "2390a3a478ef23dcd1f58b5ded38542fa34655aa7f8c45da689f99b0644c0a26"
+          "sha256": "d1a8019385039298b413cc43d68b698cf2082a3e57f078ec55d61892a008247e"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -638,11 +638,11 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/collab.py",
-          "sha256": "ab2e48f5fdb92bb8fafa7386888ecc5fcde3322504b272158cb0dc3f0a3b8b26"
+          "sha256": "bb9c861855e151b4e7addc0d0d8efb77c6961b15ce1e6e184686a51738084452"
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "2f556c649760aca97493569e4c90cd4195571db89ebbed46fed9690d79715c9f"
+          "sha256": "3472093338bde467a43eb29dbd0feb12c25c55bd0d280bd9deea28453a1fd171"
         },
         {
           "path": "skills/orchestrate-work/scripts/forge_budget.py",
@@ -1199,7 +1199,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "04e0cce41cd09dffeb2165e2c10050c962009d079f523944f0623009177f0acd"
+          "sha256": "e72d82d8f5ef4b4a6f59c17f789769606c3cc11abf963a997e700cf234af3bab"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1315,7 +1315,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "b9e98cc153127b119855082e14f29e8ea2901674aa96b5ba78e9f0311cc902a4"
+          "sha256": "6ccd86e4fea8f1fa8be6505a19d8bf1019a00c31b49f407178cbe5a62d1b1576"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
