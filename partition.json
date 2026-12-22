@@ -9647,10 +9647,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 210
+        "seq": 211
       },
       "path": "queue[subject=V26-4095]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
