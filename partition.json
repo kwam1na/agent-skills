@@ -1939,12 +1939,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 409
+        "seq": 431
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "baseHead": "b4d3ce5da3969369d1e474c9f916e8b1b3f1ddb8",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-e92c04690492",
@@ -1957,7 +1957,7 @@
           ]
         },
         {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "baseHead": "b4d3ce5da3969369d1e474c9f916e8b1b3f1ddb8",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-e92c04690492",
@@ -1972,7 +1972,7 @@
           ]
         },
         {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "baseHead": "b4d3ce5da3969369d1e474c9f916e8b1b3f1ddb8",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-e92c04690492",
@@ -1987,7 +1987,7 @@
           ]
         },
         {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "baseHead": "b4d3ce5da3969369d1e474c9f916e8b1b3f1ddb8",
           "check": "hosted.browser",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2000,20 +2000,7 @@
           ]
         },
         {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 407
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
-          ]
-        },
-        {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "baseHead": "b4d3ce5da3969369d1e474c9f916e8b1b3f1ddb8",
           "check": "hosted.node-test",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2026,7 +2013,7 @@
           ]
         },
         {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "baseHead": "b4d3ce5da3969369d1e474c9f916e8b1b3f1ddb8",
           "check": "tests.test_collab_two_machines",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2823,10 +2810,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 343
+        "seq": 431
       },
       "path": "meta/baseHead",
-      "value": "143729fe409fa76dfc2b07329885b1a0e5cefd47"
+      "value": "b4d3ce5da3969369d1e474c9f916e8b1b3f1ddb8"
     },
     {
       "origin": {
@@ -22509,5 +22496,5 @@
       "removed": true
     }
   ],
-  "through": 431
+  "through": 432
 }
