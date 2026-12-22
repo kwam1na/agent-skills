@@ -3118,7 +3118,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 679
+        "seq": 680
       },
       "path": "laneRegions",
       "value": [
@@ -3628,7 +3628,7 @@
         },
         {
           "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "end": 14471,
+          "end": 14474,
           "lane": "lane-2",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 14470,
@@ -32568,5 +32568,5 @@
       "removed": true
     }
   ],
-  "through": 680
+  "through": 681
 }
