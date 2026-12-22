@@ -1209,7 +1209,7 @@
             "title": "Strengthen the squash-cleanup absence pin to the conditions the guide names"
           }
         ],
-        "updated": "2026-12-22T03:55:51.588182Z"
+        "updated": "2026-12-22T03:56:20.316974Z"
       }
     }
   },
@@ -1239,6 +1239,384 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-1]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-1]/text",
+      "value": "`skills/plan-work/references/plan-template.md` exists, marks every section required, read by run-delivery, or optional as decision 7 lists them, and a pin holds that list; `SKILL.md` names it from \"Bound the Plan\" and \"Plan Format for a Delivery\"."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-2]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-2]/text",
+      "value": "A copy of the template with its placeholders filled drafts through `lead-setup` with its lanes, owns, order and finish lines, and none of `draft_delivery`'s notes about them."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-3]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-3]/text",
+      "value": "plan-work's delivery format names exactly the labels `build_preview` reads, and a test fails when either side gains or loses one."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-4]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-4]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-4]/text",
+      "value": "`AGENTS.md` says what a lane row for a new test module owns and that a core output holds no web address, and a corpus pin holds both."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-5]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-5]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-5]/text",
+      "value": "`lead-docs` records `docs.recorded`; a delivery without one, once its work is done, shows a non-holding `docsResponse` item; plan review prints its flag for a plan without `## Docs response`; the kernel, plan-work and execute-work say the decision, and the registry, wait words and guide list the new kinds."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-6]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-6]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-6]/text",
+      "value": "`lead-compound` with \"What was hard\" still at its placeholder or holding a `(to confirm)` line is refused naming the note and the section; \"Nothing was hard.\" passes; a delivery with two queue stops and a refused tracker post gets a stub with those three prompts; `lead-close` says the note's state."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-7]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-7]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-7]/text",
+      "value": "With two open deliveries, every command in a rendered lane brief and in an assignment message carries `--delivery <key>`, and a command without it prints the command to run again for each."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-8]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-8]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-8]/text",
+      "value": "A decision held at `lead-setup` is journalled by `lead-init` after the lead sets `stateDirectory` in between."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-9]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-9]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-9]/text",
+      "value": "`lead-plan headline` carries a drafted summary from a headline over 600 characters, and writes a summary within the bound for a new one."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-10]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-10]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-10]/text",
+      "value": "A preview built under one generation is rebuilt by `plan-view` under the next applied one, with its pin moved and `plan.updated` journalled; under a generation that isn't the applied one it is refused as before with `plan.json` unchanged."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-11]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-11]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-11]/text",
+      "value": "The four V26-3838 rows and the strengthened squash-cleanup pin pass, the two squash mutants fail it, and the two allowed forms pass it."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-12]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-12]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-12]/text",
+      "value": "`lead-integrate requested` with no compound-learning decision is refused naming the step, and with a required decision whose note isn't in `--head` is refused naming the note, journalling nothing either way; with the integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` and `review-reduce` leave a reviewed note on the candidate; on a record with an integration step the `compounding` item and the integration commands name the decision before the change request; and compound-learning sends a learning to a follow-up item only when no change request is open."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-13]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-13]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-13]/text",
+      "value": "Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason. The one exception: if `hosted.browser` fails at the wave-4 base, V26-3831 and V26-3832 stay open as tracked follow-ups with the failing run on each, outside this epic, and the finish line is met with them named that way at the close. The epic does not fix the hosted viewer's tests."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-14]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-14]/met",
+      "value": false
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "finish[id=finish-14]/text",
+      "value": "The full suite passes on the integration candidate inside `tests/suite-budget.json`, with no number in it raised."
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
         "seq": 1
       },
       "path": "followups[]",
@@ -1247,10 +1625,240 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "laneOwnership",
+      "value": {
+        "lane-1": [
+          "skills/plan-work/SKILL.md",
+          "skills/plan-work/references/*",
+          "skills/compound-delivery-kernel/SKILL.md",
+          "skills/execute-work/SKILL.md",
+          "skills/orchestrate-work/references/journal-kinds.json",
+          "skills/orchestrate-work/references/wait-words.json",
+          "AGENTS.md",
+          "tests/test_run_delivery_plan_review.py",
+          "tests/test_journal_kinds.py",
+          "tests/fixtures/journal-kinds/vectors.json",
+          "tests/test_waits.py",
+          "tests/test_needs_kinds_docs.py",
+          "tests/test_core_boundary.py",
+          "tests/test_registry.py",
+          "tests/test_declared_mechanics_corpus.py",
+          "tests/test_run_event_emission_corpus.py"
+        ],
+        "lane-2": [
+          "skills/run-delivery/templates/lane-brief.md",
+          "skills/run-delivery/references/adopting.md",
+          "tests/test_run_delivery_gaps.py",
+          "tests/test_run_delivery_finish.py",
+          "tests/test_run_delivery_supervisor.py",
+          "tests/test_collab_two_machines.py",
+          "tests/test_run_delivery_hosted.py"
+        ],
+        "lane-3": [
+          "tests/test_delivery_views_render.py",
+          "tests/delivery_views_page/*"
+        ]
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
         "seq": 1
       },
       "path": "lanes[]",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-1]/focus",
+      "value": "assigned V26-4179"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-1]/focusAt",
+      "value": "2026-12-22T03:56:19.588368Z"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-1]/since",
+      "value": "2026-12-22T03:56:17.153462Z"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-1]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-1]/title",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-1]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-2]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-2]/focus",
+      "value": "assigned V26-4165"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-2]/focusAt",
+      "value": "2026-12-22T03:56:19.588657Z"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-2]/since",
+      "value": "2026-12-22T03:56:17.153462Z"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-2]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-2]/title",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-2]/waitingOn",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-3]/focus",
+      "value": "assigned V26-3821"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-3]/focusAt",
+      "value": "2026-12-22T03:56:19.588664Z"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-3]/since",
+      "value": "2026-12-22T03:56:17.153462Z"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-3]/state",
+      "value": "assigned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-3]/title",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "lanes[id=lane-3]/waitingOn",
+      "value": null
     },
     {
       "origin": {
@@ -1282,6 +1890,15 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "meta/handoffsNeedAcceptance",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
         "seq": 1
       },
       "path": "meta/headline",
@@ -1290,10 +1907,24 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
-        "seq": 1
+        "seen": {},
+        "seq": 25
+      },
+      "path": "meta/integration",
+      "value": {
+        "base": "integrate/plans-docs",
+        "remote": "origin",
+        "target": "main"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
       },
       "path": "meta/phase",
-      "value": "planning"
+      "value": "delivery"
     },
     {
       "origin": {
@@ -1316,6 +1947,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 25
+      },
+      "path": "meta/trackerParent",
+      "value": "V26-4254"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 7
       },
       "path": "planned[]",
@@ -1324,11 +1964,766 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4179]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4179]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/plan-work/SKILL.md",
+        "tests/test_run_delivery_plan_preview.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4179]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4179]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4179]/title",
+      "value": "Name the labels the plan preview reads a story's criteria from, in plan-work's delivery format"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4178]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4178]/after",
+      "value": [
+        "V26-4179"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4178]/files",
+      "value": [
+        "skills/plan-work/references/plan-template.md",
+        "skills/plan-work/SKILL.md",
+        "tests/test_run_delivery.py",
+        "tests/test_core_boundary.py",
+        "tests/test_registry.py",
+        "tests/test_declared_mechanics_corpus.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4178]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4178]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4178]/title",
+      "value": "Give plan-work a plan template that says which sections are required, read by run-delivery, or optional"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3834]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3834]/after",
+      "value": [
+        "V26-4178"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3834]/files",
+      "value": [
+        "AGENTS.md",
+        "tests/test_declared_mechanics_corpus.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3834]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3834]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3834]/title",
+      "value": "Say in this repository's instructions what a lane row for a new test module and a core output must carry"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4214]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4214]/after",
+      "value": [
+        "V26-3834"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4214]/files",
+      "value": [
+        "skills/compound-delivery-kernel/SKILL.md",
+        "skills/plan-work/SKILL.md",
+        "skills/plan-work/references/plan-template.md",
+        "skills/execute-work/SKILL.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_run_delivery_compounding.py",
+        "tests/test_run_delivery_plan_review.py",
+        "tests/test_run_delivery.py",
+        "tests/test_journal_kinds.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_journal_shape.py",
+        "tests/test_waits.py",
+        "tests/test_needs_kinds_docs.py",
+        "tests/test_core_boundary.py",
+        "tests/test_run_event_emission_corpus.py",
+        "tests/test_declared_mechanics_corpus.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4214]/lane",
+      "value": "lane-1"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4214]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4214]/title",
+      "value": "Make every delivery decide its docs response, like its compounding response"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4165]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4165]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4165]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4165]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4165]/title",
+      "value": "Carry the drafted outcome summary when the headline changes, at any length"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4164]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4164]/after",
+      "value": [
+        "V26-4165"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4164]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery.py",
+        "tests/test_journal_shape.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4164]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4164]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4164]/title",
+      "value": "Journal a decision held at setup wherever the delivery's record ends up"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4239]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4239]/after",
+      "value": [
+        "V26-4164"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4239]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/templates/lane-brief.md",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4239]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4239]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4239]/title",
+      "value": "Carry --delivery in every lane command, and say the assignment message is what a lane is handed"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4244]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4244]/after",
+      "value": [
+        "V26-4239"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4244]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/adopting.md",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "tests/test_run_delivery_compounding.py",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_gaps.py",
+        "tests/test_run_delivery_finish.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_collab_two_machines.py",
+        "tests/test_run_delivery_hosted.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4244]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4244]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4244]/title",
+      "value": "Refuse a compounding decision over an unwritten friction note, and pre-fill it from the record"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4327]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4327]/after",
+      "value": [
+        "V26-4244",
+        "V26-4214"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4327]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/compound-learning/SKILL.md",
+        "skills/compound-delivery-kernel/SKILL.md",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_peers.py",
+        "tests/test_run_delivery_compounding.py",
+        "tests/test_compound_learning_corpus.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4327]/lane",
+      "value": "lane-2"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4327]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-4327]/title",
+      "value": "Keep the compound-learning note on the integration branch when a lead expedites the merge"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3821]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3821]/files",
+      "value": [
+        "skills/run-delivery/scripts/run_delivery.py",
+        "skills/run-delivery/SKILL.md",
+        "tests/test_run_delivery_plan_preview.py",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3821]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3821]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3821]/title",
+      "value": "Move a plan preview's record to the applied release when plan-view rebuilds it"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3838]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3838]/after",
+      "value": [
+        "V26-3821"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3838]/files",
+      "value": [
+        "tests/delivery_views_page/*",
+        "tests/test_delivery_views_render.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3838]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3838]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3838]/title",
+      "value": "Add the four view rows the chapter-pages integration review deferred"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3510]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3510]/after",
+      "value": [
+        "V26-3838"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3510]/files",
+      "value": [
+        "tests/test_run_delivery.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3510]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3510]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "planned[subject=V26-3510]/title",
+      "value": "Strengthen the squash-cleanup absence pin to the conditions the guide names"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
         "seq": 1
       },
       "path": "queue[]",
       "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 25
+      },
+      "path": "regionsSettled",
+      "value": 0
     }
   ],
-  "through": 25
+  "through": 29
 }
