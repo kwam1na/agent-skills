@@ -2480,10 +2480,40 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 337
+        "seq": 343
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": ""
+      "value": "V26-4329 merged"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 343
+      },
+      "path": "lanes[id=lane-3]/focusAt",
+      "value": "2026-12-22T10:42:06.788165Z"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 343
+      },
+      "path": "lanes[id=lane-3]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 343
+      },
+      "path": "lanes[id=lane-3]/restedFrom",
+      "value": {
+        "at": "2026-12-22T10:19:59.671914Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -2516,10 +2546,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 341
+        "seq": 343
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4329"
+      "value": null
     },
     {
       "origin": {
@@ -13823,6 +13853,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 343
+      },
+      "path": "queue[subject=V26-4329]/landedSha",
+      "value": "143729fe409fa76dfc2b07329885b1a0e5cefd47"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 325
       },
       "path": "queue[subject=V26-4329]/lane",
@@ -14259,7 +14298,7 @@
         "seq": 343
       },
       "path": "queue[subject=V26-4329]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -14410,33 +14449,6 @@
         "seq": 212
       },
       "path": "lanes[id=lane-2]/waitingBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 337
-      },
-      "path": "lanes[id=lane-3]/focusAt",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 337
-      },
-      "path": "lanes[id=lane-3]/focusBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 337
-      },
-      "path": "lanes[id=lane-3]/restedFrom",
       "removed": true
     },
     {
