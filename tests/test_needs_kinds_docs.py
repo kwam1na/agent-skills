@@ -23,8 +23,8 @@ PRODUCERS = (ROOT / "skills/run-delivery/scripts/run_delivery.py",
 NAMED = re.compile(r"`([a-z][A-Za-z]+)` items?\b")
 EMITTED = re.compile(r'"kind": "(\w+)"(?: if \w+ else "(\w+)")?')
 # Kinds the docs must go on naming: the operator's two, the lead's listener, one that hears nothing, a lane gone quiet,
-# its own suite run, and a hosted publisher that stopped.
-CORE = {"question", "drafts", "listener", "listenerDeaf", "laneQuiet", "suiteRunning", "hostedStopped"}
+# its own suite run, a hosted publisher that stopped, and a named party a merge or the release waits on.
+CORE = {"question", "drafts", "listener", "listenerDeaf", "laneQuiet", "suiteRunning", "hostedStopped", "namedWait"}
 
 
 def standing_docs(root: Path = ROOT) -> list[Path]:

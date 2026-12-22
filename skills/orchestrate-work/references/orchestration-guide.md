@@ -174,6 +174,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   | `blocker.resolved` | `deferral.breached` |
   | `lease.released` | `lease.granted` |
   | `story.unheld` | `story.held` |
+  | `wait.cleared` | `wait.named` |
   | `assignment.withdrawn` | `assignment.queued` |
   | `seat.admitted` | `seat.requested` |
   | `partition.resumed` | `partition.held` |
@@ -333,6 +334,8 @@ the lead and the lanes make them instead, as the commands print them.
 | `lease.released` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the lease is released. | the ticket, or the epic | Lease released |
 | `story.held` | On the ticket: the lead's reason, in the lead's words. | the ticket | Waiting |
 | `story.unheld` | On the ticket: the lead has cleared its reason, and the story is free to go on. | the ticket | Waiting |
+| `wait.named` | On the ticket whose merge it concerns, or the epic, naming a subject that isn't a ticket of this delivery: the party it names, and the lead's words. | the ticket, or the epic | Waiting |
+| `wait.cleared` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the named party has answered. | the ticket, or the epic | Waiting |
 | `assignment.queued` | On the ticket: the lane it will start on, and the story whose merge starts it. | the ticket | Waiting |
 | `assignment.withdrawn` | On the ticket: the story no longer starts by itself when its blocker merges. | the ticket | Waiting |
 | `release.started` | None: the release posts once it finishes. | nowhere | - |
@@ -475,6 +478,19 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   120 characters: the program hub lists the story under that party, and the
   delivery views keep their words for the hold. A hold without `on` waits on
   no named party.
+- For a party outside the delivery that a started story or the delivery
+  itself waits on, record a named wait: `wait.named` with `on`, `text` and
+  `holds`, `merge` with the story as its subject, or `release` with none,
+  answered by `wait.cleared`. A merge wait leaves the story `queued` and the
+  merge queue takes the rest (on a row the queue has already taken, it holds
+  the merge only once the row is back in `queued`, and the command says so); a release wait holds no merge, and the close
+  warns of it and keeps it. Neither pauses or reassigns a lane. Each standing
+  wait is a `namedWait` item in "Needs you", the operator's, holding the
+  close for a merge wait only. `merge_held(journal)` gives the set of
+  subjects a standing merge wait holds; when an approval's wait names no
+  story, it gives every subject the journal names, and
+  `merge_holds_every(journal)` says every queued row is held, journal entry
+  or not.
 - A wait reaches "Needs you" only when someone must act: what it waits on is
   stopped, blocked on the lead, or in "Needs you" itself, whose item then says
   how many pieces wait on it; or nothing holds a planned story any more and its

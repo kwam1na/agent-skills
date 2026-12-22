@@ -462,6 +462,71 @@ class HeldTests(unittest.TestCase):
                                 "since": held["at"], "needsSomeone": False, "words": "Held by the lead: the budget"})
 
 
+class MergeHeldTests(unittest.TestCase):
+    """`merge_held(journal)`, a public interface the operator-experience program's merge controls call: always a `set`,
+    of the subjects standing merge waits hold."""
+
+    def held(self, *entries: tuple) -> set:
+        document = record()
+        for kind, subject, data, *answers in entries:
+            entry = journal(document, kind, subject, data)
+            if answers:
+                entry["answers"] = answers[0]
+        found = state_tool.merge_held(document["journal"])
+        self.assertIs(type(found), set)
+        return found
+
+    def test_no_waits_hold_nothing(self) -> None:
+        self.assertEqual(self.held(), set())
+        self.assertEqual(state_tool.merge_held([]), set())
+
+    def test_a_story_wait_holds_its_story_and_its_clear_releases_it(self) -> None:
+        wait = ("wait.named", "APP-2", {"on": "Finance", "text": "the budget", "holds": "merge"})
+        self.assertEqual(self.held(wait), {"APP-2"})
+        # The fixture numbers entries from 1 after record()'s own: the wait is the last but one.
+        document = record()
+        named = journal(document, *wait)
+        journal(document, "wait.cleared", "APP-2", {"on": "Finance"})["answers"] = [named["id"]]
+        self.assertEqual(state_tool.merge_held(document["journal"]), set())
+        self.assertEqual(state_tool.standing_waits(document["journal"]), [])
+
+    def test_an_approval_wait_holds_its_stories_or_every_subject_when_it_names_none(self) -> None:
+        named = ("wait.named", None, {"on": "Legal", "text": "terms", "holds": "merge", "approval": "a1",
+                                      "stories": ["APP-3", "APP-4"]})
+        self.assertEqual(self.held(named), {"APP-3", "APP-4"})
+        every = ("wait.named", None, {"on": "Legal", "text": "terms", "holds": "merge", "approval": "a1"})
+        document = record()
+        journal(document, *every)
+        subjects = {entry["subject"] for entry in document["journal"] if entry.get("subject")}
+        self.assertTrue(subjects, "the fixture's journal names no subject: the case would hold nothing")
+        self.assertEqual(state_tool.merge_held(document["journal"]), subjects)
+        journal(document, "candidate.handed", "APP-9", {})
+        self.assertIn("APP-9", state_tool.merge_held(document["journal"]))
+        self.assertTrue(state_tool.merge_holds_every(document["journal"]))
+        self.assertFalse(state_tool.merge_holds_every(record()["journal"]))
+
+    def test_a_release_wait_and_a_cleared_wait_hold_nothing(self) -> None:
+        self.assertEqual(self.held(("wait.named", None, {"on": "Legal", "text": "terms", "holds": "release"})), set())
+        document = record()
+        named = journal(document, "wait.named", None, {"on": "Legal", "text": "terms", "holds": "merge", "approval": "a1"})
+        journal(document, "wait.cleared", None, {"on": "Legal"})["answers"] = [named["id"]]
+        self.assertEqual(state_tool.merge_held(document["journal"]), set())
+
+    def test_an_entry_it_cannot_make_out_holds_nothing_and_never_raises(self) -> None:
+        odd = [{"id": 1, "kind": "wait.named", "subject": "APP-2", "data": None},
+               {"id": 2, "kind": "wait.named", "subject": 7, "data": {"holds": "merge"}},
+               {"id": 3, "kind": "wait.named", "subject": None, "data": {"holds": "merge", "approval": "a", "stories": "APP-5"}},
+               {"id": 4, "kind": "wait.cleared", "answers": None}]
+        found = state_tool.merge_held(odd)
+        self.assertIs(type(found), set)
+        self.assertEqual(found, set())
+        # An entry that raises as it is read: a clear whose answers aren't a list.
+        raising = [{"id": 1, "kind": "wait.named", "subject": "APP-2", "data": {"holds": "merge"}},
+                   {"id": 5, "kind": "wait.cleared", "answers": 5}]
+        self.assertEqual(state_tool.merge_held(raising), set())
+        self.assertIs(state_tool.merge_holds_every(raising), False)
+
+
 class NeedsSomeoneTests(unittest.TestCase):
     """A wait needs someone only when what frees it does: it is stopped, blocked on the lead, or in "Needs you"."""
 
@@ -765,6 +830,22 @@ class NeedsYouRowTests(unittest.TestCase):
                 mock.patch.object(run_delivery.tracker_publisher, "needs_you", lambda *a, **k: []):
             return run_delivery.needs_you(here, document)
 
+    def test_needs_you_lists_each_standing_wait_in_the_tables_words(self) -> None:
+        document = record()
+        queue(document, "APP-1", "queued")
+        merge = journal(document, "wait.named", "APP-1", {"on": "Finance", "text": "the budget", "holds": "merge"})
+        journal(document, "wait.named", None, {"on": "Legal", "text": "the terms", "holds": "release"})
+        listed = [item for item in self.needs_you(document) if item["kind"] == "namedWait"]
+        self.assertEqual([(item["holding"], item["who"], item.get("subject"), item["said"]["headline"],
+                           item["said"]["why"], item["said"]["clears"]) for item in listed],
+                         [(True, "operator", "APP-1", "Waiting on Finance before merging APP-1", "the budget. 2 pieces wait on it.",
+                           "Clears when the lead records that Finance has answered."),
+                          (False, "operator", None, "Waiting on Legal", "the terms.",
+                           "Clears when the lead records that Legal has answered.")])
+        journal(document, "wait.cleared", "APP-1", {"on": "Finance"})["answers"] = [merge["id"]]
+        self.assertEqual([item["said"]["headline"] for item in self.needs_you(document)
+                          if item["kind"] == "namedWait"], ["Waiting on Legal"])
+
     def test_a_stop_with_no_failed_check_and_a_break_are_said_in_their_entries_story_words_as_written_or_reworded(self) -> None:
         for detail in ("Its review is for an older head.", "Other words."):
             document = record()
@@ -889,6 +970,8 @@ class NeedsYouRowTests(unittest.TestCase):
                          "Question 7 for the operator on APP-1"),
             "unansweredMessage": ({"entry": 8, "sender": "ama", "question": 7, "detail": "Go."}, {},
                                   "A message from ama about question 7"),
+            "namedWait": ({"entry": 12, "on": "Finance", "holds": "merge", "detail": "the budget"}, {"subject": "APP-1"},
+                          "Waiting on Finance before merging APP-1"),
         }
         self.assertEqual(set(given), kinds)
         items = [{"holding": False, "source": "s", "text": "t", "clears": "c", "kind": kind, "who": "lead", "fields": fields, **facts}
@@ -1041,7 +1124,7 @@ class SeatStampTests(unittest.TestCase):
             "blocker": "lane:<lane>|seat:<origin.seat>",
             "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
             "seatRequest": "delivery", "scopeRequest": "<scope>",
-            "question": "delivery", "unansweredMessage": "delivery"})
+            "question": "delivery", "unansweredMessage": "delivery", "namedWait": "delivery"})
 
     def test_every_kind_either_producer_gives_has_an_owner(self) -> None:
         source = (PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py").read_text(encoding="utf-8")
