@@ -1699,7 +1699,9 @@ class ProgramViewTests(unittest.TestCase):
         """A program of two, closed on another machine: a second clone of the origin, with its own work folder, archive
         folder and HOME, closes PH-31 and PH-32 through `hub_after` with cards on. This clone holds no record or archive
         of PH-31, and a record of PH-32 still running: the hub reads both Closed, then PH-31 Ended for a close with a
-        finish line unmet. Once PH-31's card is deleted on the origin, the hub keeps its line, naming where it closed."""
+        finish line unmet. Each card the origin holds names no machine, home or absolute path: its archive by a locator
+        only that clone's own map resolves. Once PH-31's card is deleted on the origin, the hub keeps its line, naming
+        the locator."""
         flow, fx = HostedMemberTests.load(), self.fx
         folder = fx.main / "docs/plans/far"
         hub = fx.main.resolve() / ".orchestration/program/far"
@@ -1741,10 +1743,29 @@ class ProgramViewTests(unittest.TestCase):
                     unittest.mock.patch.object(flow, "kick_hub", return_value=None), \
                     unittest.mock.patch.object(flow, "hubs_registered", return_value=False), \
                     unittest.mock.patch.object(flow.socket, "gethostname", return_value="far-machine"), \
-                    unittest.mock.patch.dict(os.environ, {"HOME": str(far / "home")}), \
+                    unittest.mock.patch.dict(os.environ, {"HOME": str(far / "home"),
+                                                          "XDG_STATE_HOME": str(far / "state")}), \
                     unittest.mock.patch("sys.stdout", io.StringIO()) as said:
                 flow.hub_after(types.SimpleNamespace(command="lead-close"))
             self.assertIn(f"refs/agent-skills/cards/key/{key} is {'closed' if met else 'ended'}", said.getvalue())
+            card = json.loads(sh("git", "-C", fx.origin, "show",
+                                 f"refs/agent-skills/cards/key/{key}:card.json").stdout)
+            published = json.dumps(card)
+            for private in ("far-machine", socket.gethostname(), str(far), str(Path.home()), str(fx.tmp)):
+                self.assertNotIn(private, published)
+
+            def strings(value):
+                if isinstance(value, dict):
+                    return [text for item in value.values() for text in strings(item)]
+                return [text for item in value for text in strings(item)] if isinstance(value, list) else [value]
+            self.assertEqual([text for text in strings(card) if isinstance(text, str) and (
+                text.startswith(("/", "~", "\\")) or re.match(r"^[A-Za-z]:[\\/]", text))], [])
+            # Only this clone's own map, outside any card, resolves the locator to the archive.
+            mapped = json.loads((far / "state/agent-skills/archive-locators.json").read_text())
+            self.assertEqual(mapped[card["archive"]["locator"]]["path"], str(archive))
+            locators[key] = card["archive"]["locator"]
+
+        locators: dict[str, str] = {}
 
         def lines() -> tuple[dict, dict]:
             self.program_view("docs/plans/far/plan.md")
@@ -1755,16 +1776,17 @@ class ProgramViewTests(unittest.TestCase):
         drawn, _ = lines()
         self.assertEqual({key: (line["state"], line["found"]["source"], line["marks"]) for key, line in drawn.items()},
                          {"PH-31": ("Closed", "card", []), "PH-32": ("Closed", "card", [])})
+        first = locators["PH-31"]
         close("PH-31", "far", met=False)
+        self.assertEqual(locators["PH-31"], first)  # a second close of one archive names it by the same locator
         drawn, _ = lines()
         self.assertEqual(drawn["PH-31"]["state"], "Ended")
-        # PH-31's card is deleted on the origin: the hub keeps the line it last built, and says where it closed.
+        # PH-31's card is deleted on the origin: the hub keeps the line it last built, and names its archive's locator.
         sh("git", "-C", fx.origin, "update-ref", "-d", "refs/agent-skills/cards/key/PH-31")
         drawn, doc = lines()
         self.assertEqual((drawn["PH-31"]["state"], drawn["PH-31"]["found"]["source"]), ("Ended", "card"))
-        archive = far / "archive/PH-31/latest/state"
-        self.assertIn(f"row 1: PH-31's card can't be read now, so its line is kept as last built; it closed on "
-                      f"far-machine, with its archive at {archive}", doc["warnings"])
+        self.assertIn(f"row 1: PH-31's card can't be read now, so its line is kept as last built; its archive is "
+                      f"locator {first}, which the machine it closed on maps to its folder", doc["warnings"])
 
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)

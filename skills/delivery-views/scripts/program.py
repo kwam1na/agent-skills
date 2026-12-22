@@ -49,6 +49,10 @@ TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$")
 REPOSITORY = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?"
 NAMED = re.compile(rf"^(?P<title>.*?)\s*\((?:\[(?P<linked>{REPOSITORY})\]\((?P<href>[^()\s]+)\)|(?P<name>{REPOSITORY}))\)$")
 HOSTED_PAGE = re.compile(r"^https://[^/?#@:\s]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$")
+# A closed card's archive locator: opaque, so a card on a remote names no machine, user or folder.
+LOCATOR = re.compile(r"^[a-f0-9]{16}$")
+# A path a card may not carry: absolute, or from a home directory, on any operating system.
+ABSOLUTE = re.compile(r"^(?:[/\\~]|[A-Za-z]:)")
 # A forge link: a file in a forge's repository, `https://host/owner/name/<file route>/...`, which names the repository
 # and links the epic's plan. Any other link names no repository, so a tracker's, an issue's or a document's page,
 # `https://host/browse/KEY-1`, `https://host/projects/KEY/issues/KEY-1` or `https://host/team/Plan`, is never read as one.
@@ -388,8 +392,9 @@ def validate_card(value: object) -> dict:
     _need(card["key"] is None or isinstance(card["key"], str) and bool(KEY.match(card["key"])), "$.key",
           "must be null or an issue key")
     _text(card["plan"], "$.plan", 600)
-    _need(card["program"] is None or isinstance(card["program"], str) and 0 < len(card["program"]) <= 600,
-          "$.program", "must be null or the program plan's path")
+    _need(not ABSOLUTE.match(card["plan"]), "$.plan", "must be repository-relative")
+    _need(card["program"] is None or isinstance(card["program"], str) and 0 < len(card["program"]) <= 600
+          and not ABSOLUTE.match(card["program"]), "$.program", "must be null or the program plan's relative path")
     _need(isinstance(card["slug"], str) and bool(CARD_SLUG.match(card["slug"])), "$.slug", "must be a review slug")
     _need(card["phase"] in CARD_PHASES, "$.phase", f"must be one of {', '.join(CARD_PHASES)}")
     _need(card["key"] is not None or card["phase"] == "planning", "$.key", "only a planning card has no key")
@@ -409,9 +414,9 @@ def validate_card(value: object) -> dict:
     _need(card.get("integration") is None or isinstance(card["integration"], str)
           and 0 < len(card["integration"]) <= 255, "$.integration", "must be null or a branch name")
     if card.get("archive") is not None:
-        archive = _keys(card["archive"], "$.archive", ("machine", "path"))
-        _text(archive["machine"], "$.archive.machine", 255)
-        _text(archive["path"], "$.archive.path", 4096)
+        archive = _keys(card["archive"], "$.archive", ("locator",))
+        _need(isinstance(archive["locator"], str) and bool(LOCATOR.match(archive["locator"])), "$.archive.locator",
+              "must be 16 lowercase hex digits, naming no machine or path")
     size = len(json.dumps(card).encode("utf-8"))
     _need(size <= 16 * 1024, "$", "a card holds at most 16 KiB")
     return card
@@ -609,16 +614,16 @@ def unfound_why(line: dict, remote: str | None) -> str:
 
 
 def kept_card_warning(line: dict, card: object) -> str:
-    """What the hub says of a line kept from a card it can't read now: where that card said the delivery closed, when
-    the card it kept says so."""
+    """What the hub says of a line kept from a card it can't read now: the locator of the archive that card said the
+    delivery closed into, when the card it kept says so. Only the machine it closed on maps a locator to its folder."""
     said = f"row {line['row']}: {line['key']}'s card can't be read now, so its line is kept as last built"
     try:
         validate_card(card)
     except ProgramError:
         return said
     archive = card.get("archive")
-    return short(f"{said}; it closed on {archive['machine']}, with its archive at {archive['path']}", MAX_TEXT) \
-        if archive else said
+    return short(f"{said}; its archive is locator {archive['locator']}, which the machine it closed on maps to its "
+                 "folder", MAX_TEXT) if archive else said
 
 
 def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:

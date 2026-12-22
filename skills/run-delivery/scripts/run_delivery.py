@@ -68,6 +68,7 @@ import json
 import platform
 import posixpath
 import re
+import secrets
 import select
 import selectors
 import shlex
@@ -10118,7 +10119,7 @@ def card_program(c, plan) -> str | None:
 
 def member_card(c) -> dict:
     """The delivery's card now: running, or closed or ended once its record says it closed, with its page, stops,
-    integration branch and, once closed, when and where its archive is."""
+    integration branch and, once closed, when, and its archive's opaque locator."""
     key = c.delivery
     record, archive = program_record(c, key), program_archive(c, key)
     folder = record or archive or c.state
@@ -10136,8 +10137,32 @@ def member_card(c) -> dict:
                           if entry.get("kind") == "delivery.closed" and isinstance(entry.get("at"), str)), None)
         card.update(phase="closed" if facts.get("finishMet") else "ended", closedAt=closed_at or card["at"],
                     finishMet=bool(facts.get("finishMet")),
-                    archive={"machine": socket.gethostname() or "unknown", "path": str(archive or folder)})
+                    archive={"locator": archive_locator(key, Path(archive or folder))})
     return card
+
+
+def archive_locators_file() -> Path:
+    """This machine's private map from a closed card's archive locator to the archive folder it names: never in a
+    card, on a remote or on a hosted page."""
+    home = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(home) / "agent-skills" / "archive-locators.json"
+
+
+def archive_locator(key: str, folder: Path) -> str:
+    """The opaque locator a closed card names its archive by: the one this machine's map already gives the folder, else
+    a new random one, recorded there. A card on a remote names neither the machine nor the folder."""
+    where = archive_locators_file()
+    known = load_json_quietly(where) or {}
+    found = next((locator for locator, entry in known.items()
+                  if isinstance(entry, dict) and entry.get("path") == str(folder)), None)
+    if found:
+        return found
+    locator = secrets.token_hex(8)
+    known[locator] = {"key": key, "path": str(folder), "at": now()}
+    with contextlib.suppress(OSError):
+        where.parent.mkdir(parents=True, exist_ok=True)
+        replace_file(where, json.dumps(known, indent=2) + "\n")
+    return locator
 
 
 def read_journal_quietly(folder: Path) -> list[dict]:

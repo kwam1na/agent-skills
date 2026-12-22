@@ -624,8 +624,8 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual((line["state"], line["found"], line["marks"], line["stops"]),
                          ("Closed", first["lines"][0]["found"], [], [3, 3]))
         self.assertEqual(doc["warnings"], [
-            "row 1: PH-1's card can't be read now, so its line is kept as last built; it closed on other-mac, with its "
-            "archive at /Users/other/.archive/PH-1"])
+            "row 1: PH-1's card can't be read now, so its line is kept as last built; its archive is locator "
+            "0f1e2d3c4b5a6978, which the machine it closed on maps to its folder"])
         # A kept card that isn't one, or none at all, still keeps the line, and the warning names no archive.
         for kept in ({}, {"PH-1": {"spec": "member-card/1"}}):
             with self.subTest(kept=kept):
@@ -716,10 +716,10 @@ def facts(**given) -> dict:
 
 
 def closed_card(key: str | None, plan: str, phase: str = "closed") -> dict:
-    """A card written by the close of `key` on another machine, whose archive is there."""
+    """A card written by the close of `key` on another machine, whose archive is there under its locator."""
     return {"spec": "member-card/1", "key": key, "plan": plan, "program": None, "slug": "x", "phase": phase,
             "page": None, "at": AT, "closedAt": AT, "finishMet": phase == "closed", "stops": [3, 3],
-            "integration": None, "archive": {"machine": "other-mac", "path": "/Users/other/.archive/PH-1"}}
+            "integration": None, "archive": {"locator": "0f1e2d3c4b5a6978"}}
 
 
 class CrossRepositoryTests(unittest.TestCase):
@@ -873,8 +873,8 @@ class CrossRepositoryTests(unittest.TestCase):
         lines = by_row(doc)
         self.assertEqual((lines[2]["state"], lines[2]["found"], lines[2]["marks"]),
                          ("Closed", by_row(first)[2]["found"], []))
-        self.assertIn("row 2: PH-11's card can't be read now, so its line is kept as last built; it closed on "
-                      "other-mac, with its archive at /Users/other/.archive/PH-1", doc["warnings"])
+        self.assertIn("row 2: PH-11's card can't be read now, so its line is kept as last built; its archive is "
+                      "locator 0f1e2d3c4b5a6978, which the machine it closed on maps to its folder", doc["warnings"])
         # PH-12 was drawn from its row's hosted page alone: it is not kept, as before.
         self.assertEqual((lines[3]["found"], lines[3]["state"]), ({"source": "none"}, "Proposed"))
 
@@ -955,7 +955,14 @@ class MemberCardTests(unittest.TestCase):
                              (dict(phase=SECRET), "$.phase"), (dict(page="https://evil.example/x"), "$.page"),
                              (dict(phase="closed"), "$: a closed or ended card says when it closed"),
                              (dict(phase="ended", closedAt=AT, finishMet=True), "$.finishMet"),
-                             (dict(stops=[3, 1]), "$.stops"), (dict(extra=SECRET), "$: has unknown member extra")):
+                             (dict(stops=[3, 1]), "$.stops"), (dict(extra=SECRET), "$: has unknown member extra"),
+                             (dict(plan="/Users/" + SECRET), "$.plan: must be repository-relative"),
+                             (dict(plan="~/" + SECRET), "$.plan"), (dict(plan="C:\\" + SECRET), "$.plan"),
+                             (dict(program="/home/" + SECRET), "$.program"),
+                             (dict(phase="closed", closedAt=AT, finishMet=True,
+                                   archive={"machine": SECRET, "path": "/Users/" + SECRET}), "$.archive"),
+                             (dict(phase="closed", closedAt=AT, finishMet=True, archive={"locator": "/Users/" + SECRET}),
+                              "$.archive.locator: must be 16 lowercase hex digits")):
             with self.subTest(said=said), self.assertRaises(program.ProgramError) as caught:
                 program.validate_card({**good, **change})
             self.assertIn(said, str(caught.exception))
