@@ -520,6 +520,11 @@ class MergeHeldTests(unittest.TestCase):
         found = state_tool.merge_held(odd)
         self.assertIs(type(found), set)
         self.assertEqual(found, set())
+        # An entry that raises as it is read: a clear whose answers aren't a list.
+        raising = [{"id": 1, "kind": "wait.named", "subject": "APP-2", "data": {"holds": "merge"}},
+                   {"id": 5, "kind": "wait.cleared", "answers": 5}]
+        self.assertEqual(state_tool.merge_held(raising), set())
+        self.assertIs(state_tool.merge_holds_every(raising), False)
 
 
 class NeedsSomeoneTests(unittest.TestCase):

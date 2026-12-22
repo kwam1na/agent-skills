@@ -211,4 +211,12 @@ test("a queued story a standing merge wait holds reads held for its party, until
   const cleared = { at: "2026-11-17T10:03:00Z", kind: "wait.cleared", data: { on: "Finance" }, answers: [2] };
   expect((await stateOf(record([wait, cleared], { queued: { stage: "queued" } }))).lines[0]).toBe("Being checked before it lands");
   expect((await stateOf(record([wait], { queued: { stage: "checking" } }))).lines[0]).toBe("Being checked before it lands");
+  // Two standing waits on it: the latest names the party.
+  const later = { at: "2026-11-17T10:04:00Z", kind: "wait.named", data: { on: "Legal", text: "the terms", holds: "merge" } };
+  expect((await stateOf(record([wait, later], { queued: { stage: "queued" } }))).lines[0]).toBe("Held for Legal: the terms");
+  // Its merge check's steps name the wait and its clear.
+  const steps = [...(await stateOf(record([wait, cleared], { queued: { stage: "queued" } }))).app
+    .querySelectorAll("#detail details.mh li span")].map((step) => step.textContent);
+  expect(steps.some((step) => step.startsWith("Waiting on Finance"))).toBe(true);
+  expect(steps.some((step) => step.startsWith("No longer waiting on Finance"))).toBe(true);
 });

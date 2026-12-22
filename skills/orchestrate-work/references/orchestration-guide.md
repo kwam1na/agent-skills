@@ -482,7 +482,8 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   itself waits on, record a named wait: `wait.named` with `on`, `text` and
   `holds`, `merge` with the story as its subject, or `release` with none,
   answered by `wait.cleared`. A merge wait leaves the story `queued` and the
-  merge queue takes the rest; a release wait holds no merge, and the close
+  merge queue takes the rest (on a row the queue has already taken, it holds
+  the merge only once the row is back in `queued`, and the command says so); a release wait holds no merge, and the close
   warns of it and keeps it. Neither pauses or reassigns a lane. Each standing
   wait is a `namedWait` item in "Needs you", the operator's, holding the
   close for a merge wait only. `merge_held(journal)` gives the set of

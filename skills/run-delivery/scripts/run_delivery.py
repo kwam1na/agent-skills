@@ -25044,6 +25044,7 @@ def lead_wait_on(args) -> None:
     party = (args.on or "").strip()
     if not party or len(party) > HOLD_PARTY or re.search(r"[\x00-\x1f\x7f-\x9f  ]", party):
         raise Stop(f"--on must be one line of 1 to {HOLD_PARTY} characters")
+    queued = None
     if args.key is not None:
         state = doc["state"]
         queued = next((item for item in state["queue"] if item["subject"] == args.key), None)
@@ -25062,6 +25063,10 @@ def lead_wait_on(args) -> None:
     what = f"{args.key}'s merge" if args.key is not None else "the delivery's release"
     print(f"recorded the wait on {party}, holding {what} (journal entry {journal_id(done)}); it clears with "
           f"{flow_command()} lead-wait-on --clear {journal_id(done)}")
+    if queued is not None and queued.get("stage") != "queued":
+        # The queue reads waits as it takes a row: one already taken goes on to land or fail whatever this says.
+        print(f"note: the queue has already taken {args.key} ({queued.get('stage')}): the wait holds its merge only if "
+              "it returns to queued")
 
 
 # A sibling's hosted live view is read over HTTPS; plain http only from a loopback receiver, as hosted.py allows tests.

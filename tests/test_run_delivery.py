@@ -7478,12 +7478,17 @@ class InAppServerAndPortTests(CharacterizationCase):
         fx = self.closable()
         code, out = fx.flow("lead-wait-on", "--on", "Legal", "--text", "the terms", cwd=fx.main)
         self.assertEqual(code, 0, out)
+        # A merge wait still standing, on a story that never queued, is no release wait: the close leaves it out.
+        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", fx.tmp / "record",
+           "journal", "--kind", "wait.named", "--subject", "FX-9", "--data",
+           json.dumps({"on": "Ops", "text": "the rota", "holds": "merge"}), cwd=fx.main)
         code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=fx.main)
         self.assertIn("closed out", out)
         [warning] = [line for line in out.splitlines() if line.startswith("  warning: ")]
         self.assertRegex(warning, r"^  warning: the release still waits on Legal: the terms \(journal entry \d+\); the "
                                   r"close keeps it in closed\.json$")
         self.assertNotIn("Legal", "\n".join(line for line in out.splitlines() if line.startswith("  left: ")))
+        self.assertNotIn("Ops", out)
         [closed] = (fx.tmp / "flow-log").glob("*.closed.json")
         waits = json.loads(closed.read_text())["releaseWaits"]
         self.assertEqual([(wait["on"], wait["text"]) for wait in waits], [("Legal", "the terms")])
@@ -11456,6 +11461,19 @@ class RunDeliveryPlanTests(unittest.TestCase):
         self.assertIn(f"lead-wait-on --clear {merge['id']}", out)
         self.assertEqual(read()["state"]["lanes"], lanes)
         self.assertEqual(state_tool.merge_held(read()["journal"]), {"FX-4"})
+        self.assertNotIn("already", out)
+        # Once the queue has taken a story, the wait holds its merge only if it comes back to queued, and says so.
+        state = read()["state"]
+        next(item for item in state["queue"] if item["subject"] == "FX-4")["stage"] = "checking"
+        (record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        out = flow("lead-wait-on", "FX-4", "--on", "Ops", "--text", "the rota")
+        self.assertIn("the queue has already taken FX-4 (checking): the wait holds its merge only if it returns to "
+                      "queued", out)
+        taken = [e for e in read()["journal"] if e["kind"] == "wait.named"][-1]
+        flow("lead-wait-on", "--clear", str(taken["id"]))
+        state = read()["state"]
+        next(item for item in state["queue"] if item["subject"] == "FX-4")["stage"] = "queued"
+        (record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
         # Without a story, the delivery's release waits, and no merge.
         flow("lead-wait-on", "--on", "Legal", "--text", "the terms")
         release = [e for e in read()["journal"] if e["kind"] == "wait.named"][-1]
