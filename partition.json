@@ -4,6 +4,18 @@
       "checkoutsLeft": [],
       "closedEntry": null,
       "logs": {
+        "acceptance": {
+          "V26-4179": [
+            {
+              "at": "2026-12-22T04:59:21.968344Z",
+              "blocked": {},
+              "by": "s-e92c04690492",
+              "head": "cc39b30532d709b154bc5967d9171d26553b10f9",
+              "ready": true,
+              "tenure": null
+            }
+          ]
+        },
         "lane-starts": {
           "V26-4254": [
             {
@@ -4363,5 +4375,5 @@
       "removed": true
     }
   ],
-  "through": 73
+  "through": 74
 }
