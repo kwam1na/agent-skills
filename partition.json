@@ -17804,6 +17804,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 576
+      },
+      "path": "queue[subject=V26-4086]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "c2774de15a7a444b309ebad5f02466cc34c78a07",
+        "reason": "Rounds aligned at c2774de1 (round 1's P3 fixed in lane); claims clean; the page lane reads every changed path."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 567
       },
       "path": "queue[subject=V26-4086]/checks",
