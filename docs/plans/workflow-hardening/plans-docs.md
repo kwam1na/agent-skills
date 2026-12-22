@@ -1144,6 +1144,10 @@ Scenarios:
   `get`." and "Cleanup handles a squashed story. It reports it unmerged when the queue row has no recorded change
   request."
 
+### V26-4329. Say in run-delivery's command reference that pr-review's gate exits 4 for a pending pipeline too
+
+Lane 3, tier 1, after V26-3510. Added mid-delivery: A tracker item under epic 8 with no plan heading, found at setup: a one-sentence docs fix in run-delivery's command reference with its corpus pin, which this epic's docs-truth scope covers.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:

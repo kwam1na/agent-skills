@@ -315,6 +315,20 @@
           "text": "Both mutants of decision 27 fail the check, the two allowed forms pass it, and the guide as it stands passes it."
         }
       ]
+    },
+    "V26-4329": {
+      "title": "Say in run-delivery's command reference that pr-review's gate exits 4 for a pending pipeline too",
+      "lane": "lane-3",
+      "why": "A tracker item under epic 8 with no plan heading, found at setup: a one-sentence docs fix in run-delivery's command reference with its corpus pin, which this epic's docs-truth scope covers.",
+      "criteria": [
+        {
+          "id": "v26-4329-1",
+          "text": "The command reference names both cases for the pr-review gate's exit 4 (the wait ended before every required review arrived, and the pipeline is still pending), a corpus pin holds the wording, and the provenance digests are refreshed."
+        }
+      ],
+      "after": [
+        "V26-3510"
+      ]
     }
   },
   "finish": [
