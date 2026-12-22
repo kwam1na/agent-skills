@@ -242,6 +242,7 @@ def test_core_profile_is_exact_and_deterministic() -> None:
             "skills/orchestrate-work/scripts/region_ownership.py",
             "skills/orchestrate-work/scripts/render_state.py",
             "skills/plan-work/SKILL.md",
+            "skills/plan-work/references/plan-template.md",
             "skills/review-work/SKILL.md",
         ],
         "members": [

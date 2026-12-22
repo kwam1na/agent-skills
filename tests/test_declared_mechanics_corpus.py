@@ -456,6 +456,23 @@ def markdown_section(text: str, heading: str) -> str:
     return text[start:] if end == -1 else text[start:end]
 
 
+# plan-work's template: each `## ` section in order, with the kind its mark line opens with.
+PLAN_TEMPLATE_MARKS = [
+    ("Goal", "Required"), ("How it works today", "Optional"), ("Scope", "Required"),
+    ("Decisions recorded here", "Optional"), ("Out of scope", "Required"), ("Docs response", "Required"),
+    ("Finish line", "Required"), ("Units and order", "Read by run-delivery"), ("Stories", "Read by run-delivery"),
+    ("Tracker changes before setup", "Optional"), ("Shared resources", "Optional"),
+    ("Record shape and release", "Optional"), ("Sensors", "Required"), ("Approval handoffs", "Required"),
+    ("Risks", "Optional"),
+]
+
+
+def plan_template_marks(text: str) -> list[tuple[str, str | None]]:
+    """Each `## ` heading of a plan template, in order, with the kind its next line's italic mark opens with."""
+    found = re.findall(r"^## (.+)\n\n(.*)$", text, re.MULTILINE)
+    kind = re.compile(r"^\*(Required|Read by run-delivery|Optional):")
+    return [(heading, (kind.match(line) or [None, None])[1]) for heading, line in found]
+
 class DeclaredMechanicsCorpusTests(unittest.TestCase):
     """Pin the declared mechanics in the repository's durable text."""
 
@@ -519,6 +536,20 @@ class DeclaredMechanicsCorpusTests(unittest.TestCase):
         text = (ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")
         section = " ".join(markdown_section(text, "Handoff").split())
         self.assertIn("Save the plan in the planning folder", section)
+
+    def test_plan_work_names_its_template_and_the_template_marks_every_section(self) -> None:
+        text = (ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")
+        for heading in ("Bound the Plan", "Plan Format for a Delivery"):
+            with self.subTest(heading=heading):
+                self.assertIn("`references/plan-template.md`", markdown_section(text, heading))
+        template = (ROOT / "skills/plan-work/references/plan-template.md").read_text(encoding="utf-8")
+        self.assertEqual(plan_template_marks(template), PLAN_TEMPLATE_MARKS)
+        # Deleting a section, adding one or changing a mark each fails the pin.
+        for changed in (template.replace("## Risks\n", "", 1),
+                        template.replace("## Sensors\n", "## Glossary\n\n*Optional: when terms need it.*\n\n## Sensors\n", 1),
+                        template.replace("## Scope\n\n*Required:", "## Scope\n\n*Optional:", 1)):
+            self.assertNotEqual(changed, template)
+            self.assertNotEqual(plan_template_marks(changed), PLAN_TEMPLATE_MARKS)
 
     def test_host_convention_is_not_named_as_independence(self) -> None:
         text = (ROOT / "skills/obtain-review/SKILL.md").read_text(encoding="utf-8")

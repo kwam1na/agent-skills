@@ -84,6 +84,9 @@ missing decision. Do not hide an assumption that would materially change the
 outcome. Plans contain decisions and evidence targets, not implementation code
 or command choreography.
 
+`references/plan-template.md` is the skeleton of a plan: it marks each section
+required, read by run-delivery, or optional with when to include it.
+
 ## Review the Plan Without a Round Bound
 
 Plan review carries no round bound: it runs until its lenses align unless the
@@ -170,6 +173,8 @@ A plan that an `orchestrate-work` delivery runs through `run-delivery` keeps its
 stories, their order and the lanes' files in one format. `lead-setup` drafts the
 delivery file from it, so no lane, file list or order is typed twice:
 
+- `references/plan-template.md` is a plan in this format, with each section
+  marked required, read by run-delivery, or optional with when to include it.
 - The plan opens with its title, in front matter `title` or a `# ` heading.
   `lead-setup` drafts the delivery's headline from it, without a trailing
   " - Plan", and refuses a plan with neither. The first paragraph of its
