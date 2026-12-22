@@ -4289,19 +4289,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 740
+        "seq": 918
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4247 review round 1"
+      "value": "V26-4247 review round 2"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 740
+        "seq": 918
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T18:39:20.255385Z"
+      "value": "2026-12-22T21:54:11.984786Z"
     },
     {
       "origin": {
@@ -35472,7 +35472,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 852
+        "seq": 917
       },
       "path": "tickets",
       "value": {
@@ -35567,6 +35567,10 @@
         "V26-4408": {
           "summary": "The operator-experience lead's consumer trial of epic 7's approvals reader (#743, op-037) found three cases where approvals_current(journal, directory) answers True when it should answer False: A mismatched hold. Start the ApprovalWaitTests.gated fixture with a waiting merge approval on FX-2. Change only its matching wait.named data.holds from merge to release. read_journal accepts it, approvals_current is True, merge_held is empty, and the installed controls allow FX-2; A missing plan shape. With no outstanding waits, replace plan.json by {}. The reader says True; Approvals turned off. Set approvals to false on a current plan. The reader says True.",
           "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
+        },
+        "V26-4409": {
+          "summary": "integrate/program-lifecycle at 300c0682 (after the member-card story merged) fails tests.test_orchestration_state.SkillTextTests.test_every_file_the_skill_text_names_exists for two names: card.json and {key}.card.json. The orchestrate-work skill page's Input table names them, but the test's ADOPTER_FILES doesn't list them. The queue named the base broken, and stopped the next candidate.",
+          "title": "Repair the program-lifecycle base: list the member card's files in the skill-text test"
         }
       }
     },
@@ -35877,5 +35881,5 @@
       "removed": true
     }
   ],
-  "through": 917
+  "through": 918
 }
