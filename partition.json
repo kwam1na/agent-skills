@@ -3471,7 +3471,7 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1029
+        "seq": 1060
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3569,11 +3569,11 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              10,
               8,
               7,
               8,
-              8
+              8,
+              7
             ]
           },
           "tests.test_check_failures": {
@@ -3585,11 +3585,11 @@
           "tests.test_collab_colead_runtime": {
             "flakes": 0,
             "seconds": [
-              82,
               87,
               78,
               95,
-              102
+              102,
+              49
             ]
           },
           "tests.test_collab_join": {
@@ -3661,11 +3661,11 @@
           "tests.test_delivery_views_render": {
             "flakes": 0,
             "seconds": [
-              38,
               34,
               34,
               32,
-              30
+              30,
+              29
             ]
           },
           "tests.test_delivery_views_review_projection": {
@@ -3693,7 +3693,8 @@
           "tests.test_lane_changes": {
             "flakes": 0,
             "seconds": [
-              12
+              12,
+              6
             ]
           },
           "tests.test_lane_rows": {
@@ -3705,9 +3706,9 @@
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
-              1,
               0,
               1,
+              0,
               0,
               0
             ]
@@ -3725,11 +3726,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              63,
               53,
               44,
               50,
-              43
+              43,
+              42
             ]
           },
           "tests.test_live_address_corpus": {
@@ -3796,10 +3797,10 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              56,
               42,
               44,
               42,
+              37,
               37
             ]
           },
@@ -3813,6 +3814,7 @@
           "tests.test_program_state": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1
             ]
@@ -3837,11 +3839,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              54,
               38,
               33,
               38,
-              32
+              32,
+              31
             ]
           },
           "tests.test_release_integration": {
@@ -3866,29 +3868,29 @@
             "seconds": [
               2,
               2,
-              2,
               1,
+              2,
               2
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              815,
               981,
               775,
               770,
-              602
+              602,
+              599
             ]
           },
           "tests.test_run_delivery_hosted": {
             "flakes": 0,
             "seconds": [
               46,
-              46,
               41,
               41,
-              53
+              53,
+              55
             ]
           },
           "tests.test_run_delivery_messaging": {
@@ -3896,7 +3898,8 @@
             "seconds": [
               20,
               21,
-              17
+              17,
+              14
             ]
           },
           "tests.test_run_delivery_plan_preview": {
@@ -3906,20 +3909,27 @@
               90
             ]
           },
+          "tests.test_run_delivery_questions": {
+            "flakes": 0,
+            "seconds": [
+              5
+            ]
+          },
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1181,
               995,
               834,
               941,
+              675,
               675
             ]
           },
           "tests.test_run_delivery_tracker": {
             "flakes": 0,
             "seconds": [
-              209
+              209,
+              175
             ]
           },
           "tests.test_run_event_emission_corpus": {
@@ -3935,10 +3945,10 @@
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
-              13,
               9,
               14,
               8,
+              7,
               7
             ]
           },
@@ -3962,11 +3972,11 @@
           }
         },
         "runs": [
-          1770,
           2541,
           3302,
           3410,
-          2314
+          2314,
+          1964
         ]
       }
     },
@@ -4106,9 +4116,10 @@
               "state": "passed"
             },
             {
+              "finishedAt": "2026-12-22T00:34:49.783463Z",
               "label": "tests.test_run_delivery_questions",
               "startedAt": "2026-12-22T00:34:40.690623Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 20,
@@ -45018,8 +45029,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "tests.test_run_delivery_questions",
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
