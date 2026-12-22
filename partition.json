@@ -2772,37 +2772,37 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 34
+        "seq": 36
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4095: waiting on two region grants (views_common, run_delivery)"
+      "value": "V26-4095: preparing review round 1"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 34
+        "seq": 36
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T03:59:48.004050Z"
+      "value": "2026-12-22T04:00:54.135100Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 34
+        "seq": 36
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T03:59:48.002575Z"
+      "value": "2026-12-22T04:00:54.132172Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 34
+        "seq": 36
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "blocked"
+      "value": "working"
     },
     {
       "origin": {
@@ -2817,19 +2817,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 34
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 34
+        "seq": 36
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -4578,6 +4569,15 @@
           "title": "Reconcile a program hub's members with the deliveries that claim its program, and report what it can't place"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 36
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "removed": true
     }
   ],
   "through": 36
