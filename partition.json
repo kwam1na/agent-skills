@@ -1,7 +1,10 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [],
+      "checkoutsLeft": [
+        "V26-3834",
+        "V26-3838"
+      ],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -2308,37 +2311,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 239
+        "seq": 284
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4214 review round 1"
+      "value": "V26-4214 review round 2"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 239
+        "seq": 284
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T07:17:30.713855Z"
+      "value": "2026-12-22T07:59:07.536435Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 267
+        "seq": 284
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T07:46:37.948816Z"
+      "value": "2026-12-22T07:59:07.536172Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 267
+        "seq": 284
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "idle"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -12356,5 +12359,5 @@
       "removed": true
     }
   ],
-  "through": 283
+  "through": 284
 }
