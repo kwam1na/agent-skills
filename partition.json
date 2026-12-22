@@ -1,7 +1,9 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [],
+      "checkoutsLeft": [
+        "V26-4240"
+      ],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -2871,12 +2873,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 278
+        "seq": 320
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
+          "baseHead": "628c0e6cd01f3a1ca432fffba9a00fe7a96db2e8",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2889,7 +2891,7 @@
           ]
         },
         {
-          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
+          "baseHead": "628c0e6cd01f3a1ca432fffba9a00fe7a96db2e8",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2904,59 +2906,7 @@
           ]
         },
         {
-          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 256
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 257
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
-          ]
-        },
-        {
-          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 258
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
-        {
-          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
-          "check": "tests.test_collab_two_machines",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 259
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
-          "tests": [
-            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
-          ]
-        },
-        {
-          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
+          "baseHead": "628c0e6cd01f3a1ca432fffba9a00fe7a96db2e8",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3649,10 +3599,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 245
+        "seq": 320
       },
       "path": "meta/baseHead",
-      "value": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8"
+      "value": "628c0e6cd01f3a1ca432fffba9a00fe7a96db2e8"
     },
     {
       "origin": {
@@ -17723,5 +17673,5 @@
       "removed": true
     }
   ],
-  "through": 320
+  "through": 321
 }
