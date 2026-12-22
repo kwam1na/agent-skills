@@ -1092,16 +1092,17 @@ class ShareInPlaceTests(SharedFixture):
 
     cli = RefusalTests.cli
 
-    def running(self) -> Path:
-        """a's unshared running record, with a lane, a queue row, a planned story, entries after its start and a
-        hosted identity, as a delivery set up the ordinary way has them."""
-        directory = self.a.directory
+    def running(self, machine: Machine | None = None) -> Path:
+        """``machine``'s unshared running record, a's by default, with a lane, a queue row, a planned story, entries
+        after its start and a hosted identity, as a delivery set up the ordinary way has them."""
+        machine = machine or self.a
+        directory = machine.directory
         state_tool.init(directory, "Running")
         state_tool.append_journal(directory, kind="record.started", data={"base": self.base})
         state_tool.patch(directory, writer="lead", version=state_tool.read_state(directory)["version"],
                          changes={"lanes": [LANE], "queue": [queue_element("APP-1")],
                                   "planned": [planned_element("APP-2")]})
-        self.a.decide("Before the share.")
+        machine.decide("Before the share.")
         (directory / "hosted-identity.json").write_text('{"publicId": "kept"}\n', encoding="utf-8")
         return directory
 
@@ -1175,13 +1176,17 @@ class ShareInPlaceTests(SharedFixture):
         self.assertIsNone(self.a.seat())
         # Another record's pending move holds nothing here.
         pending.write_text(json.dumps({"recordDirectory": str(self.b.directory.resolve())}), encoding="utf-8")
-        state_tool.append_journal(directory, kind="delivery.closed", data={})
-        before = files(directory)
+        collab.share_record(directory, key=KEY)
+        self.assertIsNotNone(self.a.seat())
+        closing = self.running(self.b)
+        state_tool.append_journal(closing, kind="delivery.closed", data={})
+        before = files(closing)
         with self.assertRaises(state_tool.StateError) as refused:
-            collab.share_record(directory, key=KEY)
+            collab.share_record(closing, key=KEY)
         self.assertEqual(refused.exception.code, "collab.share_busy")
-        self.assertIn("close", str(refused.exception))
-        self.assertEqual(files(directory), before)
+        self.assertIn("close is in progress", str(refused.exception))
+        self.assertEqual(files(closing), before)
+        self.assertIsNone(self.b.seat())
 
     def test_the_state_tools_share_shares_and_a_record_never_started_is_refused(self) -> None:
         unstarted = self.a.directory
