@@ -3132,7 +3132,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 762
+        "seq": 763
       },
       "path": "laneRegions",
       "value": [
@@ -3175,30 +3175,6 @@
           "path": "tests/delivery_views_page/line-map-story-state.test.mjs",
           "start": 205,
           "story": "V26-4215"
-        },
-        {
-          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
-          "end": 5990,
-          "lane": "lane-2",
-          "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "start": 5989,
-          "story": "V26-4215"
-        },
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "end": 1179,
-          "lane": "lane-2",
-          "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "start": 1176,
-          "story": "V26-4247"
-        },
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "end": 1190,
-          "lane": "lane-2",
-          "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "start": 1189,
-          "story": "V26-4247"
         },
         {
           "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
@@ -3598,6 +3574,38 @@
           "lane": "lane-3",
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
           "start": 257,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
+          "end": 5990,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/scripts/delivery_state.py",
+          "start": 5989,
+          "story": "V26-4215"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 1179,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/scripts/delivery_state.py",
+          "start": 1176,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 1190,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/scripts/delivery_state.py",
+          "start": 1189,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
+          "end": 8114,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/scripts/delivery_state.py",
+          "start": 8112,
           "story": "V26-4403"
         }
       ]
@@ -33292,5 +33300,5 @@
       "removed": true
     }
   ],
-  "through": 763
+  "through": 764
 }
