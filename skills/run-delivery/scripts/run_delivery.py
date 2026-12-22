@@ -23615,6 +23615,17 @@ class Supervisor:
     def stop_asked(self) -> bool:
         return lead_file(self.c, "supervisor.stop").exists()
 
+    def restart_if_asked(self) -> None:
+        """Restart every child once lead-share asked: a record shared since they started runs its sync loop, and the
+        queue and messaging loop read the seat that now holds them."""
+        request = lead_file(self.c, SUPERVISOR_RESTART)
+        if not request.exists():
+            return
+        request.unlink(missing_ok=True)
+        self.stop_children()
+        self.children.clear()
+        self.write_lock()
+
     def stop_reason(self) -> str:
         """The reason the stop request carries; lead-close's `held` when it names none."""
         why = json_object(lead_file(self.c, "supervisor.stop")).get("why")
@@ -23988,6 +23999,7 @@ class Supervisor:
             while True:
                 number += 1
                 if not self.once:
+                    self.restart_if_asked()
                     self.align_children()
                 closed = self.one_pass(number)
                 self.honour_signal()
@@ -27823,6 +27835,49 @@ def seat_labels(journal: list[dict]) -> dict[str, str]:
     return {seat: held["label"] for seat, held in _validator().derived_seats(journal).items()}
 
 
+SUPERVISOR_RESTART = "supervisor.restart"
+
+
+def ask_supervisor_to_restart_children(c, why: str) -> str | None:
+    """Ask a running supervisor to restart its children on its next pass, so each reads the record as it now stands;
+    what was asked, or None when no supervisor runs."""
+    held, recorded = read_lock(supervisor_lock_path(c))
+    if not held:
+        return None
+    lead_file(c, SUPERVISOR_RESTART).write_text(json.dumps({"at": now(), "why": why}) + "\n")
+    return f"asked the supervisor (pid {recorded.get('pid')}) to restart its children on its next pass, its sync loop among them"
+
+
+def lead_share(args) -> None:
+    """Decision 13: share this running delivery's record where it stands, this checkout's seat first and holding every
+    scope, push its partition, and have the supervisor restart its children so its sync loop runs. Then another
+    machine joins it with `collab join --key KEY`, as it would a record opened shared."""
+    c = cfg()
+    require_lead_checkout(c)
+    if not (c.state / "state.json").is_file():
+        raise Stop("initialize the delivery record before sharing it")
+    if run(["git", "remote", "get-url", c.remote], cwd=c.root, check=False).returncode != 0:
+        raise Stop(f"collab.remote_missing: this checkout has no remote {c.remote} for the shared record's partitions; "
+                   "add it, then share")
+    tool = _validator()
+    link = tool._collab()
+    try:
+        link.share_record(c.state, key=c.delivery, label=args.label)
+    except tool.StateError as error:
+        raise Stop(f"{error.code}: {error}") from None
+    seat = tool.local_seat(c.state, c.delivery)
+    print(f"shared {c.delivery} as seat {seat}, the first, holding every scope")
+    try:
+        link.push(c.state, remote=c.remote)
+        print(f"pushed its partition to {c.remote}")
+    except (tool.StateError, OSError, subprocess.SubprocessError) as error:
+        print(f"its partition isn't pushed yet ({error}); the sync loop pushes it when it runs")
+    print(ask_supervisor_to_restart_children(c, why="lead-share") or
+          f"supervisor: not running; {flow_command()} lead-run --resume starts it with its sync loop")
+    print(f"on the other machine: {flow_command()} collab join --key {c.delivery}; then admit its seat here with "
+          f"{flow_command()} collab admit --seat SEAT --key {c.delivery}")
+
+
 def collab_join(args) -> None:
     """D2's join: build this checkout's record from the admitted seats' partitions, start its supervisor, then give
     it a seat that asks to be admitted. Every join prints what is new since this seat's last: the story, the plan's
@@ -28716,6 +28771,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--timeout", type=float, default=1800, help="exit after this many seconds (default 1800)")
     p.add_argument("--until", help="exit 0 after the first line matching this regular expression, or 3 at the timeout")
     p.set_defaults(fn=plan_watch_command)
+    p = command(sub, "lead-share", help="share this running delivery's record so another machine can join it")
+    p.add_argument("--label", help="this seat's label (default: git's user.name)")
+    p.set_defaults(fn=lead_share)
     p = command(sub, "collab", help="on a shared record: join it, give feedback on its plan, pass scopes on, and watch it")
     collab_commands = p.add_subparsers(dest="collab_action", required=True)
     shared_key = "the shared record's key (default: the one shared record this checkout keeps)"

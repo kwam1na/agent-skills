@@ -7992,6 +7992,10 @@ def main(argv: list[str] | None = None) -> int:
     asked.add_argument("--reason", required=True, help="why, in the person's words")
     kept = scope_action.add_parser("decline", help="the holder keeps a scope another seat asked for")
     kept.add_argument("--request", type=int, required=True, help="the scope.requested entry's id")
+    sharing = commands.add_parser("share", help="share an unshared running record in place, this checkout's seat "
+                                  "first and holding every scope")
+    sharing.add_argument("--key", required=True, help="the shared record's key: the delivery's")
+    sharing.add_argument("--label", help="the seat's label; git's user.name by default")
     seated = commands.add_parser("seat", help="on a shared record: the delivery holder admits a seat")
     seat_action = seated.add_subparsers(dest="seat_action", required=True)
     admitted = seat_action.add_parser("admit", help="admit a requested seat, or change whether it approves the plan")
@@ -8043,6 +8047,8 @@ def main(argv: list[str] | None = None) -> int:
                      else module.request_scope(args.dir, args.scope, args.reason) if args.scope_action == "request"
                      else module.decline_request(args.dir, args.request))
             result = {"ok": True, "entry": entry}
+        elif args.command == "share":
+            result = {"ok": True, "state": _collab().share_record(args.dir, key=args.key, label=args.label)}
         elif args.command == "seat":
             result = {"ok": True, "entry": _collab().admit_seat(args.dir, args.seat, approver=not args.no_approver)}
         elif args.command == "collab-push":

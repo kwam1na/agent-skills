@@ -419,6 +419,9 @@ class TwoMachinesTests(PlanningRecordCase):
         seat, at = self.merged("FX-2")
         self.assertEqual(seat, seat_b, "b's queue merges a's candidate")
         self.converged("after b's queue merged a's candidate", at)
+        # The base head FX-2's merge produced, which b's queue row keeps: full health runs at it, not at the synced
+        # candidate head its candidate.merged names.
+        fx2_head = next(item["landedSha"] for item in record(self.b)["queue"] if item["subject"] == "FX-2")
         # delivery moves to b, whose supervisor takes the hosted identity a carried and publishes as it: the public
         # link is unchanged, and no tracker update is posted twice.
         identity = json.loads((self.a / "hosted-identity.json").read_text())
@@ -451,8 +454,8 @@ class TwoMachinesTests(PlanningRecordCase):
         self.assertTrue(runs, "full health never ran")
         self.assertEqual(sorted(entry["head"] for entry in runs), sorted({entry["head"] for entry in runs}), runs)
         self.assertEqual(len((fx.tmp / "health.runs").read_text().splitlines()), len(runs))
-        self.assertTrue(own_log(self.b, "full-health"), "b held the queue, not delivery, when FX-2 merged, so b ran "
-                        "full health for that base head")
+        self.assertIn(fx2_head, [entry["head"] for entry in own_log(self.b, "full-health")],
+                      "b held the queue, not delivery, when FX-2 merged, so b ran full health for that base head")
         # Entries the two machines name by local id are the same entries on both, by origin.
         self.assertEqual(settled_origin(self.a), settled_origin(self.b))
         self.assertIsNotNone(settled_origin(self.a), "no landing settled the regions")
