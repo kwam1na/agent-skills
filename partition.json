@@ -3515,7 +3515,8 @@
             },
             {
               "label": "tests.test_orchestration_state",
-              "state": "pending"
+              "startedAt": "2026-12-22T07:31:48.574057Z",
+              "state": "running"
             },
             {
               "label": "tests.test_core_boundary",
@@ -6621,7 +6622,8 @@
         },
         {
           "id": "tests.test_orchestration_state",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_core_boundary",
