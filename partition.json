@@ -14830,10 +14830,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 262
+        "seq": 320
       },
       "path": "queue[subject=V26-4240]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
