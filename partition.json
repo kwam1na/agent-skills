@@ -3624,12 +3624,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 165
+        "seq": 169
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T07:52:28.286017Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4095",
+          "title": "Serve a program's hub from the folder the binding names, through one resolution"
+        }
       }
     },
     {
@@ -8499,10 +8509,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 165
+        "seq": 169
       },
       "path": "queue[subject=V26-4095]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
