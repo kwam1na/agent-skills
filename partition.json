@@ -18376,12 +18376,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 547
+        "seq": 586
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-8858c5832b25",
-        "seq": 540
+        "seq": 578
       }
     },
     {
