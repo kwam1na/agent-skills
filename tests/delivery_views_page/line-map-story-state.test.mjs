@@ -191,3 +191,32 @@ test("a card with a state line keeps a removed or proven unit's standing in its 
     expect(shown.app.querySelector("#detail .d-plan-row .pu-standing")?.textContent).toBe(standing);
   }
 });
+
+test("a queued story a standing merge wait holds reads held for its party, until the wait clears", async () => {
+  const wait = { at: "2026-11-17T10:02:00Z", kind: "wait.named", data: { on: "Finance", text: "the budget", holds: "merge" } };
+  const held = await stateOf(record([wait], { queued: { stage: "queued" } }));
+  expect([held.tone, held.lines[0]]).toEqual(["is-waiting", "Held for Finance: the budget"]);
+  // An approval's wait holds it when it names the story or names none; one naming another story, or a release wait,
+  // leaves it to the queue.
+  const approval = (data) => ({ at: "2026-11-17T10:02:00Z", kind: "wait.named", subject: null,
+    data: { on: "Legal", text: "the terms", holds: "merge", approval: "a1", ...data } });
+  expect((await stateOf(record([approval({})], { queued: { stage: "queued" } }))).lines[0]).toBe("Held for Legal: the terms");
+  expect((await stateOf(record([approval({ stories: ["WORK-1"] })], { queued: { stage: "queued" } }))).lines[0])
+    .toBe("Held for Legal: the terms");
+  expect((await stateOf(record([approval({ stories: ["WORK-9"] })], { queued: { stage: "queued" } }))).lines[0])
+    .toBe("Being checked before it lands");
+  expect((await stateOf(record([{ ...wait, subject: null, data: { ...wait.data, holds: "release" } }], { queued: { stage: "queued" } })))
+    .lines[0]).toBe("Being checked before it lands");
+  // Cleared, it is the queue's again; once the queue has taken it, it is being checked whatever the wait says.
+  const cleared = { at: "2026-11-17T10:03:00Z", kind: "wait.cleared", data: { on: "Finance" }, answers: [2] };
+  expect((await stateOf(record([wait, cleared], { queued: { stage: "queued" } }))).lines[0]).toBe("Being checked before it lands");
+  expect((await stateOf(record([wait], { queued: { stage: "checking" } }))).lines[0]).toBe("Being checked before it lands");
+  // Two standing waits on it: the latest names the party.
+  const later = { at: "2026-11-17T10:04:00Z", kind: "wait.named", data: { on: "Legal", text: "the terms", holds: "merge" } };
+  expect((await stateOf(record([wait, later], { queued: { stage: "queued" } }))).lines[0]).toBe("Held for Legal: the terms");
+  // Its merge check's steps name the wait and its clear.
+  const steps = [...(await stateOf(record([wait, cleared], { queued: { stage: "queued" } }))).app
+    .querySelectorAll("#detail details.mh li span")].map((step) => step.textContent);
+  expect(steps.some((step) => step.startsWith("Waiting on Finance"))).toBe(true);
+  expect(steps.some((step) => step.startsWith("No longer waiting on Finance"))).toBe(true);
+});

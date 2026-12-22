@@ -7474,6 +7474,26 @@ class InAppServerAndPortTests(CharacterizationCase):
         self.assertNotIn("is free", out, "a held lease was reported free")
         self.assertIsNone(listener.poll(), "lead-close stopped the server a live check holds")
 
+    def test_lead_close_with_a_standing_release_wait_closes_warns_naming_the_party_and_keeps_it(self) -> None:
+        fx = self.closable()
+        code, out = fx.flow("lead-wait-on", "--on", "Legal", "--text", "the terms", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # A merge wait still standing, on a story that never queued, is no release wait: the close leaves it out.
+        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", fx.tmp / "record",
+           "journal", "--kind", "wait.named", "--subject", "FX-9", "--data",
+           json.dumps({"on": "Ops", "text": "the rota", "holds": "merge"}), cwd=fx.main)
+        code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=fx.main)
+        self.assertIn("closed out", out)
+        [warning] = [line for line in out.splitlines() if line.startswith("  warning: ")]
+        self.assertRegex(warning, r"^  warning: the release still waits on Legal: the terms \(journal entry \d+\); the "
+                                  r"close keeps it in closed\.json$")
+        self.assertNotIn("Legal", "\n".join(line for line in out.splitlines() if line.startswith("  left: ")))
+        self.assertNotIn("Ops", out)
+        [closed] = (fx.tmp / "flow-log").glob("*.closed.json")
+        waits = json.loads(closed.read_text())["releaseWaits"]
+        self.assertEqual([(wait["on"], wait["text"]) for wait in waits], [("Legal", "the terms")])
+        self.assertEqual(set(waits[0]), {"entry", "on", "text", "since"})
+
     def test_lead_close_with_the_lease_free_names_the_ports_listener_and_the_kill_hint(self) -> None:
         fx = self.closable()
         listener = self.listener(fx.port, "free-lease-mark")  # a build served by hand, outside the lease
@@ -11425,6 +11445,57 @@ class RunDeliveryPlanTests(unittest.TestCase):
                                "runId": None, "checks": []})
         (record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
         refused("FX-4", "--text", "a reason", said="FX-4 has started")
+        # The refusal names the command that holds a started story's merge on a named party.
+        self.assertIn("lead-wait-on FX-4 --on PARTY --text TEXT", flow("lead-hold", "FX-4", "--text", "r", code=2))
+
+        # lead-wait-on: a started story's merge waits on a named party, and the lane's row is left as it was.
+        def waited(*argv: str, said: str) -> None:
+            before = ((record / "state.json").read_bytes(), (record / "journal.jsonl").read_bytes())
+            self.assertIn(said, flow("lead-wait-on", *argv, code=2))
+            self.assertEqual(((record / "state.json").read_bytes(), (record / "journal.jsonl").read_bytes()), before, argv)
+
+        lanes = read()["state"]["lanes"]
+        out = flow("lead-wait-on", "FX-4", "--on", " Finance ", "--text", "the budget")
+        [merge] = [e for e in read()["journal"] if e["kind"] == "wait.named"]
+        self.assertEqual((merge["subject"], merge["data"]), ("FX-4", {"on": "Finance", "text": "the budget", "holds": "merge"}))
+        self.assertIn(f"lead-wait-on --clear {merge['id']}", out)
+        self.assertEqual(read()["state"]["lanes"], lanes)
+        self.assertEqual(state_tool.merge_held(read()["journal"]), {"FX-4"})
+        self.assertNotIn("already", out)
+        # Once the queue has taken a story, the wait holds its merge only if it comes back to queued, and says so.
+        state = read()["state"]
+        next(item for item in state["queue"] if item["subject"] == "FX-4")["stage"] = "checking"
+        (record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        out = flow("lead-wait-on", "FX-4", "--on", "Ops", "--text", "the rota")
+        self.assertIn("the queue has already taken FX-4 (checking): the wait holds its merge only if it returns to "
+                      "queued", out)
+        taken = [e for e in read()["journal"] if e["kind"] == "wait.named"][-1]
+        flow("lead-wait-on", "--clear", str(taken["id"]))
+        state = read()["state"]
+        next(item for item in state["queue"] if item["subject"] == "FX-4")["stage"] = "queued"
+        (record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        # Without a story, the delivery's release waits, and no merge.
+        flow("lead-wait-on", "--on", "Legal", "--text", "the terms")
+        release = [e for e in read()["journal"] if e["kind"] == "wait.named"][-1]
+        self.assertEqual((release["subject"], release["data"]), (None, {"on": "Legal", "text": "the terms", "holds": "release"}))
+        self.assertEqual(state_tool.merge_held(read()["journal"]), {"FX-4"})
+        waited("FX-9", "--on", "Finance", "--text", "t", said="FX-9 is not in the record")
+        waited("FX-2", "--on", "Finance", "--text", "t", said="FX-2 has landed")
+        waited("FX-3", "--on", "Finance", "--text", "t", said="FX-3 has settled")
+        for party in ("F" * 121, "Fin\nance", "", "   "):
+            waited("FX-4", "--text", "t", "--on", party, said="--on must be one line of 1 to 120 characters")
+        waited("FX-4", "--text", "t", said="--on must be one line of 1 to 120 characters")
+        waited("FX-4", "--on", "Finance", "--text", "  ", said="--text is required")
+        waited("--clear", str(merge["id"]), "--on", "Finance", said="--clear names the wait by its journal entry")
+        waited("FX-4", "--clear", str(merge["id"]), said="--clear names the wait by its journal entry")
+        waited("--clear", str(held["id"]), said=f"journal entry {held['id']} is no standing wait")
+        flow("lead-wait-on", "--clear", str(merge["id"]))
+        cleared = [e for e in read()["journal"] if e["kind"] == "wait.cleared"][-1]
+        self.assertEqual((cleared["subject"], cleared["data"], cleared["answers"]), ("FX-4", {"on": "Finance"}, [merge["id"]]))
+        self.assertEqual(state_tool.merge_held(read()["journal"]), set())
+        waited("--clear", str(merge["id"]), said=f"journal entry {merge['id']} is no standing wait")
+        flow("lead-wait-on", "--clear", str(release["id"]))
+        self.assertEqual(state_tool.standing_waits(read()["journal"]), [])
 
     def test_concurrent_rebuilds_lose_no_update(self) -> None:
         fx = self.fixture()
@@ -18077,7 +18148,7 @@ class RunDeliveryAdoptionGuideTests(unittest.TestCase):
         help_text = sh(sys.executable, "-B", self.tool, "--help", cwd=tempfile.gettempdir(), env=clean_environment()).stdout
         commands = set(re.search(r"\{([a-z,-]+)\}", help_text).group(1).split(","))
         self.assertTrue(named)
-        self.assertLessEqual({"plan-sync", "plan-watch", "plan-open", "plan-rekey", "collab"}, named & commands)
+        self.assertLessEqual({"plan-sync", "plan-watch", "plan-open", "plan-rekey", "collab", "lead-wait-on"}, named & commands)
         self.assertLessEqual(named, commands, f"the guide or skill text names commands the tool lacks: {named - commands}")
         # Its queue and state commands are the release's own.
         for script, command in re.findall(r"orchestrate-work/scripts/(\w+\.py) [^\n]*? (run|journal) ", text):
