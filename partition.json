@@ -3132,7 +3132,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 799
+        "seq": 800
       },
       "path": "laneRegions",
       "value": [
@@ -3302,22 +3302,6 @@
           "lane": "lane-2",
           "path": "tests/test_run_delivery.py",
           "start": 13596,
-          "story": "V26-4247"
-        },
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "end": 1811,
-          "lane": "lane-2",
-          "path": "tests/fixtures/journal-kinds/vectors.json",
-          "start": 1808,
-          "story": "V26-4247"
-        },
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "end": 2736,
-          "lane": "lane-2",
-          "path": "tests/fixtures/journal-kinds/vectors.json",
-          "start": 2733,
           "story": "V26-4247"
         },
         {
@@ -3782,6 +3766,30 @@
           "lane": "lane-3",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 64,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 1811,
+          "lane": "lane-2",
+          "path": "tests/fixtures/journal-kinds/vectors.json",
+          "start": 1808,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 2736,
+          "lane": "lane-2",
+          "path": "tests/fixtures/journal-kinds/vectors.json",
+          "start": 2733,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
+          "end": 3104,
+          "lane": "lane-3",
+          "path": "tests/fixtures/journal-kinds/vectors.json",
+          "start": 3102,
           "story": "V26-4403"
         }
       ]
@@ -35780,5 +35788,5 @@
       "removed": true
     }
   ],
-  "through": 800
+  "through": 801
 }
