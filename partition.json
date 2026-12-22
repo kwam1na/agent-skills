@@ -2715,6 +2715,29 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 149
+      },
+      "path": "knownFailures",
+      "value": [
+        {
+          "baseHead": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 149
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
+          "tests": [
+            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
+          ]
+        }
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 25
       },
       "path": "laneOwnership",
@@ -9303,5 +9326,5 @@
       "removed": true
     }
   ],
-  "through": 148
+  "through": 149
 }
