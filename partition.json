@@ -4067,17 +4067,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T16:42:14.431843Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4234",
-          "title": "Show members while they're being planned, and move a member's link from preview to delivery by itself"
-        }
+        "now": null
       }
     },
     {
