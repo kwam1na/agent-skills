@@ -3200,122 +3200,153 @@
           "startedAt": "2026-12-22T13:20:17.111068Z",
           "steps": [
             {
+              "expectedSeconds": 97,
               "label": "tests.test_collab_colead",
               "state": "pending"
             },
             {
+              "expectedSeconds": 113,
               "label": "tests.test_collab_colead_runtime",
               "state": "pending"
             },
             {
+              "expectedSeconds": 7,
               "label": "tests.test_core_boundary",
               "state": "pending"
             },
             {
+              "expectedSeconds": 2,
               "label": "tests.test_declared_mechanics_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 24,
               "label": "tests.test_delivery_key_collision",
               "state": "pending"
             },
             {
+              "expectedSeconds": 7,
               "label": "tests.test_delivery_views_hosted_projection",
               "state": "pending"
             },
             {
+              "expectedSeconds": 7,
               "label": "tests.test_delivery_views_snapshots",
               "state": "pending"
             },
             {
+              "expectedSeconds": 1,
               "label": "tests.test_journal_kinds",
               "state": "pending"
             },
             {
+              "expectedSeconds": 7,
               "label": "tests.test_journal_shape",
               "state": "pending"
             },
             {
+              "expectedSeconds": 12,
               "label": "tests.test_lane_changes",
               "state": "pending"
             },
             {
+              "expectedSeconds": 1,
               "label": "tests.test_lane_ruling_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 64,
               "label": "tests.test_lead_plan_changes",
               "state": "pending"
             },
             {
+              "expectedSeconds": 60,
               "label": "tests.test_lead_wait",
               "state": "pending"
             },
             {
+              "expectedSeconds": 83,
               "label": "tests.test_linear_qualification",
-              "state": "pending"
+              "startedAt": "2026-12-22T13:21:01.881710Z",
+              "state": "running"
             },
             {
+              "expectedSeconds": 0,
               "label": "tests.test_live_address_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 54,
               "label": "tests.test_merge_check",
               "state": "pending"
             },
             {
+              "expectedSeconds": 0,
               "label": "tests.test_needs_kinds_docs",
               "state": "pending"
             },
             {
+              "expectedSeconds": 50,
               "label": "tests.test_own_deliveries",
               "state": "pending"
             },
             {
+              "expectedSeconds": 7,
               "label": "tests.test_program_state",
               "state": "pending"
             },
             {
+              "expectedSeconds": 37,
               "label": "tests.test_program_view",
               "state": "pending"
             },
             {
+              "expectedSeconds": 219,
               "label": "tests.test_region_claims",
               "state": "pending"
             },
             {
+              "expectedSeconds": 103,
               "label": "tests.test_region_grants",
               "state": "pending"
             },
             {
+              "expectedSeconds": 45,
               "label": "tests.test_registry",
               "state": "pending"
             },
             {
+              "expectedSeconds": 0,
               "label": "tests.test_review_bound_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 3,
               "label": "tests.test_round_brief_template_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 1130,
               "label": "tests.test_run_delivery",
               "state": "pending"
             },
             {
+              "expectedSeconds": 122,
               "label": "tests.test_run_delivery_compounding",
               "state": "pending"
             },
             {
+              "expectedSeconds": 135,
               "label": "tests.test_run_delivery_hooks",
               "state": "pending"
             },
             {
+              "expectedSeconds": 80,
               "label": "tests.test_run_delivery_hosted",
               "state": "pending"
             },
             {
+              "expectedSeconds": 20,
               "label": "tests.test_run_delivery_messaging",
               "state": "pending"
             },
@@ -3324,46 +3355,57 @@
               "state": "pending"
             },
             {
+              "expectedSeconds": 112,
               "label": "tests.test_run_delivery_plan_preview",
               "state": "pending"
             },
             {
+              "expectedSeconds": 101,
               "label": "tests.test_run_delivery_plan_review",
               "state": "pending"
             },
             {
+              "expectedSeconds": 344,
               "label": "tests.test_run_delivery_pr_review",
               "state": "pending"
             },
             {
+              "expectedSeconds": 58,
               "label": "tests.test_run_delivery_questions",
               "state": "pending"
             },
             {
+              "expectedSeconds": 1722,
               "label": "tests.test_run_delivery_supervisor",
               "state": "pending"
             },
             {
+              "expectedSeconds": 453,
               "label": "tests.test_run_delivery_tracker",
               "state": "pending"
             },
             {
+              "expectedSeconds": 5,
               "label": "tests.test_run_event_emission_corpus",
               "state": "pending"
             },
             {
+              "expectedSeconds": 55,
               "label": "tests.test_siblings",
               "state": "pending"
             },
             {
+              "expectedSeconds": 28,
               "label": "tests.test_waits",
               "state": "pending"
             },
             {
+              "expectedSeconds": 0,
               "label": "validate-registry",
               "state": "pending"
             },
             {
+              "expectedSeconds": 11,
               "label": "plan-record-fixtures",
               "state": "pending"
             }
@@ -14871,7 +14913,8 @@
         },
         {
           "id": "tests.test_linear_qualification",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_live_address_corpus",
