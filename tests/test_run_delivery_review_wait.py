@@ -258,7 +258,7 @@ class ReviewWaitTests(unittest.TestCase):
                              ("rendered", (self.fx.main / "docs/lane-brief.md").read_text())):
             with self.subTest(source=source):
                 turn = flat(re.search(r"^## Your turn\n(.*?)^## ", text, re.MULTILINE | re.DOTALL).group(1))
-                flow = "{{flow}}" if source == "template" else FLOW
+                flow = "{{flow}}" if source == "template" else f"{FLOW} --delivery FX-1"
                 self.assertIn("Never end it just to wait for a reviewer, the gates, an in-app check or the pipeline: "
                               "wait inside the turn.", turn)
                 self.assertIn(f"resume your reviewers and wait for their results with `{flow} review-wait <key> "

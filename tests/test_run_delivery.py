@@ -7886,7 +7886,7 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
         code, out = fx.flow("lead-brief", cwd=fx.main, tool=paths["codex projection"])
         expect(code == 0, out)
         lane_brief = (fx.main / "docs/lane-brief.md").read_text()
-        self.assertIn(f"`python3 -B {STABLE_TOOL_PATH} <command>`", lane_brief)
+        self.assertIn(f"`python3 -B {STABLE_TOOL_PATH} --delivery FX-1 <command>`", lane_brief)
         self.assertNotIn("generations/", lane_brief)
         self.assertEqual(host_terms(lane_brief), [])
 
