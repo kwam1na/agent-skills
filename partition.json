@@ -2542,7 +2542,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 319
+        "seq": 342
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2552,9 +2552,9 @@
             "seconds": [
               9,
               9,
-              9,
               12,
-              10
+              10,
+              17
             ]
           },
           "tests.test_core_boundary": {
@@ -2569,7 +2569,8 @@
               3,
               2,
               2,
-              2
+              2,
+              4
             ]
           },
           "tests.test_delivery_views_page": {
@@ -2596,22 +2597,24 @@
             "seconds": [
               1,
               1,
+              1,
               1
             ]
           },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              51,
               61,
               48,
               57,
-              105
+              105,
+              130
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0
@@ -2622,17 +2625,18 @@
             "seconds": [
               0,
               0,
+              0,
               0
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              60,
               42,
               43,
               55,
-              47
+              47,
+              64
             ]
           },
           "tests.test_planning_record": {
@@ -2644,16 +2648,17 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              41,
               44,
               34,
               42,
-              63
+              63,
+              45
             ]
           },
           "tests.test_review_bound_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0
@@ -2664,7 +2669,8 @@
             "seconds": [
               3,
               3,
-              2
+              2,
+              3
             ]
           },
           "tests.test_run_delivery": {
@@ -2694,12 +2700,19 @@
               112
             ]
           },
+          "tests.test_run_delivery_pr_review_gates": {
+            "flakes": 0,
+            "seconds": [
+              150
+            ]
+          },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
               5,
               4,
-              4
+              4,
+              8
             ]
           },
           "validate-registry": {
@@ -2714,11 +2727,11 @@
           }
         },
         "runs": [
-          1321,
           525,
           1121,
           446,
-          1639
+          1639,
+          545
         ]
       }
     },
