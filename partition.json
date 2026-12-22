@@ -1,9 +1,7 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [
-        "V26-4164"
-      ],
+      "checkoutsLeft": [],
       "closedEntry": null,
       "logs": {
         "acceptance": {
