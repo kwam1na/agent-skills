@@ -1262,6 +1262,27 @@ class ProgramLinkTests(unittest.TestCase):
         published=len(self.snapshots(self.archive))
         said,call=self.links()
         self.assertEqual(said,[]);call.assert_not_called();self.assertEqual(len(self.snapshots(self.archive)),published)
+    def test_an_archived_members_one_republish_holds_when_a_neighbour_later_gains_a_page(self):
+        """One republish per hub link, whatever a neighbour later becomes: the archive's crumb beside the record
+        names the new page, but its hosted page isn't cut again; the hub, which is current, covers that neighbour."""
+        self.lines[2]=('record',self.unheld);self.write_program()  # a live neighbour, not yet published
+        link=self.publish_hub()
+        self.links()
+        self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))
+        said,call=self.links()
+        self.assertEqual(said,['hosted hub: archive links to its hub'])
+        marker=(self.archive/flow.HUB_REPUBLISH).read_bytes()
+        published=len(self.snapshots(self.archive))
+        self.assertEqual(hosted.program_link(self.archive,self.member)['next'],{'name':'PH-3: Unheld','href':None})
+        # The archive's next neighbour gains a hosted page, and the hub's pass runs again.
+        hosted.Publisher(self.unheld,self.member,'APP-3',FakeAPI()).step(lambda:copy.deepcopy(VALID))
+        said,call=self.links()
+        self.assertEqual(said,[]);call.assert_not_called()
+        self.assertEqual((self.archive/flow.HUB_REPUBLISH).read_bytes(),marker)
+        self.assertEqual(len(self.snapshots(self.archive)),published)
+        self.assertEqual(hosted.program_link(self.archive,self.member)['href'],link['href'])
+        self.assertEqual(hosted.program_link(self.archive,self.member)['next']['href'],
+                         'https://deliveries.example.com/d/'+hosted.read_json(self.unheld/hosted.IDENTITY)['publicId'])
     def test_the_hubs_pass_retries_its_archived_members_pending_final_and_leaves_a_published_one(self):
         link=self.publish_hub();self.links();self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))
         said,call=self.links()
