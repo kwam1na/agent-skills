@@ -6828,6 +6828,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 149
+      },
+      "path": "queue[subject=V26-3821]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "d21b4d865891a514cf48bfc7831ac0f9043cce66",
+        "reason": "two aligned rounds; every check passed at the handed head; a plan preview's record moves to the applied release on rebuild"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 129
       },
       "path": "queue[subject=V26-3821]/checks",
