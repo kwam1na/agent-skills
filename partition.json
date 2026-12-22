@@ -1628,33 +1628,6 @@
         "seen": {},
         "seq": 29
       },
-      "path": "followups[id=V26-4329]",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 29
-      },
-      "path": "followups[id=V26-4329]/reference",
-      "value": "V26-4329"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 29
-      },
-      "path": "followups[id=V26-4329]/title",
-      "value": "Say in run-delivery's command reference that pr-review's gate exits 4 for a pending pipeline too"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 29
-      },
       "path": "followups[id=V26-3832]",
       "value": true
     },
@@ -2850,6 +2823,53 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "planned[subject=V26-4329]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "planned[subject=V26-4329]/after",
+      "value": [
+        "V26-3510"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "planned[subject=V26-4329]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "planned[subject=V26-4329]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "planned[subject=V26-4329]/title",
+      "value": "Say in run-delivery's command reference that pr-review's gate exits 4 for a pending pipeline too"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
         "seq": 1
       },
       "path": "queue[]",
@@ -2921,7 +2941,16 @@
           "title": "Keep the compound-learning note on the integration branch when a lead expedites the merge"
         }
       }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4329]",
+      "removed": true
     }
   ],
-  "through": 29
+  "through": 31
 }
