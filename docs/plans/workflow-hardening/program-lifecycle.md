@@ -1029,10 +1029,13 @@ row for `card`, unchanged but for its description; the skill page's commands tab
   name it; a folder with two program plans and no table naming it (none); a plan outside any program folder (none).
 - A record started by `lead-init` in its lead checkout, claiming the program, with no row naming it, run for real
   through `build_program_view` on `ProgramViewTests`' repository: the hub draws it `unlisted`, `complete` is false,
-  and `program-members` lists it.
+  and `program-members` lists it. A second `subTest` does the same for a delivery file whose `stateDirectory` names a
+  folder holding a record that claims the program, with no row naming its key: it is drawn `unlisted`, read from that
+  folder, and `program-members` lists it.
 - `card_step` in-process, one `subTest` each: a hub older than 60 seconds and older than the member's last entry starts
   one rebuild; a fresh hub starts none; a hub older than 60 seconds whose `updated` is later than the member's last
-  entry starts none; an absent `program.json` starts one; a record with no `meta.program` gains it, with one
+  entry starts none; an absent `program.json` starts one; a `program.json` that is not JSON starts one and raises no
+  exception; a record with no `meta.program` gains it, with one
   `program.claimed`; the item appears when its own line is `unlisted` and clears when it reads plain; with its own
   line plain and another member's line `unfound`, no `programMembership` item for this member.
 - `lead-init` on a record whose plan claims a program and that has no claim yet journals one `program.claimed`.
