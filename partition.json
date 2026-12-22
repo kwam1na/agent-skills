@@ -2765,12 +2765,22 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 343
+        "seq": 359
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T11:02:13.479880Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4214",
+          "title": "Make every delivery decide its docs response, like its compounding response"
+        }
       }
     },
     {
