@@ -3,10 +3,12 @@
 // with when it was last heard; a Complete hub is terminal and reads as retained, never stale.
 import { API_VERSION, ID, PROGRAM_RENDERER, STALE_MS, parse, programProjection } from "./protocol";
 
-/** A running line's health mark: the lead isn't listening, the hub's copy is behind, or the line has gone quiet. */
+/** A line's health mark: the lead isn't listening, the hub's copy is behind, the line has gone quiet, its hosted page
+ * has fallen behind, or, on a plan-side line, the member hasn't been seen yet (`unfound`, with why). */
 export interface ProgramMark {
-  kind: "listener" | "stale" | "quiet";
+  kind: "listener" | "stale" | "quiet" | "page" | "unfound";
   since?: string;
+  why?: string;
 }
 export interface ProgramLine {
   row: number;

@@ -270,7 +270,7 @@
         },
         {
           "path": "skills/delivery-views/assets/program.js",
-          "sha256": "43b51a5179761ec840a363636751888bae82cc3edd758df48c5b8bb80b7275ba"
+          "sha256": "17007d407bf7b7e6e6faabc02eb8e54b55d6fd18c816b3e0ea65f92a14c14b69"
         },
         {
           "path": "skills/delivery-views/assets/retrospective.css",
@@ -342,7 +342,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "e135e7e9b2ea2f57bc950e9244ed034bc92db2450cfd58e260254588de9afe61"
+          "sha256": "c7f097bfc21d4c24dd8301f5ee2b2b78e196221aab095ceacd2a95c8fb648715"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",
