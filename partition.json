@@ -1937,37 +1937,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 131
+        "seq": 161
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4178 review round 2"
+      "value": "V26-4178: hand-off needs the provenance.lock.json grant for the template's new output"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 131
+        "seq": 161
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T06:07:01.965493Z"
+      "value": "2026-12-22T06:29:54.210915Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 119
+        "seq": 161
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T06:00:14.250164Z"
+      "value": "2026-12-22T06:29:54.210635Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 119
+        "seq": 161
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "reviewing"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -1982,10 +1982,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 97
+        "seq": 161
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 161
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
