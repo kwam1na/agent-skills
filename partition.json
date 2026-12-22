@@ -4159,7 +4159,8 @@
             {
               "expectedSeconds": 33,
               "label": "tests.test_program_view",
-              "state": "pending"
+              "startedAt": "2026-12-22T17:53:18.013153Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 19,
@@ -26198,7 +26199,8 @@
         },
         {
           "id": "tests.test_program_view",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_release_integration",
