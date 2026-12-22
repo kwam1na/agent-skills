@@ -2651,15 +2651,6 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 399
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "value": "runner"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
         "seq": 409
       },
       "path": "lanes[id=lane-1]/waitingOn",
@@ -20485,10 +20476,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 361
+        "seq": 413
       },
       "path": "queue[subject=V26-4164]/stage",
-      "value": "queued"
+      "value": "stopped"
     },
     {
       "origin": {
@@ -20585,6 +20576,15 @@
         "seq": 29
       },
       "path": "followups[id=V26-4329]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 413
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
       "removed": true
     },
     {
