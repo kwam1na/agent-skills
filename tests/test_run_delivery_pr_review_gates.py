@@ -194,6 +194,11 @@ class CommandReferenceTests(unittest.TestCase):
         self.assertIn("4 when the wait ended before every required review arrived or with the pipeline still pending, "
                       "75 when its last forge call failed transiently", skill)
 
+    def test_the_forge_retry_reference_says_exit_4_covers_a_pending_pipeline_too(self) -> None:
+        config = " ".join((PRODUCT_ROOT / "skills/run-delivery/references/config.md").read_text(encoding="utf-8").split())
+        self.assertIn("and 4 when its wait ended before every required review arrived or with the pipeline still pending, "
+                      "so the merge queue can tell either from a refusal, which exits 2.", config)
+
 
 
 class BriefTextTests(unittest.TestCase):
