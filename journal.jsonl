@@ -268,3 +268,4 @@
 {"at":"2026-12-22T07:46:38.771542Z","data":{"joined":["V26-3834"],"members":["V26-3838","V26-3834"]},"kind":"turn.joined","lane":null,"origin":{"seat":"s-e92c04690492","seen":{},"seq":268},"subject":null}
 {"at":"2026-12-22T07:48:35.875587Z","data":{"batch":["V26-3838","V26-3834"]},"kind":"check.started","lane":"lane-3","origin":{"seat":"s-e92c04690492","seen":{},"seq":269},"subject":"V26-3838"}
 {"at":"2026-12-22T07:48:38.772462Z","data":{"batch":["V26-3838","V26-3834"]},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-e92c04690492","seen":{},"seq":270},"subject":"V26-3834"}
+{"at":"2026-12-22T07:52:15.818592Z","data":{"base":{"head":"a7b430e5e5d6778e452cf40549f8c9a2636cbb1b","ref":"a7b430e5e5d6778e452cf40549f8c9a2636cbb1b"},"path":"tests/test_run_delivery.py","span":{"after":20733,"first":20695}},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-e92c04690492","seen":{},"seq":271},"subject":"V26-3510"}
