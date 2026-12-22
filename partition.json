@@ -3086,7 +3086,8 @@
             {
               "expectedSeconds": 0,
               "label": "validate-registry",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:42:55.928534Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 10,
@@ -15258,7 +15259,8 @@
         },
         {
           "id": "validate-registry",
-          "state": "pending"
+          "limitSeconds": 300,
+          "state": "running"
         },
         {
           "environment": {
