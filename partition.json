@@ -2726,17 +2726,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T09:13:26.384060Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-3510",
-          "title": "Strengthen the squash-cleanup absence pin to the conditions the guide names"
-        }
+        "now": null
       }
     },
     {
