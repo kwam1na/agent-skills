@@ -3026,26 +3026,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 288
+        "seq": 300
       },
       "path": "laneRegions",
       "value": [
-        {
-          "baseHead": "0620b5f51a225fe62b544e7d44d4463bc085d134",
-          "end": 880,
-          "lane": "lane-2",
-          "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "start": 879,
-          "story": "V26-4240"
-        },
-        {
-          "baseHead": "0620b5f51a225fe62b544e7d44d4463bc085d134",
-          "end": 3526,
-          "lane": "lane-2",
-          "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "start": 3525,
-          "story": "V26-4240"
-        },
         {
           "baseHead": "0620b5f51a225fe62b544e7d44d4463bc085d134",
           "end": 177,
@@ -3357,6 +3341,30 @@
           "path": "tests/delivery_views_page/support.mjs",
           "start": 456,
           "story": "V26-4085"
+        },
+        {
+          "baseHead": "0620b5f51a225fe62b544e7d44d4463bc085d134",
+          "end": 880,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/journal-kinds.json",
+          "start": 879,
+          "story": "V26-4240"
+        },
+        {
+          "baseHead": "0620b5f51a225fe62b544e7d44d4463bc085d134",
+          "end": 3526,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/journal-kinds.json",
+          "start": 3525,
+          "story": "V26-4240"
+        },
+        {
+          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
+          "end": 3819,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/journal-kinds.json",
+          "start": 3818,
+          "story": "V26-4172"
         }
       ]
     },
@@ -16551,5 +16559,5 @@
       "removed": true
     }
   ],
-  "through": 300
+  "through": 301
 }
