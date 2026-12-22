@@ -473,9 +473,11 @@ class DecisionReadsTests(unittest.TestCase):
                 ("- (to confirm) one\n- (to confirm) two\n- (yours: what was hard, and why)\n",
                  ["- (to confirm) one", "- (to confirm) two", "- (yours: what was hard, and why)"],
                  "has 2 unconfirmed prompts"),
-                ("Nothing was hard.\n", [], "written")):
+                ("Nothing was hard.\n", [], "written"),
+                (None, ["## What was hard"], 'has no "What was hard" section')):
             with self.subTest(section=section):
-                note.write_text(f"# FX-1: friction\n\n## What was hard\n\n{section}\n## Shown, never holding\n\n- (none)\n")
+                hard = "" if section is None else f"## What was hard\n\n{section}\n"
+                note.write_text(f"# FX-1: friction\n\n{hard}## Shown, never holding\n\n- (none)\n")
                 self.assertEqual(self.tool.friction_unwritten(note), unwritten)
                 self.assertEqual(self.tool.friction_said(note), said)
 

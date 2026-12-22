@@ -22977,6 +22977,8 @@ def friction_unwritten(stub: Path) -> list[str]:
 def friction_said(stub: Path) -> str:
     """The friction note's state as lead-close says it."""
     unwritten = friction_unwritten(stub)
+    if unwritten == [HARD]:
+        return f"has no \"{HARD[3:]}\" section"
     prompts = [line for line in unwritten if line.startswith(TO_CONFIRM)]
     if prompts:
         return f"has {len(prompts)} unconfirmed prompt{'s' if len(prompts) != 1 else ''}"
