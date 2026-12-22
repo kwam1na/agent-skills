@@ -2308,19 +2308,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 263
+        "seq": 267
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T07:46:06.037320Z"
+      "value": "2026-12-22T07:46:37.948816Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 263
+        "seq": 267
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2335,10 +2335,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 170
+        "seq": 267
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "V26-3834"
     },
     {
       "origin": {
@@ -11226,6 +11226,137 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 264
+      },
+      "path": "queue[subject=V26-3834]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_declared_mechanics_corpus.json",
+              "-p",
+              "test_declared_mechanics_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_declared_mechanics_corpus",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_declared_mechanics_corpus.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_declared_mechanics_corpus.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_declared_mechanics_corpus.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_linear_qualification.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_own_deliveries.json"
+            },
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "9dfee8e67ff04e924c2b9ccab1f7d6cb72b8039d",
+        "reason": "aligned review; every check passed at the handed head; the repository's lane-row instructions",
+        "recordedAt": "2026-12-22T07:46:35.593124Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 263
       },
       "path": "queue[subject=V26-3834]/namedChecks",
@@ -11244,15 +11375,6 @@
       },
       "path": "queue[subject=V26-3834]/order",
       "value": 6
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 263
-      },
-      "path": "queue[subject=V26-3834]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -11499,6 +11621,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 267
+      },
+      "path": "queue[subject=V26-3834]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 252
       },
       "path": "queue[subject=V26-3838]/pending",
@@ -11532,5 +11663,5 @@
       "removed": true
     }
   ],
-  "through": 264
+  "through": 268
 }
