@@ -3614,7 +3614,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 408
+        "seq": 428
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3688,18 +3688,19 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              11,
               10,
               13,
               10,
-              14
+              14,
+              11
             ]
           },
           "tests.test_collab_two_machines": {
             "flakes": 0,
             "seconds": [
               170,
-              235
+              235,
+              211
             ]
           },
           "tests.test_core_boundary": {
@@ -3772,11 +3773,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              74,
               107,
               91,
               92,
-              91
+              91,
+              87
             ]
           },
           "tests.test_live_address_corpus": {
@@ -3821,11 +3822,11 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              64,
               50,
               47,
               56,
-              96
+              96,
+              72
             ]
           },
           "tests.test_program_view": {
@@ -3837,11 +3838,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              61,
               73,
               55,
               44,
-              57
+              57,
+              66
             ]
           },
           "tests.test_release_integration": {
@@ -3917,8 +3918,8 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              1,
               0,
+              1,
               1,
               1,
               1
@@ -3929,7 +3930,8 @@
           4629,
           623,
           5364,
-          600
+          600,
+          512
         ]
       }
     },
@@ -17217,10 +17219,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 416
+        "seq": 428
       },
       "path": "queue[subject=V26-3945]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
@@ -17945,5 +17947,5 @@
       "removed": true
     }
   ],
-  "through": 428
+  "through": 429
 }
