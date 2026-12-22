@@ -4094,7 +4094,8 @@
             {
               "expectedSeconds": 11,
               "label": "plan-record-fixtures",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:27:16.689929Z",
+              "state": "running"
             }
           ],
           "subject": "V26-4085",
@@ -15976,7 +15977,8 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "limitSeconds": 600,
+          "state": "running"
         }
       ]
     },
@@ -17388,7 +17390,8 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "limitSeconds": 600,
+          "state": "running"
         }
       ]
     },
