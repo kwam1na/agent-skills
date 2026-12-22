@@ -1488,6 +1488,10 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
 
 Lane 2, tier 1, after V26-4215 and V26-4247. Added mid-delivery: The operator-experience lead's consumer trial (#743 op-037) found approvals_current answers True for these three cases; a corrective story on V26-4215's reader, which epic 7 doesn't integrate without.
 
+### V26-4409. Repair the program-lifecycle base: list the member card's files in the skill-text test
+
+Lane 3, tier 1, not blocked. Added mid-delivery: The base at 300c0682 fails SkillTextTests for the two card file names V26-4234 added to the skill page's Input table; the queue named it broken (entry 843). A one-line test repair on idle lane 3.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:

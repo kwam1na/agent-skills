@@ -492,6 +492,17 @@
         "V26-4215",
         "V26-4247"
       ]
+    },
+    "V26-4409": {
+      "title": "Repair the program-lifecycle base: list the member card's files in the skill-text test",
+      "lane": "lane-3",
+      "why": "The base at 300c0682 fails SkillTextTests for the two card file names V26-4234 added to the skill page's Input table; the queue named it broken (entry 843). A one-line test repair on idle lane 3.",
+      "criteria": [
+        {
+          "id": "v26-4409-1",
+          "text": "tests.test_orchestration_state passes, with card.json and {key}.card.json in ADOPTER_FILES"
+        }
+      ]
     }
   },
   "finish": [
