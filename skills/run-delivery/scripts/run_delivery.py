@@ -28,6 +28,7 @@ Lead:
   lead-grant-round <key> --from HEAD --why TEXT [--answer N]   (one review round past the grace round)
   lead-decide --text T --why W [--because N] [--subject KEY] | lead-block --text T [--because N] [--subject KEY]
   lead-hold <key> --text T [--on PARTY] | lead-hold <key> --clear
+  lead-wait-on [<key>] --on PARTY --text T | lead-wait-on --clear ENTRY   (a story's merge, or the release, waits)
   lead-push [--wait-seconds N] | lead-flake --check ID [--test REGEX ...] --ref REF
   lead-sync --merge | --abandon | --to-integration BRANCH --reason TEXT   [--resume]
   lead-known-failure --check ID --test REGEX [--test REGEX ...] --repair REF --why TEXT
@@ -17535,8 +17536,10 @@ def lead_close(args) -> None:
     if tracker:
         archived_stub(c, archive, [], tracker)
     c.flow_log.mkdir(parents=True, exist_ok=True)
+    waiting = release_waits(doc)
     write_closed(c, archive, {"archive": str(archive), "said": archived, "by": "lead-close", "at": now(),
-                              "entry": closed["id"], **closed_full_health(c), **({"tracker": tracker} if tracker else {})})
+                              "entry": closed["id"], **closed_full_health(c), **({"tracker": tracker} if tracker else {}),
+                              **({"releaseWaits": waiting} if waiting else {})})
     said = carry_close(c)
     if said:
         done.append(said)
@@ -17619,10 +17622,21 @@ def lead_close(args) -> None:
         print(f"  left: {line}")
     for line in notes:
         print(f"  note: {line}")
+    for wait in waiting:
+        print(f"  warning: the release still waits on {wait['on']}: {wait['text']} (journal entry {wait['entry']}); "
+              "the close keeps it in closed.json")
     print("  lead: end or archive each lane session you started, where your host lets you, and name any you can't to "
           "the operator.")
     if left:
         sys.exit(1)
+
+
+def release_waits(doc: dict) -> list[dict]:
+    """The standing waits that hold the delivery's release, each ``{entry, on, text, since}``: the close warns of each
+    and keeps them in closed.json, since only the release ends them."""
+    import delivery_state  # beside journal_words, which tracker_publisher put on the path
+    return [{"entry": entry["id"], "on": entry["data"]["on"], "text": entry["data"]["text"], "since": entry.get("at")}
+            for entry in delivery_state.standing_waits(doc["journal"]) if entry["data"].get("holds") == "release"]
 
 
 # -- lead: the supervisor ------------------------------------------------------------------
@@ -19860,6 +19874,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           "fields": {"entry": entry["id"], "detail": holding_words(entry)[:300]}})
     items += stranded_needs(c, doc)
     items += question_needs(doc)
+    items += named_wait_needs(doc)
     if (doc["state"].get("meta") or {}).get("collab"):
         # On a shared record, feedback that stops approval holds until the holder of its section settles it.
         for entry in plan_sync.blocking_feedback(doc["journal"]):
@@ -19932,9 +19947,15 @@ MOVING_LANE_STATES = ("assigned", "working", "reviewing", "handed")
 def parked_by(doc: dict, needs: list[dict]) -> list[str]:
     """The texts of the "Needs you" items holding the close when only the operator can move the delivery: nothing in
     the queue to take or under way, no hand-off waiting for the lead's acceptance, no lane assigned, at work or handed
-    off, and at least one holding item, every one of them the operator's. Empty when anything else can move it."""
+    off, and at least one holding item, every one of them the operator's. A queued row a standing merge wait holds is
+    not under way: only the wait's party moves it. Empty when anything else can move it."""
+    import delivery_state  # beside journal_words, which tracker_publisher put on the path
     state = doc.get("state") or {}
-    if any(item.get("stage") in MOVING_STAGES or item.get("pending") for item in state.get("queue", [])):
+    journal = doc.get("journal") or []
+    held, every = delivery_state.merge_held(journal), delivery_state.merge_holds_every(journal)
+    if any((item.get("stage") in MOVING_STAGES
+            and not (item.get("stage") == "queued" and (every or item.get("subject") in held)))
+           or item.get("pending") for item in state.get("queue", [])):
         return []
     if any(row.get("state") in MOVING_LANE_STATES for row in state.get("lanes", [])):
         return []
@@ -20051,6 +20072,25 @@ def question_needs(doc: dict) -> list[dict]:
             if data.get("question") in private:
                 items[-1].update(text=f"Reply to question {data['question']}. Check the original response privately.",
                                  clears="The lead checks the reply and records the outcome.")
+    return items
+
+
+def named_wait_needs(doc: dict) -> list[dict]:
+    """One `namedWait` item per standing wait, the operator's, since only the operator can chase a party outside the
+    delivery: a merge wait holds the close, as its story can't land; a release wait doesn't, and lead-close warns."""
+    import delivery_state  # beside journal_words, which tracker_publisher put on the path
+    items = []
+    for entry in delivery_state.standing_waits(doc["journal"]):
+        data = entry["data"]
+        merge = data.get("holds") == "merge"
+        held = (f"{entry['subject']}'s merge" if entry.get("subject") else "merges") if merge else "the release"
+        items.append({"holding": merge, "source": f"journal entry {entry['id']} (wait.named)",
+                      "text": f"Waiting on {data['on']} before {held}: {data['text'][:300]}",
+                      "clears": f"{flow_command()} lead-wait-on --clear {entry['id']}", "kind": "namedWait",
+                      "who": "operator", "since": entry.get("at"),
+                      **({"subject": entry["subject"]} if entry.get("subject") else {}),
+                      "fields": {"entry": entry["id"], "on": data["on"], "holds": data.get("holds"),
+                                 "detail": data["text"][:300]}})
     return items
 
 
@@ -20437,7 +20477,7 @@ NEED_SCOPES = {
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
     "seatRequest": "delivery", "scopeRequest": "<scope>",
-    "question": "delivery", "unansweredMessage": "delivery",
+    "question": "delivery", "unansweredMessage": "delivery", "namedWait": "delivery",
 }
 
 
@@ -24971,13 +25011,66 @@ def lead_hold(args) -> None:
         return
     if planned is None or planned["stage"] != "planned":
         # Only a story not yet started waits on the lead's reason, so a hold is shown only there; a clear is still taken.
-        raise Stop(f"{args.key} has started: there is nothing to hold back")
+        raise Stop(f"{args.key} has started: there is nothing to hold back. To hold its merge on a named party, "
+                   f"use {flow_command()} lead-wait-on {args.key} --on PARTY --text TEXT")
     text = worded(args.text, "--text")
     data = {"text": text, **({"on": party} if party is not None else {})}
     with assignment_lock(c):
         done = state_tool("journal", "--kind", "story.held", "--subject", args.key, "--data", json.dumps(data))
     print(f"recorded the hold on {args.key} (journal entry {journal_id(done)}); it ends when {args.key} is assigned, "
           f"or with {flow_command()} lead-hold {args.key} --clear")
+
+
+def lead_wait_on(args) -> None:
+    """Record a wait on a named party, as wait.named: with a story, its merge holds until the wait clears, and the
+    queue leaves it queued; without one, the delivery's release waits, and lead-close warns while it stands. A wait
+    holds nothing else: the lane goes on as it was. ``--clear ENTRY`` answers a standing wait with wait.cleared.
+    Refused, with nothing written, for a story the record doesn't hold or that has landed or settled, a party that
+    isn't one line of 1 to HOLD_PARTY characters, empty or space-only words, ``--on`` with ``--clear``, and a clear of
+    an entry that is no standing wait."""
+    if args.clear is not None and (args.on is not None or args.key is not None):
+        raise Stop("--clear names the wait by its journal entry: it takes no story and no --on")
+    c = cfg()
+    doc = load_state()
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+    if args.clear is not None:
+        wait = next((entry for entry in delivery_state.standing_waits(doc["journal"]) if entry["id"] == args.clear), None)
+        if wait is None:
+            raise Stop(f"journal entry {args.clear} is no standing wait: there is nothing to clear")
+        subject = ["--subject", wait["subject"]] if wait.get("subject") else []
+        done = state_tool("journal", "--kind", "wait.cleared", *subject, "--data", json.dumps({"on": wait["data"]["on"]}),
+                          "--answers", str(wait["id"]))
+        print(f"cleared the wait on {wait['data']['on']} (journal entry {journal_id(done)})")
+        return
+    party = (args.on or "").strip()
+    if not party or len(party) > HOLD_PARTY or re.search(r"[\x00-\x1f\x7f-\x9f  ]", party):
+        raise Stop(f"--on must be one line of 1 to {HOLD_PARTY} characters")
+    queued = None
+    if args.key is not None:
+        state = doc["state"]
+        queued = next((item for item in state["queue"] if item["subject"] == args.key), None)
+        planned = next((item for item in state.get("planned", []) if item["subject"] == args.key), None)
+        if queued is None and planned is None:
+            raise Stop(f"{args.key} is not in the record: there is nothing to wait on")
+        if (queued or {}).get("stage") == "merged":
+            raise Stop(f"{args.key} has landed: there is nothing to hold")
+        if (planned or {}).get("stage") == "settled":
+            raise Stop(f"{args.key} has settled with no change: there is nothing to hold")
+    text = worded(args.text, "--text")
+    holds = "merge" if args.key is not None else "release"
+    subject = ["--subject", args.key] if args.key is not None else []
+    done = state_tool("journal", "--kind", "wait.named", *subject, "--data",
+                      json.dumps({"on": party, "text": text, "holds": holds}))
+    what = f"{args.key}'s merge" if args.key is not None else "the delivery's release"
+    print(f"recorded the wait on {party}, holding {what} (journal entry {journal_id(done)}); it clears with "
+          f"{flow_command()} lead-wait-on --clear {journal_id(done)}")
+    if queued is not None and queued.get("stage") != "queued":
+        # The queue reads waits as it takes a row: one already taken goes on to land or fail whatever this says.
+        print(f"note: the queue has already taken {args.key} ({queued.get('stage')}): the wait holds its merge only if "
+              "it returns to queued")
 
 
 # A sibling's hosted live view is read over HTTPS; plain http only from a loopback receiver, as hosted.py allows tests.
@@ -28257,6 +28350,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--on", help=f"whom the hold waits on, one line of at most {HOLD_PARTY} characters, which the "
                                 "program hub names")
     p.set_defaults(fn=lead_hold)
+    p = command(sub, "lead-wait-on", help="record a wait on a named party, holding a story's merge or the release, "
+                                         "or clear one")
+    p.add_argument("key", nargs="?", help="the story whose merge waits; without one, the delivery's release waits")
+    waited = p.add_mutually_exclusive_group(required=True)
+    waited.add_argument("--text", help="what the wait is for, in the lead's words")
+    waited.add_argument("--clear", type=int, metavar="ENTRY", help="clear the standing wait journalled as this entry")
+    p.add_argument("--on", help=f"whom the work waits on, one line of at most {HOLD_PARTY} characters")
+    p.set_defaults(fn=lead_wait_on)
     p = command(sub, "lead-sibling", help="name a sibling delivery of the same epic by its hosted link, or remove one")
     sibling = p.add_subparsers(dest="action", required=True)
     q = command(sibling, "add", help="name a sibling by its hosted live view's link")

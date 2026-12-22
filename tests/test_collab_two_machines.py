@@ -46,6 +46,9 @@ def fixture(host, port=None, timeout=None, context=None):
 http.client.HTTPSConnection = fixture
 """
 
+# b's own publishing credential, so a request to the hosted origin says which machine sent it.
+B_TOKEN = "SYNTHETIC_PUBLISHER_CANARY_" + "b" * 30
+
 # The section nobody was given, which b asks for and a's supervisor grants.
 A_SECTION = "### S1 (FX-2). Thing one (AC1). Regex `/api/one$`"
 
@@ -216,6 +219,14 @@ class TwoMachinesTests(PlanningRecordCase):
                                                        "collection_only")
         self.origin.setUp()
         self.addCleanup(self.origin.doCleanups)
+        # Each request's path, which names the delivery's public id, and its credential, in the order they arrived.
+        self.requests = requests = []
+
+        class Seen(self.origin.server.RequestHandlerClass):
+            def handle_api(self):
+                requests.append((self.path, self.headers.get("Authorization")))
+                super().handle_api()
+        self.origin.server.RequestHandlerClass = Seen
         shim = fx.tmp / "shim"
         shim.mkdir()
         (shim / "sitecustomize.py").write_text(SHIM.format(port=self.origin.server.server_port))
@@ -232,10 +243,14 @@ class TwoMachinesTests(PlanningRecordCase):
 
     def run_at(self, where: Path, *argv, code: int = 0) -> str:
         """The command's output; `ran` keeps the moment it ended, which a step's reach is measured from."""
-        done, out = self.fx.flow(*argv, cwd=where, env=self.env)
+        done, out = self.fx.flow(*argv, cwd=where, env=self.env_at(where))
         self.ran = time.monotonic()
         self.assertEqual(done, code, out)
         return out
+
+    def env_at(self, where: Path) -> dict:
+        """The environment commands run with on the machine `where` is on: b's publishes with its own credential."""
+        return {**self.env, "FIXTURE_PUBLISH_TOKEN": B_TOKEN} if Path(where).is_relative_to(self.b_repo) else self.env
 
     def stop_supervisors(self, *folders: Path) -> None:
         """Each supervisor the commands started, and its hosted owner, stopped by the pid its lock records."""
@@ -410,8 +425,9 @@ class TwoMachinesTests(PlanningRecordCase):
         # delivery moves to b, whose supervisor takes the hosted identity a carried and publishes as it: the public
         # link is unchanged, and no tracker update is posted twice.
         identity = json.loads((self.a / "hosted-identity.json").read_text())
-        published = self.snapshots()
         self.run_at(fx.main, "collab", "give", "--scope", "delivery", "--to", seat_b, "--wait", "60")
+        # Counted once the give has returned: a snapshot a sent while parking for it can't meet the wait for b's.
+        published = len(self.requests)
         self.reaches(self.b, "scope.transferred", "delivery reaches b", scope="delivery")
         self.converged("after delivery moved to b", self.ran)
         self.taken(identity, published)
@@ -500,19 +516,22 @@ class TwoMachinesTests(PlanningRecordCase):
             time.sleep(0.5)
         return at
 
-    def snapshots(self) -> int:
-        """How many snapshots the hosted origin has received, from either machine."""
-        return [operation for operation, _, _ in self.origin.observed].count("snapshots")
+    def snapshots(self, since: int, token: str, public_id: str) -> int:
+        """How many snapshots the hosted origin has received after its first `since` requests, sent with `token` for
+        the delivery `public_id`."""
+        return sum(1 for path, auth in self.requests[since:]
+                   if path.split("/")[-2:] == [public_id, "snapshots"] and auth == f"Bearer {token}")
 
     def taken(self, identity: dict, published: int) -> None:
-        """b's supervisor writes the identity a carried as its own and publishes under it, within its next passes."""
+        """b's supervisor writes the identity a carried as its own and publishes under it, within its next passes: a
+        snapshot after the handover's first `published` requests, sent with b's credential for a's public id."""
         deadline = time.monotonic() + 60
         path = self.b / "hosted-identity.json"
         while not (path.is_file() and json.loads(path.read_text()).get("publicId") == identity["publicId"]):
             if time.monotonic() >= deadline:
                 self.fail(f"b didn't take a's hosted identity within 60s: {path.read_text() if path.is_file() else None}")
             time.sleep(0.5)
-        while self.snapshots() <= published:
+        while not self.snapshots(published, B_TOKEN, identity["publicId"]):
             if time.monotonic() >= deadline:
                 self.fail("b never published under the identity it took")
             time.sleep(0.5)
@@ -591,7 +610,7 @@ class TwoMachinesTests(PlanningRecordCase):
                                                      "--hold", f"/api/{name}$", "--eval", "true",
                                                      "--after-eval", "true"),
                      ("review-prepare", key, "--round", "1")):
-            code, out = fx.flow(*argv, cwd=wt, env=self.env)
+            code, out = fx.flow(*argv, cwd=wt, env=self.env_at(wt))
             self.assertEqual(code, 0, out)
         meta = json.loads((review / "round-1.meta.json").read_text())
         write_results(review, 1, key, [entry for entry in fx.lenses(wt) if entry[0] in meta["lenses"]])
