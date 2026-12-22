@@ -195,7 +195,7 @@ them"; a close that stopped partway is one "the lead finishes by resuming".
   accept.", with its time against the budget as the fact, until a review starts
   at that head; the integration review
   in its round; a round that asked for fixes; the change request waiting for your
-  merge, or with its checks still running (the forge holds it); the target moved
+  merge; the target moved
   and the lead bringing the change request up to date; merged and closing, with
   the follow-ups still to file as the fact; and delivered.
 - **The suite under the marks.** While the rejoin is at its suite, a row under
@@ -221,12 +221,6 @@ them"; a close that stopped partway is one "the lead finishes by resuming".
   the fact. A stopped or silent supervisor, or a record with no update for over
   an hour and a half, is the fact in the stop colour: "..., so this page may be
   out of date."
-- **The forge's checks.** A failing check on the change request is the fact,
-  saying whether the target fails it too: "1 forge check fails, on main too."
-  The renderer reads them from the forge snapshot kept at
-  `snapshots/forge.json`, from the item whose `changeRequest` is the
-  integration's latest, as `checks: {pending, failing: [{name, onTarget}]}`;
-  without them Now says nothing of the forge's checks.
 - **What never reaches Now.** An item that holds nothing the reader can act on:
   a tracker behind the record, or the target gaining commits the change request
   already holds. Needs you keeps a tracker lag, and it no longer says it holds up
@@ -571,7 +565,7 @@ A line has exactly one state, the first that holds:
 | In QA | It closed, and a ship pull request merged into a `dev-alt-*` branch, named with the line. |
 | Ended | It closed without every finish line met. |
 | Closed | It closed with every finish line met. |
-| Needs you | It hasn't closed, and its "Needs you" list holds an item for the operator. |
+| Needs you | It hasn't closed, and its "Needs you" list holds an item for the operator, or a lead's item past the operator's limit. |
 | Waiting | No story is building, in review or merging, and a lane or a story hold names a party it waits on. |
 | Merging | A candidate is in the merge queue's flight, not waiting on the lead's acceptance. |
 | In review | A lane is reviewing, a planned story is at review, or a hand-off waits on the lead. |
@@ -581,16 +575,20 @@ A line has exactly one state, the first that holds:
 | Planning | It has a plan file. |
 | Proposed | It has no plan file yet, or no key. The page words it "Not planned". |
 
-A closed line is final: it needs nothing, waits on nobody and carries no mark.
-Its open ship pull request is the one thing it still adds, as a need to merge
-it. A program document an earlier build wrote may still say Running, and carry
+A closed line is final: it needs nothing, waits on nobody and carries no mark
+but `page`, while its final cut isn't published. Its open ship pull request is
+the one thing it still adds, as a need to merge it. A program document an earlier build wrote may still say Running, and carry
 flags beside a state; it reads, and the next draw replaces them.
 
 A Ready, Planning or Proposed line is dashed, and so is any line whose
 integration branch doesn't exist yet.
 
-Only an item addressed to the operator (`who: operator`) is a line's need. An
-item for the lead or a lane, or one with no `who`, is not. A party is what the
+Only an item addressed to the operator (`who: operator`) is a line's need, and
+a lead's item the supervisor marked overdue at the operator's level, worded
+"The lead hasn't acted on this since {since}: {headline}", since only the
+operator can move a lead who isn't acting. Any other item for the lead or a
+lane, or one with no `who`, is not. A need says whom it waits on, `waitingOn`:
+the operator, or the lead. A list a stopped supervisor wrote gives no items. A party is what the
 record names: a lane `waiting` or `blocked` on someone who isn't one of the
 delivery's own stories or lanes, the lead or the operator, and a standing
 story hold whose `on` names one. A party is named once, with the earliest time
@@ -606,6 +604,18 @@ the attention list:
   ago. A member whose folder can no longer be read keeps the line last built
   from it, stale unless it closed; one never built is plan-side and stale.
 - **quiet:** no journal entry for 6 hours, and the line waits on nobody.
+- **page:** its hosted page has fallen behind, with `why`, worded "page out of
+  date since 14:02". A member read from its record or archive whose hosted
+  identity sits beside it is behind while its publisher's status says `failed`
+  or `stopped`, while it is closed and its final cut isn't published
+  (`final-publication-pending`), or while its status says `current`, `pending`
+  or `retrying` and its watcher no longer runs (`owner_gone`), since the
+  publisher's files were last written or its viewer last confirmed it. It keeps
+  its items: they are true locally whatever its page says. A member from another
+  repository is behind once its page's viewer hasn't confirmed the cut the hub
+  read for over an hour (`unconfirmed`); then none of its copy's items are
+  listed, and its state is read without them. A closed line carries this mark
+  alone.
 
 The program's state is the first that holds: Needs you (a line needs you),
 Underway (a line is running), Releasing (a line is Closed or In QA), Drafting
@@ -1484,14 +1494,14 @@ reacquire or take over another owner, even with that flag. Operator takeover is
 not offered by this command.
 
 Every send comes from a fresh coherent cut of canonical state/journal, optional
-plan/Needs you paths (including absence), the files view's `lane-changes.json`, the forge snapshot,
+plan/Needs you paths (including absence), the files view's `lane-changes.json`,
 selected native review artifacts and fresh run inventory/view/artifact reads checked
 again after collection. Never use previously rendered HTML or a cached run byte
 count as freshness proof.
 
 The hosted page shows what the local live view shows, from the same record. The
 snapshot is the cut the local page renders from: every chapter, the story, each
-journal entry with its facts, the integration step and the forge's checks on its change request,
+journal entry with its facts, the integration step,
 the plan, Needs you, review evidence with its briefs and results, the files view and
 what a closed delivery left open, with the paths and commands its prose holds. The
 hosted page draws it with the same `line-map.js`, so the two views tell the same
@@ -1500,7 +1510,12 @@ scans every projected string and key for its configured secret values before
 writing pending bytes or sending them, and a field named password, token, secret,
 API key, credential, authorization or cookie, at any depth, is refused; either
 refuses the cut with its bounded code (`snapshot.configured_secret`,
-`snapshot.credential_field`), which the retried status names. Collection and
+`snapshot.credential_field`), which the retried status names. A text past the
+cut's bound is cut only where whitespace allows, so a configured secret value
+holding whitespace, which the cut could keep in part, is refused before
+anything publishes: the status reads `failed` with `secret_unbounded`, and
+`start` names the variable that holds it, never its value. A watcher already
+running halts the same way if its configuration comes to name one. Collection and
 run-command children receive none of those credentials. A sibling delivery's hosted
 link grants read access to that delivery, so it is a credential too, and the cut
 names the sibling without it.

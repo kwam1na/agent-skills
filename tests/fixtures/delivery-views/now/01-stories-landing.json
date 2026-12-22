@@ -406,7 +406,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "6 of 9 stories are in. A3 is in review.",
     "link": null,

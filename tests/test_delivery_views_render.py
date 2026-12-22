@@ -38,6 +38,17 @@ class OutcomeWordsTests(unittest.TestCase):
             ["approve", "approve", "approve", "changes", "changes", "changes", "changes", "blocked", None, None])
 
 
+# Items whose holder is missing, null or empty: each is the lead's. The supervisor's copy of needs_summary, in
+# tests/test_run_delivery_supervisor.py, says the same sentence of the same items.
+NO_HOLDER = [{"holding": True, "who": None}, {"holding": False, "who": ""}, {"holding": False}, {"holding": False, "who": "lead"}]
+NO_HOLDER_SAID = "4 things need the lead, and 1 of them is holding up the finish."
+
+
+class NeedsSummaryTests(unittest.TestCase):
+    def test_an_item_with_no_holder_is_the_leads(self) -> None:
+        self.assertEqual(render.needs_summary(NO_HOLDER), NO_HOLDER_SAID)
+
+
 class RunViewSummaryTests(unittest.TestCase):
     def test_reads_rounds_verdicts_findings_waits_work_and_latest_activity_with_the_inventory_timing(self) -> None:
         self.assertEqual(render.summarize_run_view(VIEW, LISTED), {
@@ -705,6 +716,32 @@ class RendererTests(unittest.TestCase):
         self.assertEqual(block(page, "delivery-runs"), {})
         self.assertFalse(block(page, "delivery-view")["runs"])
         self.assertEqual(self.runs.calls(), [])
+
+    def test_a_forge_snapshot_whose_item_carries_checks_renders_nothing_of_them(self) -> None:
+        # No producer writes an item's checks (work-snapshot/1 forbids them); one built by hand still says nothing.
+        repository = self.repository()
+        request = "https://github.com/example/app/pull/7"
+        with tempfile.TemporaryDirectory() as elsewhere:
+            served = Path(elsewhere) / "record"
+            (served / "snapshots").mkdir(parents=True)
+            (served / "snapshots" / "forge.json").write_text(json.dumps({"items": [{
+                "changeRequest": request, "checks": {"pending": 2, "failing": [{"name": "lint", "onTarget": True}]}}]}))
+            document = {"state": {"meta": {"integration": {"target": "main"}}}, "journal": [
+                {"id": 1, "at": "2026-11-16T09:00:00Z", "kind": "integration.requested", "lane": None, "subject": None,
+                 "data": {"head": "a" * 40, "changeRequest": request}}]}
+            result = repository.render(document, "--state-dir", str(served))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page = result.stdout.decode()
+        self.assertIsNone(block(page, "delivery-integration"))
+        self.assertNotIn("delivery-integration", page)
+
+    def test_no_page_text_renderer_or_skill_page_names_the_forge_checks_fact(self) -> None:
+        skill = Path(render.__file__).resolve().parents[1]
+        for path in (skill / "assets" / "line-map.js", skill / "scripts" / "render.py", skill / "SKILL.md"):
+            with self.subTest(path=path.name):
+                said = " ".join(path.read_text(encoding="utf-8").split()).lower()
+                for words in ("forge check", "forge's checks", "checks are still running", "read_forge_block"):
+                    self.assertFalse(words in said, f"{path.name} names {words!r}")
 
     def test_a_missing_config_or_binding_fails_naming_it(self) -> None:
         repository = self.repository()
@@ -1426,68 +1463,6 @@ def narrated(name: str) -> bytes:
     return (json.dumps(story, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-class ForgeChecksTests(unittest.TestCase):
-    """The forge's checks on the integration's latest change request, read from the forge snapshot kept beside the
-    record, for Now's sentence and fact; absent whenever the record, the snapshot or the item can't say."""
-
-    REQUEST = "https://github.com/acme/app/pull/7"
-
-    def setUp(self) -> None:
-        self.state = Path(tempfile.mkdtemp(prefix="forge-checks-"))
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.state, ignore_errors=True))
-
-    def document(self, *requests: str, integration: bool = True) -> dict:
-        journal = [{"id": number, "at": "2026-11-18T10:00:00Z", "kind": "integration.requested", "lane": None,
-                    "subject": "APP", "data": {"changeRequest": request, "head": "a" * 40}}
-                   for number, request in enumerate(requests, start=1)]
-        meta = {"headline": "App", "trackerParent": "APP",
-                **({"integration": {"base": "integrate/app", "target": "main", "remote": "origin"}} if integration else {})}
-        return {"state": {"meta": meta, "queue": [], "planned": []}, "journal": journal}
-
-    def snapshot(self, *items: dict) -> None:
-        (self.state / "snapshots").mkdir(exist_ok=True)
-        (self.state / render.FORGE_FILE).write_text(json.dumps({"source": "forge", "takenAt": "2026-11-18T10:00:00Z",
-                                                                "items": list(items)}))
-
-    def test_the_latest_requests_item_gives_its_checks_and_the_page_embeds_them(self) -> None:
-        checks = {"pending": 1, "failing": [{"name": "lint", "onTarget": True}]}
-        self.snapshot({"subject": "APP-1", "changeRequest": "https://github.com/acme/app/pull/3",
-                       "checks": {"pending": 9, "failing": []}},
-                      {"subject": "APP", "changeRequest": self.REQUEST, "state": "open", "checks": checks})
-        document = self.document("https://github.com/acme/app/pull/3", self.REQUEST)
-        self.assertEqual(render.read_forge_block(self.state, document), {"checks": checks})
-        page = render.render_line_map(document, {}, config(), theme_key="local", history=None,
-                                      forge=render.read_forge_block(self.state, document))
-        self.assertEqual(block(page, "delivery-integration"), {"checks": checks})
-        self.assertIsNone(block(render.render_line_map(document, {}, config(), theme_key="local", history=None),
-                                "delivery-integration"))
-
-    def test_no_integration_request_snapshot_item_or_trustworthy_checks_gives_nothing(self) -> None:
-        good = {"subject": "APP", "changeRequest": self.REQUEST, "checks": {"pending": 0, "failing": []}}
-        self.snapshot(good)
-        self.assertIsNone(render.read_forge_block(self.state, self.document(self.REQUEST, integration=False)))
-        self.assertIsNone(render.read_forge_block(self.state, self.document()))
-        self.assertIsNone(render.read_forge_block(self.state, self.document("https://github.com/acme/app/pull/8")))
-        for checks in (None, {"pending": -1, "failing": []}, {"pending": True, "failing": []}, {"pending": 0},
-                       {"pending": 0, "failing": [{"name": "lint"}]}, {"pending": 0, "failing": [{"name": 3, "onTarget": False}]}):
-            with self.subTest(checks=checks):
-                self.snapshot({**good, "checks": checks})
-                self.assertIsNone(render.read_forge_block(self.state, self.document(self.REQUEST)))
-        (self.state / render.FORGE_FILE).write_text("{not json")
-        self.assertIsNone(render.read_forge_block(self.state, self.document(self.REQUEST)))
-        (self.state / render.FORGE_FILE).unlink()
-        (self.state / render.FORGE_FILE).symlink_to(self.state / "elsewhere.json")
-        (self.state / "elsewhere.json").write_text(json.dumps({"items": [good]}))
-        self.assertIsNone(render.read_forge_block(self.state, self.document(self.REQUEST)))
-
-    def test_names_are_cut_and_the_failing_list_is_bounded(self) -> None:
-        failing = [{"name": "x" * 500, "onTarget": False}] * (render.FORGE_FAILING + 5)
-        self.snapshot({"changeRequest": self.REQUEST, "checks": {"pending": 0, "failing": failing}})
-        read = render.read_forge_block(self.state, self.document(self.REQUEST))["checks"]["failing"]
-        self.assertEqual(len(read), render.FORGE_FAILING)
-        self.assertEqual(len(read[0]["name"]), render.FORGE_NAME)
-
-
 class StoryFixtureTests(unittest.TestCase):
     """The stories the page's tests draw are the narrator's, byte for byte, for named journals of its own."""
 
@@ -2099,9 +2074,10 @@ class ProgramHubRedrawTests(unittest.TestCase):
                              needs={"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]})
         with (folder / "journal.jsonl").open("a", encoding="utf-8") as journal:
             journal.write("not json\n")
-        self.assertEqual(sheet.folder_facts(folder, live=True), sheet.record_facts(
+        # With no hosted publisher beside it, it has no page mark.
+        self.assertEqual(sheet.folder_facts(folder, live=True), {**sheet.record_facts(
             json.loads((folder / "state.json").read_text()), [{"kind": "lane.assigned", "at": "2026-12-03T11:00:00Z"}],
-            {"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]}, live=True))
+            {"running": True, "at": "2026-12-03T11:59:00Z", "items": [{"text": "Approve it"}]}, live=True), "page": None})
         # A hosted copy was read when its state.json was last written; a record or an archive says no read.
         os.utime(folder / "state.json", (1_764_763_200, 1_764_763_200))
         self.assertEqual(sheet.folder_facts(folder, live=False, copied=True)["readAt"], "2025-12-03T12:00:00Z")
@@ -2129,7 +2105,7 @@ class ProgramHubRedrawTests(unittest.TestCase):
             ("Needs you", [], [1, 2], None), ("Closed", [], [1, 1], 1), ("Ready", [], None, None)])
         self.assertFalse({"flags", "asks"} & {name for line in doc["lines"] for name in line})
         self.assertEqual(doc["program"]["attention"]["needs"], [
-            {"rows": [1], "text": "Approve the base merge", "kind": "question", "since": None}])
+            {"rows": [1], "text": "Approve the base merge", "kind": "question", "since": None, "waitingOn": "operator"}])
         self.assertEqual((doc["program"]["state"], doc["program"]["headline"]),
                          ("Needs you", "Line 1 needs you: Approve the base merge."))
         self.assertEqual(block(done.stdout, "program-lines")["1"]["stories"][0]["subject"], "PH-11")
@@ -2163,8 +2139,10 @@ class ProgramHubRedrawTests(unittest.TestCase):
                                hosted=page, reviewAligned=False)
         target.write_text(json.dumps(doc), encoding="utf-8")
         drawn = block(self.draw("p").stdout, "delivery-program")
+        # A copy that never said when its page confirmed it is unconfirmed too.
         self.assertEqual((drawn["lines"][0]["state"], drawn["lines"][0]["marks"]),
-                         ("Building", [{"kind": "stale", "since": "2026-12-03T10:30:00Z"}]))
+                         ("Building", [{"kind": "stale", "since": "2026-12-03T10:30:00Z"},
+                                       {"kind": "page", "why": "unconfirmed"}]))
         self.assertEqual(drawn["program"]["attention"]["waiting"], [])
         held({"id": "lane-1", "state": "waiting", "waitingOn": "Finance", "since": "2026-12-03T09:00:00Z"})
         drawn = block(self.draw("p").stdout, "delivery-program")
@@ -2386,7 +2364,8 @@ class ProgramHubRedrawTests(unittest.TestCase):
             ("Closed", [], {"state": None, "branch": None, "waiting": True}),
             ("On main", [], {"state": "On main", "branch": None, "waiting": False})])
         self.assertEqual(doc["program"]["attention"], {"needs": [
-            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}],
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+             "waitingOn": "operator"}],
             "waiting": []})
         self.assertEqual(doc["program"]["closed"], [2, 2])
         self.assertEqual(doc["program"]["headline"], "2 lines closed; 0 in QA.")

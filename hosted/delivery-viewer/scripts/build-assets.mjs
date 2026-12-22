@@ -44,7 +44,6 @@ patch(
     PLAN = payload.plan || null; plan = PLAN && isObject(PLAN.plan) ? PLAN.plan : null; NEEDS = payload.needs || null;
     FILES = payload.files ? readNeeds(JSON.stringify(payload.files)) : null;
     LEFT_OPEN = payload.leftOpen ? readNeeds(JSON.stringify(payload.leftOpen)) : null;
-    FORGE = payload.integration ? readForge(JSON.stringify(payload.integration)) : null;
     // A plan first published mid-visit gets its chapter as every chapter is made: watched, and arriving like the others.
     if (PLAN) { chapter("plan"); }
     if (parts.plan) { parts.plan.parentElement.hidden = !PLAN; rail.querySelector('[href="#plan"]').hidden = !PLAN; }

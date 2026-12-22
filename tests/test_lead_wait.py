@@ -201,6 +201,27 @@ class EventTests(RecordCase):
         self.assertEqual(code, 0)
         self.assertEqual([(event["id"], event["kind"]) for event in result["events"]], [(identifier, "candidate.stopped")])
 
+    def test_a_candidate_put_back_in_the_queue_wakes_no_wait_and_a_stop_does(self) -> None:
+        # A pause, which the queue journals as a stop with requeued true, needs nothing of the lead. The waits are given
+        # a minute, so only an event ends them on a loaded machine.
+        process = self.record.start_wait(timeout="60")
+        self.assert_running(process)
+        self.record.journal("candidate.stopped", reason="check_failed", detail="Paused for a base move.", requeued=True)
+        self.assert_running(process)
+        for number, data in enumerate(({"requeued": False}, {})):
+            with self.subTest(data=data):
+                if number:
+                    process = self.record.start_wait(timeout="60")
+                    self.assert_running(process)
+                identifier = self.record.journal("candidate.stopped", reason="check_failed", detail="unit failed.",
+                                                 **data)
+                code, result = _finish(process)
+                self.assertEqual(code, 0)
+                self.assertEqual([(event["id"], event["kind"]) for event in result["events"]],
+                                 [(identifier, "candidate.stopped")])
+                self.assertEqual(state_tool.is_wake({"kind": "candidate.stopped", "data": data}, []), True)
+        self.assertIs(state_tool.is_wake({"kind": "candidate.stopped", "data": {"requeued": True}}, []), False)
+
     def test_a_hand_off_through_the_tool_ends_a_running_wait(self) -> None:
         self.record.add_lanes("lane-1")
         version = self.record.tool("show")["state"]["version"]
@@ -392,6 +413,84 @@ class FailureTests(RecordCase):
                 )
                 self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
                 self.assertEqual(json.loads(done.stdout)["code"], "wait_invalid")
+
+
+class AttentionWakeTests(RecordCase):
+    """A wait wakes once for each attention item in the running supervisor's fresh "Needs you": an item of an attention
+    kind, or one marked overdue, at each level. A stopped or stale list wakes nothing."""
+
+    def needs(self, *items: dict, running: bool = True, fresh: float = 600) -> None:
+        stale = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + fresh))
+        (self.record.directory / "needs-you.json").write_text(json.dumps(
+            {"spec": "delivery-needs-you/1", "running": running, "staleAfter": stale, "items": list(items)}))
+
+    @staticmethod
+    def item(kind: str, source: str, level: str | None = None, since: str = "2026-12-21T00:00:00Z") -> dict:
+        return {"kind": kind, "source": source, "text": f"{kind} at {source}", "since": since, "who": "lead",
+                "holding": False, **({"overdue": {"level": level, "seconds": 4000, "limit": 3600}} if level else {})}
+
+    def test_an_attention_item_wakes_once_and_again_when_it_comes_back(self) -> None:
+        self.needs(self.item("hostedStopped", "the watcher"))
+        code, result = self.record.wait()
+        self.assertEqual((code, result["woke"]), (0, "attention"))
+        self.assertEqual(result["attention"], [{"kind": "hostedStopped", "text": "hostedStopped at the watcher",
+                                                "since": "2026-12-21T00:00:00Z", "level": "new"}])
+        self.assertIn("--seen-attention=hostedStopped@the watcher@new", result["restart"])
+        code, again = self.record.wait(*result["restart"])
+        self.assertEqual((code, again["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+        # Cleared, it is forgotten; raised again, it wakes again.
+        self.needs()
+        code, cleared = self.record.wait(*again["restart"])
+        self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+        self.assertFalse([word for word in cleared["restart"] if word.startswith("--seen-attention")])
+        self.needs(self.item("hostedStopped", "the watcher", since="2026-12-21T01:00:00Z"))
+        code, back = self.record.wait(*cleared["restart"])
+        self.assertEqual((code, back["woke"], [item["since"] for item in back["attention"]]),
+                         (0, "attention", ["2026-12-21T01:00:00Z"]))
+
+    def test_a_stopped_or_stale_list_wakes_nothing(self) -> None:
+        for running, fresh in ((False, 600), (True, -60)):
+            with self.subTest(running=running, fresh=fresh):
+                self.needs(self.item("hostedStopped", "the watcher"), running=running, fresh=fresh)
+                code, result = self.record.wait()
+                self.assertEqual((code, result["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+
+    def test_a_list_that_says_nothing_clears_nothing_so_a_standing_item_wakes_no_second_time(self) -> None:
+        self.needs(self.item("stopped", "entry 4", "lead"))
+        code, result = self.record.wait()
+        self.assertEqual((code, result["woke"]), (0, "attention"))
+        restart = result["restart"]
+        for running, fresh in ((False, 600), (True, -60)):
+            with self.subTest(running=running, fresh=fresh):
+                self.needs(self.item("stopped", "entry 4", "lead"), running=running, fresh=fresh)
+                code, result = self.record.wait(*restart)
+                self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
+                self.assertIn("--seen-attention=stopped@entry 4@lead", result["restart"])
+                restart = result["restart"]
+        (self.record.directory / "needs-you.json").unlink()
+        code, result = self.record.wait(*restart)
+        self.assertIn("--seen-attention=stopped@entry 4@lead", result["restart"])
+        self.needs(self.item("stopped", "entry 4", "lead"))
+        code, result = self.record.wait(*result["restart"])
+        self.assertEqual((code, result["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+
+    def test_only_attention_kinds_and_overdue_items_wake_once_at_each_level(self) -> None:
+        self.needs(self.item("stopped", "entry 4"), self.item("healthRunning", "fullHealth"))
+        code, result = self.record.wait()
+        self.assertEqual((code, result["attention"]), (state_tool.WAIT_EXPIRED_EXIT, []))
+        self.needs(self.item("stopped", "entry 4"), self.item("laneQuiet", "lane-1's row"))
+        code, result = self.record.wait(*result["restart"])
+        self.assertEqual([item["kind"] for item in result["attention"]], ["laneQuiet"])
+        restart = result["restart"]
+        for level in ("lead", "operator"):
+            with self.subTest(level=level):
+                self.needs(self.item("stopped", "entry 4", level), self.item("laneQuiet", "lane-1's row"))
+                code, result = self.record.wait(*restart)
+                self.assertEqual((code, [(item["kind"], item["level"]) for item in result["attention"]]),
+                                 (0, [("stopped", level)]))
+                restart = result["restart"]
+        code, result = self.record.wait(*restart)
+        self.assertEqual(code, state_tool.WAIT_EXPIRED_EXIT)
 
 
 class OutputTests(RecordCase):
@@ -750,6 +849,90 @@ class RestartTests(RecordCase):
         )
         self.assertEqual(again.returncode, state_tool.WAIT_EXPIRED_EXIT, again.stdout + again.stderr)
         self.assertEqual(json.loads(again.stdout)["restart"], restart)
+
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    def lead_wait_words(self, *passed: str, terminal: bool = True) -> tuple[list[str], str]:
+        """The arguments `lead-wait *passed` starts its wait with, and what it says on standard error of where it
+        starts, on the fixture record with its flow log beside it: to a terminal, or to a host's capture."""
+        folder = self.record.directory.parent
+        c = types.SimpleNamespace(state=self.record.directory, release=ROOT, root=folder, delivery="FX-1",
+                                  flow_log=folder / "flow-log")
+        started, said = [], (self.Terminal() if terminal else io.StringIO())
+        with mock.patch.object(flow, "cfg", lambda: c), mock.patch.object(flow, "record_session", lambda *a: None), \
+                mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: started.append(argv) or FakeWait(ticks=0)), \
+                mock.patch.object(flow, "hold_lease", lambda *a, **k: 0), contextlib.redirect_stderr(said), \
+                self.assertRaises(SystemExit):
+            flow.lead_wait(types.SimpleNamespace(wait_args=list(passed), follow=False))
+        [argv] = started
+        return argv[argv.index("wait") + 1:], said.getvalue()
+
+    def journal_to(self, through: int) -> None:
+        """Decisions up to journal entry ``through``, which wake no wait."""
+        while ([0] + [e["id"] for e in self.record.tool("show")["journal"]])[-1] < through:
+            self.record.tool("journal", "--kind", "decision.recorded", "--data", json.dumps({"text": "On.", "why": "A fixture."}))
+
+    def last_wait(self, after: int) -> list[str]:
+        """A last wait into the default output whose restart starts after ``after``: the restart it printed."""
+        done = subprocess.run(self.record.wait_argv(timeout="0.2"), capture_output=True, text=True, check=False, timeout=30)
+        restart = json.loads(done.stdout)["restart"]
+        restart[restart.index("--after") + 1] = str(after)
+        output = self.record.directory.parent / "flow-log/FX-1.wait.json"
+        output.parent.mkdir(exist_ok=True)
+        output.write_text(json.dumps({"ok": True, "woke": "expired", "restart": restart}))
+        return restart
+
+    def test_a_bare_lead_wait_starts_where_the_last_wait_stopped_and_hears_what_came_since(self) -> None:
+        self.journal_to(10)
+        restart = self.last_wait(10)
+        stop = self.record.journal("candidate.stopped")
+        self.assertEqual(stop, 11)
+        words, said = self.lead_wait_words()
+        self.assertEqual(words[:len(restart)], restart)
+        self.assertIn("listening after journal entry 10, where the last wait stopped", said)
+        done = subprocess.run([sys.executable, "-B", str(TOOL), "--dir", str(self.record.directory), "wait", *words],
+                              capture_output=True, text=True, check=False, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual([event["id"] for event in json.loads(done.stdout)["events"]], [11])
+
+    def test_with_no_last_wait_or_one_that_doesnt_fit_it_starts_at_the_journals_end(self) -> None:
+        self.journal_to(6)
+        words, said = self.lead_wait_words()
+        self.assertEqual(words[:2], ["--after", "6"])
+        self.assertIn("listening after journal entry 6, the journal's last entry", said)
+        # A host's capture merges standard error with the wait's one document: it is told nothing there.
+        self.assertEqual(self.lead_wait_words(terminal=False), (words, ""))
+        # A restart past the journal's last entry is from another record, or one since rebuilt: it doesn't fit.
+        self.last_wait(40)
+        words, said = self.lead_wait_words()
+        self.assertEqual(words[:2], ["--after", "6"])
+        self.assertNotIn("40", words)
+
+    def test_the_leads_own_arguments_win_over_the_last_waits(self) -> None:
+        self.journal_to(6)
+        self.assertEqual(self.record.journal("candidate.stopped"), 7)
+        self.journal_to(10)
+        restart = self.last_wait(10)
+        words, said = self.lead_wait_words("--after", "5", "--timeout", "0.4")
+        parsed = state_tool.wait_arguments(words)
+        self.assertEqual((parsed.after, parsed.timeout), (5, 0.4))
+        self.assertEqual((words.count("--after"), words.count("--timeout")), (1, 1))
+        # The rest of the last wait's arguments still stand beneath.
+        self.assertEqual(parsed.swap_baseline, state_tool.wait_arguments(restart).swap_baseline)
+        self.assertIn("listening after journal entry 5, as --after gave it", said)
+        done = subprocess.run([sys.executable, "-B", str(TOOL), "--dir", str(self.record.directory), "wait", *words],
+                              capture_output=True, text=True, check=False, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual([event["id"] for event in json.loads(done.stdout)["events"]], [7])
+
+    def test_an_option_the_lead_gives_replaces_the_restarts_in_either_form(self) -> None:
+        self.assertEqual(flow.beneath(["--after", "10", "--seen-pressure=disk"], ["--seen-pressure=load"]),
+                         ["--after", "10", "--seen-pressure=load"])
+        self.assertEqual(flow.beneath(["--after", "10", "--poll", "1.0"], ["--after=5"]), ["--poll", "1.0", "--after=5"])
+        self.assertEqual(flow.beneath(["--after", "10", "--seen-pressure=disk"], ["--seen-pressure", "load"]),
+                         ["--after", "10", "--seen-pressure", "load"])
 
     def test_an_unknown_held_signal_is_a_usage_error(self) -> None:
         done = subprocess.run(
@@ -1344,6 +1527,34 @@ class LeaseTests(unittest.TestCase):
                 self.assertEqual(flow.lease_reach(self.state, "session-1", self.at), (lease, "detached"))
                 self.assertEqual(flow.lease_reach(self.state, None, self.at), (lease, "detached"))
 
+    def test_a_lease_started_by_a_pid_1_that_isnt_an_init_is_judged_by_pid_1s_start_time(self) -> None:
+        # Where pid 1 is the real starter, a container's entrypoint, the lease says so, and pid 1 is judged as any
+        # starter is, by its start time. A lease that doesn't say so was re-parented to pid 1: detached, as before.
+        started = flow.process_started(1)
+        self.assertIsNotNone(started)
+        lease = self.lease(parent={"pid": 1, "started": started, "starter": True}, session="session-1")
+        self.assertEqual(flow.lead_listener(self.state, self.at), lease)
+        self.assertEqual(flow.lease_reach(self.state, "session-1", self.at), (lease, None))
+        for name, parent in {"pid 1 now started at another time": {"pid": 1, "started": "Thu Jan  1 00:00:00 1970",
+                                                                   "starter": True},
+                             "no starter mark": {"pid": 1, "started": started},
+                             "a starter mark that isn't true": {"pid": 1, "started": started, "starter": "yes"}}.items():
+            with self.subTest(name):
+                lease = self.lease(parent=parent, session="session-1")
+                self.assertIsNone(flow.lead_listener(self.state, self.at))
+                self.assertEqual(flow.lease_reach(self.state, "session-1", self.at), (lease, "detached"))
+
+    def test_a_lease_held_for_a_starter_at_pid_1_says_so_and_one_re_parented_there_doesnt(self) -> None:
+        seen: list[dict] = []
+        read = lambda: seen.append(json.loads((self.state / "lead-wait.json").read_text()))
+        with mock.patch.object(flow.os, "getppid", lambda: 1):
+            flow.hold_lease(self.state, FakeWait(ticks=1, on_tick=read), after=7, checkout=Path("/lead"), every=0.01,
+                            starter=True)
+            flow.hold_lease(self.state, FakeWait(ticks=1, on_tick=read), after=7, checkout=Path("/lead"), every=0.01)
+        self.assertEqual([set(lease) for lease in seen], [LEASE_FIELDS] * 2)
+        self.assertEqual(seen[0]["parent"], {"pid": 1, "started": flow.process_started(1), "starter": True})
+        self.assertEqual(seen[1]["parent"], {"pid": 1, "started": flow.process_started(1)})
+
     def test_a_lease_without_the_new_fields_is_read_as_before(self) -> None:
         lease = self.lease()
         self.assertEqual(flow.lead_listener(self.state, self.at), lease)
@@ -1560,6 +1771,43 @@ class StandingTextTests(unittest.TestCase):
         ends = [found.start() for found in re.finditer(rf"^#{{1,{len(level)}}} ", text[start + len(heading):], re.M)]
         return " ".join(text[start:start + len(heading) + (ends[0] if ends else len(text))].split())
 
+    def test_the_guide_and_the_skill_say_where_a_wait_starts_what_a_pause_and_a_deaf_or_ended_listener_are(self) -> None:
+        self.assert_phrases(
+            GUIDE,
+            "Without `--after` it starts where the lead last stopped listening: the last wait's `restart`, read from the "
+            "default output while it fits the journal",
+            "any argument the lead gives replaces the restart's of that name. With no restart that fits, it starts after "
+            "the journal's last entry",
+            "A `candidate.stopped` with `requeued` true, which the queue journals when it puts a candidate back to be "
+            "checked again, is a pause: it needs nothing of the lead and wakes no wait",
+            "\"Needs you\" has a `listenerDeaf` item, holding nothing, naming the entry, its kind and the listener's pid",
+            "`{\"ok\": false, \"code\": \"listener_ended\", \"error\": <why>}`",
+            "One whose close finished, or whose record is gone, ends saying nothing",
+        )
+        self.assert_phrases(
+            RUN_DELIVERY_SKILL,
+            "Without `--after` it starts where the last wait into the default output stopped",
+            "A `candidate.stopped` that put its candidate back in the queue, `requeued` true, is a pause and wakes no wait",
+            "is the supervisor's `listenerDeaf` item",
+            "before it exits it logs a `listener_ended` wake saying why",
+        )
+        self.assert_phrases(ROOT / "skills/run-delivery/references/config.md", '"deafSeconds": 120')
+
+    def test_the_guide_and_the_skills_say_what_ages_what_wakes_and_that_a_pause_doesnt(self) -> None:
+        self.assert_phrases(
+            GUIDE,
+            "The supervisor marks a lead's item `overdue`, `{level, seconds, limit}`, once its `since` is older than "
+            "`attention.leadSeconds`",
+            "is a `laneQuiet` item, aging from when it turned quiet",
+            "A token not seen wakes the wait once, `woke: \"attention\"`",
+            "A stopped or stale list wakes nothing and clears nothing",
+        )
+        self.assert_phrases(SKILL, "A stall is a \"Needs you\" item that stood too long",
+                            "a candidate put back in the queue is a pause and wakes nothing")
+        self.assert_phrases(RUN_DELIVERY_SKILL, "wakes once for each such item at each level, as `attention`")
+        self.assert_phrases(ROOT / "skills/run-delivery/references/config.md", '"leadSeconds": 1800',
+                            '"operatorSeconds": 3600', '"laneQuietSeconds": 3600')
+
     def test_lead_wait_is_named_where_the_lead_reads_the_rule(self) -> None:
         wake = self.section(GUIDE, "### The lead's wake")
         for phrase in (
@@ -1684,7 +1932,8 @@ class FollowCase(unittest.TestCase):
     def snapshot(self) -> None:
         self.leases.append(json.loads((self.state / "lead-wait.json").read_text()))
 
-    def listen(self, steps: list[tuple], *, follow: bool = True, ended=lambda: False, clock=time.time) -> int:
+    def listen(self, steps: list[tuple], *, follow: bool = True, ended=lambda: False, why=lambda: None,
+               clock=time.time) -> int:
         """Run the listener over `steps`, each (code, result) or (code, result, options for Inner), under hold_lease;
         each inner wait first times out once, snapshotting the lease. Returns the exit code, or the SystemExit's."""
         queue = list(steps)
@@ -1695,7 +1944,7 @@ class FollowCase(unittest.TestCase):
             return Inner(self.output, code, result, **{"ticks": 1, "on_tick": self.snapshot, **(options[0] if options else {})})
 
         listener = flow.Listener(start, ["--after", "0"], output=self.output, log=self.log, follow=follow, after=0,
-                                 ended=ended, say=lambda line, flush: self.lines.append(line))
+                                 ended=ended, why=why, say=lambda line, flush: self.lines.append(line))
         try:
             return flow.hold_lease(self.state, listener, after=0, checkout=Path("/lead"), follow=follow, every=0.01,
                                    clock=clock)
@@ -1713,6 +1962,41 @@ STOP = (0, None, {"raises": SystemExit(143)})  # a signal while the wait runs: t
 
 
 class FollowTests(FollowCase):
+    def test_a_listener_that_ends_itself_says_why_in_one_wake_and_one_line_unless_its_close_finished(self) -> None:
+        gone = "the process that started it, pid 77, is gone"
+        for follow in (True, False):
+            for why, said in ((lambda: gone, True), (lambda: None, False)):
+                with self.subTest(follow=follow, said=said):
+                    self.log.unlink(missing_ok=True)
+                    self.lines.clear()
+                    ended = iter([False] + [True] * 10)  # its first check finds it needed, its next one ended
+                    code = self.listen([(3, _result("expired", 0), {"ticks": 3})], follow=follow,
+                                       ended=lambda: next(ended), why=why)
+                    self.assertEqual(code, 0)
+                    wakes = self.wakes()
+                    if not said:
+                        self.assertEqual((wakes, self.lines), ([], []))
+                        continue
+                    self.assertEqual([(w["ok"], w["code"], w["error"]) for w in wakes], [(False, "listener_ended", gone)])
+                    self.assertEqual([json.loads(line) for line in self.lines],
+                                     [{"wake": 1, "woke": "error", "log": str(self.log)}] if follow else [])
+        # A follower that ends after a wake, at the restart, says so too: the wake, then why it ended.
+        self.log.unlink(missing_ok=True)
+        self.lines.clear()
+        self.listen([(0, _result("event", 1, events=[_event(1)]), {"ticks": 0})], ended=lambda: True, why=lambda: gone)
+        self.assertEqual([wake.get("code", wake.get("woke")) for wake in self.wakes()], ["event", "listener_ended"])
+        self.assertEqual(len(self.lines), 2)
+        # A wait that fails as its starter goes, as a hang-up to the starter's group ends it, is no failed wait: the
+        # listener says why it ended, once, or nothing when its close finished.
+        for why, said in ((lambda: gone, True), (lambda: None, False)):
+            with self.subTest(failed=True, said=said):
+                self.log.unlink(missing_ok=True)
+                self.lines.clear()
+                self.assertEqual(self.listen([(1, None, {"ticks": 0})], ended=lambda: True, why=why), 0)
+                self.assertEqual([(w["ok"], w["code"], w.get("error")) for w in self.wakes()],
+                                 [(False, "listener_ended", gone)] if said else [])
+                self.assertEqual(len(self.lines), 1 if said else 0)
+
     def test_three_events_are_three_wakes_and_three_lines_under_one_lease(self) -> None:
         results = [_result("event", n, events=[_event(n)]) for n in (1, 2, 3)]
         code = self.listen([(0, result) for result in results] + [STOP])
@@ -1839,7 +2123,7 @@ class FollowRecordTests(RecordCase):
 
     CALM = ("--load-multiple", "1000000", "--min-free-bytes", "0", "--swap-growth-bytes", str(2**60), "--poll", "0.05")
 
-    def listen(self, passed: list[str], *, rounds: int, during=None) -> tuple[list[list[str]], list[str], Path]:
+    def listen(self, passed: list[str], *, rounds: int, during=None, between=None) -> tuple[list[list[str]], list[str], Path]:
         folder = self.record.directory.parent
         output, log = folder / "wait.json", folder / "wakes.jsonl"
         starts: list[list[str]] = []
@@ -1849,6 +2133,8 @@ class FollowRecordTests(RecordCase):
             starts.append(list(words))
             if during and len(starts) == 1:
                 threading.Timer(0.3, during).start()
+            if between and len(starts) == 2:  # after the first wait returned, before the next one reads
+                between()
             return subprocess.Popen([sys.executable, "-B", str(TOOL), "--dir", str(self.record.directory), "wait", *words],
                                     stdout=subprocess.DEVNULL)
 
@@ -1857,6 +2143,15 @@ class FollowRecordTests(RecordCase):
                                  say=lambda line, flush: lines.append(line))
         self.assertEqual(listener.wait(), 0)
         return starts, lines, log
+
+    def test_a_stop_while_the_first_wait_reads_and_one_between_two_waits_each_wake_it(self) -> None:
+        stops: list[int] = []
+        stop = lambda: stops.append(self.record.journal("candidate.stopped"))
+        starts, lines, log = self.listen(["--after", "0", "--timeout", "5"], rounds=2, during=stop, between=stop)
+        self.assertEqual([[event["id"] for event in wake["events"]] for wake in flow.read_wakes(log)],
+                         [[stops[0]], [stops[1]]])
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(starts[1][:2], ["--after", str(stops[0])])
 
     def test_a_message_from_the_operator_wakes_it_as_one_event(self) -> None:
         starts, lines, log = self.listen(["--after", "0", "--timeout", "5"], rounds=1,
@@ -2072,18 +2367,90 @@ class OneListenerTests(unittest.TestCase):
 
     def test_a_listener_whose_starter_was_gone_before_it_read_its_parent_ends(self) -> None:
         # A starter that ended at once, as a shell's `&` does, leaves the listener re-parented to pid 1 before it reads
-        # its parent: that listener started detached, and its first check ends it.
+        # its parent: that listener started detached, and its first check ends it. Pid 1 here is an init.
         listeners = []
         for ppid, ended in ((1, True), (os.getppid(), False)):
             with self.subTest(ppid=ppid), mock.patch.object(flow, "cfg", lambda: self.c), \
                     mock.patch.object(flow, "record_session", lambda *a: None), \
                     mock.patch.object(flow.os, "getppid", lambda: ppid), \
+                    mock.patch.object(flow, "pid_one_name", lambda: "launchd"), \
                     mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: FakeWait(ticks=0)), \
                     mock.patch.object(flow, "hold_lease", lambda state, listener, **_: listeners.append(listener) or 0), \
                     self.assertRaises(SystemExit):
                 flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=True))
             with mock.patch.object(flow.os, "getppid", lambda: ppid):
                 self.assertIs(listeners[-1].ended(), ended)
+
+    def test_a_listener_whose_starter_is_pid_1_keeps_listening_unless_pid_1_is_an_init(self) -> None:
+        # In a container pid 1 can be the process that started the lead: that listener keeps listening past its first
+        # check. A pid 1 named as an init, or whose name can't be read, adopted a listener whose starter had ended.
+        for name, ended in (("node", False), ("/usr/local/bin/node", False), ("launchd", True), ("/sbin/launchd", True),
+                            ("systemd", True), ("tini", True), (None, True), ("", True)):
+            listeners, held = [], []
+            with self.subTest(name=name), mock.patch.object(flow, "cfg", lambda: self.c), \
+                    mock.patch.object(flow, "record_session", lambda *a: None), \
+                    mock.patch.object(flow.os, "getppid", lambda: 1), \
+                    mock.patch.object(flow, "pid_one_name", lambda: name), \
+                    mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: FakeWait(ticks=0)), \
+                    mock.patch.object(flow, "hold_lease",
+                                      lambda state, listener, **k: listeners.append(listener) or held.append(k) or 0):
+                with self.assertRaises(SystemExit):
+                    flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=True))
+                self.assertIs(listeners[-1].ended(), ended)
+                self.assertIs(held[-1].get("starter", False), not ended)
+        # A listener whose parent isn't pid 1 never reads pid 1's name.
+        with mock.patch.object(flow, "cfg", lambda: self.c), mock.patch.object(flow, "record_session", lambda *a: None), \
+                mock.patch.object(flow, "pid_one_name", lambda: self.fail("read pid 1's name")), \
+                mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: FakeWait(ticks=0)), \
+                mock.patch.object(flow, "hold_lease", lambda state, listener, **k: held.append(k) or 0), \
+                self.assertRaises(SystemExit):
+            flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=True))
+        self.assertIs(held[-1].get("starter", False), False)
+
+    def test_the_init_names_are_the_decided_ones_read_by_their_basename(self) -> None:
+        names = ("launchd", "init", "systemd", "tini", "dumb-init", "catatonit", "docker-init")
+        self.assertEqual(flow.INIT_NAMES, frozenset(names))
+        # The guide names the rule and the list where it says how a listener's starter is read.
+        guide = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        for phrase in ("A listener whose parent is pid 1 when it starts reads pid 1's command name once, with "
+                       "`ps -o comm= -p 1`, by its basename. `launchd`, `init`, `systemd`, `tini`, `dumb-init`, "
+                       "`catatonit` and `docker-init` are an init's names",
+                       "So does one whose pid 1 name can't be read",
+                       "its lease's `parent` adds `starter: true`, and it is judged by pid 1's start time"):
+            self.assertIn(phrase, guide)
+        for name in (*names, "/sbin/launchd", "/usr/lib/systemd/systemd", " tini\n"):
+            with self.subTest(name=name):
+                self.assertTrue(flow.init_name(name))
+                self.assertFalse(flow.pid_one_starts(read=lambda: name))
+        for name in ("node", "/usr/bin/node", "python3", "bash", "sh", "initd", "my-init"):
+            with self.subTest(name=name):
+                self.assertFalse(flow.init_name(name))
+                self.assertTrue(flow.pid_one_starts(read=lambda: name))
+        for name in (None, "", "  "):
+            with self.subTest(name=name):
+                self.assertFalse(flow.pid_one_starts(read=lambda: name), "an unreadable name is read as an init")
+        if sys.platform == "darwin":  # this machine's pid 1 is launchd, read through ps
+            self.assertTrue(flow.init_name(flow.pid_one_name()))
+            self.assertFalse(flow.pid_one_starts())
+
+    def test_a_listener_says_its_starter_is_gone_and_says_nothing_when_its_close_finished(self) -> None:
+        listeners = []
+        for ppid in (4321, 1):
+            with mock.patch.object(flow, "cfg", lambda: self.c), mock.patch.object(flow, "record_session", lambda *a: None), \
+                    mock.patch.object(flow.os, "getppid", lambda: ppid), \
+                    mock.patch.object(flow, "pid_one_name", lambda: "launchd"), \
+                    mock.patch.object(flow.subprocess, "Popen", lambda argv, **_: FakeWait(ticks=0)), \
+                    mock.patch.object(flow, "hold_lease", lambda state, listener, **_: listeners.append(listener) or 0), \
+                    self.assertRaises(SystemExit):
+                flow.lead_wait(types.SimpleNamespace(wait_args=["--after", "0"], follow=True))
+        gone, detached = listeners
+        self.assertEqual(gone.why(), "the process that started it, pid 4321, is gone")
+        self.assertEqual(detached.why(), "it started detached: what started it had ended before it read its "
+                                         "parent, and pid 1 took it in")
+        with mock.patch.object(flow, "listener_ended", lambda c: True):
+            self.assertEqual((gone.why(), detached.why()), (None, None))
+        # A listener pid 1 started, should pid 1 go, names it as any starter.
+        self.assertEqual(flow.starter_gone(1, True), "the process that started it, pid 1, is gone")
 
     def replace(self, lease: dict, session: str | None, now_started: str | None) -> tuple[list, list, str]:
         """lead-wait --follow from session `session` over `lease`, the lease's pid now started at `now_started`: the
@@ -2154,6 +2521,189 @@ class OneListenerTests(unittest.TestCase):
             flow.main(["--delivery", "FX-1", "lead-wait", "--after", "3", "--follow", "--poll", "1"])
             flow.main(["lead-wait", "--after", "3"])
         self.assertEqual(taken, [(["--after", "3", "--poll", "1"], True), (["--after", "3"], False)])
+
+
+class AttentionTests(unittest.TestCase):
+    """A lead's item that stood too long is marked overdue, a lane gone quiet is an item, and the limits read as their
+    defaults whenever they are bad, which doctor reports."""
+
+    NOW = 1_800_000_000.0
+    LIMITS = {"leadSeconds": 1800, "operatorSeconds": 3600, "laneQuietSeconds": 3600, "deafSeconds": 120}
+
+    def item(self, kind: str = "stopped", ago: float | None = None, who: str = "lead") -> dict:
+        return {"kind": kind, "who": who, "text": kind, "holding": False,
+                **({"since": flow.utc_stamp(self.NOW - ago)} if ago is not None else {})}
+
+    def overdue(self, item: dict, **limits) -> dict | None:
+        [marked] = flow.mark_overdue([item], self.NOW, {**self.LIMITS, **limits})
+        return marked.get("overdue")
+
+    def test_a_lead_item_that_stood_too_long_is_overdue_at_the_lead_then_the_operator(self) -> None:
+        self.assertIsNone(self.overdue(self.item(ago=29 * 60)))
+        self.assertEqual(self.overdue(self.item(ago=31 * 60)), {"level": "lead", "seconds": 31 * 60, "limit": 1800})
+        self.assertEqual(self.overdue(self.item(ago=61 * 60)), {"level": "operator", "seconds": 61 * 60, "limit": 3600})
+        self.assertIsNone(self.overdue(self.item(ago=61 * 60), leadSeconds=0, operatorSeconds=0))
+        self.assertIsNone(self.overdue(self.item(ago=31 * 60), leadSeconds=0))
+        self.assertEqual(self.overdue(self.item(ago=61 * 60), operatorSeconds=0)["level"], "lead")
+        # Overdue changes nothing else about the item.
+        item = self.item(ago=61 * 60)
+        [marked] = flow.mark_overdue([item], self.NOW, self.LIMITS)
+        self.assertEqual({key: value for key, value in marked.items() if key != "overdue"}, item)
+
+    def test_progress_holds_the_lead_chose_items_with_no_since_and_the_operators_never_age(self) -> None:
+        for kind in ("healthRunning", "suiteRunning", "paused", "parked", "report", "stale", "feedbackOpen", "listener"):
+            with self.subTest(kind=kind):
+                self.assertIsNone(self.overdue(self.item(kind, ago=5 * 3600)))
+        self.assertIsNone(self.overdue(self.item(ago=None)))
+        self.assertIsNone(self.overdue(self.item(ago=5 * 3600, who="operator")))
+        self.assertEqual(flow.OVERDUE_KINDS, {
+            "stopped", "baseBroken", "baseHealth", "blocker", "runnerHold", "unaccepted", "laneBlocked", "laneAsks",
+            "healthFailed", "readyToStart", "assignmentStranded", "laneQuiet", "listenerDeaf", "hostedStopped"})
+
+    def quiet(self, state: str, unmoved: float, limit: object = None) -> list[dict]:
+        moved = flow.utc_stamp(self.NOW - unmoved)
+        doc = {"state": {"lanes": [{"id": "lane-1", "title": "lane-1", "state": state, "focus": "on the API",
+                                    "waitingOn": None, "since": moved, "focusAt": moved}]}}
+        c = types.SimpleNamespace(release=ROOT, flow_raw={} if limit is None else {"attention": {"laneQuietSeconds": limit}})
+        return flow.quiet_lane_needs(c, doc, self.NOW)
+
+    def test_a_lane_at_work_unmoved_past_the_limit_is_one_item_aging_from_when_it_turned_quiet(self) -> None:
+        [item] = self.quiet("working", 61 * 60)
+        self.assertEqual((item["kind"], item["who"], item["holding"], item["lane"]), ("laneQuiet", "lead", False, "lane-1"))
+        self.assertEqual(flow.stamp_seconds(item["since"]), self.NOW - 61 * 60 + 3600)
+        self.assertIn("lane-1 (working) hasn't moved for 61 minutes: on the API", item["text"])
+        for state, unmoved, limit in (("working", 59 * 60, None), ("working", 61 * 60, 0), ("idle", 5 * 3600, None)):
+            with self.subTest(state=state, unmoved=unmoved, limit=limit):
+                self.assertEqual(self.quiet(state, unmoved, limit), [])
+        self.assertEqual([item["lane"] for item in self.quiet("reviewing", 11 * 60, 600)], ["lane-1"])
+
+    def test_a_bad_limit_reads_as_its_default_and_doctor_reports_it(self) -> None:
+        for bad in ("abc", 90000, -1, 1.5, True):
+            with self.subTest(bad=bad):
+                c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": bad}})
+                self.assertEqual(flow.attention_limits(c)["leadSeconds"], 1800)
+        doctor = flow.Doctor.__new__(flow.Doctor)
+        for raw, said in (({"attention": {"operatorSeconds": 600, "leadSeconds": 1800}}, "below `attention.leadSeconds`"),
+                          ({"attention": {"leadSeconds": -1}}, "`attention.leadSeconds` is -1"),
+                          ({"attention": {"deafSeconds": "abc"}}, '`attention.deafSeconds` is "abc"')):
+            with self.subTest(raw=raw):
+                doctor.c = types.SimpleNamespace(flow_raw=raw)
+                status, detail = doctor.attention()
+                self.assertEqual(status, "warn", detail)
+                self.assertIn(said, detail)
+        doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": 600, "operatorSeconds": 0}})
+        self.assertEqual(doctor.attention(),
+                         ("ok", "leadSeconds 600, operatorSeconds 0, laneQuietSeconds 3600, deafSeconds 120"))
+        doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSeconds": 1800, "operatorSeconds": 1800}})
+        self.assertEqual(doctor.attention()[0], "ok")
+        doctor.c = types.SimpleNamespace(flow_raw={"attention": {"leadSecond": 1800}})
+        status, detail = doctor.attention()
+        self.assertEqual(status, "warn")
+        self.assertIn("unknown key `attention.leadSecond`", detail)
+
+    def test_a_parked_delivery_stays_parked_while_its_lead_items_age(self) -> None:
+        doc = {"state": {"queue": [], "lanes": []}}
+        items = [{"holding": True, "who": "operator", "kind": "question", "text": "Ship it?"},
+                 {"holding": False, "who": "lead", "kind": "hostedStopped", "text": "The hosted watcher stopped",
+                  "since": flow.utc_stamp(self.NOW - 2 * 3600)}]
+        marked = flow.mark_overdue(items, self.NOW, self.LIMITS)
+        self.assertEqual(flow.parked_by(doc, marked), ["Ship it?"])
+        self.assertEqual(marked[1]["overdue"]["level"], "operator")
+
+    def test_a_wake_says_each_attention_item_and_how_long_an_overdue_one_has_stood(self) -> None:
+        new = {"kind": "laneQuiet", "text": "lane-1 (working) hasn't moved for 61 minutes", "since": None, "level": "new"}
+        # A new item's words read no configuration, so they need no delivery.
+        self.assertEqual(flow.wake_words({"wake": 3, "ok": True, "woke": "attention", "through": 9,
+                                          "attention": [new]})[1:],
+                         ["- laneQuiet: lane-1 (working) hasn't moved for 61 minutes"])
+        lines = flow.wake_words({"wake": 3, "ok": True, "woke": "attention", "through": 9, "attention": [
+            new,
+            {"kind": "stopped", "text": "FX-2 was stopped", "since": flow.utc_stamp(time.time() - 31 * 60),
+             "level": "lead"},
+            {"kind": "stopped", "text": "FX-3 was stopped", "since": flow.utc_stamp(time.time() - 61 * 60),
+             "level": "operator"}]}, types.SimpleNamespace(release=ROOT))
+        self.assertEqual(lines[1:], ["- laneQuiet: lane-1 (working) hasn't moved for 61 minutes",
+                                     "- stopped: FX-2 was stopped. Has stood for 31 minutes, past the lead's limit",
+                                     "- stopped: FX-3 was stopped. Has stood for 61 minutes, past the lead's limit and "
+                                     "the operator's"])
+
+    def test_the_passs_attention_items_raise_a_quiet_lane(self) -> None:
+        state = tempfile.TemporaryDirectory()
+        self.addCleanup(state.cleanup)
+        now = time.time()
+        lanes = [{"id": lane, "title": lane, "state": "working", "focus": "on the API", "waitingOn": None,
+                  "since": flow.utc_stamp(now - unmoved), "focusAt": flow.utc_stamp(now - unmoved)}
+                 for lane, unmoved in (("lane-1", 2 * 3600), ("lane-2", 60))]
+        c = types.SimpleNamespace(release=ROOT, state=Path(state.name), flow_raw={})
+        items = flow.attention_needs(c, {"journal": [], "state": {"lanes": lanes}})
+        self.assertEqual([(item["kind"], item["lane"]) for item in items], [("laneQuiet", "lane-1")])
+
+
+class DeafListenerTests(unittest.TestCase):
+    """A live listener whose wait sits behind an entry it should have woken for, for longer than
+    `attention.deafSeconds`, is named in "Needs you"."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.record = Record(self.folder / "state")
+        while ([0] + [e["id"] for e in self.record.tool("show")["journal"]])[-1] < 10:
+            self.record.tool("journal", "--kind", "decision.recorded", "--data", json.dumps({"text": "On.", "why": "A fixture."}))
+
+    def item(self, entry: int, ago: float, *, after: int = 10, deaf: object = None) -> dict | None:
+        """`deaf_listener` `ago` seconds after journal entry `entry` was written, over a live lease at `after`."""
+        raw = {} if deaf is None else {"attention": {"deafSeconds": deaf}}
+        c = types.SimpleNamespace(state=self.record.directory, release=ROOT, flow_raw=raw, delivery="FX-1",
+                                  root=self.folder, flow_log=self.folder / "flow-log")
+        doc = flow.shown_record(ROOT, self.record.directory)
+        written = flow.stamp_seconds(next(e for e in doc["journal"] if e["id"] == entry)["at"])
+        lease = {"pid": 4242, "after": after}
+        return flow.deaf_listener(c, doc, lease, written + ago)
+
+    def test_a_stop_heard_by_nobody_for_past_deaf_seconds_is_one_item_naming_the_entry_and_the_pid(self) -> None:
+        stop = self.record.journal("candidate.stopped")
+        item = self.item(stop, 200)
+        self.assertEqual((item["kind"], item["who"], item["holding"]), ("listenerDeaf", "lead", False))
+        self.assertIn(f"journal entry {stop} (candidate.stopped)", item["text"])
+        self.assertIn("pid 4242", item["text"])
+        self.assertIn("lead-wake", item["text"])
+        self.assertEqual(item["since"], next(e for e in flow.shown_record(ROOT, self.record.directory)["journal"]
+                                             if e["id"] == stop)["at"])
+        self.assertEqual((item["fields"]["entry"], item["fields"]["pid"]), (stop, 4242))
+        # Not yet past the limit, heard already, or the rule turned off: none.
+        self.assertIsNone(self.item(stop, 60))
+        self.assertIsNone(self.item(stop, 200, after=stop))
+        self.assertIsNone(self.item(stop, 200, deaf=0))
+        # The limit is configurable, and a bad value reads as the default, 120 seconds.
+        self.assertIsNone(self.item(stop, 200, deaf=300))
+        self.assertIsNotNone(self.item(stop, 200, deaf=150))
+        for bad in (-1, 86401, "soon", True, 1.5):
+            with self.subTest(bad=bad):
+                self.assertIsNotNone(self.item(stop, 121, deaf=bad))
+                self.assertIsNone(self.item(stop, 119, deaf=bad))
+        # With two stops unheard it names the first, the one the listener missed first.
+        later = self.record.journal("candidate.stopped")
+        item = self.item(stop, 200)
+        self.assertEqual((item["fields"]["entry"], item["since"]), (stop, next(
+            e for e in flow.shown_record(ROOT, self.record.directory)["journal"] if e["id"] == stop)["at"]))
+        self.assertGreater(later, stop)
+
+    def test_an_entry_no_wait_wakes_for_or_a_pause_names_no_listener(self) -> None:
+        decision = self.record.tool("journal", "--kind", "decision.recorded",
+                                    "--data", json.dumps({"text": "On.", "why": "A fixture."}))["entry"]["id"]
+        self.assertIsNone(self.item(decision, 200))
+        paused = self.record.journal("candidate.stopped", reason="check_failed", detail="Paused.", requeued=True)
+        self.assertIsNone(self.item(paused, 200))
+
+    def test_with_no_live_lease_there_is_none(self) -> None:
+        stop = self.record.journal("candidate.stopped")
+        c = types.SimpleNamespace(state=self.record.directory, release=ROOT, flow_raw={}, delivery="FX-1",
+                                  root=self.folder, flow_log=self.folder / "flow-log")
+        doc = flow.shown_record(ROOT, self.record.directory)
+        self.assertIsNone(flow.deaf_listener(c, doc, None, time.time() + 1000))
+        self.assertEqual(flow.attention_needs(c, doc), [])
+        self.assertIsNotNone(stop)
 
 
 class ListenerWordsTests(unittest.TestCase):
@@ -2428,6 +2978,14 @@ class LeadWakeTests(FollowCase):
         self.assertEqual(json.loads(self.run_wake("--json")), [])
         flow.log_wake(self.log, _result("event", 4, events=[_event(4)]))
         self.assertEqual([wake["wake"] for wake in json.loads(self.run_wake("--json"))], [3])
+
+    def test_a_listener_that_ended_itself_is_shown_with_the_lead_wait_to_start(self) -> None:
+        Record(self.state).add_lanes("lane-1")
+        flow.log_wake(self.log, {"ok": False, "code": "listener_ended",
+                                 "error": "the process that started it, pid 77, is gone"})
+        out = self.run_wake().splitlines()
+        self.assertEqual(out[0], "Wake 1: the listener ended itself: the process that started it, pid 77, is gone")
+        self.assertTrue(out[-1].startswith("Start the next lead-wait: "), out)
 
     def test_after_a_one_shot_wake_it_names_the_exact_lead_wait_to_start_next(self) -> None:
         Record(self.state).add_lanes("lane-1")

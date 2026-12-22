@@ -1,7 +1,7 @@
 """The hosted line-map snapshot and stable source-cut guard.
 
 The hosted page shows what the local live view shows, from the same record: the snapshot carries the same cut the
-local page renders from, story, journal facts, files, left-open work and the forge's checks on the change request included.
+local page renders from, story, journal facts, files and left-open work included.
 Attention notices travel without local process and checkout diagnostics. A configured secret's value anywhere in the cut, or a field under a
 credential-named key, refuses the cut with a bounded code. A sibling delivery's hosted link is a read capability, so
 it is left out and the page names the sibling without one. The byte, list and text bounds keep the snapshot within
@@ -29,6 +29,9 @@ SCHEMA_PATH = Path(__file__).resolve().parents[1] / 'references/hosted-snapshot.
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding='utf-8'))
 MAX_BYTES = 16 * 1024 * 1024
 MAX_SOURCE_BYTES = 128 * 1024 * 1024
+# A text the schema's `value` bounds: past it, the cut keeps its start and says how long the record's is.
+TEXT_BOUND = next(kind['maxLength'] for kind in SCHEMA['$defs']['value']['anyOf'] if kind.get('type') == 'string')
+TEXT_KEPT = 65000
 CREDENTIAL_KEY = re.compile(r'^(?:password|token|secret|api[_-]?key|credential|authorization|cookie)$', re.I)
 # A file link's key: the commit and the reference as the note wrote it. The schema holds the rule, so the receiver keeps
 # it too: a path that starts at the root or climbs out of the tree with a `.` or `..` segment never names a file in it.
@@ -147,6 +150,28 @@ def _file_links(links: dict) -> dict:
     address. Any other is left out, so one odd reference never costs the page its other links."""
     return {key: href for key, href in links.items()
             if isinstance(key, str) and FILE_KEY.fullmatch(key) and _url(href, fragment=True)}
+
+
+def bounded(value):
+    """`value` with each text past the schema's bound cut to its first `TEXT_KEPT` characters, saying how long the
+    record's is. Keys stay whole: one past its own bound still refuses the cut.
+
+    The cut never ends inside a run of non-whitespace: a run the cut would split goes whole, so a configured secret,
+    which has no whitespace in it, is never kept in part, and the publisher's check on whole secrets covers the rest."""
+    if isinstance(value, str):
+        if len(value) <= TEXT_BOUND:
+            return value
+        end = TEXT_KEPT
+        while end and not value[end].isspace() and not value[end - 1].isspace():
+            end -= 1
+        kept = value[:end]
+        said = f'… ({len(value):,} characters; the record holds them whole)'
+        return f'{kept.rstrip()} {said}' if kept.strip() else said
+    if isinstance(value, dict):
+        return {key: bounded(entry) for key, entry in value.items()}
+    if isinstance(value, list):
+        return [bounded(entry) for entry in value]
+    return value
 
 
 def encode(value: dict) -> bytes:
@@ -581,7 +606,7 @@ def _public_program_attention(program, lines):
 
 def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str, plan: dict | None = None,
             needs: dict | None = None, files: dict | None = None, repository: Path | None = None,
-            forge: dict | None = None, secret_values=(), program: dict | None = None) -> dict:
+            secret_values=(), program: dict | None = None) -> dict:
     """The cut the local live view renders from, for one current delivery, less the credentials. It never carries
     history: the hosted page has none to link to. `program`, {name, href}, is the program hub it belongs to on the
     same viewer, as `view.program`."""
@@ -602,7 +627,7 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     # Remove private links before narration and link discovery. A quoted fragment in confirmation evidence
     # can otherwise look like a commit id and get its own forge link, even after the text has been cleaned.
     sources = dict(document=document, runs=selected, config=config, plan=plan, needs=needs, files=files,
-                   forge=forge, program=program)
+                   program=program)
     _without_capabilities(sources)
     program = sources.pop('program')
     data = render.line_map_data(**sources, theme_key='hosted-delivery', history=None, repository=repository)
@@ -616,8 +641,9 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     if program is not None:
         kept = {name: program[name] for name in ('name', 'href', 'previous', 'next', 'members') if name in program}
         data = {**data, 'view': {**data['view'], 'program': copy.deepcopy(kept)}}
-    value = copy.deepcopy({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
-                           'sourceFingerprint': source_fingerprint, **data})
+    # A diagnostic past the bound would refuse every later cut, so the cut says how long it is; the record keeps it.
+    value = bounded({'schemaVersion': SCHEMA['properties']['schemaVersion']['const'],
+                     'sourceFingerprint': source_fingerprint, **copy.deepcopy(data)})
     validate(value, secret_values=secret_values)
     return value
 

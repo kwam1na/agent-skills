@@ -561,7 +561,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "Every test passed, 1 min over budget. It's your call to accept.",
     "link": null,

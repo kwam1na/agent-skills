@@ -777,6 +777,30 @@ class NeedsYouRowTests(unittest.TestCase):
                              (f"{run_delivery.entry_said(stop)} 2 pieces wait on it.", run_delivery.entry_said(broken)[:300]), detail)
             self.assertTrue(detail in said["stopped"] and detail in said["baseBroken"], said)
 
+    def test_a_live_listener_behind_a_stop_past_deaf_seconds_is_one_listener_deaf_row_in_the_pass(self) -> None:
+        document = record()
+        stop = journal(document, "candidate.stopped", "APP-1", {"reason": "check_failed", "detail": "unit failed."},
+                       lane="lane-2")
+        written = run_delivery.stamp_seconds(stop["at"])
+        here = SimpleNamespace(release=PRODUCT_ROOT, state=Path("/nonexistent"), flow_log=Path("/nonexistent"),
+                               delivery="APP", forge={}, flow_raw={})
+
+        def pass_at(ago: float, after: int) -> list[dict]:
+            lease = {"pid": 4242, "after": after}
+            with mock.patch.multiple(run_delivery, tracker_conf=lambda c: {}, base_head=lambda c: None,
+                                     full_health_running=lambda c: None, read_log=lambda *a, **k: [],
+                                     lead_listener=lambda *a, **k: lease, only_full_health_breaks=lambda journal: False), \
+                    mock.patch.object(run_delivery.tracker_publisher, "needs_you", lambda *a, **k: []), \
+                    mock.patch.object(run_delivery.time, "time", lambda: written + ago):
+                return [item for item in run_delivery.needs_you(here, document) if item["kind"] == "listenerDeaf"]
+
+        [item] = pass_at(200, stop["id"] - 1)
+        self.assertEqual((item["holding"], item["who"], item["since"]), (False, "lead", stop["at"]))
+        self.assertEqual(item["said"]["headline"], "The lead's listener hears nothing")
+        self.assertEqual(item["said"]["clears"], f"Clears when the listener's wait passes entry {stop['id']}.")
+        self.assertIn(f"journal entry {stop['id']} (candidate.stopped)", item["said"]["why"])
+        self.assertEqual((pass_at(60, stop["id"] - 1), pass_at(200, stop["id"])), ([], []))
+
     def test_a_stopped_story_others_wait_on_is_one_item_carrying_their_count_in_its_why(self) -> None:
         document = record()
         queue(document, "APP-1", "stopped")
@@ -824,10 +848,16 @@ class NeedsYouRowTests(unittest.TestCase):
             "blocker": ({"entry": 7, "detail": "the API"}, {"subject": "APP-1"}, "Blocker 7 on APP-1"),
             "listener": ({"detail": "Lane 1 can't reach the lead.", "head": "The lead isn't listening",
                           "until": "the lead is watching again"}, {}, "The lead isn't listening"),
+            "listenerDeaf": ({"entry": 11, "pid": 4242, "detail": "lead-wait pid 4242 hasn't woken for journal entry 11"},
+                             {}, "The lead's listener hears nothing"),
             "flapping": ({"name": "publisher", "log": "p.log"}, {}, "Updates keep stopping"),
             "drafts": ({"subjects": ["APP-1", "APP-2"]}, {}, "APP-1 and APP-2 wait to be marked ready"),
             "laneBlocked": ({"focus": "which API"}, {"lane": "lane-2", "subject": "APP-1"}, "Lane 2 is blocked on APP-1"),
             "laneAsks": ({"focus": "which API"}, {"lane": "lane-2"}, "Lane 2 waits on the lead"),
+            "laneQuiet": ({"focus": "on the API", "minutes": 61}, {"lane": "lane-2"}, "Lane 2 has gone quiet"),
+            "hostedStopped": ({"state": "failed", "code": "resume_required", "command": "run_delivery.py hosted-retry --resume",
+                               "detail": "The hosted publisher is failed (resume_required)"}, {},
+                              "The hosted page stopped updating"),
             "regrant": ({"path": "src/a.py", "detail": "a landed hunk crosses the span's edge"}, {"lane": "lane-2"},
                         "Lane 2's lines in src/a.py need a regrant"),
             "laneOutside": ({"path": "src/a.py", "detail": "It changed lines 5-7, outside its span."}, {"lane": "lane-2"},
@@ -926,9 +956,12 @@ def item(kind: str, who: str = "lead", **facts) -> dict:
 UNSHARED_KEYS = {
     "paused": {"holding", "source", "text", "clears", "kind", "who", "since", "said"},
     "drafts": {"holding", "source", "text", "clears", "kind", "who", "said"},
-    "laneAsks": {"holding", "source", "text", "clears", "kind", "who", "lane", "since", "subject", "state", "said"},
+    # The fixture's lead items stood since November: each one that ages carries how long it is overdue.
+    "laneAsks": {"holding", "source", "text", "clears", "kind", "who", "lane", "since", "subject", "state", "said",
+                 "overdue"},
     "flapping": {"holding", "source", "text", "clears", "kind", "who", "said"},
-    "blocker": {"holding", "source", "text", "clears", "kind", "who", "since", "subject", "lane", "state", "said"},
+    "blocker": {"holding", "source", "text", "clears", "kind", "who", "since", "subject", "lane", "state", "said",
+                "overdue"},
     "stopped": {"holding", "source", "text", "clears", "kind", "who", "subject", "lane", "state", "said"},
 }
 
@@ -1001,9 +1034,10 @@ class SeatStampTests(unittest.TestCase):
             "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
             "stale": "queue", "suiteRunning": "queue", "parked": "delivery",
             "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
+            "laneQuiet": "lane:<lane>", "hostedStopped": "delivery",
             "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
-            "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
-            "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
+            "flapping": "seat:<writer>", "listener": "seat:<writer>", "listenerDeaf": "seat:<writer>",
+            "laneUnreadable": "seat:<writer>", "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
             "blocker": "lane:<lane>|seat:<origin.seat>",
             "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
             "seatRequest": "delivery", "scopeRequest": "<scope>",
@@ -1623,7 +1657,10 @@ class TableTests(unittest.TestCase):
                                                              "waiting"})
         self.assertEqual(set(table["needsYou"]["templates"]), {"count", "free", "stopped", "headline", "why", "clears", "who",
                                                                "whom", "part", "more", "shared", "summary", "heading",
-                                                               "holding", "age", "leftOpen"})
+                                                               "holding", "age", "overdue", "leadOverdue", "leftOpen"})
+        self.assertEqual(state_tool.wait_said(table, "needsYou", "leadOverdue",
+                                              {"since": "2026-12-03T08:00:00Z", "headline": "FX-2 was stopped"}),
+                         "The lead hasn't acted on this since 2026-12-03T08:00:00Z: FX-2 was stopped")
         self.assertEqual(state_tool.wait_said(table, "needsYou", "count", {"count": 1}), "1 piece waits on it.")
         self.assertEqual(state_tool.wait_said(table, "needsYou", "count", {"count": 3}), "3 pieces wait on it.")
 

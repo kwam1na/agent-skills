@@ -1,0 +1,760 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4249",
+  "headline": "Push every stop, stall and stale page to whoever must act",
+  "outcome": {
+    "summary": "Push every stop, stall and stale page to whoever must act",
+    "text": "A stop, a stall or a stale page reaches whoever must act on it, without anyone having to ask:"
+  },
+  "baseBranch": "integrate/push-stops",
+  "integrationTarget": "main",
+  "plan": "docs/plans/workflow-hardening/push-stops.md",
+  "laneBrief": "docs/plans/workflow-hardening/push-stops.lane-brief.md",
+  "brief": {
+    "notes": null
+  },
+  "context": {
+    "sections": []
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/SKILL.md",
+        "skills/delivery-views/scripts/program_state.py",
+        "skills/delivery-views/assets/program.js",
+        "skills/delivery-views/references/program.schema.json",
+        "skills/delivery-views/references/hosted-program-snapshot.schema.json",
+        "tests/test_lead_wait.py",
+        "tests/test_collab_colead_runtime.py",
+        "tests/test_program_state.py",
+        "tests/test_program_view.py",
+        "tests/test_program_hub_docs.py"
+      ]
+    },
+    "lane-2": {
+      "owns": [
+        "skills/delivery-views/scripts/hosted.py",
+        "skills/delivery-views/scripts/public_projection.py",
+        "docs/own-deliveries.md",
+        "hosted/delivery-viewer/test/browser/hosted-viewer.spec.ts",
+        "tests/test_run_delivery_hosted.py",
+        "tests/test_own_deliveries.py"
+      ]
+    },
+    "lane-3": {
+      "owns": [
+        "skills/orchestrate-work/scripts/narrator.py",
+        "skills/orchestrate-work/scripts/render_state.py",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/delivery-views/assets/line-map.js",
+        "skills/delivery-views/assets/run-summary.css",
+        "hosted/delivery-viewer/test/browser/run-summary-layout.spec.ts",
+        "tests/test_narrator.py",
+        "tests/test_orchestration_render.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_delivery_views_render.py",
+        "tests/test_delivery_views_page.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4206": {
+      "title": "Pin lead-wait's delivery-scope check before it replaces another listener",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4206-1",
+          "text": "The command is refused with scope.not_held."
+        },
+        {
+          "id": "v26-4206-2",
+          "text": "No signal is sent to the other listener, and its lease file and the record are unchanged."
+        },
+        {
+          "id": "v26-4206-3",
+          "text": "The test kills the mutant that moves require_scope after replace_listener."
+        }
+      ]
+    },
+    "V26-4189": {
+      "title": "Keep a follow listener whose real starter is pid 1, and say how pid 1 is read",
+      "lane": "lane-1",
+      "after": [
+        "V26-4206"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4189-1",
+          "text": "A listener started by a pid 1 that isn't an init keeps listening."
+        },
+        {
+          "id": "v26-4189-2",
+          "text": "A listener re-parented to an init ends at its first check."
+        },
+        {
+          "id": "v26-4189-3",
+          "text": "The guide names the rule."
+        }
+      ]
+    },
+    "V26-4243": {
+      "title": "Hear every stop: start from what the lead last saw, say when a listener ends, and name a deaf one",
+      "lane": "lane-1",
+      "after": [
+        "V26-4189"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4243-1",
+          "text": "A test journals a queue stop during the follower's first check, and the follower wakes for it."
+        },
+        {
+          "id": "v26-4243-2",
+          "text": "A follower started after a stop that the lead hasn't seen delivers it immediately."
+        },
+        {
+          "id": "v26-4243-3",
+          "text": "A follow listener that ends itself logs a wake saying why."
+        },
+        {
+          "id": "v26-4243-4",
+          "text": "A bare lead-wait starts from the last wait's restart."
+        }
+      ]
+    },
+    "V26-4236": {
+      "title": "Mark a lead item that stood too long, raise a quiet lane, and wake once for each",
+      "lane": "lane-1",
+      "after": [
+        "V26-4243"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4236-1",
+          "text": "A lead-held stop, break, blocker, unaccepted merge or lane question standing past attention.leadSeconds is marked overdue and wakes a running wait once; past attention.operatorSeconds it is the operator's to see."
+        },
+        {
+          "id": "v26-4236-2",
+          "text": "A lane quiet past attention.laneQuietSeconds is a Needs you item."
+        },
+        {
+          "id": "v26-4236-3",
+          "text": "A pause (candidate.stopped with requeued) wakes no wait."
+        },
+        {
+          "id": "v26-4236-4",
+          "text": "Every limit is set in .agents/run-delivery.json's attention block; 0 turns a rule off."
+        }
+      ]
+    },
+    "V26-4262": {
+      "title": "Push a program's changed attention to its coordinating session and the operator",
+      "lane": "lane-1",
+      "after": [
+        "V26-4236",
+        "V26-4233"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4262-1",
+          "text": "A lead item overdue at the operator's level shows on the hub as the operator's, saying the lead hasn't acted since when; one overdue at the lead's level doesn't."
+        },
+        {
+          "id": "v26-4262-2",
+          "text": "A member whose hosted page is out of date (its publisher stopped, its final pending, or a hosted copy unconfirmed for over an hour) shows a page mark, and a stale hosted copy's \"Needs you\" items are not listed; a paused member with an empty list never shows Needs you."
+        },
+        {
+          "id": "v26-4262-3",
+          "text": "program-wait --follow wakes within one poll when a member's attention changes, and not again for the same item; program-wake prints unread wakes."
+        },
+        {
+          "id": "v26-4262-4",
+          "text": "With program.notify set, a new or newly operator-level item sends one program-digest/1 naming the member, what, since when and who it waits on."
+        }
+      ]
+    },
+    "V26-4030": {
+      "title": "Bound the hosted cut's text so the hosted page keeps up with the local view",
+      "lane": "lane-2",
+      "criteria": [
+        {
+          "id": "v26-4030-1",
+          "text": "Replay the case using synthetic diagnostics at the limit, one character above it, and the observed size. Follow the event with a successful merge and closeout. Compare local and hosted Now, line map and history on the same delivery revision, including status, counts, decisions and final head."
+        },
+        {
+          "id": "v26-4030-2",
+          "text": "Keep the full diagnostic in the source journal. Define a bounded, useful public representation for every occurrence, including derived text, while preserving the hosted view's existing privacy contract; the representation is decision 24's (the first 65,000 characters and the marker)."
+        },
+        {
+          "id": "v26-4030-3",
+          "text": "An existing stalled delivery must catch up on its original URL after the fix, without editing its journal or recreating the delivery."
+        },
+        {
+          "id": "v26-4030-4",
+          "text": "Exercise the real publisher and hosted protocol in a parity regression, and verify an already-stalled delivery end to end. (The row \"Show when the hosted view last successfully updated\" is removed: delivered by the live line's receipt times and the 120 s stale state.)"
+        }
+      ]
+    },
+    "V26-4204": {
+      "title": "Republish an archive's final cut once, from its terminal state, and let claim run with no delivery",
+      "lane": "lane-2",
+      "after": [
+        "V26-4030"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4204-1",
+          "text": "A delivery whose writer lease expired before close still reaches final-published within the watcher's retry window, or with one hosted-retry --resume."
+        },
+        {
+          "id": "v26-4204-2",
+          "text": "hosted-retry --resume on an archive that lead-retire added files beside publishes the terminal cut."
+        },
+        {
+          "id": "v26-4204-3",
+          "text": "claim -- ARGV on main with no delivery open runs ARGV under a machine claim."
+        },
+        {
+          "id": "v26-4204-4",
+          "text": "A retried terminal publication says why each attempt failed (hosted-watch.log)."
+        },
+        {
+          "id": "v26-4204-5",
+          "text": "Two retries of one archive never run two watchers."
+        }
+      ]
+    },
+    "V26-4233": {
+      "title": "Resume a lapsed lease by itself, keep a pending final's watcher past retire, and sweep pending finals",
+      "lane": "lane-2",
+      "after": [
+        "V26-4204"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4233-1",
+          "text": "A delivery closes while the test viewer is down. Retire leaves a retry. When the viewer comes back, the hosted page shows closed within one retry interval without anyone running a command."
+        },
+        {
+          "id": "v26-4233-2",
+          "text": "A publisher gets three 429s then success. It resumes without resume_required, and the page catches up."
+        },
+        {
+          "id": "v26-4233-3",
+          "text": "A publisher is forced into a terminal failure. The delivery's Needs-you and doctor both report the frozen page, with the command to fix it."
+        },
+        {
+          "id": "v26-4233-4",
+          "text": "An archive pending past its retry window is published by hosted-retry --pending or its hub's pass. (The ticket's two hub rows, \"page out of date\" before the archived republish and a paused delivery never showing Needs you, moved to V26-4262.)"
+        }
+      ]
+    },
+    "V26-3711": {
+      "title": "Say where the publishing token is kept, export it in the recipe, and have doctor name the place",
+      "lane": "lane-2",
+      "after": [
+        "V26-4233"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3711-1",
+          "text": "Following docs/own-deliveries.md exports the token to an agent's shell."
+        },
+        {
+          "id": "v26-3711-2",
+          "text": "doctor names where it is kept when the variable is unset."
+        }
+      ]
+    },
+    "V26-4110": {
+      "title": "Make the hosted viewer's second-publication browser test read the publication at once",
+      "lane": "lane-2",
+      "after": [
+        "V26-3711"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4110-1",
+          "text": "The spec reads the second publication through the store's own poll, not its timer, and still proves the deployed assets, the signed-out page and the later publication."
+        },
+        {
+          "id": "v26-4110-2",
+          "text": "Ten runs in a row of the spec's mobile project under load pass."
+        }
+      ]
+    },
+    "V26-4224": {
+      "title": "Say a publisher has stopped wherever the lead looks, and never call it current",
+      "lane": "lane-2",
+      "after": [
+        "V26-4110",
+        "V26-4236"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4224-1",
+          "text": "A publisher left with resume_required gives one Needs you item for the lead and one wake, the wake through the wait's attention (decision 7). Both clear once the page is current again."
+        },
+        {
+          "id": "v26-4224-2",
+          "text": "With hosted-status.json in failed, the hosted: line says failed, with the code, and never current. A watcher that died counts as stopped in both. (Criterion 3, the auto-resume, moved to V26-4233.)"
+        }
+      ]
+    },
+    "V26-4169": {
+      "title": "Swap the latest copy in under the state lock, so a later copy can't be replaced by an earlier one",
+      "lane": "lane-3",
+      "criteria": [
+        {
+          "id": "v26-4169-1",
+          "text": "A copy started before the stopping supervisor's last write can't replace the later copy, so latest/needs-you.json matches the record once the supervisor stops."
+        },
+        {
+          "id": "v26-4169-2",
+          "text": "The named test is steady under load."
+        }
+      ]
+    },
+    "V26-4231": {
+      "title": "Give a focused close's skipped full run its own reason, and record a lead-suite run at the final head",
+      "lane": "lane-3",
+      "after": [
+        "V26-4169"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4231-1",
+          "text": "A focused close's skipped fullHealth reason names the posture, its source, the tip and the head, and never another delivery's key or a commit outside this delivery's history; fullhealth.skipped's why and closed.json carry the same."
+        },
+        {
+          "id": "v26-4231-2",
+          "text": "A lead-suite run at the final head (by commit, or by tree) is recorded as the head's result with source: lead-suite and its log, with no skip; a failed one is recorded as failed and doesn't hold the close."
+        },
+        {
+          "id": "v26-4231-3",
+          "text": "With no run at the head, the skip is recorded as in criterion 1 and no result carries source: lead-suite."
+        }
+      ]
+    },
+    "V26-4008": {
+      "title": "Count a delivery's pieces without removed stories, and count a no-change settle as landed",
+      "lane": "lane-3",
+      "after": [
+        "V26-4231"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4008-1",
+          "text": "On a record shaped like V26-3993's (eight merged, one settled with no change, one added and then removed), the headline counts nine pieces, all done."
+        },
+        {
+          "id": "v26-4008-2",
+          "text": "A delivery with no removed or settled stories reads as today."
+        },
+        {
+          "id": "v26-4008-3",
+          "text": "The digest's pieces and landed, which the hosted snapshot and the close-out summary also read, agree with the headline."
+        }
+      ]
+    },
+    "V26-3601": {
+      "title": "List a beat's chosen checks and lead's notes in the Markdown view and the built-in page",
+      "lane": "lane-3",
+      "after": [
+        "V26-4008"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3601-1",
+          "text": "The Markdown view lists check.selected's checks and handoff.checked's notes as sub-items under the beat, in full, as the line map's fold names them."
+        },
+        {
+          "id": "v26-3601-2",
+          "text": "The built-in page lists them as a nested list, in full."
+        },
+        {
+          "id": "v26-3601-3",
+          "text": "Both kinds' instruction in the registry says the views name each note and check."
+        }
+      ]
+    },
+    "V26-3861": {
+      "title": "Pin the Now page's repaired base and lane fold, and count a missing holder as the lead's in both copies",
+      "lane": "lane-3",
+      "after": [
+        "V26-3601"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3861-1",
+          "text": "The repaired-base mutant and the no-fold mutant each fail a page test."
+        },
+        {
+          "id": "v26-3861-2",
+          "text": "Both needs_summary copies count an item with who null or empty the same way."
+        }
+      ]
+    },
+    "V26-3859": {
+      "title": "Drop the Now page's forge-checks fact, which nothing produces",
+      "lane": "lane-3",
+      "after": [
+        "V26-3861"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3859-1",
+          "text": "No page text or doc names the forge-checks fact."
+        },
+        {
+          "id": "v26-3859-2",
+          "text": "A snapshot carrying checks renders nothing about them."
+        }
+      ]
+    },
+    "V26-3637": {
+      "title": "Pin the Now page's integration headline against a sibling's part, and the rejoin's finish post",
+      "lane": "lane-3",
+      "after": [
+        "V26-3859"
+      ],
+      "criteria": [
+        {
+          "id": "v26-3637-1",
+          "text": "c1: With an integration step whose stories have all landed and across.partDone set, the Now count says the rejoin stage's sentence and #now .say-across holds nothing until the step lands; once the step lands and the delivery closes, the count says the first partDone sentence (the own part) and the rest sit under it."
+        },
+        {
+          "id": "v26-3637-2",
+          "text": "c2: The c1 case fails under a mutant of today's code that swaps the rejoinStage and own-part precedence."
+        },
+        {
+          "id": "v26-3637-3",
+          "text": "c3: The rejoin's finish post sits past the last #line .mg-step stop, and the case fails under a mutant that draws the post at a fixed x."
+        }
+      ]
+    },
+    "V26-4033": {
+      "title": "Keep expanded and collapsed review findings inside the round card",
+      "lane": "lane-3",
+      "after": [
+        "V26-3637"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4033-1",
+          "text": "The entire finding, divider, resolution panel, severity and chevron remain within the round card at the reported width (1683\u00d71191) and at a narrow viewport (390\u00d7844), expanded and collapsed."
+        },
+        {
+          "id": "v26-4033-2",
+          "text": "Paths stay readable and wrap; keyboard expansion and visible focus are preserved."
+        },
+        {
+          "id": "v26-4033-3",
+          "text": "A browser layout regression covers both expanded and collapsed states, and local and hosted renders are verified."
+        }
+      ]
+    },
+    "V26-4356": {
+      "title": "Hand the hosted publisher its credential on lead-sync --merge's automatic supervisor restarts",
+      "lane": "lane-2",
+      "why": "Found in wave 2: every lead-sync --merge restart left the hosted page stale until a manual lead-run --resume; it is this epic's push-stops scope (a stopped publisher no one is told about).",
+      "criteria": [
+        {
+          "id": "v26-4356-1",
+          "text": "A supervisor that lead-sync --merge restarts hands the hosted publisher its credential through the private pipe, as lead-run --resume does, so the hosted page keeps publishing after a base merge."
+        }
+      ],
+      "after": [
+        "V26-3711"
+      ]
+    },
+    "V26-4381": {
+      "title": "Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one",
+      "lane": "lane-2",
+      "why": "V26-4030's bounded cut keeps no part of a whitespace-free secret; review (outcome-correctness-r3-1, P2) found a spaced or multi-line secret such as a PEM key straddling the cut would publish its leading lines.",
+      "criteria": [
+        {
+          "id": "v26-4381-1",
+          "text": "A hosted configuration whose secret value holds whitespace is refused, named by its configuration name and never its value, before anything publishes; a whitespace-free secret publishes unchanged."
+        }
+      ],
+      "after": [
+        "V26-4030"
+      ]
+    },
+    "V26-4384": {
+      "title": "Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed",
+      "lane": "lane-3",
+      "why": "Found in V26-4231's review (adversarial r2): at gate posture an over-budget all-passing lead suite holds the close with no run to repair.",
+      "criteria": [
+        {
+          "id": "v26-4384-1",
+          "text": "At full_health_step, a recorded lead-suite result over budget with every test passed reads as passing, as exit 3 does for the suite itself; the close isn't held and the overrun stays visible."
+        }
+      ],
+      "after": [
+        "V26-4231"
+      ]
+    },
+    "V26-4385": {
+      "title": "Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log",
+      "lane": "lane-2",
+      "why": "V26-4381's review (outcome-correctness-r1-1, P2) and its hand-off: the lead sees 'unavailable' and never learns which variable to fix.",
+      "criteria": [
+        {
+          "id": "v26-4385-1",
+          "text": "hosted_call passes a safe-set refusal's code and variable name (never the value) through instead of publisher_unavailable, and a watcher halted on a refusal writes one hosted-watch.log line naming them."
+        }
+      ],
+      "after": [
+        "V26-4381",
+        "V26-4204"
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "A queue stop journalled during a follow listener's first check, and one journalled between two of its waits, each wake it; a bare `lead-wait --follow` started after an unseen stop delivers it at once; a follow listener whose starter goes away logs a `listener_ended` wake that `lead-wake` shows; a live listener whose `after` stays behind a stop for `deafSeconds` gives a `listenerDeaf` item; a pause (`requeued: true`) wakes no wait.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A queue stop journalled during a follow listener's first check",
+      "generatedLabel": "A queue stop journalled during a follow listener's first check"
+    },
+    {
+      "id": "finish-2",
+      "text": "A listener started by a pid 1 that is not an init keeps listening past its first check; one re-parented to an init ends as today. The guide says so.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A listener started by a pid 1 that is not an init keeps listening past its\u2026",
+      "generatedLabel": "A listener started by a pid 1 that is not an init keeps listening past its\u2026"
+    },
+    {
+      "id": "finish-3",
+      "text": "A seat without `delivery` running `lead-wait --target-quiet N` over another known session's live listener is refused with `scope.not_held`, sends no signal, and changes neither the lease nor the record; the mutant that moves `require_scope` after `replace_listener` fails it.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A seat without `delivery` running `lead-wait --target-quiet N` over another\u2026",
+      "generatedLabel": "A seat without `delivery` running `lead-wait --target-quiet N` over another\u2026"
+    },
+    {
+      "id": "finish-4",
+      "text": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in `needs-you.json`, wakes a running wait once, and past `operatorSeconds` shows on the hub as the operator's, in `program-wait`'s wake and in the notifier's digest, naming the stop and how long it has stood; it clears when the stop is answered. A lane quiet past `laneQuietSeconds` is a `laneQuiet` item. A parked delivery stays parked.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in\u2026",
+      "generatedLabel": "A stopped candidate the lead leaves for `leadSeconds` is overdue at `lead` in\u2026"
+    },
+    {
+      "id": "finish-5",
+      "text": "A program member's attention changes and a running `program-wait --follow` prints a wake within one poll; the notifier gets a `program-digest/1` document for a new or newly operator-level item.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A program member's attention changes and a running `program-wait --follow`\u2026",
+      "generatedLabel": "A program member's attention changes and a running `program-wait --follow`\u2026"
+    },
+    {
+      "id": "finish-6",
+      "text": "A delivery publisher whose lease lapses resumes by itself while its seat publishes the delivery; one on a seat that passed delivery on stops at `resume_required`. A publisher that gets three 429s and then success reaches `current` without `resume_required`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A delivery publisher whose lease lapses resumes by itself while its seat\u2026",
+      "generatedLabel": "A delivery publisher whose lease lapses resumes by itself while its seat\u2026"
+    },
+    {
+      "id": "finish-7",
+      "text": "A stopped publisher (`failed`, `stopped`, or a watcher that died) shows on every `hosted:` line with its code and since when, never `current`; Needs you lists one `hostedStopped` item naming the fix, a running wait wakes once, and `doctor` warns; all clear once the page is current.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A stopped publisher (`failed`",
+      "generatedLabel": "A stopped publisher (`failed`"
+    },
+    {
+      "id": "finish-8",
+      "text": "A delivery closed while the fixture viewer is down leaves the archive's watcher running after `lead-retire`; when the viewer returns within its window the page reaches `final-published` with no command; after the window, `hosted-retry --pending` or the hub's pass publishes it.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A delivery closed while the fixture viewer is down leaves the archive's watcher\u2026",
+      "generatedLabel": "A delivery closed while the fixture viewer is down leaves the archive's watcher\u2026"
+    },
+    {
+      "id": "finish-9",
+      "text": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing; an archive `lead-retire` wrote beside reaches `final-published` with one `hosted-retry --resume`; a terminal cut the viewer already holds reads `final-published`; each failed attempt is a line in `hosted-watch.log`.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing",
+      "generatedLabel": "A second `hosted-retry --archive` while a retry's watcher runs starts nothing"
+    },
+    {
+      "id": "finish-10",
+      "text": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under an unattributed claim.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under\u2026",
+      "generatedLabel": "`claim --slots 1 -- true` on `main` with no delivery open exits 0 under\u2026"
+    },
+    {
+      "id": "finish-11",
+      "text": "A journal entry holding a string at the limit, one over and 164,896 characters long publishes, with the long strings cut and marked in the cut and whole in the record; local and hosted Now, line map and history agree on status, counts, decisions and final head after a later merge and close; a delivery already stalled on `snapshot.text_bound` catches up on its original link when its watcher runs the fixed generation.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A journal entry holding a string at the limit",
+      "generatedLabel": "A journal entry holding a string at the limit"
+    },
+    {
+      "id": "finish-12",
+      "text": "The hub shows a `page` mark, and no \"Needs you\" from the page, for a member whose page is out of date; a paused member with an empty list never shows Needs you.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "The hub shows a `page` mark",
+      "generatedLabel": "The hub shows a `page` mark"
+    },
+    {
+      "id": "finish-13",
+      "text": "`docs/own-deliveries.md` says where the publishing token is kept and exports it from `~/.zshenv`; `doctor`'s hosted row names that place when the variable is unset.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "`docs/own-deliveries.md` says where the publishing token is kept and exports it\u2026",
+      "generatedLabel": "`docs/own-deliveries.md` says where the publishing token is kept and exports it\u2026"
+    },
+    {
+      "id": "finish-14",
+      "text": "The second-publication browser test passes ten runs in a row on the mobile project while the machine is loaded.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "The second-publication browser test passes ten runs in a row on the mobile\u2026",
+      "generatedLabel": "The second-publication browser test passes ten runs in a row on the mobile\u2026"
+    },
+    {
+      "id": "finish-15",
+      "text": "`latest/needs-you.json` matches the record once the supervisor stops, under two copies forced to swap out of order; the named supervisor test passes ten runs under load.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "`latest/needs-you.json` matches the record once the supervisor stops",
+      "generatedLabel": "`latest/needs-you.json` matches the record once the supervisor stops"
+    },
+    {
+      "id": "finish-16",
+      "text": "A focused close's skip names no other delivery's key and no commit outside this delivery's history; a `lead-suite` run at the final head is recorded as the head's result.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A focused close's skip names no other delivery's key and no commit outside this\u2026",
+      "generatedLabel": "A focused close's skip names no other delivery's key and no commit outside this\u2026"
+    },
+    {
+      "id": "finish-17",
+      "text": "A record with eight merged stories, one settled with no change and one added then removed reads \"Nine pieces landed, one with no change needed\", with the digest's `pieces` and `landed` 9 and 9; every story golden is unchanged.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "A record with eight merged stories",
+      "generatedLabel": "A record with eight merged stories"
+    },
+    {
+      "id": "finish-18",
+      "text": "The Markdown view and the built-in page list a `check.selected`'s checks and a `handoff.checked`'s notes.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "The Markdown view and the built-in page list a `check.selected`'s checks and\u2026",
+      "generatedLabel": "The Markdown view and the built-in page list a `check.selected`'s checks and\u2026"
+    },
+    {
+      "id": "finish-19",
+      "text": "The repaired-base and lane-fold mutants each fail a page test; both `needs_summary` copies count a null `who` as the lead's; no page text or doc names the forge-checks fact; V26-3637's two mutants each fail a page test.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "The repaired-base and lane-fold mutants each fail a page test",
+      "generatedLabel": "The repaired-base and lane-fold mutants each fail a page test"
+    },
+    {
+      "id": "finish-20",
+      "text": "An expanded fixed finding with long code and paths, beside a collapsed sibling, stays inside its round card at 1683x1191 and at 390 wide, in a browser test.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "An expanded fixed finding with long code and paths",
+      "generatedLabel": "An expanded fixed finding with long code and paths"
+    },
+    {
+      "id": "finish-21",
+      "text": "Every new Needs you kind, wait field, status field, mark kind and configuration key is in the wait-words table, the schemas, `config.md` and the guide, and their pins pass.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Every new Needs you kind",
+      "generatedLabel": "Every new Needs you kind"
+    },
+    {
+      "id": "finish-22",
+      "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "The full suite passes inside `tests/suite-budget.json`",
+      "generatedLabel": "The full suite passes inside `tests/suite-budget.json`"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "kwamina",
+    "grantedOn": "2026-12-21"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/push-stops, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "kwamina"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  }
+}

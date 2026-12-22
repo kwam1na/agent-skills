@@ -12,7 +12,10 @@ import datetime
 import importlib.util
 import json
 import sys
+import tempfile
+import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import agent_skills
@@ -312,7 +315,8 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual((lines[1]["state"], lines[1]["release"], lines[1]["marks"], lines[1]["waitingOn"]),
                          ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": True}, [], None))
         self.assertEqual(doc["program"]["attention"]["needs"], [
-            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}])
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+             "waitingOn": "operator"}])
         self.assertEqual(doc["program"]["closed"], [2, 4])
         self.assertEqual((lines[2]["state"], lines[2]["release"]),
                          ("On main", {"state": "On main", "branch": None, "waiting": False}))
@@ -331,7 +335,8 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual((line["state"], line["marks"], line["waitingOn"], line["release"]),
                          ("Closed", [], None, {"state": None, "branch": None, "waiting": True}))
         self.assertEqual(doc["program"]["attention"], {"needs": [
-            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None}],
+            {"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+             "waitingOn": "operator"}],
             "waiting": []})
 
     def test_a_delivery_named_by_two_program_plans_belongs_to_neither(self) -> None:
@@ -425,7 +430,8 @@ class MembershipTests(unittest.TestCase):
                      "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
         repo.releases = {"PH-1": {"state": "In QA", "branch": "dev-alt-8", "waiting": True}}
         open_pr = repo.build(text, previous=first)
-        self.assertIn({"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None},
+        self.assertIn({"rows": [1], "text": "Merge its ship pull request", "kind": "shipPullRequest", "since": None,
+                       "waitingOn": "operator"},
                       open_pr["program"]["attention"]["needs"])
         repo.found, repo.records = {}, {}
         repo.releases = {"PH-1": {"state": "On main", "branch": None, "waiting": False}}
@@ -463,7 +469,17 @@ class MembershipTests(unittest.TestCase):
         doc = repo.build(text, previous=built)
         self.assertEqual(by_row(doc)[2]["state"], "Needs you")
         self.assertEqual(doc["program"]["attention"]["needs"],
-                         [{"rows": [2], "text": "Answer.", "kind": "question", "since": "2026-12-03T09:00:00Z"}])
+                         [{"rows": [2], "text": "Answer.", "kind": "question", "since": "2026-12-03T09:00:00Z",
+                           "waitingOn": "operator"}])
+        # A lead's item past the operator's limit stays the lead's on the kept line.
+        escalated = {"text": "The lead hasn't acted on this since 2026-12-03T08:00:00Z: PH-2 was stopped",
+                     "kind": "stopped", "since": "2026-12-03T08:00:00Z", "waitingOn": "lead"}
+        repo, _ = self.built_then_gone()
+        repo.records["PH-2"] = facts(live=True, stops=[1, 4], needs=[escalated])
+        built = repo.build(text)
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=built)
+        self.assertEqual(doc["program"]["attention"]["needs"], [{"rows": [2], **escalated}])
 
     def test_a_kept_line_an_earlier_release_built_as_running_reads_idle_and_stale(self) -> None:
         repo, first = self.built_then_gone()
@@ -770,7 +786,8 @@ class WaitsAndNeedsTests(unittest.TestCase):
         self.assertEqual({n: (line["state"], line["waitingOn"]) for n, line in lines.items() if n < 4}, {
             1: ("Waiting", ["Finance"]), 2: ("Needs you", None), 3: ("Merging", ["Legal", "Finance"])})
         self.assertEqual(doc["program"]["attention"], {
-            "needs": [{"rows": [2], "text": "Approve the base merge", "kind": "question", "since": None}],
+            "needs": [{"rows": [2], "text": "Approve the base merge", "kind": "question", "since": None,
+                       "waitingOn": "operator"}],
             "waiting": [{"party": "Finance", "rows": [1, 3], "since": "2026-12-03T09:00:00Z"},
                         {"party": "Legal", "rows": [3], "since": "2026-12-03T10:00:00Z"}]})
         self.assertEqual(doc["program"]["state"], "Needs you")
@@ -829,6 +846,11 @@ class ContractTests(unittest.TestCase):
         def line(n):
             return lambda doc: doc["lines"][n - 1]
         cases = [
+            # Only a page mark says why, and a need waits on the lead or the operator alone.
+            (lambda d: line(2)(d).update(marks=[{"kind": "stale", "why": SECRET}]), "$.lines[1].marks"),
+            (lambda d: d["program"]["attention"]["needs"].append({"rows": [2], "text": "Answer.", "kind": "question",
+                                                                  "since": None, "waitingOn": SECRET}),
+             "$.program.attention.needs[0].waitingOn"),
             (lambda d: d.update(schemaVersion=SECRET), "$.schemaVersion"),
             (lambda d: d.update(updated=SECRET), "$.updated"),
             (lambda d: d["program"].update(extra=SECRET), "$.program: has unknown member extra"),
@@ -894,6 +916,190 @@ class ContractTests(unittest.TestCase):
         doc = copy.deepcopy(self.doc)
         doc["lines"][1].update(state="Building", waitingOn=["Finance"])
         program.validate(doc)
+
+
+
+_FLOW: list = []
+
+
+def flow():
+    """run-delivery's own run_delivery.py, loaded once without writing bytecode beside it: program-wait's home."""
+    if not _FLOW:
+        spec = importlib.util.spec_from_file_location("run_delivery_program_wait",
+                                                      PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        module = importlib.util.module_from_spec(spec)
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = previous
+        _FLOW.append(module)
+    return _FLOW[0]
+
+
+class ProgramWaitTests(unittest.TestCase):
+    """`program-wait`: it reads the hub as program-view builds it, each poll, and wakes once for each item of its
+    attention that it hasn't seen (an operator's item, a lead's item overdue at the operator's level, a `listener` or
+    `page` mark), logging each wake beside the hub and running the configured notifier once with the new items. The
+    refresh, the clock and the sleep are stood in for: each poll reads the next document the Repository builds."""
+
+    QUESTION = {"text": "Approve the base merge", "kind": "question", "since": "2026-12-03T09:00:00Z",
+                "waitingOn": "operator"}
+    ESCALATED = {"text": "The lead hasn't acted on this since 2026-12-03T08:00:00Z: PH-3 was stopped", "kind": "stopped",
+                 "since": "2026-12-03T08:00:00Z", "waitingOn": "lead"}
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.c = types.SimpleNamespace(main=self.root, root=self.root, work=".work", flow_raw={})
+        self.hub = self.root / ".work" / "program" / "data-layer"
+        self.hub.mkdir(parents=True)
+
+    def doc(self, **records: dict) -> dict:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
+                           f"{FOLDER}/PH-3-infinite.md": "# Three\n"},
+                          {key: {"source": "record", "path": f"/r/{key}"} for key in ("PH-1", "PH-2", "PH-3")})
+        repo.records = {key: facts(live=True, **given) for key, given in records.items()}
+        return repo.build()
+
+    def wait(self, docs: list[dict], *, follow: bool = False, timeout: float = 600) -> tuple[int | None, list[str]]:
+        """program_wait over `docs`, one a poll; a follow wait ends when the documents run out."""
+        said: list[str] = []
+        polls = iter(docs)
+        clock = [1_800_000_000.0]
+
+        def refresh() -> dict:
+            try:
+                return next(polls)
+            except StopIteration:
+                raise KeyboardInterrupt from None
+
+        def sleep(seconds: float) -> None:
+            clock[0] += seconds
+        try:
+            code = flow().program_wait(self.c, PLAN, poll=60, timeout=timeout, follow=follow, refresh=refresh,
+                                       clock=lambda: clock[0], sleep=sleep, say=said.append)
+        except KeyboardInterrupt:
+            code = None
+        return code, said
+
+    def logged(self) -> list[dict]:
+        path = self.hub / "program-wakes.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def test_the_attention_tokens_of_a_hub(self) -> None:
+        # PH-2's list is three hours old and its journal eleven: stale and quiet, which wake nothing.
+        doc = self.doc(**{"PH-1": {"listener": True, "page": {"kind": "page", "since": AT, "why": "failed"}},
+                          "PH-2": {"needs": [self.QUESTION], "listAt": "2026-12-03T09:00:00Z",
+                                   "lastEntry": "2026-12-03T01:00:00Z"},
+                          "PH-3": {"needs": [self.ESCALATED]}})
+        self.assertEqual([mark["kind"] for mark in by_row(doc)[2]["marks"]], ["stale", "quiet"])
+        tokens = flow().attention_tokens(doc)
+        self.assertEqual(sorted(tokens), sorted([
+            "2@question@2026-12-03T09:00:00Z@operator", "3@stopped@2026-12-03T08:00:00Z@lead",
+            "1@listener@@mark", f"1@page@{AT}@mark"]))
+        self.assertEqual(tokens["3@stopped@2026-12-03T08:00:00Z@lead"],
+                         {"row": 3, "key": "PH-3", "what": self.ESCALATED["text"], "since": "2026-12-03T08:00:00Z",
+                          "waitingOn": "lead", "token": "3@stopped@2026-12-03T08:00:00Z@lead"})
+        self.assertEqual(tokens[f"1@page@{AT}@mark"]["waitingOn"], "lead")
+
+    def test_a_new_item_wakes_once_logged_and_printed_under_follow(self) -> None:
+        quiet, asking = self.doc(), self.doc(**{"PH-2": {"needs": [self.QUESTION]}})
+        code, said = self.wait([quiet, asking, asking, asking], follow=True)
+        self.assertIsNone(code)
+        [wake] = self.logged()
+        self.assertEqual([json.loads(line) for line in said], [wake])
+        self.assertEqual((wake["spec"], wake["items"]), ("program-wake/1", [{
+            "row": 2, "key": "PH-2", "what": "Approve the base merge", "since": "2026-12-03T09:00:00Z",
+            "waitingOn": "operator", "token": "2@question@2026-12-03T09:00:00Z@operator"}]))
+        self.assertNotIn("notify", wake)
+        # Cleared, it is forgotten; back, it wakes again.
+        code, said = self.wait([quiet, asking], follow=True)
+        self.assertEqual(len(self.logged()), 2)
+
+    def test_a_wait_stopped_before_its_wake_is_logged_wakes_for_the_item_next_time(self) -> None:
+        asking = self.doc(**{"PH-2": {"needs": [self.QUESTION]}})
+
+        def stopped(*args, **kwargs):
+            raise KeyboardInterrupt
+        with unittest.mock.patch.object(flow(), "notify_digest", stopped):
+            self.assertEqual(self.wait([asking]), (None, []))
+        self.assertEqual(self.logged(), [])
+        code, said = self.wait([asking])
+        self.assertEqual((code, [item["row"] for item in json.loads(said[0])["items"]]), (0, [2]))
+
+    def test_a_one_shot_wait_ends_with_its_wake_or_when_its_time_runs_out(self) -> None:
+        asking = self.doc(**{"PH-2": {"needs": [self.QUESTION]}})
+        code, said = self.wait([asking])
+        self.assertEqual((code, json.loads(said[0])["items"][0]["row"]), (0, 2))
+        # The next one-shot wait has seen it: the same item wakes nothing, and the wait ends when its time runs out.
+        code, said = self.wait([asking] * 20, timeout=300)
+        self.assertEqual((code, len(self.logged())), (3, 1))
+        self.assertIn("nothing new", said[-1])
+
+    def test_program_wake_prints_each_unread_wake_and_marks_it_read(self) -> None:
+        self.wait([self.doc(**{"PH-3": {"needs": [self.ESCALATED]}})])
+        said: list[str] = []
+        flow().program_wake(self.c, PLAN, say=said.append)
+        self.assertIn("line 3 (PH-3): " + self.ESCALATED["text"], "\n".join(said))
+        self.assertIn("waiting on the lead", "\n".join(said))
+        said.clear()
+        flow().program_wake(self.c, PLAN, say=said.append)
+        self.assertEqual(said, ["program-wake: no unread wake"])
+
+    def notifier(self, exit_code: int) -> Path:
+        received = self.root / "digest.json"
+        script = self.root / "notify.py"
+        script.write_text("import os, sys, pathlib\n"
+                          f"pathlib.Path({str(received)!r}).write_text(sys.stdin.read())\n"
+                          f"pathlib.Path({str(self.root / 'cwd.txt')!r}).write_text(os.getcwd())\n"
+                          "print('first line')\nprint('sent to the operator')\n"
+                          f"sys.exit({exit_code})\n")
+        self.c.flow_raw = {"program": {"notify": [sys.executable, "-I", str(script)]}}
+        return received
+
+    def test_the_notifier_gets_one_digest_of_the_new_items(self) -> None:
+        received = self.notifier(0)
+        self.wait([self.doc(**{"PH-2": {"needs": [self.QUESTION]}, "PH-3": {"needs": [self.ESCALATED]}})])
+        digest = json.loads(received.read_text())
+        self.assertEqual((digest["spec"], digest["program"], digest["hub"]), ("program-digest/1", "Data layer: one way to load server data", None))
+        # It runs from the main checkout, whatever folder the wait runs in.
+        self.assertEqual(Path((self.root / "cwd.txt").read_text()).resolve(), self.root.resolve())
+        # With the hub's hosted identity beside it, the digest names the hosted hub.
+        (self.hub / "hosted-identity.json").write_text(json.dumps({"origin": "https://views.example/",
+                                                                   "publicId": "c" * 64}))
+        self.wait([self.doc(**{"PH-1": {"needs": [self.QUESTION]}})])
+        self.assertEqual(json.loads(received.read_text())["hub"], "https://views.example/p/" + "c" * 64)
+        self.assertEqual([(item["row"], item["key"], item["waitingOn"]) for item in digest["items"]],
+                         [(2, "PH-2", "operator"), (3, "PH-3", "lead")])
+        self.assertEqual(set(digest["items"][1]), {"row", "key", "what", "since", "waitingOn", "token"})
+        # Each row carries the token the wait compares, so a notice matches its item across wakes.
+        self.assertEqual([item["token"] for item in digest["items"]],
+                         ["2@question@2026-12-03T09:00:00Z@operator", "3@stopped@2026-12-03T08:00:00Z@lead"])
+        self.assertEqual(self.logged()[0]["notify"], {"exit": 0, "said": "sent to the operator"})
+
+    def test_a_notifier_that_cant_run_or_runs_too_long_is_said_in_the_wake(self) -> None:
+        self.c.flow_raw = {"program": {"notify": [str(self.root / "no-such-notifier")]}}
+        self.wait([self.doc(**{"PH-2": {"needs": [self.QUESTION]}})])
+        said = self.logged()[0]["notify"]
+        self.assertEqual(said["exit"], None)
+        self.assertTrue(said["said"].startswith("couldn't run: "), said)
+        script = self.root / "slow.py"
+        script.write_text("import time\ntime.sleep(30)\n")
+        self.c.flow_raw = {"program": {"notify": [sys.executable, "-I", str(script)]}}
+        with unittest.mock.patch.object(flow(), "NOTIFY_SECONDS", 0.5):
+            self.wait([self.doc(**{"PH-3": {"needs": [self.ESCALATED]}})])
+        self.assertEqual(self.logged()[-1]["notify"], {"exit": None, "said": "timed out after 0.5 seconds"})
+
+    def test_a_notifier_that_fails_is_said_in_the_wake_and_none_runs_without_one(self) -> None:
+        self.notifier(1)
+        self.wait([self.doc(**{"PH-2": {"needs": [self.QUESTION]}})])
+        self.assertEqual(self.logged()[0]["notify"], {"exit": 1, "said": "sent to the operator"})
+        said: list[str] = []
+        flow().program_wake(self.c, PLAN, say=said.append)
+        self.assertIn("the notifier exited 1: sent to the operator", "\n".join(said))
 
 
 if __name__ == "__main__":

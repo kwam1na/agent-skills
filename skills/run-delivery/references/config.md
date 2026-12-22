@@ -12,13 +12,42 @@ the record, archive, view or supervisor log.
 
 `lead-init` and `lead-run` start or adopt the watcher using the current
 generation. Supervisor stop leaves it running; record or generation loss ends
-it. Close records the terminal request after matching `close-finished` marks,
-waits at most 30 additional seconds, and leaves the watcher up to 10 minutes to
-finish. `final-publication-pending` survives archive and retry. Only the matching
+it. A delivery's watcher resumes its own lapsed writer lease while its seat
+publishes the delivery (an unshared record, or a shared one whose seat holds
+delivery and has taken what was carried); a seat that passed delivery on never
+takes it back, and needs `--resume`. A status away from `current` (`retrying`,
+`failed`, `stopped`, `final-publication-pending`) carries `since`, the moment
+that stretch began, kept across the stretch. Close records the terminal request
+after matching `close-finished` marks, waits at most 30 additional seconds, and
+leaves the watcher up to 10 minutes to finish. A close that ends
+`final-publication-pending` stops the live record's watcher and only then starts
+the archive's own, resumed, so the retry outlives `lead-retire`.
+`hosted-retry --pending` retries, resumed, every archive under the archive
+location whose final cut is pending with no watcher running, one line each, and
+a program hub's pass does the same for its own archived members. The `hosted:`
+line that `doctor`, `status` and `lead-init` print reads the publisher's own
+state and whether its watcher still runs: a status its watcher left as
+`current`, `pending` or `retrying` reads `stopped` (`owner_gone`) once that
+watcher is gone, dated from the newest of its files or its last confirmation.
+Any state but `current` and the finals shows its code and since when, and a
+`failed` or `stopped` one its fix, `hosted-retry --resume`, or `lead-run
+--resume` while the token is unset; `doctor` warns on it. Neither the fix nor the
+warning shows on a shared record's seat that doesn't publish it, or for an archive. Needs you lists a
+`hostedStopped` item, holding nothing, for a publisher this seat runs that is
+`failed` or `stopped`, or `retrying` longer than `attention.leadSeconds`.
+`final-publication-pending` survives archive and retry. Only the matching
 terminal receipt changes it to `final-published`. `hosted-retry --archive PATH`
 uses the current checkout's trusted settings and the archive's existing public
-identity, with `--resume` for an expired writer lease. `view --archive PATH`
-only reads the archived link and status and needs no credential.
+identity, with `--resume` for an expired writer lease. While the archive's
+watcher runs, it prints the archive's status and starts nothing, unless
+`--resume` finds that watcher `failed` or `stopped`, when it replaces it. A cut
+the viewer already holds is final whatever the local state says, and a record
+written after its close, with the same finished entry, is cut again rather than
+refused; only a changed finished entry, or a reopened record, refuses with
+`terminal_source_changed`. Each watcher appends one line per failed attempt,
+`{at, code, transient}`, to `hosted-watch.log` beside the record it watches.
+`view --archive PATH` only reads the archived link and status and needs no
+credential.
 Terminal notification is independent of lifecycle-lock acquisition. It carries
 no credentials, fixes one deadline per finished cut, and cannot overwrite an
 acknowledged cut. The watcher observes it even during a blocked capture/upload;
@@ -185,6 +214,29 @@ checks may need no file at all.
   "supervisor": { "passSeconds": 60 },        // optional: how long the supervisor waits between passes
   "leadWait": { "graceSeconds": 120 },        // optional: how long after a one-shot lead-wait wakes the views still
                                               // count the lead as listening, until its next lease (default 120)
+  "attention": {                              // optional: how long what needs the lead may stand. Each a whole
+                                              // number of seconds from 0 to 86400, 0 turning its rule off;
+                                              // anything else is read as its default, and doctor reports it
+    "leadSeconds": 1800,                      // a lead's item standing longer is marked overdue at the lead's
+                                              // level, and wakes the lead's wait once
+    "operatorSeconds": 3600,                  // longer still, overdue at the operator's level, for the hub;
+                                              // doctor reports one below leadSeconds
+    "laneQuietSeconds": 3600,                 // a lane at work whose row stood still longer is a `laneQuiet` item
+    "deafSeconds": 120                        // a live lead-wait sitting behind an entry it should have woken for
+                                              // longer is its `listenerDeaf` item
+  },
+  "program": {                                // optional: the program session's wait (program-wait)
+    "notify": ["./scripts/notify-operator"]   // an argv run once a wake that holds new items, from the main checkout,
+                                              // with a `program-digest/1` document on standard input, under 30 s:
+                                              // {spec, program, hub (the hosted hub's link, or null), items: [{row,
+                                              // key, what, since, waitingOn, token}]}, waitingOn `lead` or `operator`,
+                                              // token the wake key, `row@kind@since@level`, as program-wait
+                                              // compares: it says this line's attention changed, and isn't a
+                                              // question's identity (two can share one; an escalation changes it). Its
+                                              // exit and last line of output go into the wake; a failure is said,
+                                              // never retried, and the item comes again only if its level changes.
+                                              // Without it nothing runs; no messaging adapter ships with run-delivery
+  },
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2
     "autoGrant": false                        // true: the delivery holder's supervisor grants a requested
@@ -951,11 +1003,16 @@ offline, the last fetched tip decides.
 | A symlink, tree or submodule at that path, or a blob over 64 KiB | `gate` | `posture_malformed` |
 | The base ref can't be resolved or read, or `git` fails or times out | `gate` | `posture_unreadable` |
 
-Under `focused` no run starts and a failed run at that head holds nothing; nothing runs instead. The skip goes in the
+Under `focused` no run starts and a failed run at that head holds nothing; nothing runs instead. Before it skips, the
+close-out reads the suite log: a `lead-suite` run whose commit is the head, or whose commit's tree is the head's tree,
+is recorded as the head's result, `{head, result, source: "lead-suite", commit, log}`, whatever its result, and no skip
+is recorded; under `focused` a failed one holds nothing. Otherwise the skip goes in the
 full-health log with no `result`. The first skip journals one `fullhealth.skipped`, and each later change of posture at close-out
 one `posture.changed`. The close-out summary, `delivery.closed`, `closed.json` on both close paths and the plan chapter's `closeOut` say
-the run was skipped, naming the source and the reason. A later `gate` starts a real run, even at the same head, and a
-result clears `closeOut`. Under `gate` nothing changes, and `posture_malformed` or `posture_unreadable` is named once in
+the run was skipped, naming the source and a reason made of this delivery's facts: "the base declares the focused
+posture on <source> at <tip>; no full run at <head>". The declaration's own `reason` is never copied into the skip, its
+`fullhealth.skipped` or `closed.json`; only `posture.changed`, which reports the declaration, carries it. A later `gate` starts a real run, even at the same head, unless a
+`lead-suite` result was recorded there, which is that head's result, and a result clears `closeOut`. Under `gate` nothing changes, and `posture_malformed` or `posture_unreadable` is named once in
 the journal and on each close-out line.
 
 ## Tracker updates
@@ -1304,7 +1361,12 @@ The delivery's `integrationTarget` names the default branch. The command takes `
 files whose digests equal that branch's applied receipt. It uses the supported product apply and recovery
 lifecycle. Its pending intent is in the repository's common Git metadata at `run-delivery/base-move-<delivery>.json`.
 It remains discoverable when a merged binding changes configuration. Keep it through an interrupted publication and run `lead-sync --merge --resume` from the same checkout. The supervisor stays parked until
-record reconciliation finishes. `--no-supervisor` also leaves it parked after success. A move that published
+record reconciliation finishes. `--no-supervisor` also leaves it parked after success. Otherwise the supervisor
+restarts on its own, and so does `lead-sync --to-integration`'s. That restart is handed the hosted publishing token
+through the same private pipe as `lead-run --resume`, so the hosted page keeps publishing. When the merge rewrote
+the binding's `origin` or `repositoryId`, the restart takes the one value held under its `tokenEnv`, which is
+what the lead's shell exports. When that variable holds two different values it hands nothing, and the publisher
+reads stopped until a `lead-run --resume` from the lead's shell. A variable exported empty is no token. A move that published
 nothing can be dropped with `lead-sync --abandon`, which removes the intent and changes neither the record nor
 the remote. Before publishing, each merged queue item must be on the prepared base by its `landedSha`, or, for an
 item without one, by its head or by its change request the forge's `get` shows merged into the base at that head,

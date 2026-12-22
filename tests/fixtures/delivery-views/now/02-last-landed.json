@@ -548,7 +548,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "All 9 stories are in. The full suite runs next.",
     "link": null,

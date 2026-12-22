@@ -266,11 +266,11 @@ the lead and the lanes make them instead, as the commands print them.
 | `review.carried` | On the ticket: the lead carried the review from the head it covered to the queued head, and why it still covers the piece. | the ticket | Review carried |
 | `review.granted` | On the ticket: the lead granted one review round past the bound and its grace round, on its own judgement, for the delta from the reviewed head, with its reason, and the operator's answer when the grant follows one. | the ticket | Review round granted |
 | `candidate.handed` | On the ticket: the hand-off checked as a claim and queued, with its change request, reviewed head and review rounds. | the ticket | Handed off and queued |
-| `handoff.checked` | None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views. | nowhere | - |
+| `handoff.checked` | None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views, which name each note. | nowhere | - |
 | `handoff.accepted` | On the ticket: the lead accepted the hand-off, and the queue takes the piece, or it settled with no change. | the ticket | Accepted |
 | `handoff.rejected` | On the ticket: the lead sent the hand-off back to its lane, and why. | the ticket | Hand-off rejected |
 | `handoff.requeued` | On the ticket: the lead put the stopped piece back in the queue, at its head. | the ticket | Back in the queue |
-| `check.selected` | None: the lead's selection and its reason show in the record and the views, and the checks it ran post with `candidate.merged` or `candidate.stopped`. | nowhere | - |
+| `check.selected` | None: the lead's selection and its reason show in the record and the views, which name each check it chose, and the checks it ran post with `candidate.merged` or `candidate.stopped`. | nowhere | - |
 | `check.selection.cleared` | None: the provider selects the candidate's checks again, and the checks it ran post with `candidate.merged` or `candidate.stopped`. | nowhere | - |
 | `selection.refused` | None: the stop posts with `candidate.stopped`, and the provider's words show in the record and the views. | nowhere | - |
 | `check.started` | None: checking is transient, and its outcome posts with `candidate.merged` or `candidate.stopped`. | nowhere | - |
@@ -1405,8 +1405,13 @@ With run-delivery, the wait a lead starts is `lead-wait`, which wraps this `wait
 python3 -B <run-delivery skill>/scripts/run_delivery.py --delivery <key> lead-wait [<wait arguments>]
 ```
 
-It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts after the
-journal's last entry, and without `--output` it writes the result to the flow log's `<delivery>.wait.json`. While it
+It passes its arguments to `wait` and keeps the wait's output and exit. Without `--after` it starts where the lead
+last stopped listening: the last wait's `restart`, read from the default output while it fits the journal, with the
+conditions that wait had seen, and any argument the lead gives replaces the restart's of that name. With no restart
+that fits, it starts after the journal's last entry, so a wait that starts behind the journal wakes at once with what
+it missed. On a terminal it says on standard error after which journal entry it listens, and why; to a host's capture,
+which merges standard error with the wait's one document, it says nothing. Without `--output` it writes the
+result to the flow log's `<delivery>.wait.json`. While it
 runs it keeps a lease in the record, `<state>/lead-wait.json`, holding its `pid`, `startedAt`, `updatedAt`, `after`,
 `checkout`, `follow`, `pidStarted`, `parent` and `session`, rewritten through a temporary file every 60 seconds and removed when it ends or is stopped. A lease is
 live while its pid is alive and its `updatedAt` is under 180 seconds old; a lease whose pid has died, or one 180
@@ -1417,8 +1422,45 @@ The lease also says who listens: `pidStarted` is the listener's own start time, 
 the process that started it, and `session` the host's session id when the host exports one. A listener whose starting
 process is gone, its pid ended or naming a process that started at another time, has nobody to tell: either form ends
 itself at its next check, and until then its lease counts as no listener, for the supervisor, the views and the
-messaging loop alike. A lease another session started is no listener for this session's stop, when both ids are
+messaging loop alike. A listener that ends itself so says why: before it exits it logs a wake,
+`{"ok": false, "code": "listener_ended", "error": <why>}`, and under `--follow` prints that wake's line, so the unread
+wake holds the lead's stop, lists the `listener` item and is shown by `lead-wake` with the `lead-wait` to start. One
+whose close finished, or whose record is gone, ends saying nothing. A lease another session started is no listener for this session's stop, when both ids are
 known. A lease from an older generation, without these fields, is read by its pid and age alone.
+
+A listener whose parent is pid 1 when it starts reads pid 1's command name once, with `ps -o comm= -p 1`, by its
+basename. `launchd`, `init`, `systemd`, `tini`, `dumb-init`, `catatonit` and `docker-init` are an init's names: the
+listener's starter had already ended and it was re-parented, so it started detached and ends at its first check. So
+does one whose pid 1 name can't be read. Any other name, such as a container's entrypoint, means pid 1 started it:
+its lease's `parent` adds `starter: true`, and it is judged by pid 1's start time, as any starter is. A container
+whose init goes by another name reads as a starter, so a listener re-parented there keeps listening until its record
+closes.
+
+A `candidate.stopped` with `requeued` true, which the queue journals when it puts a candidate back to be checked
+again, is a pause: it needs nothing of the lead and wakes no wait. A stop with `requeued` absent or false still wakes
+it.
+
+A "Needs you" item can stand too long. The supervisor marks a lead's item `overdue`, `{level, seconds, limit}`, once
+its `since` is older than `attention.leadSeconds` (30 minutes by default; level `lead`) or `attention.operatorSeconds`
+(an hour; level `operator`, which the hub shows the operator). Only stalls age: a stop, a broken base, a blocker, a
+held runner, an unaccepted merge, a blocked or asking lane, a failed full health run, a story ready to start, a
+stranded assignment, a quiet lane, a deaf listener and a stopped hosted watcher. Progress and holds the lead chose, a
+running health or suite run, a pause, a park, a report, a stale snapshot, open feedback, and an item with no `since`
+never do, and overdue changes no item's holding, who or text. A lane at work whose row has stood still past
+`attention.laneQuietSeconds` (an hour) is a `laneQuiet` item, aging from when it turned quiet. Each limit is 0 to turn
+its rule off.
+
+The wait reads the running supervisor's `needs-you.json` each poll while it is fresh. Each item of an attention kind
+(`listenerDeaf`, `laneQuiet`, `hostedStopped`) and each overdue item is a token, its kind, source and level, `new` for
+one not overdue. A token not seen wakes the wait once, `woke: "attention"`, its `attention` list giving each item's
+kind, text, since and level, and `restart` carries `--seen-attention=<token>` for each standing one, so an item wakes
+once at each level and again only after it clears and comes back. A stopped or stale list wakes nothing and clears nothing: an item stays seen until a fresh list no longer holds it.
+
+A live listener can still hear nothing: its lease reads as listening while its wait starts after an entry it should
+have woken for. When such an entry, one the wait wakes for, was journalled more than `attention.deafSeconds` ago (120
+by default, and 0 turns the rule off), "Needs you" has a `listenerDeaf` item, holding nothing, naming the entry, its
+kind and the listener's pid, and saying to stop that listener by its pid and start the `lead-wait` that `lead-wake`
+names. It clears once the lease's `after` passes the entry.
 
 A second `lead-wait`, in either form, that finds another process's live lease refuses, naming its pid, when the lease
 is this session's own or either session id is unknown. When both are known and differ, it takes the lease: it stops

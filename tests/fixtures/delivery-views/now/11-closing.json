@@ -633,7 +633,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "#7 is in main. The delivery is closing.",
     "link": [
