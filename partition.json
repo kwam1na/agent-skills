@@ -2994,7 +2994,8 @@
             {
               "expectedSeconds": 3,
               "label": "tests.test_round_brief_template_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:40:18.162523Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 897,
@@ -14796,7 +14797,8 @@
         },
         {
           "id": "tests.test_round_brief_template_corpus",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
