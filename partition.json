@@ -3118,7 +3118,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 668
+        "seq": 670
       },
       "path": "laneRegions",
       "value": [
@@ -3544,6 +3544,22 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/SKILL.md",
           "start": 558,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 561,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 560,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 1507,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/references/adopting.md",
+          "start": 1506,
           "story": "V26-4247"
         }
       ]
@@ -32061,5 +32077,5 @@
       "removed": true
     }
   ],
-  "through": 669
+  "through": 671
 }
