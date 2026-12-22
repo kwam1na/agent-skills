@@ -2924,19 +2924,6 @@
       "value": [
         {
           "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
-          "check": "tests.test_collab_two_machines",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 562
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
-          "tests": [
-            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
-          ]
-        },
-        {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3015,6 +3002,15 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4391",
           "tests": [
             "refuses a second instance on the data directory an idle first one holds"
+          ]
+        },
+        {
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
+          "check": "tests.test_collab_two_machines",
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
+          "tests": [
+            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
           ]
         }
       ]
@@ -18707,5 +18703,5 @@
       "removed": true
     }
   ],
-  "through": 585
+  "through": 586
 }
