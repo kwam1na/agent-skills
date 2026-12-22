@@ -3209,12 +3209,22 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 431
+        "seq": 432
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T14:58:42.021628Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4164",
+          "title": "Journal a decision held at setup wherever the delivery's record ends up"
+        }
       }
     },
     {
@@ -22168,10 +22178,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 417
+        "seq": 432
       },
       "path": "queue[subject=V26-4164]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
