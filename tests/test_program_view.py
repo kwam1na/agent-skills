@@ -11,6 +11,7 @@ import copy
 import datetime
 import importlib.util
 import json
+import subprocess
 import sys
 import tempfile
 import types
@@ -1301,7 +1302,7 @@ class ProgramWaitTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.c = types.SimpleNamespace(main=self.root, root=self.root, work=".work", flow_raw={})
+        self.c = types.SimpleNamespace(main=self.root, root=self.root, work=".work", flow_raw={}, release=PRODUCT_ROOT)
         self.hub = self.root / ".work" / "program" / "data-layer"
         self.hub.mkdir(parents=True)
 
@@ -1448,6 +1449,46 @@ class ProgramWaitTests(unittest.TestCase):
         said: list[str] = []
         flow().program_wake(self.c, PLAN, say=said.append)
         self.assertIn("the notifier exited 1: sent to the operator", "\n".join(said))
+
+
+class HubFolderTests(unittest.TestCase):
+    """`render.py program --folder NAME --binding B` reads the hub where the binding puts the work directory: under its
+    workRoot's folder, or `.orchestration` without one. One repository holds both hubs, so each binding finds its own
+    and not the other's."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.main = self.root / "main"
+        subprocess.run(["git", "init", "-q", str(self.main)], check=True)
+        quieten(self.main)
+        for work, name in ((".worktrees", "wide"), (".orchestration", "plain")):
+            hub = self.main / work / "program" / name
+            hub.mkdir(parents=True)
+            doc = {"schemaVersion": "delivery-program/1", "updated": AT,
+                   "program": {"name": f"The {name} hub", "plan": f"docs/plans/{name}/plan.md", "folder": name,
+                               "default": "main", "state": "Underway", "headline": "Nothing has started.", "note": None},
+                   "lines": [], "warnings": []}
+            (hub / "program.json").write_text(json.dumps(doc), encoding="utf-8")
+
+    def draw(self, name: str, binding: dict) -> subprocess.CompletedProcess:
+        path = self.root / f"binding-{len(binding)}.json"
+        path.write_text(json.dumps(binding), encoding="utf-8")
+        return subprocess.run([sys.executable, "-B", str(MODEL.parent / "render.py"), "program", "--folder", name,
+                               "--binding", str(path)], cwd=self.main, capture_output=True, text=True, timeout=60)
+
+    def test_the_hub_is_read_from_the_bindings_work_directory(self) -> None:
+        for binding, found, other, folder in (({"workRoot": ".worktrees/x"}, "wide", "plain", ".worktrees"),
+                                              ({}, "plain", "wide", ".orchestration")):
+            with self.subTest(binding=binding):
+                drawn = self.draw(found, binding)
+                self.assertEqual(drawn.returncode, 0, drawn.stderr)
+                self.assertIn(f"The {found} hub", drawn.stdout)
+                missing = self.draw(other, binding)
+                self.assertEqual(missing.returncode, 1)
+                self.assertIn(f"no program document at {self.main / folder / 'program' / other / 'program.json'}",
+                              missing.stderr)
 
 
 if __name__ == "__main__":
