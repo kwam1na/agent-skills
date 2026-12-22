@@ -12072,6 +12072,17 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 309
+      },
+      "path": "queue[subject=V26-3510]/acceptedRegionPaths",
+      "value": [
+        "tests/test_run_delivery.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 305
       },
       "path": "queue[subject=V26-3510]/after",
@@ -12482,15 +12493,6 @@
         "seen": {},
         "seq": 305
       },
-      "path": "queue[subject=V26-3510]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 305
-      },
       "path": "queue[subject=V26-3510]/reportedRounds",
       "value": 2
     },
@@ -12730,6 +12732,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 309
+      },
+      "path": "queue[subject=V26-3510]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 135
       },
       "path": "queue[subject=V26-3821]/pending",
@@ -12781,5 +12792,5 @@
       "removed": true
     }
   ],
-  "through": 307
+  "through": 310
 }
