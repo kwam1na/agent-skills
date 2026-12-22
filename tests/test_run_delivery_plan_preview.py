@@ -4024,10 +4024,34 @@ class ArchiveLocatorTests(unittest.TestCase):
         (self.tmp / "state").unlink()
         where = self.tmp / "state/agent-skills/archive-locators.json"
         where.parent.mkdir(parents=True)
-        where.write_text("not json\n")
-        with unittest.mock.patch("sys.stderr", io.StringIO()):
-            self.assertIsNone(self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1"))
-        self.assertEqual(where.read_text(), "not json\n")
+        for corrupt in ("not json\n", "[]\n"):
+            where.write_text(corrupt)
+            with unittest.mock.patch("sys.stderr", io.StringIO()):
+                self.assertIsNone(self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1"))
+            self.assertEqual(where.read_text(), corrupt)
+
+    def test_with_no_state_home_set_the_map_is_under_home(self) -> None:
+        with unittest.mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home")}):
+            os.environ.pop("XDG_STATE_HOME")
+            locator = self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1")
+        mapped = json.loads((self.tmp / "home/.local/state/agent-skills/archive-locators.json").read_text())
+        self.assertEqual(mapped[locator]["path"], str(self.tmp / "archive/PH-1"))
+
+    def test_a_close_whose_map_cant_be_written_gives_a_valid_card_with_no_archive(self) -> None:
+        record = self.tmp / "record"
+        record.mkdir()
+        (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
+        (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
+        (self.tmp / "state").write_text("a file, not a folder\n")
+        c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), root=self.tmp, main=self.tmp,
+                                  state=record, release=ROOT, flow_raw={})
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=None), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=record), \
+                unittest.mock.patch.object(self.flow, "card_program", return_value=None), \
+                unittest.mock.patch("sys.stderr", io.StringIO()):
+            card = self.flow.member_card(c)
+        self.assertEqual((card["phase"], "archive" in card), ("closed", False))
+        self.assertEqual(self.flow.program_model(c).validate_card(card), card)
 
     def test_a_closed_card_pushed_with_no_archive_is_pushed_again_once_it_has_one(self) -> None:
         c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), flow_log=self.tmp)

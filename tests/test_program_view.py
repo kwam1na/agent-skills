@@ -463,6 +463,8 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(doc["program"]["attention"]["waiting"],
                          [{"party": "Finance", "rows": [2], "since": "2026-12-03T08:00:00Z"}])
         self.assertEqual(doc["program"]["closed"], [1, 3])
+        # A line kept from a record or an archive is no card's, so no card warning is given for it.
+        self.assertEqual([said for said in doc["warnings"] if "card can't be read" in said], [])
         # Built again from that, it is kept the same way.
         again = repo.build(text, previous=doc, updated="2026-12-03T14:00:00Z")
         self.assertEqual(by_row(again)[2]["marks"], [{"kind": "stale", "since": "2026-12-03T13:00:00Z"}])
@@ -626,8 +628,11 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(doc["warnings"], [
             "row 1: PH-1's card can't be read now, so its line is kept as last built; its archive is locator "
             "0f1e2d3c4b5a6978, which the machine it closed on maps to its folder"])
-        # A kept card that isn't one, or none at all, still keeps the line, and the warning names no archive.
-        for kept in ({}, {"PH-1": {"spec": "member-card/1"}}):
+        # A kept card that isn't one, none at all, or one whose close recorded no locator still keeps the line, and the
+        # warning names no archive.
+        unlocated = {name: value for name, value in closed_card("PH-1", "docs/plans/data-layer/PH-1-lists.md").items()
+                     if name != "archive"}
+        for kept in ({}, {"PH-1": {"spec": "member-card/1"}}, {"PH-1": unlocated}):
             with self.subTest(kept=kept):
                 repo.kept_cards = kept
                 again = repo.build(text, previous=doc)

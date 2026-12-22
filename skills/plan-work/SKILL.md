@@ -283,8 +283,9 @@ Membership:
   members of another repository's program does.
 - A member closed anywhere reads Closed, or Ended with a finish line unmet,
   from its card, though this machine holds no record or archive of it, and
-  over a record here that hasn't closed. Once read, its line is kept: when its
-  card can't be read later, the hub keeps the line as last built and warns,
+  over a record here that hasn't closed. Once read, the line of a member with
+  no record or archive here is kept: when its card can't be read later, the
+  hub keeps the line as last built and warns,
   naming its archive's locator. A card names no machine, user or absolute
   path: the closing machine maps the locator to its archive folder in its own
   `agent-skills/archive-locators.json` under `$XDG_STATE_HOME`, else

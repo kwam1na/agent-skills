@@ -1153,7 +1153,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "955723f66af89df4cceaa513a63403d30c86554e6a67bb4eab0718b3bcb7929c"
+          "sha256": "b03783e5cb9b7943f940e3c239e74ba8264be6cdef879d10c8c0be45b063a111"
         }
       ],
       "owner": "agent-skills-corpus",
