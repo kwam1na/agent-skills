@@ -3046,7 +3046,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 402
+        "seq": 403
       },
       "path": "laneRegions",
       "value": [
@@ -3216,6 +3216,14 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/SKILL.md",
           "start": 553,
+          "story": "V26-4215"
+        },
+        {
+          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
+          "end": 576,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 575,
           "story": "V26-4215"
         }
       ]
@@ -17503,5 +17511,5 @@
       "removed": true
     }
   ],
-  "through": 403
+  "through": 404
 }
