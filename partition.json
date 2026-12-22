@@ -1,7 +1,9 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [],
+      "checkoutsLeft": [
+        "V26-3821"
+      ],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -1860,58 +1862,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 140
+        "seq": 155
       },
       "path": "laneRegions",
       "value": [
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 1398,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_plan_preview.py",
-          "start": 1334,
-          "story": "V26-3821"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 584,
-          "lane": "lane-3",
-          "path": "tests/test_run_delivery_plan_preview.py",
-          "start": 551,
-          "story": "V26-3821"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 532,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 531,
-          "story": "V26-3821"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 9534,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 9476,
-          "story": "V26-3821"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 9749,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 9747,
-          "story": "V26-3821"
-        },
-        {
-          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
-          "end": 9738,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 9736,
-          "story": "V26-3821"
-        },
         {
           "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
           "end": 80,
@@ -2957,6 +2911,15 @@
       "value": [
         "V26-3821"
       ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 155
+      },
+      "path": "planned[subject=V26-3838]/changeRequest",
+      "value": "https://github.com/kwam1na/agent-skills/pull/839"
     },
     {
       "origin": {
@@ -8662,12 +8625,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 140
+        "seq": 155
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-e92c04690492",
-        "seq": 140
+        "seq": 155
       }
     },
     {
@@ -8819,5 +8782,5 @@
       "removed": true
     }
   ],
-  "through": 154
+  "through": 161
 }
