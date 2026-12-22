@@ -1484,6 +1484,10 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
 - `followup run` interrupted after A merged: run again, it starts at B.
 - `pr-review-current --url`: the same verdicts as `--branch`, with no `find`.
 
+### V26-4408. Make approvals_current refuse a mismatched hold and an invalid or missing plan shape
+
+Lane 2, tier 1, after V26-4215 and V26-4247. Added mid-delivery: The operator-experience lead's consumer trial (#743 op-037) found approvals_current answers True for these three cases; a corrective story on V26-4215's reader, which epic 7 doesn't integrate without.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
