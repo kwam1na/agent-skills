@@ -195,8 +195,8 @@ export function planEnd(app) {
  * { target, keyframes, options }, in the result's `animations`. `CSS.highlights` is a registry of sets of ranges, and
  * each snapshot's `held` lists the text of every range its `flip-hold` highlight holds.
  *
- * `locations: true` records, in the result's `locations`, each address the page sets its location's `href` to, as the
- * page gives it, and goes nowhere: jsdom can't navigate, and a page with no address can't resolve a relative one.
+ * `locations: true` records, in the result's `locations`, each address the page sets its location's `href` to, or
+ * hands its `assign` or `replace`, as the page gives it, and goes nowhere: jsdom can't navigate, and a page with no address can't resolve a relative one.
  *
  * A `{ run }` step's function is given the page's window.
  */
@@ -231,6 +231,8 @@ export async function openPage(page, scenario = {}) {
         const location = jsdomUtils.implForWrapper(window.location);
         const href = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(location), "href");
         Object.defineProperty(location, "href", { configurable: true, get: href.get, set: (value) => { locations.push(value); } });
+        location.assign = (value) => { locations.push(value); };
+        location.replace = (value) => { locations.push(value); };
       }
       if (scenario.frames) {
         window.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
