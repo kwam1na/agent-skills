@@ -1397,7 +1397,6 @@ class PlanDecisionTests(unittest.TestCase):
         self.assertEqual(len(many[0]["body"][1]["items"]), self.rd.PLAN_DECISION_ITEMS)
 
 
-
 class PreviewCriteriaLabelTests(unittest.TestCase):
     """The labels the plan preview reads a story's criteria from are the ones plan-work's delivery format names."""
 
@@ -1452,7 +1451,7 @@ class PreviewCriteriaLabelTests(unittest.TestCase):
 
         source = inspect.getsource(self.rd.build_preview)
         self.assertIn("preview_criteria(", source)
-        self.assertNotRegex(source, r"plan_labelled_list\(\s*[^,]+,\s*[\"']")
+        self.assertNotIn("plan_labelled_list(", source)
 
 class ServedPreviewTests(unittest.TestCase):
     """plan-view and the plan-review commands serving and publishing the preview, end to end: one fixture repository,

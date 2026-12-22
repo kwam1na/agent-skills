@@ -9400,6 +9400,7 @@ def preview_criteria(body: str) -> list[str]:
     """A story section's criteria for the preview: the first list under each of PREVIEW_CRITERIA_LABELS, in order."""
     return [item for label in PREVIEW_CRITERIA_LABELS for item in plan_labelled_list(body, label)]
 
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
