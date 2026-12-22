@@ -3282,37 +3282,37 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 268
+        "seq": 274
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4084 review round 2"
+      "value": "V26-4085: started"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 268
+        "seq": 274
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T09:10:09.249311Z"
+      "value": "2026-12-22T09:19:28.390272Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 272
+        "seq": 274
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T09:18:45.580353Z"
+      "value": "2026-12-22T09:19:28.387928Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 272
+        "seq": 274
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
@@ -3408,37 +3408,37 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 247
+        "seq": 274
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-3945: started"
+      "value": "V26-3945 review round 1"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 247
+        "seq": 274
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-22T08:39:26.202052Z"
+      "value": "2026-12-22T09:19:16.295207Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 247
+        "seq": 274
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-22T08:39:26.199779Z"
+      "value": "2026-12-22T09:19:16.272552Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 247
+        "seq": 274
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -4032,10 +4032,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 274
       },
       "path": "planned[subject=V26-4085]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
