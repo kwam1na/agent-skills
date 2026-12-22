@@ -2593,19 +2593,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 409
+        "seq": 431
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": ""
+      "value": "V26-4214 merged"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 399
+        "seq": 431
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T12:58:10.508082Z"
+      "value": "2026-12-22T14:57:38.570488Z"
     },
     {
       "origin": {
@@ -2632,19 +2632,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 409
+        "seq": 431
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T13:04:49.593668Z"
+      "value": "2026-12-22T14:57:38.293074Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 409
+        "seq": 431
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -18083,6 +18083,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 431
+      },
+      "path": "queue[subject=V26-4214]/landedSha",
+      "value": "b4d3ce5da3969369d1e474c9f916e8b1b3f1ddb8"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 355
       },
       "path": "queue[subject=V26-4214]/lane",
@@ -19536,7 +19545,7 @@
         "seq": 431
       },
       "path": "queue[subject=V26-4214]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
