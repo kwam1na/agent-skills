@@ -5077,12 +5077,26 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 951
+        "seq": 954
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "f184642c4c4df46efce192d9cf5e1baf8a9b3b36",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-22T22:27:18.160230Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4215",
+          "title": "Let an open approval hold a story's merge in the merge queue"
+        }
       }
     },
     {
@@ -26754,10 +26768,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 949
+        "seq": 954
       },
       "path": "queue[subject=V26-4215]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
