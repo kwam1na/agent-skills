@@ -1947,19 +1947,6 @@
       "value": [
         {
           "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 406
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
           "check": "hosted.node-test",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2026,6 +2013,15 @@
             ".*EventTests\\..*",
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*"
+          ]
+        },
+        {
+          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
+          "check": "hosted.browser",
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "tests": [
+            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
           ]
         }
       ]
@@ -23627,5 +23623,5 @@
       "removed": true
     }
   ],
-  "through": 482
+  "through": 483
 }
