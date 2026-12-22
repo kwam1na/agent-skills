@@ -5643,12 +5643,16 @@ def turn_names(subjects: list[str]) -> dict:
 
 
 def takeable(state: dict, journal: list[dict]) -> list[str]:
-    """What serve may take now, in queue order: every queued candidate not pending, or, while the base awaits repair,
-    only the lead's named repair."""
+    """What serve may take now, in queue order: every queued candidate not pending and not held by a standing merge
+    wait, or, while the base awaits repair, only the lead's named repair. A held candidate stays queued."""
+    held = delivery_state.merge_held(journal)
     waiting = [
         item["subject"] for item in sorted(state["queue"], key=lambda entry: (entry["order"], entry["subject"]))
-        if item["stage"] == "queued" and not item.get("pending")
+        if item["stage"] == "queued" and not item.get("pending") and item["subject"] not in held
     ]
+    if delivery_state.merge_holds_every(journal):
+        # An approval's wait naming no story holds every merge, rows the journal never named among them.
+        return []
     if delivery_state.base_awaits_repair(journal):
         # Only the lead's named repair goes through a held queue, alone and first; nothing else while the base waits.
         waiting = [subject for subject in waiting
