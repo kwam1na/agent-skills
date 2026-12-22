@@ -20696,10 +20696,42 @@ class SquashCleanupWordingTests(unittest.TestCase):
     """The adoption guide's "Merge strategy" paragraph says what cleanup does for a squash-merged story, and no longer
     that it reports every squashed story unmerged."""
 
+    # The conditions the paragraph gives for cleanup reporting a story unmerged.
+    CONDITIONS = ("`get`", "recorded change request")
+    # Restatements of the old claim, which a check must refuse, and forms that name a condition, which it must allow.
+    MUTANTS = {"one": "Cleanup reports a squashed story unmerged when the forge squashes it.",
+               "split": "Cleanup handles a squashed story. It reports it unmerged."}
+    ALLOWED = ("Cleanup reports a squashed story unmerged when the adapter has no `get`.",
+               "Cleanup handles a squashed story. It reports it unmerged when the queue row has no recorded change request.",
+               "Cleanup handles a squashed story when the adapter has no `get`. It reports it unmerged.")
+
+    def guide(self) -> str:
+        return " ".join((ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8").split())
+
     def paragraph(self) -> str:
-        text = " ".join((ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8").split())
+        text = self.guide()
         start = text.index("- **Merge strategy.**")
         return text[start:text.index("- **", start + 1)]
+
+    def refused(self, text: str) -> list[tuple[str, str]]:
+        """Each sentence of normalized `text` that says cleanup reports a squashed story unmerged without naming a
+        condition, with the rule that refused it. The single-sentence rule: a sentence naming a squash and "unmerged"
+        names a condition. The two-sentence rule: a sentence naming "unmerged" after one naming a squash is refused
+        unless one of the two names a condition."""
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+        conditioned = lambda sentence: any(condition in sentence for condition in self.CONDITIONS)
+        found = []
+        for index, sentence in enumerate(sentences):
+            lowered = sentence.lower()
+            if "unmerged" not in lowered:
+                continue
+            if "squash" in lowered:
+                if not conditioned(sentence):
+                    found.append((sentence, "single-sentence"))
+            elif index and "squash" in sentences[index - 1].lower() and not (
+                    conditioned(sentence) or conditioned(sentences[index - 1])):
+                found.append((sentence, "two-sentence"))
+        return found
 
     def test_the_merge_strategy_paragraph_says_cleanup_takes_a_squash_merged_story(self) -> None:
         paragraph = self.paragraph()
@@ -20721,12 +20753,20 @@ class SquashCleanupWordingTests(unittest.TestCase):
                     "But a squashed story's branch never reaches the base, so the supervisor's cleanup reports it unmerged"):
             with self.subTest(old=old[:50]):
                 self.assertNotIn(old, text)
-        # No sentence of the guide joins a squash and "unmerged" without the condition, a "when", that makes it so.
-        for sentence in re.split(r"(?<=[.!?])\s+", text):
-            lowered = sentence.lower()
-            if "squash" in lowered and "unmerged" in lowered:
-                with self.subTest(sentence=sentence[:60]):
-                    self.assertRegex(lowered, r"\bwhen\b")
+        # No sentence of the guide says cleanup reports a squashed story unmerged without naming a condition.
+        self.assertEqual(self.refused(text), [])
+
+    def test_each_restatement_of_the_old_claim_is_refused_by_the_rule_that_names_it(self) -> None:
+        guide = self.guide()
+        self.assertEqual(self.refused(guide + " " + self.MUTANTS["one"]), [(self.MUTANTS["one"], "single-sentence")])
+        # The split restatement names no squash in its "unmerged" sentence, so only the two-sentence rule refuses it.
+        self.assertEqual(self.refused(guide + " " + self.MUTANTS["split"]),
+                         [("It reports it unmerged.", "two-sentence")])
+
+    def test_a_restatement_that_names_a_condition_is_allowed(self) -> None:
+        for allowed in self.ALLOWED:
+            with self.subTest(allowed=allowed[:50]):
+                self.assertEqual(self.refused(self.guide() + " " + allowed), [])
 
 
 class EvidenceNoteWordingTests(unittest.TestCase):
