@@ -2185,17 +2185,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T05:45:27.413472Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4165",
-          "title": "Carry the drafted outcome summary when the headline changes, at any length"
-        }
+        "now": null
       }
     },
     {
