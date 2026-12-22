@@ -481,10 +481,36 @@ class LeadPlanChangeTests(unittest.TestCase):
                               "on main only; land the change through main")
         self.edited(fx, "src/app.txt", "outside the folder\n")
         self.pushed(fx)
+        with self.subTest("a merge whose own resolution edits a plan is refused like any commit"):
+            lead = sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=fx.main).stdout.strip()
+            sh("git", "switch", "-q", "-c", "side", cwd=fx.main)
+            self.edited(fx, "src/side.txt", "side\n")
+            sh("git", "switch", "-q", lead, cwd=fx.main)
+            sh("git", "merge", "-q", "--no-ff", "--no-commit", "side", cwd=fx.main)
+            (fx.main / "docs/plans/x.md").write_text("edited in the merge\n")
+            commit(fx.main, "Merge side")
+            self.push_refused(fx, "(Merge side) changes docs/plans/x.md")
+        with self.subTest("a push to the default branch, every plan's home, is never refused"):
+            sh("git", "remote", "set-head", "origin", "feature/FX-1", cwd=fx.main)  # the default branch is this base
+            self.edited(fx, "docs/plans/x.md", "edited on its home\n")
+            self.pushed(fx)
+            sh("git", "remote", "set-head", "origin", "main", cwd=fx.main)
+        with self.subTest("with no default branch known, a plan edit is refused, saying how to learn it"):
+            sh("git", "remote", "set-head", "origin", "--delete", cwd=fx.main)
+            self.edited(fx, "docs/plans/x.md", "edited with no home known\n")
+            self.push_refused(fx, "origin's default branch isn't known here; run git remote set-head origin --auto")
+            sh("git", "remote", "set-head", "origin", "main", cwd=fx.main)
         with self.subTest("home integration: the program plan, homed on the default branch, is refused here"):
             self.homed(fx, "integration")
             self.edited(fx, "docs/plans/program.md")
             self.push_refused(fx, "changes docs/plans/program.md, and plans.home is integration")
+        with self.subTest("home integration: the delivery's own plan is edited on its integration base, no other"):
+            self.homed(fx, "integration", "docs")
+            self.edited(fx, "docs/plan.md", (fx.main / "docs/plan.md").read_text() + "\nOn its home.\n")
+            self.pushed(fx)
+            self.edited(fx, "docs/other.md")
+            self.push_refused(fx, "changes docs/other.md, and plans.home is integration: only docs/plan.md is edited "
+                                  "on feature/FX-1, and every other plan under docs/ on main")
         with self.subTest("folder plans: an edit under docs/plans is pushed and one under plans/ refused"):
             self.homed(fx, "default", "plans")
             self.edited(fx, "docs/plans/x.md", "outside the folder now\n")
@@ -567,14 +593,18 @@ class LeadPlanChangeTests(unittest.TestCase):
     def test_a_decision_records_the_plan_headings_it_supersedes_and_refuses_one_the_plan_lacks(self) -> None:
         fx, _ = self.lead()
         plan = fx.main / "docs/plan.md"
-        self.edited(fx, "docs/plan.md", plan.read_text() + "\n## Finish line\n\nAll of it.\n")
+        self.edited(fx, "docs/plan.md", plan.read_text() + "\n## Finish line\n\nAll of it.\n\n#### Deep\n")
         journal = fx.tmp / "record/journal.jsonl"
         before = journal.read_bytes()
         code, out = fx.flow("lead-decide", "--text", "T", "--why", "W", "--supersedes", "Nowhere", cwd=fx.main)
         self.assertEqual(code, 2, out)
         self.assertIn("docs/plan.md has no ## or ### heading 'Nowhere', so nothing was recorded", out)
         self.assertEqual(journal.read_bytes(), before)
-        code, out = fx.flow("lead-decide", "--text", "T", "--why", "W", "--supersedes", "Finish line", "--supersedes",
+        code, out = fx.flow("lead-decide", "--text", "T", "--why", "W", "--supersedes", "Deep", cwd=fx.main)
+        self.assertEqual(code, 2, out)  # a #### heading is no ## or ### heading
+        self.assertIn("has no ## or ### heading 'Deep'", out)
+        self.assertEqual(journal.read_bytes(), before)
+        code, out = fx.flow("lead-decide", "--text", "T", "--why", "W", "--supersedes", "Finish   line", "--supersedes",
                             "S1 (FX-2). Thing one (AC1). Regex `/api/one$`", cwd=fx.main)
         self.assertEqual(code, 0, out)
         entry = json.loads(journal.read_text().splitlines()[-1])

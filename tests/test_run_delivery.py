@@ -13595,10 +13595,11 @@ tool.main(sys.argv[2:])
         self.assertIn("start from", out)
 
     def plans_on_both_sides(self, fx, *, home: str = "default", ours: dict, theirs: dict,
-                            brought: str | None = None, subject: str = "Integration plans") -> None:
+                            brought: str | None = None, amendment: dict | None = None) -> None:
         """The plans folder `docs` homed on `home`. The default branch first holds `brought` as the delivery's plan when
         given, which the integration base then brings byte for byte; then each side commits its files, the integration
-        base's under `subject`, and publishes them, the record's base following its own."""
+        base's `amendment` after `ours` as this delivery's lead-plan commit, and publishes them, the record's base
+        following its own."""
         default = fx.tmp / "default"
 
         def write(root, files):
@@ -13626,7 +13627,10 @@ tool.main(sys.argv[2:])
         if brought is not None:
             on_default({"docs/plan.md": brought}, "The delivery's plan on the default branch")
             on_integration({"docs/plan.md": brought}, "Bring the plan")
-        on_integration(ours, subject)
+        if ours:
+            on_integration(ours, "Integration plans")
+        if amendment:
+            on_integration(amendment, "FX-1: plan change c1 (an amendment)")
         on_default(theirs, "Default plans")
 
     def plans_resolved(self, fx) -> list | None:
@@ -13650,32 +13654,47 @@ tool.main(sys.argv[2:])
     def test_with_another_conflict_the_sync_stops_for_the_lead_with_the_plans_already_resolved(self) -> None:
         fx, old = self.fixture()
         self.plans_on_both_sides(fx, ours={"docs/plan.md": "the plan, edited by hand on integration\n",
+                                           "docs/program.md": "the program, as integration has it\n",
                                            "src/other.txt": "integration other\n"},
-                                 theirs={"docs/plan.md": "the plan, edited on the default branch\n"})
+                                 theirs={"docs/program.md": "the program, as the default branch has it\n"})
+        # The default branch deleted the delivery's plan: its home's side is the deletion.
+        sh("git", "rm", "-q", "docs/plan.md", cwd=fx.tmp / "default")
+        commit(fx.tmp / "default", "Drop the plan on the default branch")
+        sh("git", "push", "-q", "origin", "main", cwd=fx.tmp / "default")
         code, out = self.move(fx)
         self.assertEqual(code, 2, out)
-        self.assertIn("plans resolved to main's side, their home (plans.home: default): docs/plan.md", out)
+        self.assertIn("plans resolved to main's side, their home (plans.home: default): docs/plan.md, docs/program.md", out)
         self.assertIn("resolve and stage these conflicts: src/other.txt.", out)
-        self.assertEqual((fx.main / "docs/plan.md").read_text(), "the plan, edited on the default branch\n")
+        self.assertFalse((fx.main / "docs/plan.md").exists())
+        self.assertEqual((fx.main / "docs/program.md").read_text(), "the program, as the default branch has it\n")
         self.assertEqual(sh("git", "diff", "--name-only", "--diff-filter=U", cwd=fx.main).stdout.split(), ["src/other.txt"])
         self.assertEqual(self.published(fx), sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+        # Resumed once the lead resolves the rest, the move journals the plans it took before the stop.
+        (fx.main / "src/other.txt").write_text("integration and default other\n")
+        sh("git", "add", "src/other.txt", cwd=fx.main)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.plans_resolved(fx), ["docs/plan.md", "docs/program.md"])
 
     def test_under_an_integration_home_a_sync_takes_each_conflicted_plan_from_the_integration_base(self) -> None:
         fx, old = self.fixture()
         self.plans_on_both_sides(fx, home="integration", ours={"docs/program.md": "the program, as integration has it\n"},
-                                 theirs={"docs/program.md": "the program, as the default branch has it\n"})
+                                 amendment={"docs/plan.md": "the plan, amended by lead-plan\n"},
+                                 theirs={"docs/program.md": "the program, as the default branch has it\n",
+                                         "docs/plan.md": "the plan, edited on the default branch\n"})
         code, out = self.move(fx)
         self.assertEqual(code, 0, out)
-        self.assertIn("plans resolved to integrate/fixture's side, their home (plans.home: integration): docs/program.md",
-                      out)
+        # Its home is the integration base, so the amended plan is taken from there, not held.
+        self.assertIn("plans resolved to integrate/fixture's side, their home (plans.home: integration): docs/plan.md, "
+                      "docs/program.md", out)
         self.assertEqual((fx.main / "docs/program.md").read_text(), "the program, as integration has it\n")
-        self.assertEqual(self.plans_resolved(fx), ["docs/program.md"])
+        self.assertEqual((fx.main / "docs/plan.md").read_text(), "the plan, amended by lead-plan\n")
+        self.assertEqual(self.plans_resolved(fx), ["docs/plan.md", "docs/program.md"])
 
     def test_a_sync_stops_rather_than_drop_the_workflows_amendment_to_the_deliverys_own_plan(self) -> None:
         fx, old = self.fixture()
-        self.plans_on_both_sides(fx, ours={"docs/plan.md": "the plan, amended by lead-plan\n"},
-                                 theirs={"docs/plan.md": "the plan, edited on the default branch\n"},
-                                 subject="FX-1: plan change c1 (an amendment)")
+        self.plans_on_both_sides(fx, ours={}, amendment={"docs/plan.md": "the plan, amended by lead-plan\n"},
+                                 theirs={"docs/plan.md": "the plan, edited on the default branch\n"})
         amendment = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
         code, out = self.move(fx)
         self.assertEqual(code, 2, out)
