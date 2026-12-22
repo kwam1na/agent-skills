@@ -3764,19 +3764,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 595
+        "seq": 599
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-22T14:57:31.342621Z"
+      "value": "2026-12-22T15:00:23.567170Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 595
+        "seq": 599
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -3791,10 +3791,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 117
+        "seq": 599
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4172"
     },
     {
       "origin": {
@@ -18301,6 +18301,24 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 599
+      },
+      "path": "queue[subject=V26-4172]/acceptedRegionPaths",
+      "value": [
+        "skills/orchestrate-work/SKILL.md",
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_collab_colead_runtime.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 595
       },
       "path": "queue[subject=V26-4172]/after",
@@ -20146,15 +20164,6 @@
         "seen": {},
         "seq": 595
       },
-      "path": "queue[subject=V26-4172]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 595
-      },
       "path": "queue[subject=V26-4172]/reportedRounds",
       "value": 2
     },
@@ -20542,6 +20551,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 599
+      },
+      "path": "queue[subject=V26-4172]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 107
       },
       "path": "queue[subject=V26-4208]/pending",
@@ -20557,5 +20575,5 @@
       "removed": true
     }
   ],
-  "through": 598
+  "through": 599
 }
