@@ -802,3 +802,4 @@
 {"at":"2026-12-22T20:50:08.503687Z","data":{"path":"skills/delivery-views/scripts/program.py"},"kind":"ownership.revoked","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":802},"subject":null}
 {"at":"2026-12-22T20:50:17.502419Z","data":{"path":"tests/test_program_view.py"},"kind":"ownership.revoked","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":803},"subject":null}
 {"at":"2026-12-22T20:50:26.601872Z","data":{"path":"tests/test_run_delivery_plan_preview.py"},"kind":"ownership.revoked","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":804},"subject":null}
+{"at":"2026-12-22T20:50:41.083876Z","data":{"base":{"head":"300c0682ba6c609545b16a32b068bbc5dd08eaea","ref":"300c0682ba6c609545b16a32b068bbc5dd08eaea"},"path":"skills/delivery-views/scripts/program.py","span":{"after":454,"first":446}},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":805},"subject":"V26-4255"}
