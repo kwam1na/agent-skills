@@ -279,6 +279,7 @@
                   "record",
                   "archive",
                   "hosted",
+                  "card",
                   "preview",
                   "plan",
                   "none"
@@ -288,6 +289,24 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096
+              },
+              "phase": {
+                "enum": [
+                  "planning",
+                  "running",
+                  "closed",
+                  "ended"
+                ],
+                "description": "A card's phase: a planning card is plan-side, and its page is the preview's."
+              },
+              "page": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 2048,
+                "description": "The hosted page a card names: the preview's while planning, the delivery's from its first accepted cut."
               }
             }
           },
@@ -331,7 +350,8 @@
                     "listener",
                     "stale",
                     "quiet",
-                    "page"
+                    "page",
+                    "unfound"
                   ]
                 },
                 "since": {
@@ -342,11 +362,11 @@
                 "why": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 64
+                  "maxLength": 2000
                 }
               }
             },
-            "description": "A line's health marks, each once in the order listener, stale, quiet, page: the lead's not-listening item is on its list, the hub's copy is over an hour behind, no journal entry for 6 hours while it waits on nobody, or its hosted page has fallen behind (its publisher failed or stopped, its watcher is gone, its final cut isn't published, or its viewer hasn't confirmed it for over an hour), with why. A running line carries any of them; a closed line only page. A mark never changes the state."
+            "description": "A line's health marks, each once in the order listener, stale, quiet, page, unfound: the lead's not-listening item is on its list, the hub's copy is over an hour behind, no journal entry for 6 hours while it waits on nobody, its hosted page has fallen behind (its publisher failed or stopped, its watcher is gone, its final cut isn't published, or its viewer hasn't confirmed it for over an hour), with why, or a member the hub looked for and hasn't seen yet, with why: what it looked for and where. A running line carries any of them but unfound; a closed line only page; a plan-side line stale, when its record can't be read, or unfound. A mark never changes the state."
           },
           "stops": {
             "type": [

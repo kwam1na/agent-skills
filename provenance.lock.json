@@ -306,7 +306,7 @@
         },
         {
           "path": "skills/delivery-views/references/hosted-program-snapshot.schema.json",
-          "sha256": "3ec3ab2d0d96534e9c1c180652b897e9d965a924b01c46a17969c47c1a92fd98"
+          "sha256": "2c4386ac0e4cb9af7c7df769d28672d13b386928b4ff356c0ba889ea64c4baed"
         },
         {
           "path": "skills/delivery-views/references/hosted-snapshot.schema.json",
@@ -314,7 +314,7 @@
         },
         {
           "path": "skills/delivery-views/references/program.schema.json",
-          "sha256": "d2efafe2ff98b74af7715443ca5e3e6cb31a1490dc491e834c01f2e606f59734"
+          "sha256": "71e0e91be91692ed76706a1faf7a64bc0ab487fae9a833ce1e6db43d1452c8ea"
         },
         {
           "path": "skills/delivery-views/references/quiet-signal.md",
@@ -330,15 +330,15 @@
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
-          "sha256": "05f33b48e888ef1a3ef796568242efc8e4f443bf027139094aeb8e0239960059"
+          "sha256": "8b0053ed61bd736dcc14aa380c1b5681e09b0247df5b5f0075ce09a624ecf42e"
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",
-          "sha256": "12f62b76c09b5804b907554c1f9c129299e8ff6cbcf0bae271baa962d3fef4a0"
+          "sha256": "dc17030e25b75a269bb0be685096e774ba07c03219e74c5222d09b208a79699f"
         },
         {
           "path": "skills/delivery-views/scripts/public_projection.py",
-          "sha256": "36d2b22a3cf57a7225592de332a6fe72d423ae07f6bcc0251f2a1eb8c0215d72"
+          "sha256": "93e1ef0d1093a9fe0201f837cf4eb24bfee30ff2dbffd5660f93d4d4db1887c5"
         },
         {
           "path": "skills/delivery-views/scripts/render.py",

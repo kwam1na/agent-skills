@@ -221,6 +221,28 @@ class StatesFromRecordsTests(unittest.TestCase):
         self.assertEqual(ps.attention([drawn]), {"needs": [], "waiting": []})
 
 
+class CardFactsTests(unittest.TestCase):
+    """`card_facts`: the state a member card alone gives, for a member whose page can't be read."""
+
+    def read(self, **card) -> dict:
+        return ps.line(1, "Ready", ps.card_facts({"spec": "member-card/1", "key": "PH-1", **card}, NOW), None, NOW)
+
+    def test_a_closed_card_reads_closed_or_ended_and_a_running_one_idle_and_stale_once_an_hour_old(self) -> None:
+        closed = self.read(phase="closed", at=ago(hours=3), stops=[4, 4])
+        self.assertEqual((closed["state"], closed["marks"], closed["stops"]), ("Closed", [], [4, 4]))
+        self.assertEqual(self.read(phase="ended", at=ago(hours=3))["state"], "Ended")
+        old = self.read(phase="running", at=ago(hours=2), stops=[1, 3])
+        self.assertEqual((old["state"], old["marks"], old["stops"], old["needs"], old["waits"]),
+                         ("Idle", [{"kind": "stale", "since": ago(hours=2)}], [1, 3], [], []))
+        self.assertEqual(self.read(phase="running", at=ago(minutes=5))["marks"], [])
+        # A card stamped ahead of the hub's clock is heard from now.
+        self.assertEqual(self.read(phase="running", at=ago(hours=-2))["marks"], [])
+        self.assertEqual(ps.card_facts({"phase": "running", "at": ago(minutes=5), "integration": "integrate/x",
+                                        "stops": [3, 1]}, NOW)["integration"], "integrate/x")
+        self.assertEqual(ps.card_facts({"phase": "running", "at": ago(minutes=5), "stops": [3, 1]}, NOW)["stops"],
+                         [0, 0])
+
+
 class NeedsTests(unittest.TestCase):
     def test_only_an_item_for_the_operator_is_a_need(self) -> None:
         odd = {"text": "Sign the release note.", "kind": "signature", "who": "operator", "since": ago(hours=3)}
@@ -502,7 +524,7 @@ class MarksTests(unittest.TestCase):
                          ("Idle", [{"kind": "page", "why": "unconfirmed"}]))
 
     def test_marks_keep_their_order_with_the_page_mark_last(self) -> None:
-        self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page"))
+        self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page", "unfound"))
 
     def test_a_live_record_with_a_week_old_entry_and_no_wait_is_quiet_and_one_waiting_is_not(self) -> None:
         journal = [{"kind": "lane.assigned", "at": ago(hours=7)}]
