@@ -12121,12 +12121,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 187
+        "seq": 284
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-e92c04690492",
-        "seq": 186
+        "seq": 283
       }
     },
     {
