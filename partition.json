@@ -3157,6 +3157,12 @@
             "head": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
             "ref": "integrate/plans-docs"
           },
+          "baseRerun": {
+            "checks": [
+              "tests.test_run_delivery_hosted"
+            ],
+            "startedAt": "2026-12-22T12:55:42.717180Z"
+          },
           "startedAt": "2026-12-22T11:03:40.993084Z",
           "steps": [
             {
