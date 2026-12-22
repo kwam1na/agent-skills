@@ -2721,12 +2721,22 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 283
+        "seq": 314
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T09:13:26.384060Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3510",
+          "title": "Strengthen the squash-cleanup absence pin to the conditions the guide names"
+        }
       }
     },
     {
@@ -12543,10 +12553,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 305
+        "seq": 314
       },
       "path": "queue[subject=V26-3510]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
