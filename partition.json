@@ -2105,7 +2105,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 520
+        "seq": 528
       },
       "path": "laneRegions",
       "value": [
@@ -2515,6 +2515,14 @@
           "lane": "lane-2",
           "path": "tests/test_run_delivery_compounding.py",
           "start": 359,
+          "story": "V26-4244"
+        },
+        {
+          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
+          "end": 179,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery_compounding.py",
+          "start": 177,
           "story": "V26-4244"
         }
       ]
@@ -3571,7 +3579,8 @@
             },
             {
               "label": "tests.test_release_integration",
-              "state": "pending"
+              "startedAt": "2026-12-22T20:20:09.465027Z",
+              "state": "running"
             },
             {
               "label": "tests.test_review_and_compounding",
@@ -25830,7 +25839,8 @@
         },
         {
           "id": "tests.test_release_integration",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_review_and_compounding",
