@@ -560,7 +560,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "The full suite failed at 7057f24. The lead is fixing it.",
     "link": null,

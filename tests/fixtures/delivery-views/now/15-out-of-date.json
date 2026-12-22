@@ -621,7 +621,6 @@
     },
     "items": []
   },
-  "integration": null,
   "expected": {
     "sentence": "All 9 stories are in. #7 waits for your merge.",
     "link": [

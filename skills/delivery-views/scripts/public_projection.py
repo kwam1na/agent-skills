@@ -1,7 +1,7 @@
 """The hosted line-map snapshot and stable source-cut guard.
 
 The hosted page shows what the local live view shows, from the same record: the snapshot carries the same cut the
-local page renders from, story, journal facts, files, left-open work and the forge's checks on the change request included.
+local page renders from, story, journal facts, files and left-open work included.
 Attention notices travel without local process and checkout diagnostics. A configured secret's value anywhere in the cut, or a field under a
 credential-named key, refuses the cut with a bounded code. A sibling delivery's hosted link is a read capability, so
 it is left out and the page names the sibling without one. The byte, list and text bounds keep the snapshot within
@@ -606,7 +606,7 @@ def _public_program_attention(program, lines):
 
 def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str, plan: dict | None = None,
             needs: dict | None = None, files: dict | None = None, repository: Path | None = None,
-            forge: dict | None = None, secret_values=(), program: dict | None = None) -> dict:
+            secret_values=(), program: dict | None = None) -> dict:
     """The cut the local live view renders from, for one current delivery, less the credentials. It never carries
     history: the hosted page has none to link to. `program`, {name, href}, is the program hub it belongs to on the
     same viewer, as `view.program`."""
@@ -627,7 +627,7 @@ def project(document: dict, runs: dict, config: dict, *, source_fingerprint: str
     # Remove private links before narration and link discovery. A quoted fragment in confirmation evidence
     # can otherwise look like a commit id and get its own forge link, even after the text has been cleaned.
     sources = dict(document=document, runs=selected, config=config, plan=plan, needs=needs, files=files,
-                   forge=forge, program=program)
+                   program=program)
     _without_capabilities(sources)
     program = sources.pop('program')
     data = render.line_map_data(**sources, theme_key='hosted-delivery', history=None, repository=repository)

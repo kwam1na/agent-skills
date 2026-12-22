@@ -609,17 +609,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": {
-    "checks": {
-      "pending": 0,
-      "failing": [
-        {
-          "name": "lint",
-          "onTarget": true
-        }
-      ]
-    }
-  },
   "expected": {
     "sentence": "All 9 stories are in. #7 waits for your merge.",
     "link": [
@@ -649,7 +638,7 @@
         null
       ]
     ],
-    "fact": "1 forge check fails, on main too.",
+    "fact": null,
     "factStop": false
   }
 }

@@ -918,8 +918,9 @@ describe("the hosted page draws what the local page draws", () => {
     }
   });
   /**
-   * The full record with region claims, a files view, its change request opened with `failing` forge checks failing on
-   * the target too and, when `closed`, what it left open.
+   * The full record with region claims, a files view, its change request opened and, when `closed`, what it left open.
+   * It carries an `integration` member with `failing` forge checks, as a cut published before the page dropped that
+   * fact may: the schema still admits it, and the page draws nothing of it.
    */
   function blocksRecord(failing: number, paths: string[], closed = false): PublicProjection {
     const body = fullRecord() as PublicProjection & Record<string, any>;
@@ -937,7 +938,7 @@ describe("the hosted page draws what the local page draws", () => {
     journal.push({ id: journal.length + 50, at: "2026-10-30T07:45:00Z", kind: "integration.requested", lane: null, subject: key,
       data: { changeRequest: "https://github.com/acme/app/pull/7", head: round.data.head } });
     body.integration = { checks: { pending: 0, failing: Array.from({ length: failing }, (_, index) => ({ name: `check-${index}`, onTarget: true })) } };
-    // Updated just now, so the page's fact is the forge's word rather than that the record may be out of date.
+    // Updated just now, so the page's fact is not that the record may be out of date.
     (state.meta as Record<string, unknown>).updatedAt = new Date().toISOString();
     if (closed) {
       const journal = body.document.journal as Record<string, unknown>[];
@@ -947,7 +948,7 @@ describe("the hosted page draws what the local page draws", () => {
     projection(body);
     return body;
   }
-  it("reads the files view, the forge's checks and what a closed delivery left open from the viewer's seed and its store's pushes", async () => {
+  it("reads the files view and what a closed delivery left open from the viewer's seed and its store's pushes, and never the forge's checks", async () => {
     const assets = JSON.parse(readFileSync(new URL("./assets.generated.json", import.meta.url), "utf8")) as
       { renderer: string; viewer: string };
     let served = await revision(1, blocksRecord(1, ["src/one.py"]));
@@ -965,9 +966,9 @@ describe("the hosted page draws what the local page draws", () => {
       const store = Reflect.get(dom.window, "deliveryStateStore") as ReturnType<typeof createViewStore>;
       dom.window.eval(assets.renderer);
       // The first draw reads the blocks the viewer seeded, as the local page reads the ones it embeds.
-      await vi.waitFor(() => expect(words()).toContain("1 forge check fails, on main too."));
+      await vi.waitFor(() => expect(files()).toContain("src/one.py"));
       expect(dom.window.document.querySelector("details.files-fold summary")!.textContent).toBe("Who holds which files");
-      expect(files()).toContain("src/one.py");
+      expect(words()).not.toContain("forge check");
       const local = drawn(served.body, false);
       try {
         expect(chapters(dom)).toBe(chapters(local));
@@ -977,8 +978,8 @@ describe("the hosted page draws what the local page draws", () => {
       // A pushed projection moves each block, as a rewritten local page does.
       served = await revision(2, blocksRecord(2, ["src/one.py", "docs/new.md"]));
       await store.poll();
-      await vi.waitFor(() => expect(words()).toContain("2 forge checks fail, on main too."));
-      expect(files()).toContain("docs/new.md");
+      await vi.waitFor(() => expect(files()).toContain("docs/new.md"));
+      expect(words()).not.toContain("forge check");
       served = await revision(3, blocksRecord(2, ["src/one.py"], true));
       await store.poll();
       await vi.waitFor(() => expect(words()).toContain("Work A was left stopped"));

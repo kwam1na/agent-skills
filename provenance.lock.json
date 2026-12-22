@@ -218,7 +218,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "9b6e4aa179e5d48db2f7a5b107d323bab076ae459bf685f507a26e1056f5929e"
+          "sha256": "de1b4c7a718bb8dc13906c683c252ae5b442ff8d6e5ccdd2071d28eeda0d842f"
         },
         {
           "path": "skills/delivery-views/assets/history.css",
@@ -234,7 +234,7 @@
         },
         {
           "path": "skills/delivery-views/assets/line-map.js",
-          "sha256": "018e99128929f08cb04682ac765bebe939aabaee6cd2def73ced9e945a702060"
+          "sha256": "26a15ca03ec50e253450ec6a53f8067c32264c137125694b23b5213b8b302ddc"
         },
         {
           "path": "skills/delivery-views/assets/page.js",
@@ -298,7 +298,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/hosted.py",
-          "sha256": "1fc025a88188263638158bb0e92e1e11d49450aaf1584b128411d5a5d94df217"
+          "sha256": "0538c34aae042d3f695b7e576c152b34ebe5da23dc600aedae2d9e2f1e66fb72"
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
@@ -310,11 +310,11 @@
         },
         {
           "path": "skills/delivery-views/scripts/public_projection.py",
-          "sha256": "f8a91405c88c509874251ce8abac5a7bcc35645e7912c10e06b6cce644afc4c9"
+          "sha256": "36d2b22a3cf57a7225592de332a6fe72d423ae07f6bcc0251f2a1eb8c0215d72"
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "183bf787e19a809775fa969f52e0580e5fea980852c4d4978e94e28701efe692"
+          "sha256": "265a0d7793d486f4cac157d6e8dd7a0793251576c05cc65b7066155470bc0ea9"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",
