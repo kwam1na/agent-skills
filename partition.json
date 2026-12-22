@@ -17601,12 +17601,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 365
+        "seq": 435
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-8858c5832b25",
-        "seq": 361
+        "seq": 432
       }
     },
     {
