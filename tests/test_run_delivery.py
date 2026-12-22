@@ -11592,7 +11592,7 @@ DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candida
                  "tracker snapshot token", "tracker create fields", "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
-                 "plan sections", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
+                 "plan sections", "approvals and their waits", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
                  "configuration on the remote base", "pull requests marked ready", "delivery supervisor", "deliveries on this base", "merge slot",
                  "gates on the base"]
 
@@ -16430,7 +16430,7 @@ class DoctorWholeReportTests(DoctorCase):
         lines = doctor_lines(out)
         self.assertEqual(list(lines), DOCTOR_LABELS, out)
         expected_skips = {"pipeline PR review", "gh", "forge write access", "forge rate budget", "tracker snapshot scope",
-                          "plan chapter", "added stories' reasons",
+                          "plan chapter", "added stories' reasons", "approvals and their waits",
                           "story summaries", "pull requests marked ready", "delivery supervisor", "hosted delivery",
                           "formatting"}
         expected_skips |= set() if self.ffmpeg else {"video evidence tools"}

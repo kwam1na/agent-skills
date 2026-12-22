@@ -13286,6 +13286,9 @@ if sys.argv[3] == "resume":
 adapter.conditional_heads = False
 assert "unavailable" in refused()
 adapter.conditional_heads = True
+# The real readers answer: this fixture's record has no plan.json, so its approvals can't be verified.
+assert "Verify approvals" in refused()
+state.approvals_current = state.merge_held = None
 assert "Approval checks unavailable" in refused()
 state.approvals_current = lambda entries, record: record == directory
 state.merge_held = lambda journal: set()
