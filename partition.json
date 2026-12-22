@@ -1880,59 +1880,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 155
+        "seq": 187
       },
       "path": "laneRegions",
-      "value": [
-        {
-          "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
-          "end": 80,
-          "lane": "lane-1",
-          "path": "profiles/core.json",
-          "start": 79,
-          "story": "V26-4178"
-        },
-        {
-          "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
-          "end": 128,
-          "lane": "lane-1",
-          "path": "profiles/delivery-views.json",
-          "start": 127,
-          "story": "V26-4178"
-        },
-        {
-          "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
-          "end": 159,
-          "lane": "lane-1",
-          "path": "profiles/jira.json",
-          "start": 158,
-          "story": "V26-4178"
-        },
-        {
-          "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
-          "end": 171,
-          "lane": "lane-1",
-          "path": "profiles/linear.json",
-          "start": 170,
-          "story": "V26-4178"
-        },
-        {
-          "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
-          "end": 156,
-          "lane": "lane-1",
-          "path": "profiles/run-delivery.json",
-          "start": 155,
-          "story": "V26-4178"
-        },
-        {
-          "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
-          "end": 8617,
-          "lane": "lane-1",
-          "path": "tests/test_run_delivery.py",
-          "start": 8598,
-          "story": "V26-4178"
-        }
-      ]
+      "value": []
     },
     {
       "origin": {
@@ -10242,12 +10193,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 155
+        "seq": 187
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-e92c04690492",
-        "seq": 155
+        "seq": 186
       }
     },
     {
@@ -10426,5 +10377,5 @@
       "removed": true
     }
   ],
-  "through": 187
+  "through": 193
 }
