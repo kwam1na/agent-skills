@@ -9474,9 +9474,56 @@ def replace_file(path: Path, text: str) -> None:
     os.replace(temporary, path)
 
 
+PREVIEW_MOVED = "moved the preview record to "
+
+
+def preview_writer_move(pinned, running: dict | None, active: dict | None) -> str | None:
+    """The digest a preview record's writer pin moves from, `unpinned` for a record with none, or None when it stays:
+    it moves only to the running generation, and only when that is the applied one, the receipt's current entry."""
+    if not running or running != active:
+        return None
+    if pinned is None:
+        return "unpinned"
+    if not isinstance(pinned, dict) or not isinstance(pinned.get("archiveSha256"), str):
+        return None  # the state tool's validator says what is wrong with it
+    return None if pinned["archiveSha256"] == running["archiveSha256"] else pinned["archiveSha256"]
+
+
+def preview_writer_step(folder: Path) -> str | None:
+    """Move the preview record in `folder` to the applied release when an older one built it, as the lead's
+    lead-upgrade-writer moves a delivery's; what it said, or None when it moved nothing. A generation the receipt names
+    only as `previous` moves nothing, so its writes are refused as before."""
+    meta = (load_json(folder / "state.json") or {}).get("meta")
+    if not isinstance(meta, dict):
+        return None
+    c = cfg()
+    try:
+        receipt = json.loads(receipt_path(c).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(receipt, dict):
+        return None
+
+    def identity(entry) -> dict | None:
+        release = entry.get("release") if isinstance(entry, dict) else None
+        keys = ("releaseId", "archiveSha256")
+        return ({key: release[key] for key in keys}
+                if isinstance(release, dict) and all(isinstance(release.get(key), str) for key in keys) else None)
+
+    generation = c.release.resolve().name
+    running = next((identity(entry) for entry in (receipt, receipt.get("previous"))
+                    if isinstance(entry, dict) and entry.get("generation") == generation), None)
+    expected = preview_writer_move(meta.get("writerGeneration"), running, identity(receipt))
+    if expected is None:
+        return None
+    state_tool_at(c, folder, "writer-upgrade", "--writer", "lead", "--expected", expected,
+                  "--reason", f"plan-view rebuilt the preview with {running['releaseId']}")
+    return PREVIEW_MOVED + running["releaseId"]
+
+
 def rebuild_preview(c, plan: Path) -> tuple[Path, str | None]:
     """Build the plan's preview and write what changed, under the folder's lock. Returns the folder and what changed,
-    None when nothing did."""
+    None when nothing did. A record an older release built is first moved to the applied one."""
     text, commit, at = plan_at_head(c, plan)
     slug = needed_review_slug(plan, text)
     folder = preview_folder(c, slug)
@@ -9484,12 +9531,12 @@ def rebuild_preview(c, plan: Path) -> tuple[Path, str | None]:
     c.state = folder
     with open(folder / PREVIEW_LOCK, "a+") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
+        said = [moved] if (moved := preview_writer_step(folder)) else []
         store, adopted = preview_store(c, slug)
         # Handed to a planning record, which takes the plan over before any delivery adopts its review.
         adopted = adopted or load_json(folder / PREVIEW_HANDED)
         built, seed = build_preview(c, plan, text, commit, at, store, adopted)
         check_plan(built, c, f"the preview of {plan}", planning=False)
-        said = []
         if not (folder / "state.json").exists():
             state_tool("init", "--headline", seed["headline"], "--seed",
                        json.dumps({"planned": seed["planned"], "finish": seed["finish"]}))
@@ -9734,7 +9781,8 @@ def preview_lines(c, plan: Path) -> list[str]:
             return [f"plan preview: the review of {plan} was adopted by delivery {adopted['delivery']}; its plan shows "
                     "on that delivery's own views"]
         return [preview_handed_finish(c, folder, plan, adopted)]
-    rebuild_preview(c, plan)
+    _, said = rebuild_preview(c, plan)
+    moved = [f"plan preview: {part}" for part in (said or "").split(", ") if part.startswith(PREVIEW_MOVED)]
     links = {}
     if live_on:
         links["live"] = start_preview_live(c, folder, slug, preview_live_config(c, folder))
@@ -9744,7 +9792,7 @@ def preview_lines(c, plan: Path) -> list[str]:
     kept = load_json(folder / PREVIEW_FILE) or {}
     if {**kept, **links} != kept:
         replace_file(folder / PREVIEW_FILE, json.dumps({**kept, **links}, indent=2) + "\n")
-    return [*([f"plan preview: {links['live']}"] if live_on else []),
+    return [*moved, *([f"plan preview: {links['live']}"] if live_on else []),
             *([f"plan preview (hosted): {hosted}"] if hosted else [])]
 
 
