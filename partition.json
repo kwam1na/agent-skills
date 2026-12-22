@@ -2170,7 +2170,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 93
+        "seq": 94
       },
       "path": "meta/checking",
       "value": {
@@ -2260,7 +2260,8 @@
             },
             {
               "label": "plan-record-fixtures",
-              "state": "pending"
+              "startedAt": "2026-12-22T05:05:39.592666Z",
+              "state": "running"
             }
           ],
           "subject": "V26-4179",
@@ -3170,7 +3171,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 93
+        "seq": 94
       },
       "path": "queue[subject=V26-4179]/checks",
       "value": [
@@ -3717,7 +3718,8 @@
         },
         {
           "id": "plan-record-fixtures",
-          "state": "pending"
+          "limitSeconds": 600,
+          "state": "running"
         }
       ]
     },
@@ -5026,5 +5028,5 @@
       "removed": true
     }
   ],
-  "through": 93
+  "through": 96
 }
