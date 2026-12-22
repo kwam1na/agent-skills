@@ -2168,12 +2168,23 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
-        "seq": 1
+        "seen": {},
+        "seq": 74
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T05:03:00.304271Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4179",
+          "title": "Name the labels the plan preview reads a story's criteria from, in plan-work's delivery format"
+        }
       }
     },
     {
@@ -4248,10 +4259,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 69
+        "seq": 74
       },
       "path": "queue[subject=V26-4179]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
