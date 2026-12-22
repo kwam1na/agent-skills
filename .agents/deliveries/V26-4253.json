@@ -482,6 +482,10 @@
         {
           "id": "v26-4408-1",
           "text": "A wait.named whose holds doesn't match its approval, a plan.json with no approvals shape, and approvals false each make approvals_current answer False, and doctor's approvals row names why"
+        },
+        {
+          "id": "v26-4408-2",
+          "text": "The op-021 controls fixture refuses each of those cases, and a current well-formed plan with matching holds still answers True"
         }
       ],
       "after": [
