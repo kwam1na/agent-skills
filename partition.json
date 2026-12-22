@@ -4324,7 +4324,8 @@
             {
               "expectedSeconds": 59,
               "label": "tests.test_registry",
-              "state": "pending"
+              "startedAt": "2026-12-22T16:45:19.388868Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -24320,7 +24321,8 @@
         },
         {
           "id": "tests.test_registry",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "validate-registry",
