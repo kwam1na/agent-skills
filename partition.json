@@ -2954,12 +2954,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 652
+        "seq": 683
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2972,23 +2972,7 @@
           ]
         },
         {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "check": "tests.test_run_delivery_hosted",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 647
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4. Also V26-4405 (InstalledLifecycleTests) and V26-4407 (terminal-deadline pid marker); one declaration per check, so both are named here.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
-          "tests": [
-            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
-            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*",
-            ".*OwnedProcessTests\\.test_terminal_deadline_cancels_hanging_collection_and_upload_processes.*",
-            ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
-          ]
-        },
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3003,46 +2987,7 @@
           ]
         },
         {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 649
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 650
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
-          ]
-        },
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 651
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
           "check": "tests.test_collab_two_machines",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3665,19 +3610,40 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 591
+        "seq": 683
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4234 review round 2"
+      "value": "V26-4234 merged"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 591
+        "seq": 683
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T14:13:02.223368Z"
+      "value": "2026-12-22T18:20:32.558316Z"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 683
+      },
+      "path": "lanes[id=lane-1]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 683
+      },
+      "path": "lanes[id=lane-1]/restedFrom",
+      "value": {
+        "at": "2026-12-22T14:13:02.223368Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -3710,10 +3676,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 640
+        "seq": 683
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-4234"
+      "value": null
     },
     {
       "origin": {
@@ -3853,10 +3819,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 606
+        "seq": 683
       },
       "path": "meta/baseHead",
-      "value": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e"
+      "value": "300c0682ba6c609545b16a32b068bbc5dd08eaea"
     },
     {
       "origin": {
@@ -30424,6 +30390,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 683
+      },
+      "path": "queue[subject=V26-4234]/landedSha",
+      "value": "300c0682ba6c609545b16a32b068bbc5dd08eaea"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 636
       },
       "path": "queue[subject=V26-4234]/lane",
@@ -32169,7 +32144,7 @@
         "seq": 683
       },
       "path": "queue[subject=V26-4234]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -32298,24 +32273,6 @@
           "title": "Reconcile a program hub's members with the deliveries that claim its program, and report what it can't place"
         }
       }
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 591
-      },
-      "path": "lanes[id=lane-1]/focusBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 591
-      },
-      "path": "lanes[id=lane-1]/restedFrom",
-      "removed": true
     },
     {
       "origin": {
