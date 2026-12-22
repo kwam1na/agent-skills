@@ -3046,7 +3046,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 423
+        "seq": 424
       },
       "path": "laneRegions",
       "value": [
@@ -3344,6 +3344,14 @@
           "lane": "lane-2",
           "path": "tests/delivery_views_page/line-map-plan-review.test.mjs",
           "start": 156,
+          "story": "V26-4215"
+        },
+        {
+          "baseHead": "401ce74e0a92573dd425196f431eee1004c87c37",
+          "end": 204,
+          "lane": "lane-2",
+          "path": "tests/delivery_views_page/line-map-story-state.test.mjs",
+          "start": 203,
           "story": "V26-4215"
         }
       ]
@@ -17783,5 +17791,5 @@
       "removed": true
     }
   ],
-  "through": 424
+  "through": 425
 }
