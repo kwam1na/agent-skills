@@ -499,9 +499,10 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   commits the delivery file, after rebuilding `plan.json`. Only the approval
   clears its wait: `lead-wait-on --clear` refuses it, naming
   `lead-plan approval ID --state done`. `approvals_current(journal,
-  directory)` says whether the record's approvals, as `directory/plan.json`
-  holds them, and their waits agree, through `approval_mismatches(journal,
-  approvals, stories)`, which doctor's `approvals` row reads too; anything it
+  directory)` says whether the record's approvals, as the `plan.json` in
+  `directory` holds them, and their waits agree, through
+  `approval_mismatches(journal, approvals, stories)`, which doctor's
+  `approvals` row reads too; anything it
   can't read is False. Run again, `lead-plan approval` journals only what the
   record lacks, which repairs a wait whose journal write failed.
 - A wait reaches "Needs you" only when someone must act: what it waits on is
