@@ -20202,16 +20202,16 @@
         "seq": 601
       },
       "path": "queue[subject=V26-4172]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 595
+        "seq": 601
       },
       "path": "queue[subject=V26-4172]/syncedHead",
-      "value": null
+      "value": "b6767347d394329755a34fef8ac2615700c87759"
     },
     {
       "origin": {
