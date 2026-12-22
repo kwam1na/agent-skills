@@ -2084,7 +2084,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 394
+        "seq": 397
       },
       "path": "laneRegions",
       "value": [
@@ -2254,6 +2254,14 @@
           "lane": "lane-2",
           "path": "tests/test_run_delivery.py",
           "start": 19643,
+          "story": "V26-4239"
+        },
+        {
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "end": 364,
+          "lane": "lane-2",
+          "path": "tests/test_lead_assign_owns.py",
+          "start": 362,
           "story": "V26-4239"
         },
         {
@@ -2546,10 +2554,10 @@
         },
         {
           "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
-          "end": 364,
+          "end": 3073,
           "lane": "lane-2",
-          "path": "tests/test_lead_assign_owns.py",
-          "start": 362,
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 3066,
           "story": "V26-4239"
         }
       ]
@@ -22370,5 +22378,5 @@
       "removed": true
     }
   ],
-  "through": 397
+  "through": 398
 }
