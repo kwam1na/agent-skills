@@ -2918,7 +2918,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 585
+        "seq": 586
       },
       "path": "knownFailures",
       "value": [
@@ -3007,6 +3007,10 @@
         {
           "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "tests.test_collab_two_machines",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 586
+          },
           "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4404",
           "tests": [
