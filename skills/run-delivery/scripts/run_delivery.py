@@ -1540,8 +1540,10 @@ class Config:
         if required:
             named = (f"{', '.join(left)} aren't known to be closed, and no record of theirs is open here" if left
                      else f"deliveries {', '.join(files) or 'none'}, none of them open")
+            again = "".join(f"\n  {flow_command(self)} --delivery {key} {shlex.join(COMMAND_ARGS)}" for key in left[:5])
+            more = f"\n  and {len(left) - 5} more" if len(left) > 5 else ""
             raise Stop(f"can't tell which delivery this is (branch {branch}; {named}); pass --delivery KEY"
-                       f"{self.base_hint()}")
+                       f"{self.base_hint()}" + (f"; run it again with the delivery it is for:{again}{more}" if left else ""))
         return None
 
     def missing_delivery(self, key: str) -> str:
@@ -1715,6 +1717,7 @@ def requirement_label(req: dict) -> str:
 
 CFG: Config | None = None
 DELIVERY_ARG: str | None = None
+COMMAND_ARGS: list[str] = sys.argv[1:]  # the command line as given, after the script, which a refusal can print again
 
 
 def cfg() -> Config:
@@ -3063,10 +3066,10 @@ def review_wait(args) -> None:
         watch.sleep(min(watch.poll(REVIEW_WAIT_POLL), left))
 
 
-def flow_command() -> str:
+def flow_command(c=None) -> str:
     """The command briefs and messages name: the stable installed path, never a generation or projection path, or
-    the configured release's own copy when the `release` key names one."""
-    c = CFG
+    the configured release's own copy when the `release` key names one. A config still being built passes itself."""
+    c = CFG if c is None else c
     if c is not None and c.release_override:
         return f"python3 -B {Path(c.release_override) / 'skills/run-delivery/scripts/run_delivery.py'}"
     return f"python3 -B {TOOL_PATH}"
@@ -6295,9 +6298,10 @@ def authority_text() -> str:
     if not granted.get("push"):
         return ("Lanes have no authority to push, open pull requests or mark one ready in this delivery. Commit on "
                 "your branch and tell the lead it is ready; the lead pushes it.")
-    what = f"push your own `{c.branch_pattern.replace('{key}', '<key>')}` branch, with `{flow_command()} push <key>`"
+    flow = flow_command() + delivery_option(c)
+    what = f"push your own `{c.branch_pattern.replace('{key}', '<key>')}` branch, with `{flow} push <key>`"
     if granted.get("draftPullRequests"):
-        what += f", and open its draft pull request into `{c.base_branch}`, with `{flow_command()} open-pr`"
+        what += f", and open its draft pull request into `{c.base_branch}`, with `{flow} open-pr`"
     return (f"{granted['grantedBy']} gave lanes authority on {granted['grantedOn']} to {what}. That is all: never push "
             f"any other branch, never force-push, and never merge, mark ready or approve a pull request. "
             "The lead's merge queue merges.")
@@ -7037,10 +7041,11 @@ def pr_review_text() -> str:
     conf = pr_review_config()
     if not conf:
         return ""
+    flow = flow_command() + delivery_option(cfg())
     if conf["legacy"]:
         return (f"   **The PR review.** The forge's pipeline reviews every PR and posts as \"{conf['raw']['author']}\". "
                 "Open the draft PR as soon as the gates first pass, so that review runs alongside your lens rounds; "
-                f"each push re-runs it. Before you hand off, at your final head: `{flow_command()} pr-review <key> "
+                f"each push re-runs it. Before you hand off, at your final head: `{flow} pr-review <key> "
                 "--wait` waits for the pipeline and its review, saves it and prints it. Triage its findings as you "
                 "would a lens's: fix anything that should be fixed in the lane (then the gates, a lens round and this "
                 "review again at the new head), and fix or defer the rest, deferring only with a follow-up. Pass "
@@ -7049,7 +7054,7 @@ def pr_review_text() -> str:
     named = "; ".join(f"`{r['id']}` ({'required' if r['required'] else 'optional'})" for r in conf["reviewers"])
     return ("   **The PR reviews.** The forge's pipeline reviews every PR with several reviewers, each under its id: "
             f"{named}. Open the draft PR as soon as the gates first pass, so they run alongside your lens rounds; each "
-            f"push re-runs them. Before you hand off, at your final head: `{flow_command()} pr-review <key> --wait` "
+            f"push re-runs them. Before you hand off, at your final head: `{flow} pr-review <key> --wait` "
             "waits for the pipeline and every reviewer, saves them and prints each under its id. A required "
             "reviewer is waited for; an optional one that posts nothing within the settle after the pipeline goes "
             "green is recorded absent. Triage each current review's findings as you would a lens's: fix anything "
@@ -14010,9 +14015,10 @@ def assign_command(c, key: str, state: dict) -> str:
     lane = c.lane_of(key, state) or c.stories[key]["lane"]
     title = next((row.get("title") for row in state.get("lanes") or [] if row.get("id") == lane), None) or lane
     entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
-    seed = (f"{flow_command()} lead-own --seed, then "
+    flow = flow_command() + delivery_option(c)
+    seed = (f"{flow} lead-own --seed, then "
             if "laneOwnership" not in state and entry is not None and entry.get("lane") != lane else "")
-    return f"{seed}{flow_command()} lead-assign {key} --lane {lane} --title {shlex.quote(title)}"
+    return f"{seed}{flow} lead-assign {key} --lane {lane} --title {shlex.quote(title)}"
 
 
 def owed_assignments(c, state: dict) -> list[tuple[str, str]]:
@@ -14193,7 +14199,7 @@ def lead_brief(args) -> None:
         for k, s in c.stories.items())
     values = {
         "delivery": c.delivery, "headline": c.raw.get("headline", c.delivery), "plan": str(c.plan),
-        "flow": flow_command(), "machine": machine_command(), "config": c.config_named, "base_branch": c.base_branch, "base_ref": c.base_ref, "remote": c.remote,
+        "flow": flow_command() + delivery_option(c), "machine": machine_command(), "config": c.config_named, "base_branch": c.base_branch, "base_ref": c.base_ref, "remote": c.remote,
         "branch": c.branch_pattern.replace("{key}", "<key>"),
         "lane_checkout": c.lane_pattern.replace("{key}", "<key>"),
         "state": str(c.state.resolve()), "lead_checkout": str(c.root.resolve()), "bound": str(c.bound), "work": c.work,
@@ -14223,6 +14229,7 @@ def lead_brief(args) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(fill(template))
     print(f"wrote {out}")
+    print("Hand each lane its assignment message from lead-assign; it names this brief")
     for line in owed_lines(c, state):
         print(line)
 
@@ -14231,7 +14238,7 @@ def brief_format(c) -> str:
     """Step 2's format sentence, with `format` declared; empty without it, so the brief reads as it did."""
     if not c.format:
         return ""
-    return (f"\n   Format before you commit: `{flow_command()} format <key>` runs the repository's formatter over your "
+    return (f"\n   Format before you commit: `{flow_command()}{delivery_option(c)} format <key>` runs the repository's formatter over your "
             f"changed files. A gate that fails on\n   `{c.format['check']}` says the head isn't formatted, and names "
             "the same command.")
 
@@ -16385,7 +16392,7 @@ def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base
             rerun = [*keys, "--lane", lane, "--title", title, *(["--note", note] if note else []),
                      *(["--force"] if force else []),
                      *(arg for path in [*grants, *unheld] for arg in ("--grant", path))]
-            print(f"Or claim each file no lane holds with the assignment: {flow_command()} lead-assign "
+            print(f"Or claim each file no lane holds with the assignment: {flow_command()}{delivery_option(c)} lead-assign "
                   f"{shlex.join(rerun)}\n")
     print_peer_claims(c, [path for key in keys for path in story_named_files(c, key, tracked)])
     # One entry per story, so each ticket's start is its own, made when its lane begins it.
@@ -16408,7 +16415,7 @@ def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base
         lines.append(f"\nIts blocker landed at {base[:12]}; {c.base_branch} holds it, so begin from there.")
     lines.append(f"\nBegin each story from the lead checkout {c.root.resolve()}, with:")
     for key in keys:
-        lines.append(f"  {flow_command()} lane-start {key} --base {c.base_branch}")
+        lines.append(f"  {flow_command()}{delivery_option(c)} lane-start {key} --base {c.base_branch}")
     if note:
         lines.append(f"\nNote from the lead: {note}")
     lines.append(f"\nRecord: {c.state}")
@@ -28537,6 +28544,7 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=doctor)
     # What follows `--` is the adapter's. Python 3.11's argparse refuses it after a positional taking any number of values.
     argv = list(sys.argv[1:] if argv is None else argv)
+    COMMAND_ARGS[:] = argv
     separator = argv.index("--") if "--" in argv else len(argv)
     # The command is the first word after the top-level option, which a value elsewhere may spell too.
     first = 2 if argv[:1] == ["--delivery"] else 1 if argv[:1] and argv[0].startswith("--delivery=") else 0

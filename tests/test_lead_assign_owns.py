@@ -360,7 +360,8 @@ class AssignAcceptOwnsTests(CommandCase, unittest.TestCase):
         out = self.flow("lead-assign", "FX-17", "--lane", "lane-3", "--title", "lane 3")
         warning = out[out.index("Files outside lane-3's owns"):out.index("Assignment message for")]
         self.assertIn("Move each to lane-3's owns now, or plan the story on the lane that owns it.\n\n"
-                      "Or claim each file no lane holds with the assignment: ", warning)
+                      "Or claim each file no lane holds with the assignment: python3 -B .agent-skills/current/skills/"
+                      "run-delivery/scripts/run_delivery.py --delivery FX-1 lead-assign ", warning)
         self.assertTrue(warning.rstrip().endswith("lead-assign FX-17 --lane lane-3 --title 'lane 3' --grant lib/c17.txt"),
                         warning)
         for held in ("--grant lib/h17.txt", "--grant lib/span17.txt"):  # another lane's, and one shared by lines
