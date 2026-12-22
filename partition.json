@@ -2316,12 +2316,26 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 146
+        "seq": 148
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "242f8583045c169dd1af7706729631685cbaa2b8",
+            "ref": "integrate/plans-docs"
+          },
+          "startedAt": "2026-12-22T06:11:17.525754Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3821",
+          "title": "Move a plan preview's record to the applied release when plan-view rebuilds it"
+        }
       }
     },
     {
@@ -7995,10 +8009,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 145
+        "seq": 148
       },
       "path": "queue[subject=V26-3821]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
@@ -8179,5 +8193,5 @@
       "removed": true
     }
   ],
-  "through": 148
+  "through": 149
 }
