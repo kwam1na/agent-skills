@@ -4028,7 +4028,7 @@ class ArchiveLocatorTests(unittest.TestCase):
 
     def test_a_closed_card_pushed_with_no_archive_is_pushed_again_once_it_has_one(self) -> None:
         c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), flow_log=self.tmp)
-        closed = {"key": "PH-1", "phase": "closed", "page": None, "at": "2026-12-03T12:00:00Z"}
+        closed = {"key": "PH-1", "phase": "closed", "page": None, "program": None, "at": "2026-12-03T12:00:00Z"}
         (self.tmp / "PH-1.card.json").write_text(json.dumps(closed))
         pushed = []
         with unittest.mock.patch.object(self.flow, "cards_wanted", lambda c, plan: True), \
