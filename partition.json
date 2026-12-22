@@ -2,7 +2,10 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [],
-      "closedEntry": null,
+      "closedEntry": {
+        "seat": "s-f83321b6ed37",
+        "seq": 578
+      },
       "logs": {
         "acceptance": {
           "V26-3706": [
@@ -264,6 +267,80 @@
               "by": "s-f83321b6ed37",
               "lane": "lane-2",
               "subject": "V26-4167",
+              "tenure": null
+            }
+          ]
+        },
+        "tracker-marks": {
+          "V26-4251": [
+            {
+              "at": "2026-12-22T03:18:13.135187Z",
+              "by": "s-f83321b6ed37",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4237",
+                "title": "Prove finish line 2 through the queue's candidate run: a diff check that takes 4s at `timeoutSeconds: 1, timeoutPerPath: 2` passes with a two-path candidate scope and times out with a one-path candida"
+              },
+              "journal": {
+                "seat": "s-f83321b6ed37",
+                "seq": 573
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:18:13.640819Z",
+              "by": "s-f83321b6ed37",
+              "followup": {
+                "finding": "adversarial-testing-r1-1",
+                "story": "V26-4161",
+                "title": "Pin lead-accept's caller proposal end to end: a hand-off changing a Python source that a catalogued test module names must show that module in lead-accept's proposed --checks line (accept_named's call"
+              },
+              "journal": {
+                "seat": "s-f83321b6ed37",
+                "seq": 574
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:18:14.153403Z",
+              "by": "s-f83321b6ed37",
+              "followup": {
+                "finding": "adversarial-testing-r3-1",
+                "story": "V26-4161",
+                "title": "Pin changed_names' caller walk over every definition of a repeated name: a callee change must mark a caller whose first, and whose last, definition alone calls it."
+              },
+              "journal": {
+                "seat": "s-f83321b6ed37",
+                "seq": 575
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:18:14.660318Z",
+              "by": "s-f83321b6ed37",
+              "followup": {
+                "finding": "outcome-correctness-r1-1",
+                "story": "V26-4167",
+                "title": "run-checks --tests: a skipped record of the named check (a failed prerequisite) should carry `only`, so it doesn't displace an earlier whole pass at the same tree in the proposal or the hand-off's evi"
+              },
+              "journal": {
+                "seat": "s-f83321b6ed37",
+                "seq": 576
+              },
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T03:18:15.283562Z",
+              "by": "s-f83321b6ed37",
+              "followup": {
+                "finding": "gap-114",
+                "story": "V26-4161",
+                "title": "tests.test_merge_check writes refusing pre-commit and commit-msg hooks through 'git rev-parse --git-path hooks'. Under merge_queue.py run-checks with hooks bypass, GIT_CONFIG_KEY_0=core.hooksPath points every check of the run at one shared hooks folder, so the refusing hooks poison test_merge_check's own later tests and every module after it in the same check run ('refused by the repository hook')."
+              },
+              "journal": {
+                "seat": "s-f83321b6ed37",
+                "seq": 577
+              },
               "tenure": null
             }
           ]
@@ -712,6 +789,12 @@
             "why": "Found accepting V26-4161: under the runner's core.hooksPath override the row poisons the run's shared hooks directory, so every selection with test_merge_check fails; it's this epic's check-evidence scope."
           }
         ],
+        "closeOut": {
+          "fullHealth": "skipped",
+          "posture": "focused",
+          "reason": "V26-3406's close-out: the operator chose to skip the close-out full suite. The full local suite passed on b8a60a9 before the candidate was tagged, and the queue ran each candidate's selected checks.",
+          "source": "origin/integrate/check-evidence"
+        },
         "evidence": {},
         "finish": [
           {
@@ -1377,7 +1460,7 @@
             "title": "test_merge_check's refusing-hook row writes into the check runner's shared hooks directory, so the module fails whenever the queue or run-checks runs it"
           }
         ],
-        "updated": "2026-12-21T07:02:17.312582Z"
+        "updated": "2026-12-22T03:18:11.968955Z"
       }
     }
   },
