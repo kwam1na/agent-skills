@@ -469,9 +469,13 @@ Decisions for V26-4327, the lead's under the same grant, recorded when it joined
 31. **A note no round reviewed is said, not refused, with the command that reviews it.** When `requested` records and
     the decision's note path changed since `meta.baseHead` but no reduced integration round's candidate holds it, the
     output gains "the note <path> has had no integration review: " and one command, from a shared
-    `note_review_command(c, folder)`. When an integration round is already reduced, it is `<flow> lead-integrate
-    review-prepare --round <next>`, said as reviewing the delta from that round's candidate, which holds the note (a
-    lead who ran the integration review before deciding reaches this). Only when no integration round exists is it
+    `note_review_command(c, folder)`, chosen from the latest integration round, prepared or reduced (a lead who ran
+    the integration review before deciding reaches the first two). When the latest round `<n>` is reduced, it is `<flow>
+    lead-integrate review-prepare --round <n+1>`, said as reviewing the delta from that round's candidate, which holds
+    the note. When round `<n>` is prepared but not reduced, it is `<flow> lead-integrate review-reduce --round <n>` and
+    then `<flow> lead-integrate review-prepare --round <n+1>`, the next round reviewing the delta that holds the note.
+    When `<n+1>` is past the bound, the named `review-prepare` carries `--grace --why TEXT`, which
+    `integration_review_prepare` otherwise refuses it without. Only when no integration round has been prepared is it
     `<flow> lead-integrate review-prepare --round 1 --note --why TEXT`, said as reviewing the note alone. Once a reduced
     round's candidate holds the note, the line is gone. The ticket's refusals are the two in decision 30; holding the
     request on a review is the operator's to rule.
@@ -481,16 +485,16 @@ Decisions for V26-4327, the lead's under the same grant, recorded when it joined
     standing `required` decision's note path, read whole at the clean HEAD, in place of `integration_scope`'s commits.
     Its meta records `meta.baseHead` as the round's `start`, as a round 1 without `--since` does, so the record of where
     the integration review began is the same either way; it lists no merge of the target (`resolved_conflicts` isn't
-    read for a note round). A note round needs a `meta.baseHead`, as round 1 does today.
-    `integration_brief` gains a `note` argument and its scope section names the file and says the round reviews the
-    note alone because the integration review was skipped, with `--why` as the reason. `--why` is required with
-    `--note` and lands in `review.started`'s `why`. Rounds 2 and on are prepared without `--note` and review the delta
-    from round 1's candidate, as today. Reduce, journalling (`review.started`, `review.round` under the delivery's key)
-    and the epic post are unchanged, so no record shape moves. `--note` is refused, writing nothing: past round 1;
-    beside `--since`; when no `required` decision with a note path stands; when HEAD's tree lacks the note as a file;
-    and when round 1 already exists without `--note`, a refusal that names `note_review_command`'s next-round command,
-    `lead-integrate review-prepare --round <next>`, which reviews the delta from the last reduced round's candidate and
-    so holds the note.
+    read for a note round). A note round needs a `meta.baseHead`, as round 1 does today. `integration_brief` gains a
+    `note` argument and its scope section names the file and says the round reviews the note alone because the
+    integration review was skipped, with `--why` as the reason. `--why` is required with `--note` and lands in
+    `review.started`'s `why`. Rounds 2 and on are prepared without `--note` and review the delta from round 1's
+    candidate, as today. Reduce, journalling (`review.started`, `review.round` under the delivery's key) and the epic
+    post are unchanged, so no record shape moves. `--note` is refused, writing nothing: past round 1; beside `--since`;
+    when no `required` decision with a note path stands; when HEAD's tree lacks the note as a file; and when round 1
+    already exists without `--note`, prepared or reduced, a refusal that names the same command `note_review_command`
+    gives for that state (decision 31): `review-prepare --round <n+1>` after a reduced round `<n>`, or `review-reduce
+    --round <n>` then `review-prepare --round <n+1>` after a prepared one, with `--grace --why TEXT` past the bound.
 33. **The skill's follow-up path is for no open change request.** compound-learning's Decide paragraph replaces "Where
     none does, such as at an exhausted review bound or at close-out, it goes to a follow-up item, which carries the note
     through a review of its own" with: a learning whose change request is open rides it even when no review round
@@ -582,9 +586,10 @@ Required. Each story carries its own docs:
 12. `lead-integrate requested` with no compound-learning decision is refused naming the step, and with a required
     decision whose note isn't in `--head` is refused naming the note, journalling nothing either way; with the
     integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` and `review-reduce` leave a
-    reviewed note on the candidate, and with round 1 run before the note the next round is named and reviews it; on a
-    record with an integration step the `compounding` item and the integration commands name the decision before the
-    change request; and compound-learning sends a learning to a follow-up item only when no change request is open.
+    reviewed note on the candidate, and with round 1 prepared or reduced before the note, reduce (where needed) and the
+    next round are named and review it; on a record with an integration step the `compounding` item and the integration
+    commands name the decision before the change request; and compound-learning sends a learning to a follow-up item
+    only when no change request is open.
 13. Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason. The one
     exception: if `hosted.browser` fails at the wave-4 base, V26-3831 and V26-3832 stay open as tracked follow-ups with
     the failing run on each, outside this epic, and the finish line is met with them named that way at the close. The
@@ -942,13 +947,17 @@ reviewed with it" (How it works today). This story adds only what is missing.
   refusals; after the write, decision 31's line when it applies.
 - `integration_review_prepare` and its parser entry: `--note`, with decision 32's lens, scope and refusals;
   `integration_brief` takes `note` and writes the scope section for it.
-- `note_review_command(c, folder) -> str`: decision 31's command, the next round after the last reduced integration
-  round when one is reduced, else `review-prepare --round 1 --note --why TEXT`. Decision 31's line, decision 32's
+- `note_review_command(c, folder) -> str`: decision 31's command, from the latest integration round, prepared or
+  reduced: after a reduced round `<n>`, `review-prepare --round <n+1>`; after a prepared, unreduced round `<n>`,
+  `review-reduce --round <n>` then `review-prepare --round <n+1>`; `--grace --why TEXT` added when `<n+1>` is past
+  `c.bound`; with no round prepared, `review-prepare --round 1 --note --why TEXT`. Decision 31's line, decision 32's
   refusal and `lead_compound`'s line all take it from here.
 - `lead_compound`: after it journals a `required` decision on a record with an integration step, one line naming what
-  comes next: "commit <note> on <base> if it isn't there yet; the change request into <target> must hold it, and
-  <note_review_command> reviews it" (the note named only when `compounding_note` gives one), so a lead whose
-  integration round 1 already ran is sent to the next round, not to a refused `--note`.
+  comes next: "commit <note> on <base> if it isn't there yet; the change request into <target> must hold it", followed
+  by "; <note_review_command> reviews it" only under decision 31's condition (no reduced integration round's candidate
+  holds the note), so a lead whose integration round 1 already ran is sent to the next round, not to a refused `--note`,
+  and a lead whose note a reduced round already reviewed is sent nowhere (the note named only when `compounding_note`
+  gives one).
 - compound-learning's Decide paragraph and the kernel's Review bullet, as decision 33 words them.
 - All four written paths `WrittenOrderTests` holds together (the guide's supervised close-out, its manual close-out
   checklist, its integration recipe, and `skills/run-delivery/SKILL.md`'s "## Cleaning up") keep the pinned `ORDER`
@@ -967,8 +976,8 @@ Done when:
   before the change request and the command that records it, with nothing journalled.
 - With a `required` decision naming a note path that `--head` doesn't hold as a file, it is refused naming the note,
   even when the note is committed at a later HEAD; with the note in `--head`, it records.
-- A lead whose integration round 1 ran before the note is sent to the next round, which reviews the note, and never
-  only to a refused `--note`.
+- A lead whose integration round 1 was prepared or reduced before the note is sent to reduce it where needed and then
+  to the next round, which reviews the note, and never only to a refused `--note`.
 - With the integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` prepares one lens's
   brief on the note alone, and `review-reduce` journals the round, so a reviewed note is on the candidate.
 - On a record with an integration step, the `compounding` item and `lead-integrate merged` name the decision as the
@@ -983,7 +992,8 @@ Scenarios:
   note: `requested` with no decision exits 2 naming "the compound-learning decision" and `lead-compound`, and the
   journal gains no `integration.requested`; with a `required` decision whose reference is
   `docs/solutions/x/note-2026-12-22.md`, absent at the merge head, it exits 2 naming that path; after a commit adding
-  the note, `requested` at the new head records and says the note had no integration review; with a `not-required`
+  the note, `requested` at the new head records and says the note had no integration review, naming
+  `review-prepare --round 1 --note --why`; with a `not-required`
   decision, and with a `skipped` one, it records; with a reference `V26-1 follow-up`, it records without a note check.
 - The same fixture, the `--head` check: with the note committed (so it is on disk and at HEAD), `requested --head <the
   merge head before that commit>` exits 2 naming the note and journals no `integration.requested`; and a `required`
@@ -993,6 +1003,9 @@ Scenarios:
   commit the note and record a `required` decision. `requested` names `review-prepare --round 2`, and not `--note`;
   `review-prepare --round 1 --note` is refused naming `--round 2`. After round 2 is prepared and reduced, `requested`
   no longer prints the no-review line.
+- The same fixture, the review prepared and not reduced: prepare integration round 1 without reducing it, then commit
+  the note and record a `required` decision. `requested` names `review-reduce --round 1` and `review-prepare --round
+  2`, and not `--note`; `review-prepare --round 1 --note` is refused naming the same two commands.
 - The same fixture, with that `required` decision and the note committed: `review-prepare --round 1 --note` without
   `--why` is refused; with `--why` it writes one brief, for the first declared lens, whose scope names the note's path
   and no commit, and journals `review.started` with that lens and the reason; `review-reduce --round 1` journals one
@@ -1011,14 +1024,14 @@ Scenarios:
   `V26-1`, `https://example.test/a/b`, `a note in docs/solutions/a.md`, and any `not-required` or `skipped` decision.
 - `tests/test_compound_learning_corpus.py`: the kernel's new sentence and compound-learning's new Decide sentences are
   pinned present; decision 33's sentence check, with its vocabulary as constants, finds nothing in any skill of the
-  profiles that carry compound-learning. It refuses four mutants appended to compound-learning's text, one per
-  trigger: the withdrawn sentence (exhausted bound), "When the review was skipped, the learning goes to a follow-up
-  item." (skipped), "When the review bound is reached, the learning goes to a follow-up item." (reached bound) and
-  "With no review round remaining, the note goes to a follow-up item." (no round remaining). It refuses one mutant
-  appended to `skills/compound-delivery-kernel/SKILL.md`, asserted refused there, so the scan reads beyond
-  compound-learning. It passes the new Decide sentences, and passes "At an exhausted review bound with no change
-  request open, the learning goes to a follow-up item.", which only the exemption lets through. "No note lands
-  unreviewed" stays pinned.
+  profiles that carry compound-learning. It refuses five mutants appended to compound-learning's text, one per trigger
+  and synonym: the withdrawn sentence (exhausted bound), "When the review was skipped, the learning goes to a follow-up
+  item." (skipped), "When the review bound is reached, the learning goes to a follow-up item." (reached bound), "With
+  no review round remaining, the note goes to a follow-up item." (no round remaining), and a fifth for the "no ... left"
+  synonym, "With no round left, it goes to a follow-up item.". It refuses one mutant appended to
+  `skills/compound-delivery-kernel/SKILL.md`, asserted refused there, so the scan reads beyond compound-learning. It
+  passes the new Decide sentences, and passes "At an exhausted review bound with no change request open, the learning
+  goes to a follow-up item.", which only the exemption lets through. "No note lands unreviewed" stays pinned.
 - `tests/test_run_delivery_compounding.py`'s `WrittenOrderTests` holds the new sentence in all four written paths
   beside `ORDER`, which stays.
 
