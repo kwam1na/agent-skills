@@ -3093,7 +3093,8 @@
             },
             {
               "label": "tests.test_run_delivery_compounding",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:59:54.337335Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_hooks",
@@ -15587,7 +15588,8 @@
         },
         {
           "id": "tests.test_run_delivery_compounding",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hooks",
