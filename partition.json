@@ -2912,7 +2912,8 @@
             {
               "expectedSeconds": 6,
               "label": "tests.test_journal_shape",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:39:06.221614Z",
+              "state": "running"
             },
             {
               "label": "tests.test_lane_changes",
@@ -14561,7 +14562,8 @@
         },
         {
           "id": "tests.test_journal_shape",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_lane_changes",
