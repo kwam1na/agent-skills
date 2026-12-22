@@ -748,3 +748,4 @@
 {"at":"2026-12-22T19:07:49.081954Z","data":{"movedFrom":"lane-1","path":"skills/delivery-views/scripts/program_state.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":748},"subject":null}
 {"at":"2026-12-22T19:08:02.125946Z","data":{"movedFrom":"lane-1","path":"skills/delivery-views/scripts/public_projection.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":749},"subject":null}
 {"at":"2026-12-22T19:08:14.683539Z","data":{"movedFrom":"lane-1","path":"skills/delivery-views/scripts/render.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":750},"subject":null}
+{"at":"2026-12-22T19:08:23.604821Z","data":{"path":"skills/orchestrate-work/references/schemas.json"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":751},"subject":null}

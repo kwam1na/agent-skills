@@ -3071,7 +3071,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 749
+        "seq": 751
       },
       "path": "laneOwnership",
       "value": {
@@ -3113,7 +3113,9 @@
           "skills/delivery-views/scripts/program.py",
           "skills/delivery-views/scripts/program_state.py",
           "skills/delivery-views/scripts/public_projection.py",
-          "skills/delivery-views/scripts/render.py"
+          "skills/delivery-views/scripts/render.py",
+          "skills/orchestrate-work/references/schemas.json",
+          "skills/orchestrate-work/references/wait-words.json"
         ]
       }
     },
@@ -33265,5 +33267,5 @@
       "removed": true
     }
   ],
-  "through": 750
+  "through": 751
 }
