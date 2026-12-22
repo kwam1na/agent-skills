@@ -16,6 +16,30 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     return control;
   }
 
+  function launchSummary(usage) {
+    const section = element("section", "launch-summary");
+    section.setAttribute("aria-labelledby", "launch-heading");
+    const heading = element("h2", "", "Shared launches");
+    heading.id = "launch-heading";
+    if (usage.warning) heading.append(element("span", "notice", usage.warning + "% reached"));
+    section.append(heading);
+    if (usage.hold) section.append(element("p", "notice", usage.hold));
+    if (usage.spent !== undefined) {
+      const counts = element("dl", "");
+      for (const [name, value] of [
+        ["Spent", usage.spent + " of " + usage.allowance], ["Unconfirmed", usage.unconfirmed],
+        ["Launches left", usage.remaining], ["Slots free", usage.free + " of " + usage.slots]
+      ]) {
+        const item = element("div", "");
+        item.append(element("dt", "", name), element("dd", "", String(value)));
+        counts.append(item);
+      }
+      section.append(counts, paragraph("Session messages · " + usage.messages + ". " + usage.guidance + "."));
+    }
+    section.append(paragraph(usage.monitor));
+    return section;
+  }
+
   function controlCard(view, serial) {
     const applied = view.status === "recorded", receipt = view.receipt;
     const panel = element("section", "decision" + (applied ? " resolved" : ""));
@@ -25,6 +49,41 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     const option = view.options[0];
     panel.append(element("p", "status", receipt ? receipt.status + " · " + at(receipt.settledAt || receipt.effectAt).replace(/ (AM|PM)$/, "\u00a0$1") : view.current),
       element("h1", "", receipt ? receipt.label : view.text), paragraph(view.title));
+    if (view.parties) {
+      panel.append(paragraph(view.effect));
+      const attention = view.attention || view.members.flatMap(member =>
+        (member.questions || []).map(question => ({...question, key: member.key})));
+      for (const question of attention) {
+        const {reference, key, subject, holding, since} = question;
+        const title = [key, subject, holding && "Blocking", reference || question.label,
+          since ? at(since) : "Age unknown"].filter(Boolean).join(" · ");
+        if (!reference) {
+          panel.append(paragraph(title));
+          continue;
+        }
+        const destination = details(reference, title, [
+          ({absent: "No notification route.", failed: "Notification failed.", held: "Notification thread unverified.",
+            sent: "Posted · Recipient confirmation unknown."})[question.notice] || "Notification unconfirmed.",
+          "Question " + question.number + " · Check " + reference + " in the original delivery.",
+          view.membershipIncomplete ? null : question.private ? "In the member’s terminal run python3 -I -B .agent-skills/current/skills/run-delivery/scripts/decisions.py --delivery " +
+            key + " --question " + question.number : "Return to the member’s lead to answer.",
+        ]);
+        panel.append(destination);
+      }
+      if (view.launches) panel.append(launchSummary(view.launches));
+      if (Object.keys(view.parties).length) panel.append(element("h2", "", "Waiting on"));
+      for (const [name, keys] of Object.entries(view.parties)) {
+        const since = view.waitSince?.[name];
+        panel.append(paragraph(name + " · " + keys.join(", ") + (since ? " · Since " + at(since) : " · Age unknown")));
+      }
+      const tasks = view.members.flatMap(member => (member.lead || []).map(task => member.key + " · " + task));
+      if (tasks.length) panel.append(element("h2", "", "With the lead"), ...tasks.map(line => paragraph(line)));
+      return panel;
+    }
+    if (view.members) {
+      if (view.default) panel.append(paragraph("Saved future intelligence · " + view.default));
+      if (receipt?.status === "Accepted") panel.append(element("p", "notice", "Check outstanding results with --recover in the original terminal. Use --retire-held to close unapplied requests."));
+    }
     if (receipt) {
       panel.append(paragraph(receipt.reason), paragraph(view.current),
         details("evidence", "Decision details", [receipt.by + " · " + via[receipt.via], "Before · " + receipt.before,
@@ -135,6 +194,25 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     const section = element("section", "work"), heading = element("div", "heading");
     heading.append(element("h2", "", view.headline));
     const track = element("ol", "track"), recorded = view.status === "recorded";
+    if (view.members) {
+      for (const item of view.members) {
+        const row = element("li", "step" + (["Eligible", "Confirmed"].includes(item.status) ? " active" : ""));
+        row.append(element("h3", "", item.key + " · " + item.status));
+        if (item.reason) row.append(paragraph(item.reason));
+        if (item.report) row.append(paragraph("Report · " + at(item.report)));
+        if (!view.membershipIncomplete && item.history && /^http:\/\/127[.]0[.]0[.]1:[0-9]{1,5}\/$/.test(item.history)) {
+          const link = element("a", "link", "Open " + item.key + " history");
+          link.href = item.history;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.setAttribute("data-key", page.key("history", item.key));
+          row.append(link);
+        }
+        track.append(row);
+      }
+      section.append(heading, track);
+      return section;
+    }
     const step = element("li", "step " + (recorded ? "active" : "current"));
     step.append(element("h3", "", view.title || "Delivery decision"));
     if (view.subject) step.append(element("p", "meta", view.control ? view.current : view.subject));
@@ -175,11 +253,11 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     if (view.status === "recorded" || !Object.hasOwn(view.controls, choice)) choice = null;
     const prior = document.activeElement, inQuestion = prior?.closest("#decision, #receipt");
     const intro = element("div", "intro");
-    intro.append(element("p", "eyebrow", view.control ? view.source.delivery + " · Work controls" : view.source.delivery + " · " + view.reference + " · Question " + view.number),
+    intro.append(element("p", "eyebrow", view.parties ? view.source.delivery + " · Program" : view.control ? view.source.delivery + " · Work controls" : view.source.delivery + " · " + view.reference + " · Question " + view.number),
       button("refresh", "Refresh"));
     const grid = element("div", "decision-grid"), panel = card(view, serial);
     grid.append(panel);
-    if (!view.restricted) grid.append(work(view));
+    if (!view.restricted || view.members) grid.append(work(view));
     page.redraw(() => app.replaceChildren(intro, grid), why);
     if (inQuestion && !panel.contains(document.activeElement)) panel.focus({preventScroll: true});
     if (why === "reader" && page.motion(true)) panel.animate?.([{opacity: .7}, {opacity: 1}], {duration: 350});

@@ -688,7 +688,12 @@ def serve(lead, number):
         print(f"Private decision {panel.origin}/\n{account()} · {ascii(Path.cwd().name)} · "
               f"{panel.source['delivery']} · {subject} · revision {panel.revision[:10]}")
         print("Check the question in your own terminal. Never approve another person's code or a relayed code.")
-        if control:
+        history = getattr(lead, "history", None)
+        if history:
+            print("Use allow CODE for the program first, then history KEY CODE for its separate history tab.")
+        if getattr(lead, "action", None) == "inspect":
+            print("allow grants five minutes of reading. Use the member terminal to answer.")
+        elif control:
             print("allow grants five minutes of reading. answer permits only this change. No host command will run.")
         else:
             print("allow grants five minutes of reading. answer permits only recording this answer. No work starts.")
@@ -702,8 +707,12 @@ def serve(lead, number):
                 action, _, code = command.partition(" ")
                 if command == "revoke":
                     panel.revoke()
+                    if history:
+                        history.panel.revoke()
                     print("Access revoked.")
-                elif action == "answer" and panel.authorize_answer(code.upper()):
+                elif action == "history" and history and history.authorize(panel, code):
+                    print("History approved for reading only.")
+                elif action == "answer" and getattr(lead, "action", None) != "inspect" and panel.authorize_answer(code.upper()):
                     print("Tab approved for this decision.")
                 elif action == "allow" and panel.authorize(code.upper()):
                     print("Tab approved for reading only.")

@@ -427,6 +427,10 @@ At close-out, follow **Reviewing an integration base for the default branch** in
 
 ## Program hubs
 
+**Private program changes.** A hub is a report. Use the original trusted terminal and the
+[private writer](references/rehearsal.md#program-changes) to compare member effects. Keep changes
+unavailable if current coverage cannot be proved. A member permission never authorizes the program.
+
 A program is a plan whose `## Epics` table names its member deliveries (plan-work's **Plan Format for a Program**).
 `program-view --plan <program plan>` builds its hub, `delivery-program/1`, into the main checkout's
 `<work directory>/program/<folder>/program.json`, where `<folder>` is the program plan's folder name. It needs no

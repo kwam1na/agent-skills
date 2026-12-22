@@ -19,6 +19,7 @@ import unittest.mock
 from pathlib import Path
 
 import agent_skills
+from tests.quiet_git import quieten
 
 
 PRODUCT_ROOT = Path(agent_skills.__file__).resolve().parents[1]
@@ -917,6 +918,353 @@ class ContractTests(unittest.TestCase):
         doc["lines"][1].update(state="Building", waitingOn=["Finance"])
         program.validate(doc)
 
+
+class ProgramCoverageTests(unittest.TestCase):
+    def test_the_committed_table_does_not_grant_coverage_or_override_record_identity(self):
+        import tempfile
+        from unittest.mock import patch
+        with patch.object(sys, "path", [str(PRODUCT_ROOT / "skills/run-delivery/scripts"), *sys.path]):
+            import program_controls as pc
+            import rehearse
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / FOLDER).mkdir(parents=True)
+                (root / PLAN).write_text(STACKED)
+                grant = dict(plan=PLAN, members=program.members_of(PLAN, STACKED))
+                rows = [dict(key=k, plan=p, slug=k, revision="v", source="record", marks=[], stage="running")
+                        for k, p in grant["members"].items()]
+                for row in rows:
+                    (root / row["plan"]).write_text("# Approved")
+                with patch.object(pc.writer.model, "store", return_value=root / ".git/model-selection"), \
+                     patch.object(pc.writer.model, "git", return_value=b"trusted"), \
+                     patch.object(rehearse, "committed", return_value=STACKED), \
+                     patch.dict(sys.modules, program=program):
+                    self.assertTrue(pc.coverage(grant)[1])
+                    with patch.object(program, "current_members", return_value=dict(complete=True, members=rows, problems=[]), create=True):
+                        self.assertFalse(pc.coverage(grant)[1])
+                        original = rows[0]
+                        rows[0] = dict(original, key=None, stage="planning", source="plan")
+                        self.assertFalse(pc.coverage(grant)[1])
+                        renamed = dict(grant["members"])
+                        renamed["another"] = renamed.pop(original["key"])
+                        self.assertTrue(pc.coverage(dict(grant, members=renamed))[1])
+                        rows[0] = original
+                        rows[0]["plan"], rows[1]["plan"] = rows[1]["plan"], rows[0]["plan"]
+                        self.assertTrue(pc.coverage(grant)[1])
+                        rows[0]["plan"], rows[1]["plan"] = rows[1]["plan"], rows[0]["plan"]
+                        rows.pop()
+                        self.assertTrue(pc.coverage(grant)[1])
+
+class InstalledProgramWriterTests(unittest.TestCase):
+    run_quietly = True
+
+    def test_the_installed_writer_refuses_incomplete_coverage_even_after_terminal_enrollment(self):
+        from tests.test_run_delivery import StrategyDelivery, commit, sh
+        shop = StrategyDelivery(self)
+        root = shop.root
+        (root / FOLDER).mkdir(parents=True, exist_ok=True)
+        (root / PLAN).write_text(STACKED)
+        members = program.members_of(PLAN, STACKED)
+        for path in members.values():
+            (root / path).write_text("# Delivery")
+        command = ("program_controls.py", "shop")
+        identity = shop.terminal(*command, "identify").split("writerId ")[1].strip()
+        self.assertRegex(identity, "^[a-f0-9]{64}$")
+        rule = dict(plan=PLAN, members=members, actions=["pause", "inspect"], writerId=identity)
+        (root / ".agents/program-controls.json").write_text(json.dumps({"shop": rule}))
+        commit(root, "Register independent roster")
+        head = sh("git", "rev-parse", "HEAD", cwd=root).stdout.strip()
+        shop.registration.write_text(json.dumps(dict(commit=head)))
+        self.assertIn("registered program", shop.terminal(*command, "pause", ok=False))
+        shop.terminal(*command, "enroll")
+        from copy import copy as clone
+        import shutil
+        peer = clone(shop)
+        peer.root = root.parent / "peer-writer"
+        sh("git", "clone", "-q", "--no-local", root, peer.root)
+        quieten(peer.root)
+        peer.scripts = peer.root / ".agent-skills/current/skills/run-delivery/scripts"
+        (peer.root / ".git/model-selection").mkdir(mode=0o700)
+        shutil.copy2(shop.registration, peer.root / ".git/model-selection/source.json")
+        self.assertEqual(head, sh("git", "rev-parse", "HEAD", cwd=peer.root).stdout.strip())
+        other = peer.terminal(*command, "identify").split("writerId ")[1].strip()
+        self.assertNotEqual(identity, other)
+        self.assertIn("registered program", peer.terminal(*command, "enroll", ok=False))
+        grant, = (root / ".git/program-controls").glob("*.grant")
+        permit = json.loads(grant.read_bytes())
+        grant.write_text(json.dumps(dict(permit, expires=1)))
+        self.assertIn("registered program", shop.terminal(*command, "inspect", ok=False))
+        shop.terminal(*command, "enroll")
+        self.assertEqual(permit["epoch"], json.loads(grant.read_bytes())["epoch"])
+        self.assertIn("0 of 3 reports available", shop.terminal(*command, "inspect"))
+        preview = shop.terminal(*command, "pause")
+        self.assertIn("0 selected of 3 listed", preview)
+        self.assertIn("Membership unverified", preview)
+        self.assertIn("Membership unverified", shop.terminal(*command, "pause", "--confirm", ok=False))
+        self.assertFalse(list((root / ".git/program-controls").glob("*.json")))
+        shop.terminal(*command, "revoke")
+        self.assertIn("registered program", shop.terminal(*command, "pause", ok=False))
+        shop.terminal(*command, "enroll")
+        self.assertNotEqual(permit["epoch"], json.loads(grant.read_bytes())["epoch"])
+
+
+class PrivateProgramDeskTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        self.enterContext(patch.object(sys, "path", [str(PRODUCT_ROOT / "skills/run-delivery/scripts"), *sys.path]))
+        import program_desk
+        self.desk = program_desk
+        self.key = "PH-12"
+        self.state = {"lanes": [{"id": "one", "state": "waiting", "waitingOn": "Finance"}], "queue": []}
+        self.questions = [dict(kind="question.asked", at=AT, subject="PH-13", id=n,
+                               data=dict(private=True, text="Private marker")) for n in (12, 19)]
+        self.report = dict(at=AT, items=[dict(kind="question", who="operator", fields=dict(entry=12)),
+                                        dict(kind="suiteRunning", who="lead", text="pid 123 /home/secret")])
+
+    def test_a_replayed_feed_cannot_add_back_a_settled_question(self):
+        events = [*self.questions, self.questions[0], dict(kind="integration.requested", data={}, at=AT)]
+        def read():
+            return self.desk.agenda(self.key, events, self.state, self.report, NOW)
+        view = read()
+        first, second = view["questions"]
+        # Same member and timestamp can produce the same wake token. Use the original journal entries.
+        self.assertEqual(first["since"], second["since"])
+        self.assertNotEqual(first["reference"], second["reference"])
+        start = self.desk.decisions.messaging.tracker_publisher.init_id(events)
+        for item, question in zip(view["questions"], self.questions):
+            self.assertEqual(item["reference"], self.desk.decisions.question_reference(self.key, start, question))
+        other = self.desk.agenda("PH-14", events, self.state, self.report, NOW)
+        self.assertNotEqual(first["reference"], other["questions"][0]["reference"])
+        self.assertEqual([12, 19], [q["number"] for q in view["questions"]])
+        self.assertEqual(["Check the integration request · Merge status unknown", "Suite running at last report"], view["lead"])
+        self.assertEqual([dict(party="Finance", since=None)], view["waiting"])
+        self.assertNotIn("Private marker", json.dumps(view))
+        self.assertNotIn("secret", json.dumps(view))
+        events.append(dict(kind="question.answered", data=dict(question=12)))
+        self.assertEqual([second], read()["questions"])
+        self.report["at"] = "2025-01-01T00:00:00Z"
+        self.assertIn("Lead report missing or stale", read()["lead"])
+        self.assertNotIn("Suite running at last report", read()["lead"])
+
+    def test_escalation_changes_the_order_without_reopening_a_settled_question(self):
+        from unittest.mock import patch
+        from contextlib import redirect_stdout
+        import io
+        import program_controls as pc
+
+        report = dict(at=AT, items=[dict(kind="trackerLag", who="lead", holding=False, text="secret")])
+        self.questions[0]["data"]["holding"] = False
+        self.state["lanes"][0]["since"] = AT
+        older = "2026-12-03T09:30:00Z"
+        self.questions[1]["at"] = older
+        earlier = copy.deepcopy(self.state)
+        earlier["lanes"][0]["since"] = older
+        self.state["lanes"].append(dict(id="two", state="waiting", waitingOn="Purchasing",
+                                        since="2026-12-03T11:00:00Z"))
+        def member(program, row):
+            key = row["key"]
+            events = [self.questions[0 if key == "A" else 1]]
+            view = self.desk.agenda(key, events, self.state if key == "A" else earlier,
+                                    report if key == "A" else self.report, NOW)
+            return key, Path.cwd(), view
+        rows = {k: dict(key=k, source="record") for k in ("A", "B")}
+        grant = dict(members={"A": "a.md", "B": "b.md"})
+        with patch.object(self.desk.Desk, "scope", return_value=(grant, rows, [])), \
+             patch.object(self.desk, "authorized_member", side_effect=member), \
+             patch.object(sys, "argv", ["program_controls.py", "shop", "inspect"]):
+            desk = self.desk.Desk("shop")
+            before = desk.read()
+            self.assertEqual([19, 12], [q["number"] for q in before["attention"]])
+            self.assertEqual([], before["members"][0]["lead"])
+            self.assertEqual(["Finance", "Purchasing"], list(before["parties"]))
+            self.assertEqual(["A", "B"], before["parties"]["Finance"])
+            self.assertEqual(older, before["waitSince"]["Finance"])
+            report["items"][0].update(who="operator", kind="drafts", subject="PH-16",
+                                      holding=True, since=AT)
+            after = desk.read()
+            self.assertEqual(["PH-13", "PH-16", "PH-13"], [q["subject"] for q in after["attention"]])
+            self.assertEqual([True, True, False], [q["holding"] for q in after["attention"]])
+            self.assertNotIn("secret", json.dumps(after))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(0, pc.main())
+            lines = output.getvalue()
+            self.assertLess(lines.index("Question 19"), lines.index("Check draft changes"))
+            self.assertLess(lines.index("Check draft changes"), lines.index("Question 12"))
+            self.assertLess(lines.index("Finance"), lines.index("Purchasing"))
+            self.assertIn("Since " + older, lines)
+            report["running"] = False
+            self.assertEqual(before["attention"], desk.read()["attention"])
+
+    def test_paired_refresh_keeps_display_changes_but_rejects_scope_changes(self):
+        from unittest.mock import patch
+        import program_controls as pc
+        for drift in ("program", "permission", "revision", "coverage", "additional"):
+            with self.subTest(drift=drift):
+                journal = self.questions.copy()
+                state = copy.deepcopy(self.state)
+                rows = {"A": dict(key="A", source="record", revision="v1")}
+                grant = dict(members={"A": "a.md", "B": "b.md"}, owner="one")
+                bindings = {"A": "permission"}
+                gaps = ["1 member unverified"]
+                def member(program, row):
+                    return (bindings[row["key"]], Path.cwd(),
+                            self.desk.agenda(row["key"], journal, state, self.report, NOW))
+                with patch.object(pc.decisions, "terminal_identity", return_value="terminal"), \
+                     patch.object(self.desk.Desk, "scope", return_value=(grant, rows, gaps)), \
+                     patch.object(self.desk, "authorized_member", side_effect=member), \
+                     pc.decisions.QuestionDashboard(self.desk.Desk("shop"), 1) as panel:
+                    code, request = panel.begin()
+                    self.assertTrue(panel.authorize(code))
+                    issued = panel.complete(code, request)
+                    body = {k: issued[k] for k in ("scope", "grant", "proof")}
+                    def read(serial):
+                        return panel.request("/read", dict(body, serial=serial, edit=None))
+                    first = read(1)[1]["view"]
+                    self.assertEqual([12, 19], [q["number"] for q in first["attention"]])
+                    journal.append(dict(kind="question.answered", data=dict(question=12)))
+                    status, response = read(2)
+                    self.assertEqual(200, status)
+                    second = response["view"]
+                    self.assertEqual([19], [q["number"] for q in second["attention"]])
+                    self.assertEqual(first["sourceRevision"], second["sourceRevision"])
+                    self.assertNotEqual(first["revision"], second["revision"])
+                    state["lanes"][0]["waitingOn"] = "Supplier"
+                    status, response = read(3)
+                    self.assertEqual(200, status)
+                    self.assertNotEqual(second["revision"], response["view"]["revision"])
+                    self.assertEqual({"Supplier": ["A"]}, response["view"]["parties"])
+                    if drift == "program":
+                        grant["owner"] = "two"
+                    elif drift == "permission":
+                        bindings["A"] = "renewed"
+                    elif drift == "revision":
+                        rows["A"]["revision"] = "v2"
+                    elif drift == "coverage":
+                        gaps.clear()
+                    else:
+                        rows["B"] = dict(key="B", source="record", revision="v1")
+                        bindings["B"] = "other"
+                        gaps.clear()
+                    self.assertEqual(409, read(4)[0])
+                    self.assertEqual(403, read(5)[0])
+
+    def test_disabled_failed_and_posted_routes_use_the_original_question_receipt(self):
+        from unittest.mock import patch
+        desk = self.desk
+        event = self.questions[0]
+        route = dict(adapter=["test"], conversation="room")
+        start = desk.decisions.messaging.tracker_publisher.init_id(self.questions)
+        receipt = dict(action="post", journal=event["id"], route=desk.digest(route),
+                       marker=desk.decisions.question_marker(self.key, start, event), messageRef="hidden")
+        def status():
+            return desk.route_status(self.key, Path("unused"), self.questions, event)
+        with patch.object(desk.writer.model, "registered_document", return_value={}), \
+             patch.object(desk.writer.model, "registered_commit", return_value="r"), \
+             patch.object(desk.decisions, "ledger", return_value=[dict(receipt, outcome="failed")]) as ledger:
+            self.assertEqual("absent", status())
+            with patch.object(desk.decisions.messaging, "settings", return_value=dict(problems=[], conf=route)):
+                self.assertEqual("failed", status())
+                ledger.return_value = [dict(receipt, outcome="post")]
+                self.assertEqual("sent", status())
+                ledger.return_value *= 2
+                self.assertEqual("unconfirmed", status())
+
+    def test_inspection_reports_coverage_before_decisions_in_the_terminal_and_paired_tab(self):
+        from contextlib import redirect_stdout
+        import io
+        from unittest.mock import patch
+        import program_controls as pc
+
+        members = {"A": "a.md", "B": "b.md"}
+        grant = dict(plan=PLAN, members=members, actions=["inspect"])
+        rows = [dict(key=k, plan=v, marks=[], stage="running", revision="1", slug=k, source="record")
+                for k, v in members.items()]
+        allowed = set()
+        evidence = dict(complete=True, problems=[], members=rows)
+
+        def member(program, row):
+            if row["key"] not in allowed:
+                raise pc.writer.Held("unavailable")
+            journal = self.questions[:1] if row["key"] == "A" else []
+            return row["key"], Path.cwd(), self.desk.agenda(row["key"], journal, self.state, self.report, NOW)
+
+        def compare(expected, mismatch=False):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(0, pc.main())
+            self.assertEqual(out.getvalue().splitlines()[0], expected)
+            with pc.decisions.QuestionDashboard(self.desk.Desk("shop"), 1) as panel:
+                code, request = panel.begin()
+                self.assertTrue(panel.authorize(code))
+                issued = panel.complete(code, request)
+                body = {k: issued[k] for k in ("scope", "grant", "proof")}
+                status, result = panel.request("/read", dict(body, serial=1, edit=None))
+                self.assertEqual(status, 200)
+                view = result["view"]
+                self.assertEqual(view["current"], expected)
+                self.assertIn(view["effect"], out.getvalue())
+                self.assertFalse(view["controls"])
+                self.assertEqual(view["membershipIncomplete"], mismatch)
+                self.assertNotIn("UNLISTED", json.dumps(view))
+                if not allowed:
+                    self.assertNotIn("answer", view["effect"])
+                    self.assertIn("inspect", view["effect"])
+                    self.assertNotIn("0 open", out.getvalue())
+
+        with patch.object(self.desk.decisions, "terminal_identity", return_value="terminal"), \
+             patch.object(pc, "authority", return_value=grant), patch.object(pc, "observe", return_value=evidence), \
+             patch.object(self.desk, "authorized_member", side_effect=member), \
+             patch.object(sys, "argv", ["program_controls.py", "shop", "inspect"]):
+            compare("0 of 2 reports available · Open question count unknown")
+            allowed.add("A")
+            compare("1 of 2 reports available · 1 open question in available reports · Program total unknown")
+            allowed.add("B")
+            compare("2 of 2 reports available · 1 open question")
+            evidence["complete"] = False
+            compare("Membership unverified · 2 of 2 reports available · 1 open question in available reports · Program total unknown", True)
+            evidence["complete"] = True
+            rows.append(dict(rows[0], key="UNLISTED", slug="peer"))
+            compare("1 unlisted row · 2 of 2 reports available · 1 open question in available reports · Program total unknown", True)
+            rows.pop()
+            rows.pop()
+            compare("1 member unverified · 1 of 2 reports available · 1 open question in available reports · Program total unknown", True)
+            members.pop("B")
+            compare("1 of 1 report available · 1 open question")
+
+    def test_history_needs_both_grants_and_the_original_live_program_tab(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import contextlib
+        desk = self.desk
+        grant = dict(members={self.key: "work.md"})
+        member = dict(key=self.key, plan="work.md")
+        history = desk.History.__new__(desk.History)
+        history.grant, history.key = grant, self.key
+        gaps = []
+        history.desk = SimpleNamespace(scope=lambda: (grant, {self.key: member}, gaps), program="shop")
+        history.directory = Path.cwd()
+        history.binding = "approved"
+        history.reader = SimpleNamespace(record=Path.cwd, read=lambda: "private-history")
+        history.tab = dict(serial=1)
+        history.parent = SimpleNamespace(lock=contextlib.nullcontext(), prune=lambda: None, grants={"a": history.tab})
+        with patch.object(desk, "authorized_member", return_value=("approved", Path.cwd(), {})) as read:
+            self.assertEqual("private-history", history.read())
+            gaps.append("1 unlisted row")
+            with self.assertRaises(desk.writer.Held):
+                history.read()
+            gaps.clear()
+            read.return_value = ("revoked", Path.cwd(), {})
+            with self.assertRaises(desk.writer.Held):
+                history.read()
+            read.return_value = ("approved", Path.cwd(), {})
+            history.grant = dict(grant, program="other")
+            with self.assertRaises(desk.writer.Held):
+                history.read()
+            history.grant = grant
+            history.parent.grants.clear()
+            with self.assertRaises(desk.writer.Held):
+                history.read()
 
 
 _FLOW: list = []

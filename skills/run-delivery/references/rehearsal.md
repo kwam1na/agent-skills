@@ -350,3 +350,106 @@ The reader never creates, changes or publishes either. Use a trusted session on 
   A successful process exit proves none of this. Report a failed send as `failed`, a missing listener
   as `no-listener` or a lead wake alone as `leadWake` true on the snapshot. Never send a test message
   during rehearsal.
+
+## Program changes
+
+Choose one trusted main checkout for the program. In its private terminal run the
+following installed command first.
+
+```sh
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/program_controls.py shop identify
+```
+
+Record the printed `writerId` in the trusted program registration. Only that checkout and
+account can enroll. A clone has a different identity even at the same commit. Other seats
+must reach the enrolled writer. Shared records without a common admission writer remain unavailable. A hosted
+report never grants access. The hub distinguishes a reviewed plan from permission to start.
+
+At the operator-registered commit, `.agents/program-controls.json` maps each program name to
+`writerId`, `plan` (repository-relative plan path), `members` (delivery keys mapped to their exact plan paths)
+and `actions` (a list drawn from `pause`, `resume`, `limit`, `inspect` and `default`). Author the roster
+independently of discovery. Keep the account, approval, receipts and checkout location private.
+At that commit in the main checkout, run the following installed command with a program name
+and `enroll`. Read the entire roster and permitted actions before confirming. Registration lasts
+one hour. Repeat `enroll` to renew it. Use `revoke` there to withdraw it. A new enrollment
+after withdrawal needs fresh member permissions and a new default. A different owner or
+registered roster cannot inherit the old program’s permissions, defaults or unfinished changes.
+Reconcile earlier work before changing the registration.
+
+```sh
+python3 -I -B .agent-skills/current/skills/run-delivery/scripts/program_controls.py shop enroll
+```
+
+In each approved lead checkout, replace `enroll` with `permit --member KEY --allow pause`.
+Repeat `--allow` for additional permitted delivery actions. This permission expires after five
+minutes. Repeat the same `permit` in the member terminal after renewing the program to
+extend the original permissions. Then run `--recover` at the original writer to check
+outstanding effects. A changed action list or withdrawal needs a new preview. Use `withdraw --member KEY` to remove it sooner. Return to the main checkout and replace
+`enroll` with the proposed action. By itself it prints a preview. Add `--serve` to pair a tab
+for the displayed action, or `--confirm` to check and approve in the original terminal.
+
+- `pause` holds new starts and leaves work in progress alone. Use `resume` to lift that hold.
+- `limit --slots N` narrows each eligible delivery within its approved capacity. It gives no
+  shared capacity guarantee.
+- `default --intelligence balanced` proposes a preference only for listed future deliveries.
+  Explicit choices take precedence. Existing approvals keep their settings.
+
+For a **shared launch allowance**, choose it before approving any participant. Add
+`budget` and `inspect` to the registered actions and a `budget` object with two
+positive integers, `launches` and `concurrent`. For example, choose 20 launches
+and four simultaneous sessions. Read the limits at approval. Grant both actions in
+each original member terminal. Renew permissions before expiry. A withdrawal or
+missing writer holds even messages. Renewing never resets spend.
+
+The trusted host must call `program_controls.enroll_driver(name, receiver)` after
+initialization and before any dispatch. Its read-only `receiver.coverage(identity)`
+must independently verify every pinned participant and return that exact `identity`,
+a stable `driver` revision, `exclusive` true and the ordered `routes` list
+`executor`, `review`, `retry`, `consultation`, `recovery`, `message`. Verify
+that each route can reach the same writer, cannot bypass it, starts at most one
+session per reservation and never substitutes a launch for a message. The check
+runs under the writer lock and must never call the writer. Refuse enrollment if
+any seat or alternate route cannot provide that guarantee. A separate repository,
+an old approval, missing membership evidence or an unsupported host cannot join.
+
+Check `inspect` in the terminal or its paired tab. At 75% and 90% review the
+remaining launches before issuing more work. At 100% only existing sessions
+can continue. Completion frees concurrent capacity. A retry or consultation
+that starts a session spends another launch. Messages spend none. Keep
+unconfirmed starts reserved across restart. Use the trusted host status reader
+with `controls.settle_dispatch` to confirm receipt or prove fenced absence
+before reuse. If a member reservation persisted but the shared write failed,
+prove fenced absence for the exact operation, then repeat `enroll_driver` with
+the original receiver to reattach its evidence. Restore missing evidence from
+the original writer. Never clear a ledger to retry.
+
+If the specialist was staged but never reserved, repeat the identical owner
+request after capacity returns. After a proven fenced absence, name the absent
+review attempt in `replace`, or repeat the identical specialist request with
+its absent `attempt` in `data`. The writer checks authorization again and
+issues a fresh identity. A closed member can renew only accounting and
+inspection together to keep its spend visible to active siblings. Money and
+tokens remain monitoring only.
+
+Until the installed membership reader verifies every link, record and publisher, the preview
+lists gaps and confirmation stays unavailable. Repair the roster or ask the lead to refresh the
+missing report. A changed selection needs a new preview. If confirmation was interrupted, use
+the same action and value with `--recover` in the original terminal. Read each result. Accepted
+means the request was saved. Confirmed means the writer has a receipt. An unknown result requires
+a receipt check before any retry. A member whose permission or identity changed stays held.
+If a held member can no longer match the original revision, repeat the same command with
+`--retire-held` instead of `--recover`. Confirm at the registered writer. This closes only
+unapplied requests and keeps confirmed effects, including pauses. An unknown outcome without
+its original receipt blocks retirement. Restore the original writer and check that receipt.
+After withdrawal, enroll again with the same registration to retire outstanding work. A fresh
+enrollment cannot retry old requests. Renew member permissions and preview `resume` separately
+to lift confirmed pauses.
+
+
+To review decisions privately, enable `inspect` separately in both the program and the member
+permission. Use `inspect --serve` in the main checkout, then pair with `allow CODE`. Question
+references lead back to the member terminal. They never authorize an answer. To open one
+member’s installed retrospective, add `--history KEY`. Pair one program tab first. Follow the
+member’s history link and use `history KEY CODE` in the terminal for its separate read-only
+pairing. Keep the original terminal open. Use `revoke` there to end both. If unavailable, check
+the history reader in the member’s originating installation.

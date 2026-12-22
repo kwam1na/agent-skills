@@ -99,6 +99,9 @@ def subject_facts(context, story):
         # The existing evidence and authority described the earlier task.
         for key in ("decisions", "grant", "retry", "evidence"):
             facts.pop(key, None)
+    if source.get("programIntelligence"):
+        facts = copy.deepcopy(facts)
+        facts.setdefault("program", {}).setdefault("defaults", {})["intelligence"] = source["programIntelligence"]
     return facts, None
 
 

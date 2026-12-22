@@ -191,6 +191,9 @@ class Control:
                 self.original = view["revision"]
             return view
 
+    def committing(self, data, context):
+        return writer.committing(data, context, integration=self.integration)
+
     def answer(self, number, revision, via, choice, *, authorize=contextlib.nullcontext):
         try:
             with writer.locked(self.delivery) as data:
@@ -201,7 +204,7 @@ class Control:
                 if view["receipt"]:
                     return view["receipt"]
                 require(view["revision"] == revision)
-                with writer.committing(data, context, integration=self.integration), authorize():
+                with self.committing(data, context), authorize():
                     row = data.setdefault("controls", {}).setdefault(self.scope, {})
                     action = self.action
                     status = "Confirmed"
@@ -328,23 +331,53 @@ def settle_dispatch(delivery, operation, inspect):
         op = data["operations"][operation]
         if op["status"] == "received":
             return op["receipt"]
-        require(op["status"] == "pending" and len(op["revisions"]) == 1, writer.UNCERTAIN)
-        key, = op["revisions"]
+        stopped = data["pin"].get("budget") and op["status"] == "ended"
+        if stopped and "receipt" in op:
+            return op["receipt"]
+        require(stopped or op["status"] == "pending", writer.UNCERTAIN)
+        single = len(op["revisions"]) == 1
+        require(single or data["pin"].get("budget"), writer.UNCERTAIN)
+        key = next(iter(op["revisions"])) if single else None
         query = dict(delivery=delivery, operation=operation, envelope=op["envelope"], subject=key,
-                     revision=op["revisions"][key], session=data["sessions"].get(op["slot"], {}).get("session"))
+                     revision=op["revisions"].get(key), session=data["sessions"].get(op["slot"], {}).get("session"))
     try:
         proof = inspect(query.copy())
     except Exception as error:
         raise writer.Held(writer.UNCERTAIN) from error
     require(isinstance(proof, dict) and proof.get("identity") == query
             and writer.strategy.reference(proof.get("evidence")), writer.UNCERTAIN)
+    if stopped:
+        # A stop frees the slot, but it does not establish whether a start
+        # happened. Never restore a stopped session while settling its cost.
+        with writer.locked(delivery) as data:
+            op = data["operations"][operation]
+            require(op["status"] == "ended" and "receipt" not in op
+                    and op["envelope"] == query["envelope"], writer.UNCERTAIN)
+            if proof.get("status") == "received":
+                require(proof.get("operation") == operation and digest(proof.get("request")) == op["envelope"]
+                        and isinstance(proof.get("session"), str) and proof["session"].strip(), writer.UNCERTAIN)
+                op["receipt"] = dict(status="received", operation=operation, session=proof["session"])
+            else:
+                require(proof.get("status") == "temporary" and proof.get("fenced") is True
+                        and proof.get("noEffect") is True, writer.UNCERTAIN)
+                op.update(status="absent")
+            op["settlement"] = digest(proof)
+            writer.save(data)
+            return op.get("receipt", dict(status="absent", operation=operation))
     if proof.get("status") == "received":
         envelope = proof.get("request")
         require(isinstance(envelope, dict) and digest(envelope) == query["envelope"], writer.UNCERTAIN)
-        return writer.deliver(envelope, lambda request: proof)
+        return writer.acknowledge(envelope, proof)
     require(proof.get("status") == "temporary" and proof.get("fenced") is True
             and proof.get("noEffect") is True, writer.UNCERTAIN)
     with writer.locked(delivery) as data:
+        op = data["operations"][operation]
+        require(op["status"] == "pending" and op["envelope"] == query["envelope"], writer.UNCERTAIN)
+        if data["pin"].get("budget") and (not single or data["requests"][key].get("retryOf")):
+            # A fence frees capacity only. It grants no new attempt or assignment.
+            op.update(status="absent", ended=dict(at=int(time.time()), evidence=digest(proof)))
+            writer.save(data)
+            return dict(status="absent", operation=operation)
         context = writer.verified(data)
         row, facts = writer.assigned(data, context, key)
         op = data["operations"][operation]

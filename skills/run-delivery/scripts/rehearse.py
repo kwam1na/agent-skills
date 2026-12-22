@@ -411,6 +411,10 @@ def read_context(plan, host, *, delivery=None, risks=(), starting=False):
     # An absent record and version one are different readings even when the setup commit is unchanged.
     if starting:
         source["starting"] = True
+        import program_controls
+        preference = program_controls.future_default(delivery, source["plan"])
+        if preference:
+            source["programIntelligence"] = preference
     source["identity"] = model.digest([str(model.store().resolve()), source, version])
     now = int(time.time())
     if delivery and version is None and not starting:
