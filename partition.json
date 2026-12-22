@@ -3017,7 +3017,8 @@
             },
             {
               "label": "tests.test_program_state",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:52:45.519644Z",
+              "state": "running"
             },
             {
               "label": "tests.test_program_view",
@@ -15259,7 +15260,8 @@
         },
         {
           "id": "tests.test_program_state",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_program_view",
