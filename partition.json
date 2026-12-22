@@ -1944,37 +1944,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
+        "seq": 41
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4165: waiting on the lead for three region grants"
+      "value": "V26-4165: proposed checks, then review"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
+        "seq": 41
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T03:59:51.144144Z"
+      "value": "2026-12-22T04:04:33.839025Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
+        "seq": 41
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-22T03:59:51.141367Z"
+      "value": "2026-12-22T04:04:33.838729Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
+        "seq": 41
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "blocked"
+      "value": "working"
     },
     {
       "origin": {
@@ -1989,19 +1989,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 33
+        "seq": 41
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -3074,6 +3065,15 @@
         "seq": 29
       },
       "path": "followups[id=V26-4329]",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 41
+      },
+      "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
     }
   ],
