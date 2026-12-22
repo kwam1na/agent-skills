@@ -7656,6 +7656,17 @@ class NamedWaitQueueTests(MergeQueueTestCase):
         self.serve(adopter)
         self.assertEqual([adopter.item(name)["stage"] for name in ("one", "two")], ["merged", "merged"])
 
+    def test_an_approval_wait_naming_a_story_holds_only_its_merge_until_the_approval_is_done(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter, {"src/gated.txt": "gated\n"}, name="gated")
+        self.candidate(adopter, {"src/free.txt": "free\n"}, name="free")
+        approval = self.wait(adopter, None, on="approval a1", holds="merge", approval="a1", stories=["gated"])
+        self.serve(adopter)
+        self.assertEqual((adopter.item("gated")["stage"], adopter.item("free")["stage"]), ("queued", "merged"))
+        self.clear(adopter, approval)
+        self.serve(adopter)
+        self.assertEqual(adopter.item("gated")["stage"], "merged")
+
 
 class CarriedBaseMoveTests(MergeQueueTestCase):
     """A base that moved only in files a selected check doesn't read carries that check's run to the new base."""

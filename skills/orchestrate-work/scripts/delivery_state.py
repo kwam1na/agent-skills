@@ -5987,6 +5987,77 @@ def merge_held(journal: list[dict]) -> set:
     return held
 
 
+
+def approval_wait_on(approval: dict) -> str:
+    """Whom a merge-gating approval's wait names: the approval's ``who``, else ``approval <id>``."""
+    who = approval.get("who")
+    return who.strip() if isinstance(who, str) and who.strip() else f"approval {approval.get('id')}"
+
+
+def approval_mismatches(journal: list[dict], approvals: list, stories) -> list[str]:
+    """Where a delivery's approvals and the journal's standing approval waits disagree, one sentence each, empty when
+    they agree. A mismatch is a waiting merge-gating approval with no `id`, or with no standing wait for its id, or more
+    than one, or one whose `on` or `stories` differ from the approval's; a standing approval wait naming no waiting
+    merge-gating approval; and an approval naming a story outside `stories`, the delivery's own. Pure: what
+    ``approvals_current`` and doctor's ``approvals`` row both read."""
+    held = set(stories)
+    waits: dict = {}
+    for entry in standing_waits(journal):
+        data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
+        if "approval" in data:
+            waits.setdefault(data["approval"], []).append(entry)
+    said = []
+    gating = set()
+    for i, approval in enumerate(approvals or []):
+        if not isinstance(approval, dict):
+            said.append(f"approvals[{i}] isn't an object")
+            continue
+        named = approval.get("stories") or []
+        ident = approval.get("id")
+        if unknown := [key for key in named if key not in held]:
+            said.append(f"approval {ident if ident is not None else f'[{i}]'} gates {', '.join(map(str, unknown))}, "
+                        "which isn't a story of the delivery")
+        if approval.get("gates") != "merge" or approval.get("state") != "waiting":
+            continue
+        if ident is None:
+            said.append(f"approvals[{i}] gates merges with no `id`, so nothing could record it done")
+            continue
+        gating.add(ident)
+        found = waits.get(ident, [])
+        if not found:
+            said.append(f"approval {ident} gates merges and is waiting, but no wait stands for it")
+            continue
+        if len(found) > 1:
+            said.append(f"approval {ident} has {len(found)} standing waits: "
+                        + ", ".join(f"journal entry {entry.get('id')}" for entry in found))
+        on = approval_wait_on(approval)
+        for entry in found:
+            if entry["data"].get("on") != on:
+                said.append(f"approval {ident}'s wait (journal entry {entry.get('id')}) is on "
+                            f"{entry['data'].get('on')!r}, not {on!r}")
+            if sorted(entry["data"].get("stories") or []) != sorted(named):
+                said.append(f"approval {ident}'s wait (journal entry {entry.get('id')}) holds "
+                            f"{', '.join(entry['data'].get('stories') or []) or 'every merge'}, not "
+                            f"{', '.join(named) or 'every merge'}")
+    for ident, found in waits.items():
+        if ident not in gating:
+            said.append(f"approval {ident}'s wait (journal entry {found[0].get('id')}) stands, but no waiting "
+                        f"merge-gating approval {ident} does")
+    return said
+
+
+def approvals_current(journal: list[dict], directory) -> bool:
+    """Whether the record's approvals, as ``directory/plan.json`` holds them, agree with the journal's standing approval
+    waits: True only when ``approval_mismatches`` finds nothing. A public interface: the operator-experience
+    program's merge controls call it with the record's state folder before each merge attempt, so anything it can't
+    read or verify, a missing or unreadable ``plan.json`` among them, is False, never an exception."""
+    try:
+        plan = json.loads((Path(directory) / "plan.json").read_text())
+        stories = [unit["subject"] for unit in plan.get("units") or [] if not unit.get("removed")]
+        return not approval_mismatches(journal, plan.get("approvals") or [], stories)
+    except Exception:  # noqa: BLE001 (a public read that answers False rather than raise)
+        return False
+
 def pending_assignments(document: dict) -> dict[str, dict]:
     """The assignments the lead queued on a blocker that still wait for it, by story: each story's latest
     ``assignment.queued`` that no later ``lane.assigned`` or ``assignment.withdrawn`` for it has ended. Reads the

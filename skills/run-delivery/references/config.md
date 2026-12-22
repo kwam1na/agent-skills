@@ -536,7 +536,9 @@ as `failures` and `more`.
   "approvals": [                              // drafted by lead-setup --approvals-section; optional
     { "id": "approval-1", "text": "The Product Owner signs off the copy", "state": "waiting", "blocking": true },
     { "id": "approval-2", "text": "Legal clears the terms", "state": "waiting", "who": "Legal",
-      "gates": "merge", "stories": ["FX-2"] }    // holds FX-2's merge while waiting; no stories: every merge
+      "gates": "merge", "stories": ["FX-2"] }    // holds FX-2's merge while waiting; no stories: every merge;
+                                              // needs an id; lead-init and lead-plan approval journal its wait,
+                                              // and doctor's approvals row checks the two agree
   ],
   "outOfScope": ["A per-delivery base branch"], // drafted by lead-setup --out-of-scope-section; optional
   "authority": {                              // the operator's grant to lanes; absent: lanes don't push
