@@ -2060,7 +2060,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 321
+        "seq": 352
       },
       "path": "laneRegions",
       "value": [
@@ -2327,22 +2327,6 @@
           "path": "skills/run-delivery/SKILL.md",
           "start": 546,
           "story": "V26-4214"
-        },
-        {
-          "baseHead": "d3d0e4abddc7ff5c68ac5300e003cd61e66d9ec7",
-          "end": 521,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 520,
-          "story": "V26-4329"
-        },
-        {
-          "baseHead": "d3d0e4abddc7ff5c68ac5300e003cd61e66d9ec7",
-          "end": 666,
-          "lane": "lane-3",
-          "path": "skills/run-delivery/references/config.md",
-          "start": 663,
-          "story": "V26-4329"
         }
       ]
     },
@@ -14335,12 +14319,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 321
+        "seq": 352
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-e92c04690492",
-        "seq": 321
+        "seq": 344
       }
     },
     {
@@ -14618,5 +14602,5 @@
       "removed": true
     }
   ],
-  "through": 352
+  "through": 354
 }
