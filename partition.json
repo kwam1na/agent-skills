@@ -2583,19 +2583,40 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 284
+        "seq": 399
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4214 review round 2"
+      "value": "V26-4214 stopped: base_broken"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 284
+        "seq": 399
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T07:59:07.536435Z"
+      "value": "2026-12-22T12:58:10.508082Z"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 399
+      },
+      "path": "lanes[id=lane-1]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 399
+      },
+      "path": "lanes[id=lane-1]/restedFrom",
+      "value": {
+        "at": "2026-12-22T07:59:07.536435Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -2628,10 +2649,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 359
+        "seq": 399
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 399
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-4214"
+      "value": "lead"
     },
     {
       "origin": {
@@ -2796,6 +2826,23 @@
       },
       "path": "meta/baseHead",
       "value": "143729fe409fa76dfc2b07329885b1a0e5cefd47"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 399
+      },
+      "path": "meta/baseReruns",
+      "value": [
+        {
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "check": "tests.test_run_delivery_hosted",
+          "recordedAt": "2026-12-22T12:58:04.852525Z",
+          "result": "failed",
+          "subject": "V26-4214"
+        }
+      ]
     },
     {
       "origin": {
@@ -14882,7 +14929,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 398
+        "seq": 399
       },
       "path": "queue[subject=V26-4214]/checks",
       "value": [
@@ -15923,6 +15970,14 @@
           "state": "passed"
         },
         {
+          "baseRerun": {
+            "failures": [
+              "tests.test_run_delivery_hosted.OwnedProcessTests.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish",
+              "tests.test_run_delivery_hosted.OwnedProcessTests.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity"
+            ],
+            "limitSeconds": 3600,
+            "log": "logs/20261222T125804Z-003-a1b03c4e-tests.test_run_delivery_hosted.base-rerun.log"
+          },
           "environment": {
             "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
             "names": [
@@ -19686,10 +19741,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 359
+        "seq": 399
       },
       "path": "queue[subject=V26-4214]/stage",
-      "value": "checking"
+      "value": "stopped"
     },
     {
       "origin": {
@@ -22425,33 +22480,6 @@
         "seq": 29
       },
       "path": "followups[id=V26-4329]",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 110
-      },
-      "path": "lanes[id=lane-1]/focusBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 110
-      },
-      "path": "lanes[id=lane-1]/restedFrom",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 170
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
       "removed": true
     },
     {
