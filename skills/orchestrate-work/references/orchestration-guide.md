@@ -485,7 +485,11 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   merge queue takes the rest; a release wait holds no merge, and the close
   warns of it and keeps it. Neither pauses or reassigns a lane. Each standing
   wait is a `namedWait` item in "Needs you", the operator's, holding the
-  close for a merge wait only.
+  close for a merge wait only. `merge_held(journal)` gives the set of
+  subjects a standing merge wait holds; when an approval's wait names no
+  story, it gives every subject the journal names, and
+  `merge_holds_every(journal)` says every queued row is held, journal entry
+  or not.
 - A wait reaches "Needs you" only when someone must act: what it waits on is
   stopped, blocked on the lead, or in "Needs you" itself, whose item then says
   how many pieces wait on it; or nothing holds a planned story any more and its
