@@ -2749,7 +2749,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 213
+        "seq": 214
       },
       "path": "knownFailures",
       "value": [
@@ -2779,6 +2779,20 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
             ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
+          ]
+        },
+        {
+          "baseHead": "1aafa048996a29fd48ecfed0d24ae43d109099f9",
+          "check": "tests.test_run_delivery_hosted",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 214
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
+          "tests": [
+            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
+            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
           ]
         }
       ]
@@ -10771,5 +10785,5 @@
       "removed": true
     }
   ],
-  "through": 213
+  "through": 214
 }
