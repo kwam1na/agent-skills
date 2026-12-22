@@ -470,13 +470,28 @@ class StandingBinding(unittest.TestCase):
             else:
                 self.assertIn("TestCase", source.read_text(encoding="utf-8"), module)
                 # Through the suite's runner, as the fallback runs, since a serial unittest of a large module can time out.
-                self.assertEqual(entry["argv"], [".venv/bin/python", "-B", "scripts/run-tests.py", "--workers", "4", "-p",
-                                                 source.name])
+                self.assertEqual(entry["argv"], [".venv/bin/python", "-B", "scripts/run-tests.py", "--workers", "4",
+                                                 "--failures", f".failures-{module}.json", "-p", source.name])
             self.assertEqual((entry["cwd"], entry["prerequisites"]), (".", []), module)
             # The run-delivery module is the slowest, so it alone gets the ceiling.
             self.assertEqual(entry["timeoutSeconds"], 5400 if module == "tests.test_run_delivery" else 3600, module)
             self.assertLessEqual(entry["timeoutSeconds"], binding["checkTimeoutCeiling"], module)
             self.assertTrue(entry["reasons"], module)
+        # Every entry the suite's runner runs writes what failed to a report of its own at the checkout's root, which
+        # git ignores, and runs only some of its tests through the same runner.
+        runner_entries = [entry for entry in [*binding["alwaysRun"], *binding["fallback"], *catalogue]
+                          if "scripts/run-tests.py" in entry["argv"]]
+        self.assertTrue(runner_entries)
+        for entry in runner_entries:
+            report = f".failures-{entry['id']}.json"
+            with self.subTest(check=entry["id"]):
+                self.assertEqual(entry["argv"][entry["argv"].index("--failures") + 1], report)
+                self.assertEqual(entry["report"], {"path": report, "format": "check-failures/1"})
+                self.assertEqual(entry["namedTests"], [".venv/bin/python", "-B", "scripts/run-tests.py", "--workers", "4",
+                                                       "--failures", report, "{ids}"])
+                ignored = subprocess.run(["git", "check-ignore", "-q", "--no-index", report], cwd=ROOT)
+                self.assertEqual(ignored.returncode, 0, report)
+        self.assertNotIn("fullHealthReports", binding)
         self.assertEqual(selection["guards"], GUARDS)
         self.assertEqual(selection["readers"][:2], [{"paths": ["skills/delivery-views/scripts/snapshot.py"],
                                                  "checks": ["tests.test_delivery_views_adopter",
@@ -819,11 +834,22 @@ class FullHealthRerunMember(unittest.TestCase):
         (tmp / "probe").mkdir()
         (tmp / "probe/__init__.py").write_text("")
         (tmp / "probe/test_kinds.py").write_text(RUNNER_KINDS)
+        # The binding's own report declaration, as a catalogue entry gives it, read the way the queue reads it.
+        binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        declared = next(entry["report"] for entry in binding["selection"]["catalogue"] if "report" in entry)
         run = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/run-tests.py"), "-s", "probe", "-t", ".",
-                              "--workers", "2", "--unit-timeout", "5"], cwd=tmp, capture_output=True, text=True,
-                             timeout=120)
+                              "--workers", "2", "--unit-timeout", "5", "--failures", declared["path"]], cwd=tmp,
+                             capture_output=True, text=True, timeout=120)
         out = run.stdout + run.stderr
         self.assertEqual(run.returncode, 1, out)
+        sys.path.insert(0, str(ROOT / "skills/orchestrate-work/scripts"))
+        try:
+            import check_failures
+        finally:
+            sys.path.remove(str(ROOT / "skills/orchestrate-work/scripts"))
+        found = check_failures.read(tmp, ".", declared)
+        self.assertIn("probe.test_kinds.Fails.test_fails", [failure["id"] for failure in found.get("failures") or []],
+                      found)
         named = [match.group(1) for match in re.finditer(member["failurePattern"], out)]
         self.assertEqual(sorted(named), ["probe.test_kinds.Errors.test_errors", "probe.test_kinds.Fails.test_fails",
                                          "probe.test_kinds.Unexpected.test_passes_unexpectedly"], out)
