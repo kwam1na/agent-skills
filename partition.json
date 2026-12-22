@@ -1941,23 +1941,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 495
+        "seq": 497
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 485
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
         {
           "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
           "check": "tests.test_collab_two_machines",
@@ -2032,10 +2019,27 @@
         {
           "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
           "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 496
+          },
           "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4389",
           "tests": [
             ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
+          ]
+        },
+        {
+          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
+          "check": "hosted.node-test",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 497
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
+          "tests": [
+            "refuses a second instance on the data directory an idle first one holds"
           ]
         }
       ]
@@ -3021,22 +3025,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 492
+        "seq": 496
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T18:27:34.765418Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4239",
-          "title": "Carry --delivery in every lane command, and say the assignment message is what a lane is handed"
-        }
+        "now": null
       }
     },
     {
@@ -28313,5 +28307,5 @@
       "removed": true
     }
   ],
-  "through": 496
+  "through": 497
 }
