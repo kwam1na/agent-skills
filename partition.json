@@ -17850,16 +17850,16 @@
         "seq": 414
       },
       "path": "queue[subject=V26-4214]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 359
+        "seq": 414
       },
       "path": "queue[subject=V26-4214]/syncedHead",
-      "value": "c73931a9de61826185b341b6b5789d06803557b3"
+      "value": "b545d8ff721390d3309abfa10a9f4f6b7ae2353b"
     },
     {
       "origin": {
