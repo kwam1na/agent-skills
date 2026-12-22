@@ -2749,7 +2749,7 @@
         "seq": 34
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4095: started"
+      "value": "V26-4095: waiting on two region grants (views_common, run_delivery)"
     },
     {
       "origin": {
@@ -2758,7 +2758,7 @@
         "seq": 34
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T03:52:51.018164Z"
+      "value": "2026-12-22T03:59:48.004050Z"
     },
     {
       "origin": {
@@ -2767,7 +2767,7 @@
         "seq": 34
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T03:52:51.017897Z"
+      "value": "2026-12-22T03:59:48.002575Z"
     },
     {
       "origin": {
@@ -2776,7 +2776,7 @@
         "seq": 34
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "working"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -2791,10 +2791,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 34
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 34
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
