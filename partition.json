@@ -4506,7 +4506,8 @@
             },
             {
               "label": "tests.test_run_delivery_hooks",
-              "state": "pending"
+              "startedAt": "2026-12-22T18:17:25.778873Z",
+              "state": "running"
             },
             {
               "label": "tests.test_waits_review",
@@ -27622,7 +27623,8 @@
         },
         {
           "id": "tests.test_run_delivery_hooks",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_waits_review",
