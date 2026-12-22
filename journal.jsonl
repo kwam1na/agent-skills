@@ -461,3 +461,4 @@
 {"at":"2026-12-22T11:20:19.905826Z","data":{"path":"skills/plan-work/SKILL.md"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":461},"subject":null}
 {"at":"2026-12-22T11:20:30.237022Z","data":{"path":"tests/delivery_views_page/program-page.test.mjs"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":462},"subject":null}
 {"at":"2026-12-22T11:20:42.893299Z","data":{"path":"tests/test_release_integration.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":463},"subject":null}
+{"at":"2026-12-22T11:21:46.560971Z","data":{"base":{"head":"401ce74e0a92573dd425196f431eee1004c87c37","ref":"401ce74e0a92573dd425196f431eee1004c87c37"},"path":"skills/run-delivery/scripts/run_delivery.py","span":{"after":9748,"first":9747}},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":464},"subject":"V26-4234"}
