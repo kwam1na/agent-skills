@@ -159,6 +159,14 @@
               "head": "985d9851ba90819e28acdbb0f431a194918a5779",
               "ready": true,
               "tenure": null
+            },
+            {
+              "at": "2026-12-22T00:00:23.449917Z",
+              "blocked": {},
+              "by": "s-5771b023a7ae",
+              "head": "0e50b81f008f8650cd5183dcc0731208b0fc62ef",
+              "ready": true,
+              "tenure": null
             }
           ],
           "V26-4231": [
@@ -45673,10 +45681,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 1050
+        "seq": 1059
       },
       "path": "queue[subject=V26-4224]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
