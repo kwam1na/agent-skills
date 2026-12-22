@@ -229,6 +229,7 @@ ATTESTED_ARCHIVES = {
     "linear-v4.14.0-rc.1": "69a7e092325a8b01450466d859ef6bb98903dcd2115fbc529bf48a29c44ee637",
     "linear-v4.14.0": "bd7a1b1968ca4b28fbddaa0264685718fefea5999588137aa7a958f209cdc878",
     "linear-v4.15.0-rc.1": "8fc8e842c8733cdbe04f2386773f22daa28b2e61c62b5f490504e5afd89ba7c7",
+    "linear-v4.15.0": "a519990d4caf5efe62248b65e2a8325ef1c94e9e0807fe17cecc570f990a0a75",
 }
 HOOK_COMMAND = 'python3 -B "${CLAUDE_PROJECT_DIR}/.agent-skills/current/__main__.py" hook claude-code %s || exit 1'
 
