@@ -1914,12 +1914,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 320
+        "seq": 343
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "e754e8cb8e70314445f781cb3e5fdc2742f0dc29",
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-e92c04690492",
@@ -1932,7 +1932,7 @@
           ]
         },
         {
-          "baseHead": "e754e8cb8e70314445f781cb3e5fdc2742f0dc29",
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-e92c04690492",
@@ -1946,7 +1946,7 @@
           ]
         },
         {
-          "baseHead": "e754e8cb8e70314445f781cb3e5fdc2742f0dc29",
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-e92c04690492",
@@ -1961,7 +1961,7 @@
           ]
         },
         {
-          "baseHead": "e754e8cb8e70314445f781cb3e5fdc2742f0dc29",
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "hosted.browser",
           "decision": {
             "seat": "s-e92c04690492",
@@ -1974,7 +1974,7 @@
           ]
         },
         {
-          "baseHead": "e754e8cb8e70314445f781cb3e5fdc2742f0dc29",
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "tests.test_run_delivery_supervisor",
           "decision": {
             "seat": "s-e92c04690492",
@@ -1987,7 +1987,7 @@
           ]
         },
         {
-          "baseHead": "e754e8cb8e70314445f781cb3e5fdc2742f0dc29",
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "hosted.node-test",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2563,10 +2563,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 320
+        "seq": 343
       },
       "path": "meta/baseHead",
-      "value": "e754e8cb8e70314445f781cb3e5fdc2742f0dc29"
+      "value": "143729fe409fa76dfc2b07329885b1a0e5cefd47"
     },
     {
       "origin": {
@@ -14605,5 +14605,5 @@
       "removed": true
     }
   ],
-  "through": 343
+  "through": 344
 }
