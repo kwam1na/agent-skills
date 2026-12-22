@@ -12151,6 +12151,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 315
+      },
+      "path": "queue[subject=V26-3510]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "56513700358e6356c10da314a63b697c9abfac7b",
+        "reason": "two aligned rounds; test-only; every check passed at the handed head"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 305
       },
       "path": "queue[subject=V26-3510]/checks",
