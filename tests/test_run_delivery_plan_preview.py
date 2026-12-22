@@ -8,6 +8,7 @@ never replaced, so whatever follows it keeps following it.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import fcntl
 import hashlib
 import importlib.util
@@ -965,6 +966,127 @@ class MemberCardTests(unittest.TestCase):
             self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md"),
                              {"source": "preview", "path": str(preview)})
             self.assertEqual(self.flow.program_found(c, main, "PH-2", "docs/plans/hub/PH-2.md"), {"source": "plan"})
+
+    def repositories(self) -> tuple[Path, Path, Path]:
+        """A bare remote and a clone of it, in a temporary folder: (folder, remote, clone)."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        bare, clone = root / "acme/admin.git", root / "admin"
+        for folder, argv in ((bare, ("init", "-q", "--bare")), (clone, ("init", "-q"))):
+            folder.mkdir(parents=True)
+            self.git(folder, *argv)
+            quieten(folder)
+        self.git(clone, "remote", "add", "origin", bare.as_uri())
+        return root, bare, clone
+
+    def test_a_deliverys_card_says_its_page_and_phase_and_once_closed_when_and_where(self) -> None:
+        root, _, clone = self.repositories()
+        (clone / "docs/plans/hub").mkdir(parents=True)
+        (clone / "docs/plans/hub/PH-1.md").write_text("---\nreviewSlug: hub-one\n---\n# One\n")
+        record = root / "record"
+        record.mkdir()
+        (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}],
+                                                       "planned": [{"subject": "PH-11", "stage": "settled"},
+                                                                   {"subject": "PH-12", "stage": "building"}]}))
+        (record / "hosted-identity.json").write_text(json.dumps({"origin": "https://views.example",
+                                                                 "publicId": "a" * 64}))
+        c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), root=clone, main=clone,
+                                  state=record, release=ROOT, flow_raw={})
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=record), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=None):
+            card = self.flow.member_card(c)
+            self.assertEqual({name: card[name] for name in ("key", "plan", "slug", "phase", "page", "stops")},
+                             {"key": "PH-1", "plan": "docs/plans/hub/PH-1.md", "slug": "hub-one", "phase": "running",
+                              "page": "https://views.example/d/" + "a" * 64, "stops": [1, 2]})
+            self.assertNotIn("closedAt", card)
+            (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": self.AT}) + "\n")
+            closed = self.flow.member_card(c)
+            self.assertEqual((closed["phase"], closed["closedAt"], closed["finishMet"], closed["archive"]["path"]),
+                             ("closed", self.AT, True, str(record)))
+            (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": False}]}))
+            ended = self.flow.member_card(c)
+            self.assertEqual((ended["phase"], ended["finishMet"]), ("ended", False))
+            self.flow.program_model(c).validate_card(ended)
+        # Cards are written where a program reads them: a plan in a program plan here, or `program.cards`.
+        with unittest.mock.patch.object(self.flow, "program_plan_of", return_value=None):
+            self.assertFalse(self.flow.cards_wanted(c, c.plan))
+            self.assertTrue(self.flow.cards_wanted(types.SimpleNamespace(flow_raw={"program": {"cards": True}}), c.plan))
+        with unittest.mock.patch.object(self.flow, "program_plan_of", return_value="docs/plans/hub/plan.md"):
+            self.assertTrue(self.flow.cards_wanted(c, c.plan))
+
+    def test_plan_view_pushes_a_planning_card_naming_its_hosted_preview_once(self) -> None:
+        root, bare, clone = self.repositories()
+        folder = root / "preview"
+        folder.mkdir()
+        c = types.SimpleNamespace(root=clone, remote="origin", release=ROOT, main=clone, flow_raw={})
+        plan, page = Path("docs/plans/hub/PH-1.md"), "https://views.example/d/" + "b" * 64
+        stood = {"open_planning_record": None, "preview_live_config": None, "preview_hosted_on": True,
+                 "plan_at_head": ("---\nreviewSlug: hub-one\n---\n# One\n", "c" * 40, self.AT),
+                 "preview_folder": folder, "preview_store": (folder, None), "rebuild_preview": (folder, None),
+                 "start_preview_hosted": page, "cards_wanted": True, "program_plan_of": "docs/plans/hub/plan.md"}
+        with contextlib.ExitStack() as stack:
+            for name, value in stood.items():
+                stack.enter_context(unittest.mock.patch.object(self.flow, name, return_value=value))
+            said = self.flow.preview_lines(c, plan)
+            self.assertEqual(said, [f"plan preview (hosted): {page}",
+                                    "member card: refs/agent-skills/cards/plan/hub-one is planning"])
+            card = json.loads(self.git(bare, "show", "refs/agent-skills/cards/plan/hub-one:card.json"))
+            self.assertEqual({name: card[name] for name in ("key", "plan", "program", "slug", "phase", "page")},
+                             {"key": None, "plan": "docs/plans/hub/PH-1.md", "program": "docs/plans/hub/plan.md",
+                              "slug": "hub-one", "phase": "planning", "page": page})
+            # Nothing changed: nothing is pushed, and nothing is said of the card.
+            self.assertEqual(self.flow.preview_lines(c, plan), [f"plan preview (hosted): {page}"])
+
+    def test_the_hub_reads_a_cards_page_only_past_planning_and_never_a_card_that_isnt_one(self) -> None:
+        root, bare, clone = self.repositories()
+        hub = root / "hub"
+        c = types.SimpleNamespace(root=clone, remote="origin", release=ROOT)
+        refs = {"PH-1": "refs/agent-skills/cards/key/PH-1", "PH-2": "refs/agent-skills/cards/key/PH-2",
+                "PH-3": "refs/agent-skills/cards/key/PH-3"}
+        page = "https://views.example/d/" + "c" * 64
+        for key, phase in (("PH-1", "planning"), ("PH-2", "running"), ("PH-3", "sideways")):
+            card = self.card(key=key, phase=phase, page=page)
+            self.git(clone, "update-ref", refs[key], self.flow.card_commit(clone, card, None))
+        read = []
+
+        def hosted(folder, key, url, *, fetch=True):
+            read.append((key, url))
+            return None, None
+        with unittest.mock.patch.object(self.flow, "program_hosted", hosted):
+            planning, _ = self.flow.program_card(c, hub, "PH-1", None, None)
+            self.assertEqual(planning, {"source": "card", "phase": "planning", "page": page,
+                                        "path": str(hub / "members/PH-1")})
+            self.assertEqual(read, [])
+            running, _ = self.flow.program_card(c, hub, "PH-2", None, None)
+            self.assertEqual((running["phase"], read), ("running", [("PH-2", page)]))
+            refused, warning = self.flow.program_card(c, hub, "PH-3", None, None)
+        self.assertIsNone(refused)
+        self.assertTrue(warning.startswith("PH-3's card isn't one ($.phase"), warning)
+        self.assertFalse((hub / "members/PH-3/card.json").exists())
+
+    def test_a_card_line_is_read_from_its_pages_copy_when_there_is_one_and_else_from_the_card(self) -> None:
+        from tests.delivery_views_fixtures import render
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        folder = Path(temporary.name)
+        two_hours = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
+        (folder / "card.json").write_text(json.dumps(self.card(at=two_hours, stops=[1, 2])))
+        found = {"source": "card", "phase": "running", "page": None, "path": str(folder)}
+        model = self.flow.program_model(types.SimpleNamespace(release=ROOT))
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for reader in (lambda: self.flow.program_facts(model, found), lambda: render.program_facts(found, now)):
+            facts = reader()
+            self.assertEqual((facts["stops"], facts["needs"], facts["readAt"]), ([1, 2], [], two_hours))
+            self.assertEqual(model.program_state.line(1, "Ready", facts, None, now)["marks"][0]["kind"], "stale")
+        # The page's copy, once read, is what the line reads: here, a question for the operator.
+        (folder / "state.json").write_text("{}\n")
+        (folder / "hosted-current.json").write_text(json.dumps({"sourceConfirmedAt": int(time.time() * 1000)}))
+        (folder / "needs-you.json").write_text(json.dumps({"spec": "delivery-needs-you/1", "running": True,
+                                                           "items": [{"text": "Answer it.", "who": "operator",
+                                                                      "kind": "question"}]}))
+        for reader in (lambda: self.flow.program_facts(model, found), lambda: render.program_facts(found, now)):
+            self.assertEqual([need["text"] for need in reader()["needs"]], ["Answer it."])
 
     def test_a_card_is_pushed_to_its_own_ref_once_and_built_on_the_remotes_tip_when_it_moved(self) -> None:
         temporary = tempfile.TemporaryDirectory()

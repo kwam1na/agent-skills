@@ -865,6 +865,35 @@ class MemberCardTests(unittest.TestCase):
         self.assertIn(("PH-12", HOSTED), repo.asked)
         self.assertEqual(doc["warnings"], [])
 
+    def test_both_views_open_the_page_a_card_names_over_the_rows_own_link(self) -> None:
+        """The local hub's lines and the hosted cut each open a card line's page: the delivery's, over the row's older
+        link, and a planning card's preview where the row links none."""
+        from tests.delivery_views_fixtures import render
+        import public_projection
+        repo = self.repository()
+        repo.cards = [self.card("PH-12", "docs/plans/payroll.md", "running", self.PAGE),
+                      self.card(None, "docs/plans/invoices.md", "planning", self.PREVIEW)]
+        doc = repo.build(CROSS, repository="admin")
+        drawn = render.program_lines(doc, {})
+        self.assertEqual({row: (drawn[row]["live"], drawn[row]["opens"]) for row in ("2", "3")},
+                         {"2": (self.PREVIEW, "hosted"), "3": (self.PAGE, "hosted")})
+        cut = public_projection.project_program(doc, drawn, {}, source_fingerprint="a" * 64)
+        self.assertEqual({line["row"]: line["href"] for line in cut["lines"] if line["row"] in (2, 3)},
+                         {2: self.PREVIEW, 3: self.PAGE})
+
+    def test_a_card_the_hub_cannot_trust_is_refused_without_echoing_a_value(self) -> None:
+        good = {**self.card("PH-1", "docs/plans/x.md", "running", self.PAGE), "slug": "hub-one"}
+        self.assertEqual(program.validate_card(good), good)
+        for change, said in ((dict(key=None), "$.key: only a planning card has no key"),
+                             (dict(phase=SECRET), "$.phase"), (dict(page="https://evil.example/x"), "$.page"),
+                             (dict(phase="closed"), "$: a closed or ended card says when it closed"),
+                             (dict(phase="ended", closedAt=AT, finishMet=True), "$.finishMet"),
+                             (dict(stops=[3, 1]), "$.stops"), (dict(extra=SECRET), "$: has unknown member extra")):
+            with self.subTest(said=said), self.assertRaises(program.ProgramError) as caught:
+                program.validate_card({**good, **change})
+            self.assertIn(said, str(caught.exception))
+            self.assertNotIn(SECRET, str(caught.exception))
+
     def test_a_forge_link_names_the_owner_and_name_its_cards_are_read_from(self) -> None:
         for link, named in (("https://github.com/partner/billing/blob/main/docs/plans/x.md", "partner/billing"),
                             ("https://gitlab.example/acme/pay.git/-/blob/main/x.md", "acme/pay"),

@@ -237,6 +237,7 @@ class CardFactsTests(unittest.TestCase):
         self.assertEqual(self.read(phase="running", at=ago(minutes=5))["marks"], [])
         # A card stamped ahead of the hub's clock is heard from now.
         self.assertEqual(self.read(phase="running", at=ago(hours=-2))["marks"], [])
+        self.assertEqual(ps.card_facts({"phase": "running", "at": ago(hours=-2)}, NOW)["lastEntry"], ago())
         self.assertEqual(ps.card_facts({"phase": "running", "at": ago(minutes=5), "integration": "integrate/x",
                                         "stops": [3, 1]}, NOW)["integration"], "integrate/x")
         self.assertEqual(ps.card_facts({"phase": "running", "at": ago(minutes=5), "stops": [3, 1]}, NOW)["stops"],
