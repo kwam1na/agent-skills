@@ -1821,7 +1821,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 25
+        "seq": 161
       },
       "path": "laneOwnership",
       "value": {
@@ -1841,7 +1841,8 @@
           "tests/test_core_boundary.py",
           "tests/test_registry.py",
           "tests/test_declared_mechanics_corpus.py",
-          "tests/test_run_event_emission_corpus.py"
+          "tests/test_run_event_emission_corpus.py",
+          "provenance.lock.json"
         ],
         "lane-2": [
           "skills/run-delivery/templates/lane-brief.md",
@@ -8791,5 +8792,5 @@
       "removed": true
     }
   ],
-  "through": 161
+  "through": 162
 }
