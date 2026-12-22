@@ -1914,23 +1914,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 343
+        "seq": 345
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 286
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
         {
           "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "tests.test_run_delivery_hosted",
@@ -1997,6 +1984,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4391",
           "tests": [
             "refuses a second instance on the data directory an idle first one holds"
+          ]
+        },
+        {
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 345
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
+          "tests": [
+            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
           ]
         }
       ]
@@ -14605,5 +14605,5 @@
       "removed": true
     }
   ],
-  "through": 344
+  "through": 345
 }
