@@ -15,6 +15,16 @@
               "tenure": null
             }
           ],
+          "V26-3834": [
+            {
+              "at": "2026-12-22T07:46:38.106681Z",
+              "blocked": {},
+              "by": "s-e92c04690492",
+              "head": "9dfee8e67ff04e924c2b9ccab1f7d6cb72b8039d",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-3838": [
             {
               "at": "2026-12-22T07:25:05.760202Z",
@@ -2647,12 +2657,22 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 185
+        "seq": 270
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T07:48:41.621192Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3838",
+          "title": "Batch of 2: V26-3838, V26-3834"
+        }
       }
     },
     {
@@ -11398,10 +11418,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 263
+        "seq": 268
       },
       "path": "queue[subject=V26-3834]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -11663,5 +11683,5 @@
       "removed": true
     }
   ],
-  "through": 268
+  "through": 270
 }
