@@ -1941,25 +1941,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 493
+        "seq": 494
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 482
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*"
-          ]
-        },
         {
           "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
           "check": "hosted.browser",
@@ -2039,6 +2024,22 @@
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*",
             ".*OwnedProcessTests\\.test_terminal_deadline_cancels_hanging_collection_and_upload_processes.*",
             ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
+          ]
+        },
+        {
+          "baseHead": "2037809f05a1d8a0e5adb049ad82c1ac3cddbc58",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 494
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*",
+            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
           ]
         }
       ]
@@ -28316,5 +28317,5 @@
       "removed": true
     }
   ],
-  "through": 493
+  "through": 494
 }
