@@ -1914,23 +1914,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 348
+        "seq": 349
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 290
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
-          ]
-        },
         {
           "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "hosted.node-test",
@@ -1997,6 +1984,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4277",
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
+          ]
+        },
+        {
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 349
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
           ]
         }
       ]
@@ -14605,5 +14605,5 @@
       "removed": true
     }
   ],
-  "through": 348
+  "through": 349
 }
