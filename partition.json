@@ -2918,12 +2918,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 562
+        "seq": 577
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "b3367cbd7ce654ac4273329109070024d65d784c",
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2936,7 +2936,7 @@
           ]
         },
         {
-          "baseHead": "b3367cbd7ce654ac4273329109070024d65d784c",
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2951,7 +2951,7 @@
           ]
         },
         {
-          "baseHead": "b3367cbd7ce654ac4273329109070024d65d784c",
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2966,7 +2966,7 @@
           ]
         },
         {
-          "baseHead": "b3367cbd7ce654ac4273329109070024d65d784c",
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "hosted.browser",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2979,7 +2979,7 @@
           ]
         },
         {
-          "baseHead": "b3367cbd7ce654ac4273329109070024d65d784c",
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "tests.test_run_delivery_supervisor",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2992,7 +2992,7 @@
           ]
         },
         {
-          "baseHead": "b3367cbd7ce654ac4273329109070024d65d784c",
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "hosted.node-test",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3005,7 +3005,7 @@
           ]
         },
         {
-          "baseHead": "b3367cbd7ce654ac4273329109070024d65d784c",
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "tests.test_collab_two_machines",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3621,19 +3621,40 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 555
+        "seq": 577
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4086 review round 2"
+      "value": "V26-4086 merged"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 555
+        "seq": 577
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T12:51:45.391024Z"
+      "value": "2026-12-22T13:47:19.384255Z"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "lanes[id=lane-1]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 577
+      },
+      "path": "lanes[id=lane-1]/restedFrom",
+      "value": {
+        "at": "2026-12-22T12:51:45.391024Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -3666,10 +3687,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 571
+        "seq": 577
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-4086"
+      "value": null
     },
     {
       "origin": {
@@ -3809,10 +3830,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 539
+        "seq": 577
       },
       "path": "meta/baseHead",
-      "value": "b3367cbd7ce654ac4273329109070024d65d784c"
+      "value": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8"
     },
     {
       "origin": {
@@ -18166,6 +18187,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 577
+      },
+      "path": "queue[subject=V26-4086]/landedSha",
+      "value": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 567
       },
       "path": "queue[subject=V26-4086]/lane",
@@ -18322,7 +18352,7 @@
         "seq": 577
       },
       "path": "queue[subject=V26-4086]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
