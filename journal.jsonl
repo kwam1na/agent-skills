@@ -754,3 +754,4 @@
 {"at":"2026-12-22T19:08:42.067523Z","data":{"path":"tests/delivery_views_page/program-page.test.mjs"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":754},"subject":null}
 {"at":"2026-12-22T19:08:54.743804Z","data":{"movedFrom":"lane-1","path":"tests/test_orchestration_state.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":755},"subject":null}
 {"at":"2026-12-22T19:09:08.447094Z","data":{"movedFrom":"lane-1","path":"tests/test_program_hub_docs.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":756},"subject":null}
+{"at":"2026-12-22T19:09:20.798724Z","data":{"movedFrom":"lane-1","path":"tests/test_program_state.py"},"kind":"ownership.granted","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":757},"subject":null}
