@@ -236,6 +236,8 @@ checks may need no file at all.
                                               // longer is its `listenerDeaf` item
   },
   "program": {                                // optional: the program session's wait (program-wait)
+    "cards": true,                            // write member cards though no program plan here claims the plan: set
+                                              // where deliveries are members of another repository's program
     "notify": ["./scripts/notify-operator"]   // an argv run once a wake that holds new items, from the main checkout,
                                               // with a `program-digest/1` document on standard input, under 30 s:
                                               // {spec, program, hub (the hosted hub's link, or null), items: [{row,

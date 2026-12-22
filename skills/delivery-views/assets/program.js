@@ -628,11 +628,13 @@
   function healthOf(line) {
     var marks = list(line.marks).filter(isObject);
     if (!running(line)) {
-      if (CLOSED_STATES.indexOf(line.state) < 0) { return []; }
-      marks = marks.filter(function (mark) { return mark.kind === "page"; });
+      // A closed line carries only its page mark; a plan-side one only unfound, a member not seen yet.
+      var kept = CLOSED_STATES.indexOf(line.state) >= 0 ? "page" : "unfound";
+      marks = marks.filter(function (mark) { return mark.kind === kept; });
     }
     return marks.map(function (mark) {
       if (mark.kind === "page") { var out = clockOf(mark.since); return out ? "page out of date since " + out : "page out of date"; }
+      if (mark.kind === "unfound") { return typeof mark.why === "string" && mark.why ? "Not found: " + mark.why : "Not found"; }
       if (mark.kind === "listener") { return "lead not listening"; }
       if (mark.kind === "stale") { var at = clockOf(mark.since); return at ? "stale since " + at : "stale"; }
       if (mark.kind === "quiet") {

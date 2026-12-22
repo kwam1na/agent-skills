@@ -932,3 +932,12 @@ test("a line whose hosted page has fallen behind says so after its key, running 
   expect([1, 2, 3, 4, 5].map(health)).toEqual([["page out of date since 10:00"], ["page out of date since 10:00"], [],
     ["page out of date"], []]);
 });
+
+test("a member not seen yet says Not found and why, while a plan-side stale line still says nothing", async () => {
+  const why = "not seen yet: no record, archive or preview here, no card on origin, and no plan at docs/plans/program/epic-1.md";
+  const doc = program([line(1, "Proposed", { marks: [{ kind: "unfound", why }] }),
+    line(2, "Planning", { marks: [{ kind: "stale" }] })], { state: "Drafting", headline: "Nothing has started." });
+  const [shown] = await open(renderProgram(doc));
+  const health = (row) => [...shown.app.querySelectorAll(`.program-line[data-row="${row}"] .line-health`)].map((node) => node.textContent);
+  expect([1, 2].map(health)).toEqual([[`Not found: ${why}`], []]);
+});

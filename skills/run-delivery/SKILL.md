@@ -434,8 +434,12 @@ unavailable if current coverage cannot be proved. A member permission never auth
 A program is a plan whose `## Epics` table names its member deliveries (plan-work's **Plan Format for a Program**).
 `program-view --plan <program plan>` builds its hub, `delivery-program/1`, into the main checkout's
 `<work directory>/program/<folder>/program.json`, where `<folder>` is the program plan's folder name. It needs no
-delivery file, record or tracker. Each member is found by its live record, else its archive, else its plan preview,
-else its plan file. Its state and flags come from what that holds. Its release comes from the program's own forge
+delivery file, record or tracker. Each member is found by its live record, else its archive, else its member card on
+the remote, else its plan preview, by its slug or its plan path, else its plan file; a keyed member found nowhere is
+marked `unfound`, with why. A member card (`member-card/1`) is pushed fast-forward to `refs/agent-skills/cards/` on
+the member's own remote by `plan-view`'s hosted preview, by `lead-init` and `lead-close`, and by the supervisor's `card`
+step when its page or phase moves, where a program plan here claims the plan or `program.cards` is set; the hub reads
+another repository's cards from that repository's remote, fetched into `refs/agent-skills-peers/cards/`. Its state and flags come from what that holds. Its release comes from the program's own forge
 snapshot: the binding's `state.forgeSnapshot`, a `github` or `bitbucket` one, run with `--program`, kept as `forge.json`
 beside `program.json`. A snapshot that fails keeps the last `forge.json` and is said as a warning, never failing the
 command. The hub reads members only from this machine's records and archives, so a member led from another machine

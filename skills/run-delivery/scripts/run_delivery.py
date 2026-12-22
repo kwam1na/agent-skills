@@ -9752,8 +9752,11 @@ def preview_lines(c, plan: Path) -> list[str]:
     kept = load_json(folder / PREVIEW_FILE) or {}
     if {**kept, **links} != kept:
         replace_file(folder / PREVIEW_FILE, json.dumps({**kept, **links}, indent=2) + "\n")
+    # Its planning card, where a program reads it, names its hosted page, once it has one.
+    carded = publish_card(c, plan_card(c, plan, slug, links["hosted"]), folder / CARD_FILE) \
+        if links.get("hosted") and cards_wanted(c, plan) else None
     return [*([f"plan preview: {links['live']}"] if live_on else []),
-            *([f"plan preview (hosted): {hosted}"] if hosted else [])]
+            *([f"plan preview (hosted): {hosted}"] if hosted else []), *([carded] if carded else [])]
 
 
 def preview_handed_finish(c, folder: Path, plan: Path, adopted: dict) -> str:
@@ -9932,14 +9935,25 @@ def program_archive(c, key: str) -> Path | None:
     return next((child for child in sorted(latest.iterdir()) if (child / "state.json").is_file()), None)
 
 
-def program_found(c, root: Path, key: str, plan: str | None) -> dict:
-    """Where a member's delivery is, first match wins: its live record, its archive, its plan preview, its plan."""
+def program_found(c, root: Path, key: str, plan: str | None, card=lambda: None) -> dict:
+    """Where a member's delivery is, first match wins: its live record, its archive, its card (`card()`, a found card or
+    None), its plan preview, found by its plan's slug or else by its plan path, its plan. A card that says closed or
+    ended outranks a live record that doesn't: a close is final, and the record of a seat that handed delivery on can
+    lag."""
     record = program_record(c, key)
     if record:
+        carded = card()
+        if carded is not None and carded.get("phase") in ("closed", "ended"):
+            facts = program_model(c).program_state.folder_facts(record, live=True)
+            if not (facts or {}).get("closed"):
+                return carded
         return {"source": "record", "path": str(record)}
     archived = program_archive(c, key)
     if archived:
         return {"source": "archive", "path": str(archived)}
+    carded = card()
+    if carded is not None:
+        return carded
     if plan is None:
         return {"source": "none"}
     try:
@@ -9949,6 +9963,10 @@ def program_found(c, root: Path, key: str, plan: str | None) -> dict:
     folder = preview_folder(c, slug) if slug else None
     if folder and (folder / PREVIEW_FILE).is_file():
         return {"source": "preview", "path": str(folder)}
+    # A plan written in a lead's worktree, not yet in this tree: its preview names its plan path.
+    for kept in sorted((c.main / c.work / PREVIEW_FOLDER).glob(f"*/{PREVIEW_FILE}")):
+        if (load_json_quietly(kept) or {}).get("plan") == plan:
+            return {"source": "preview", "path": str(kept.parent)}
     return {"source": "plan"}
 
 
@@ -10040,6 +10058,226 @@ def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tup
     return None, warning
 
 
+# A member card carries a member's progress across machines and repositories: one `member-card/1` JSON file in a commit
+# on its own ref on the member's own remote, `refs/agent-skills/cards/key/<KEY>` for a delivery and
+# `refs/agent-skills/cards/plan/<slug>` for a plan being previewed, pushed fast-forward. The hub fetches its own remote's
+# cards, and a member repository's into `refs/agent-skills-peers/cards/<owner>/<name>/`, so another repository's card of
+# the same slug never overwrites this one's. The last card written is kept beside the flow log as `<KEY>.card.json`, or
+# in the preview's folder, so an unchanged card pushes nothing.
+CARD_REFS = "refs/agent-skills/cards"
+PEER_CARD_REFS = "refs/agent-skills-peers/cards"
+CARD_FILE = "card.json"
+CARD_IDENTITY = {"GIT_AUTHOR_NAME": "run-delivery", "GIT_AUTHOR_EMAIL": "run-delivery@agent-skills.invalid",
+                 "GIT_COMMITTER_NAME": "run-delivery", "GIT_COMMITTER_EMAIL": "run-delivery@agent-skills.invalid"}
+CARD_SECONDS = 60
+# A remote's address, `<head><owner>/<name>[.git]`, whatever its scheme: https://, file://, ssh:// or scp-like.
+REMOTE_PATH = re.compile(r"^(?P<head>.*[/:])(?P<owner>[^/:]+)/(?P<name>[^/:]+?)(?P<suffix>\.git)?/?$")
+
+
+def card_ref(card: dict) -> str:
+    return f"{CARD_REFS}/key/{card['key']}" if card.get("key") else f"{CARD_REFS}/plan/{card['slug']}"
+
+
+def card_remote(hub_remote: str, repository: str) -> tuple[str, str, str] | None:
+    """A member repository's remote, in the hub remote's scheme: the hub's address with its owner and name replaced by
+    the row's, `owner/name`, or `name` under the hub's own owner; with that owner and name. None when the hub's address
+    names no owner and name."""
+    found = REMOTE_PATH.match(hub_remote or "")
+    if found is None:
+        return None
+    owner, name = repository.split("/", 1) if "/" in repository else (found.group("owner"), repository)
+    return f"{found.group('head')}{owner}/{name}{found.group('suffix') or ''}", owner, name
+
+
+def cards_wanted(c, plan) -> bool:
+    """Whether this repository writes cards for `plan`: it belongs to a program plan here, or `.agents/run-delivery.json`
+    says `program.cards`, as a repository whose deliveries are members of another repository's program does."""
+    if (((getattr(c, "flow_raw", None) or {}).get("program") or {}).get("cards")) is True:
+        return True
+    try:
+        return program_plan_of(c, plan) is not None
+    except (Stop, OSError, ValueError):
+        return False
+
+
+def record_page(folder: Path | None) -> str | None:
+    """The hosted page a record's or preview's publisher holds an identity for, `<origin>/d/<publicId>`; None without."""
+    identity = load_json_quietly(folder / "hosted-identity.json") if folder else None
+    origin, public = (identity or {}).get("origin"), (identity or {}).get("publicId")
+    if isinstance(origin, str) and origin.startswith("https://") and isinstance(public, str) \
+            and re.fullmatch(r"[a-f0-9]{64}", public):
+        return origin.rstrip("/") + "/d/" + public
+    return None
+
+
+def plan_card(c, plan: Path, slug: str, page: str | None) -> dict:
+    """A plan's card while it is planning: no key, its preview's page."""
+    return {"spec": "member-card/1", "key": None, "plan": plan.as_posix(), "program": card_program(c, plan),
+            "slug": slug, "phase": "planning", "page": page, "at": now()}
+
+
+def card_program(c, plan) -> str | None:
+    try:
+        return program_plan_of(c, plan)
+    except (Stop, OSError, ValueError):
+        return None
+
+
+def member_card(c) -> dict:
+    """The delivery's card now: running, or closed or ended once its record says it closed, with its page, stops,
+    integration branch and, once closed, when and where its archive is."""
+    key = c.delivery
+    record, archive = program_record(c, key), program_archive(c, key)
+    folder = record or archive or c.state
+    model = program_model(c)
+    facts = model.program_state.folder_facts(Path(folder), live=record is not None) or {}
+    try:
+        slug = review_slug(c.plan, (c.root / c.plan).read_text(encoding="utf-8"))
+    except (Stop, OSError, ValueError):
+        slug = None
+    card = {"spec": "member-card/1", "key": key, "plan": c.plan.as_posix(), "program": card_program(c, c.plan),
+            "slug": slug or key.lower(), "phase": "running", "page": record_page(Path(folder)), "at": now(),
+            "stops": list(facts.get("stops") or [0, 0]), "integration": facts.get("integration")}
+    if facts.get("closed"):
+        closed_at = next((entry.get("at") for entry in reversed(read_journal_quietly(Path(folder)))
+                          if entry.get("kind") == "delivery.closed" and isinstance(entry.get("at"), str)), None)
+        card.update(phase="closed" if facts.get("finishMet") else "ended", closedAt=closed_at or card["at"],
+                    finishMet=bool(facts.get("finishMet")),
+                    archive={"machine": socket.gethostname() or "unknown", "path": str(archive or folder)})
+    return card
+
+
+def read_journal_quietly(folder: Path) -> list[dict]:
+    try:
+        lines = (folder / "journal.jsonl").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return []
+    entries = []
+    for text in lines:
+        with contextlib.suppress(ValueError, RecursionError):
+            entry = json.loads(text)
+            if isinstance(entry, dict):
+                entries.append(entry)
+    return entries
+
+
+def card_git(root: Path, *argv: str, data: str | None = None, timeout: float = CARD_SECONDS):
+    return run(["git", *argv], cwd=root, check=False, timeout=timeout, input=data,
+               env={**os.environ, **CARD_IDENTITY})
+
+
+def card_commit(root: Path, card: dict, parent: str | None) -> str:
+    """A commit holding the card as card.json, on `parent`; `parent` itself when it already holds this card."""
+    blob = card_git(root, "hash-object", "-w", "--stdin", data=json.dumps(card, indent=2) + "\n").stdout.strip()
+    tree = card_git(root, "mktree", data=f"100644 blob {blob}\t{CARD_FILE}\n").stdout.strip()
+    if parent and card_git(root, "rev-parse", f"{parent}^{{tree}}").stdout.strip() == tree:
+        return parent
+    shown = card_git(root, "commit-tree", tree, *(["-p", parent] if parent else []), "-m",
+                     f"card {card.get('key') or card['slug']}: {card['phase']}")
+    if shown.returncode != 0:
+        raise Stop(f"git commit-tree failed: {' '.join(shown.stderr.split())[:200]}")
+    return shown.stdout.strip()
+
+
+def publish_card(c, card: dict, kept: Path) -> str | None:
+    """Push the card to its ref on the remote, fast-forward, unless `kept`, the last card written, already says the same
+    but for when; a rejected push fetches the ref, builds on its tip and tries once more. What happened, or None when
+    nothing changed. Never fails the command."""
+    try:
+        program_model(c).validate_card(card)
+        before = load_json_quietly(kept)
+        if isinstance(before, dict) and {**before, "at": None} == {**card, "at": None}:
+            return None
+        ref = card_ref(card)
+        if OFFLINE:
+            return f"member card: not pushed: offline ({ref})"
+        for attempt in (1, 2):
+            found = card_git(c.root, "rev-parse", "--verify", "--quiet", ref)
+            parent = found.stdout.strip() if found.returncode == 0 else None
+            commit = card_commit(c.root, card, parent)
+            card_git(c.root, "update-ref", ref, commit, *([parent] if parent else []))
+            pushed = card_git(c.root, "push", "-q", c.remote, f"{ref}:{ref}")
+            if pushed.returncode == 0:
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                replace_file(kept, json.dumps(card, indent=2) + "\n")
+                return f"member card: {ref} is {card['phase']}"
+            if attempt == 1:  # someone else moved it: build on what the remote holds
+                card_git(c.root, "fetch", "-q", c.remote, f"+{ref}:{ref}")
+        return f"member card: not pushed: {' '.join(pushed.stderr.split())[-200:] or 'the remote refused it'}"
+    except (Stop, OSError, ValueError, subprocess.SubprocessError) as error:
+        return f"member card: not pushed: {type(error).__name__}: {' '.join(str(error).split())[:200]}"
+
+
+def card_step(c) -> str:
+    """The supervisor's card step: push the delivery's card when its page or phase moved since the last one written."""
+    plan = getattr(c, "plan", None)
+    if plan is None or not cards_wanted(c, plan):
+        return "no program reads this delivery's card"
+    card = member_card(c)
+    kept = c.flow_log / f"{c.delivery}.card.json"
+    before = load_json_quietly(kept) or {}
+    if (before.get("page"), before.get("phase")) == (card["page"], card["phase"]):
+        return "card unchanged"
+    return publish_card(c, card, kept) or "card unchanged"
+
+
+def cards_at(root: Path, prefix: str) -> list[dict]:
+    """The cards under a ref prefix, read from their commits; one that isn't a card is left out."""
+    listed = card_git(root, "for-each-ref", "--format=%(refname)", prefix)
+    cards = []
+    for ref in listed.stdout.split() if listed.returncode == 0 else []:
+        shown = card_git(root, "show", f"{ref}:{CARD_FILE}")
+        with contextlib.suppress(ValueError, RecursionError):
+            card = json.loads(shown.stdout) if shown.returncode == 0 else None
+            if isinstance(card, dict):
+                cards.append(card)
+    return cards
+
+
+def program_card(c, hub: Path, key: str, plan: str | None, repository: str | None, link: str | None = None, *,
+                 fetch: bool = True) -> tuple[dict | None, str | None]:
+    """A member's card, found as the hub reads it, and a warning: this repository's own, by key or by plan path, from
+    the refs the hub's fetch brought; or, for a member of another repository, from that repository's remote, fetched
+    into `refs/agent-skills-peers/cards/<owner>/<name>/`, by key, else a planning card by the plan path its row's forge
+    `link` names. Kept in `members/<KEY>/card.json`; a card that isn't planning has its page read through
+    `program_hosted` into the same folder. None when no card is there."""
+    model = program_model(c)
+    if repository is None:
+        cards = cards_at(c.root, f"{CARD_REFS}/key/{key}") + [
+            card for card in cards_at(c.root, f"{CARD_REFS}/plan/") if card.get("plan") == plan]
+        card = next(iter(cards), None)
+        warning = None
+    else:
+        shown = run(["git", "remote", "get-url", c.remote], cwd=c.root, check=False)
+        # A row that names its repository by a forge link alone names its owner there too.
+        named = repository if "/" in repository else model.forge_repository(link) or repository
+        remote = card_remote(shown.stdout.strip(), named) if shown.returncode == 0 else None
+        if remote is None:
+            return None, f"{key}'s cards can't be read: the hub's remote names no owner and name"
+        url, owner, name = remote
+        prefix = f"{PEER_CARD_REFS}/{owner}/{name}"
+        warning = None
+        if fetch and not OFFLINE:
+            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                got = card_git(c.root, "fetch", "-q", "--no-tags", url, f"+{CARD_REFS}/*:{prefix}/*")
+                if got.returncode != 0:
+                    warning = f"{key}'s cards on {owner}/{name}'s remote couldn't be fetched, so its line reads as before"
+        card = model.card_for(cards_at(c.root, f"{prefix}/"), key, link)
+    if card is None:
+        return None, warning
+    try:
+        model.validate_card(card)
+    except model.ProgramError as error:
+        return None, f"{key}'s card isn't one ({error})"
+    folder = hub / HOSTED_MEMBERS / key
+    folder.mkdir(parents=True, exist_ok=True)
+    replace_file(folder / CARD_FILE, json.dumps(card, indent=2) + "\n")
+    if card["phase"] != "planning" and card["page"]:
+        _, said = program_hosted(hub, key, card["page"], fetch=fetch)
+        warning = warning or said
+    return {"source": "card", "phase": card["phase"], "page": card["page"], "path": str(folder)}, warning
+
+
 def program_repository(c) -> str | None:
     """The repository's name, as the hub names it beside a member's key: the remote's last path part, else the main
     checkout's folder."""
@@ -10051,8 +10289,14 @@ def program_repository(c) -> str | None:
 
 def program_facts(model, found: dict) -> dict | None:
     """What a member's record, archived copy or hosted copy holds, as the state sheet reads it (its folder_facts): its
-    state.json, its journal and its "Needs you" list, and for a hosted copy when it was last read. None when its
-    state.json can't be read."""
+    state.json, its journal and its "Needs you" list, and for a hosted copy when it was last read. A card's is the copy
+    of its page when one was read, else the card's own facts (card_facts). None when they can't be read."""
+    if found["source"] == "card":
+        folder = Path(found["path"])
+        if (folder / "state.json").is_file():
+            return model.program_state.folder_facts(folder, live=False, copied=True)
+        card = load_json_quietly(folder / CARD_FILE)
+        return model.program_state.card_facts(card, datetime.datetime.now(datetime.timezone.utc)) if card else None
     return model.program_state.folder_facts(Path(found["path"]), live=found["source"] == "record",
                                             copied=found["source"] == "hosted")
 
@@ -10097,9 +10341,11 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
         relative = path.relative_to(root).as_posix()
         if relative != plan and (other := program_read(root, relative)) is not None and model.is_program(other):
             others[relative] = other
-    if fetch and not OFFLINE:  # stacking is checked against the remote's branches as they are now
+    if fetch and not OFFLINE:  # stacking is checked against the remote's branches as they are now, and its cards
         with contextlib.suppress(subprocess.TimeoutExpired, OSError):
             run(["git", "fetch", "-q", c.remote], cwd=root, check=False, timeout=120)
+            run(["git", "fetch", "-q", "--no-tags", c.remote, f"+{CARD_REFS}/*:{CARD_REFS}/*"], cwd=root,
+                check=False, timeout=120)
     default = program_default(c)
     hub = hub_folder(c, plan)
     # The hub as last built: a member whose folder now gives nothing keeps the line it drew there.
@@ -10114,9 +10360,17 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
         if warning:
             print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
         return found
+
+    def card(key: str, member: str | None, repository: str | None, link: str | None = None) -> dict | None:
+        found, warning = program_card(c, hub, key, member, repository, link, fetch=fetch)
+        if warning:
+            print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+        return found
     try:
         doc = model.build(plan, text, others=others, updated=now(),
-                          find=lambda key, member: program_found(c, root, key, member),
+                          find=lambda key, member: program_found(c, root, key, member,
+                                                                 card=lambda: card(key, member, None)),
+                          card=lambda key, link, repository: card(key, None, repository, link), remote=c.remote,
                           read=lambda path: program_read(root, path),
                           facts=lambda key, found: program_facts(model, found), releases=releases or {},
                           now=datetime.datetime.now(datetime.timezone.utc), default=default,
@@ -10808,11 +11062,14 @@ def hub_rooted_in(c, checkout: Path) -> str | None:
 
 
 def hub_after(args) -> None:
-    """After a member's start or close: publish its program's hub, and say so. Never fails the command, whatever the
-    configuration it finds holds: one naming no plan publishes nothing."""
+    """After a member's start or close: push its card where a program reads it, publish its program's hub, and say so.
+    Never fails the command, whatever the configuration it finds holds: one naming no plan publishes nothing."""
     try:
         c = cfg()
         plan = getattr(c, "plan", None)
+        if plan is not None and getattr(c, "delivery", None) and cards_wanted(c, plan) \
+                and (said := publish_card(c, member_card(c), c.flow_log / f"{c.delivery}.card.json")):
+            print(said)
         if plan is not None and (said := kick_hub(c, plan)):
             print(said)
     except Exception as error:  # noqa: BLE001 - the command stands; the reason is said, never lost
@@ -23618,7 +23875,8 @@ class Supervisor:
                  ("starts", lambda: backfill_assignments(c, load_state())),
                  ("publish", lambda: render_views(c, only="publishers")),
                  ("blockers", self.blockers), ("needs", derive),
-                 ("render", lambda: render_views(c, only="renderers")), ("latest", lambda: str(copy_latest(c))))
+                 ("render", lambda: render_views(c, only="renderers")), ("latest", lambda: str(copy_latest(c))),
+                 ("card", lambda: card_step(c)))
         if planning:
             # While the plan is drafted: its plan, section grants, the views and the record's copy only; no queue,
             # tracker or full health.
@@ -26975,7 +27233,8 @@ SHARED_STEPS = {"reconcile": "delivery", "assignments": "delivery", "regions": "
                 "finish": "delivery", "starts": "delivery",
                 "publish": "delivery", "cleanupBeforeClose": "delivery", "friction": "delivery", "closeOut": "delivery", "carried": "delivery",
                 "fullHealth": "queue", "lenses": "lane", "cleanup": "lane", "deferrals": "lane", "blockers": "every", "inputs": "every",
-                "peerWaits": "every", "laneChanges": "every", "needs": "every", "render": "every", "latest": "every"}
+                "peerWaits": "every", "laneChanges": "every", "needs": "every", "render": "every", "latest": "every",
+                "card": "delivery"}
 
 
 def seat_roles(c) -> dict | None:
