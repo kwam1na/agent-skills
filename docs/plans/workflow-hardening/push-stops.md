@@ -965,6 +965,22 @@ inline code and long file references, expanded, beside a collapsed sibling: at 1
 finding, its divider, its resolution panel, and the sibling's severity and chevron each lie inside the round card's
 box; the summary still expands with Enter and shows its focus ring. A jsdom row asserts the three rules are present.
 
+### V26-4356. Hand the hosted publisher its credential on lead-sync --merge's automatic supervisor restarts
+
+Lane 2, tier 1, after V26-3711. Added mid-delivery: Found in wave 2: every lead-sync --merge restart left the hosted page stale until a manual lead-run --resume; it is this epic's push-stops scope (a stopped publisher no one is told about).
+
+### V26-4381. Refuse a configured hosted secret that holds whitespace, so the bounded cut can never keep part of one
+
+Lane 2, tier 1, after V26-4030. Added mid-delivery: V26-4030's bounded cut keeps no part of a whitespace-free secret; review (outcome-correctness-r3-1, P2) found a spaced or multi-line secret such as a PEM key straddling the cut would publish its leading lines.
+
+### V26-4384. Read an over-budget lead suite as passing at the close, so a gate close isn't held when every test passed
+
+Lane 3, tier 1, after V26-4231. Added mid-delivery: Found in V26-4231's review (adversarial r2): at gate posture an over-budget all-passing lead suite holds the close with no run to repair.
+
+### V26-4385. Carry a hosted publisher's refusal code and variable name through to the lead, and write a running watcher's refusal to hosted-watch.log
+
+Lane 2, tier 1, after V26-4381 and V26-4204. Added mid-delivery: V26-4381's review (outcome-correctness-r1-1, P2) and its hand-off: the lead sees 'unavailable' and never learns which variable to fix.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:

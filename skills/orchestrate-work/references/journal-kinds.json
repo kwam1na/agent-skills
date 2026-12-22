@@ -1347,7 +1347,7 @@
       },
       "explain": "The lead read the lane's claim against the record before accepting it.",
       "tracker": null,
-      "instruction": "None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views.",
+      "instruction": "None: the acceptance posts with `handoff.accepted`, and the lead's notes show in the record and the views, which name each note.",
       "messaging": null
     },
     "handoff.accepted": {
@@ -1465,7 +1465,7 @@
       },
       "explain": "The lead chose which checks a piece runs, from what it changes.",
       "tracker": null,
-      "instruction": "None: the lead's selection and its reason show in the record and the views, and the checks it ran post with `candidate.merged` or `candidate.stopped`.",
+      "instruction": "None: the lead's selection and its reason show in the record and the views, which name each check it chose, and the checks it ran post with `candidate.merged` or `candidate.stopped`.",
       "messaging": null
     },
     "check.selection.cleared": {

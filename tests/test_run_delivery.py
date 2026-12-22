@@ -11516,7 +11516,7 @@ def troubleshooting_section() -> str:
 # One line per declared lens follows the configuration: the fixture declares the workflow's two.
 DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candidate step", "diff-scoped checks", "configuration",
                  "lens lens.outcome-correctness", "lens lens.adversarial-testing", "release generation",
-                 "host hooks", "release on the delivery base", "gates", "lane checkouts ignored", "tracker issue URL",
+                 "host hooks", "attention limits", "release on the delivery base", "gates", "lane checkouts ignored", "tracker issue URL",
                  "pipeline PR review", "gh", "forge find", "forge write access", "forge rate budget", "tracker snapshot scope",
                  "tracker snapshot token", "tracker create fields", "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
@@ -12779,6 +12779,27 @@ class LiveLeadChangesTests(unittest.TestCase):
             code, out = fx.flow("--delivery", "FX-1", "claim", "--label", "lens", "--", "true", cwd=detached)
             self.assertEqual(code, 0, out)
             self.assertEqual([e["delivery"] for e in history() if e.get("label") == "lens"], ["FX-1"])
+        with self.subTest("with no delivery open, claim runs its command under an unattributed claim"):
+            bare = fx.tmp / "bare"
+            bare.mkdir()
+            sh("git", "init", "-q", "-b", "main", cwd=bare)
+            quieten(bare)
+            (bare / ".agents").mkdir()
+            (bare / ".agents/orchestration.json").write_text(json.dumps(
+                {"schemaVersion": "orchestration-binding/1", "base": {"remote": "origin", "ref": "main"}}))
+            (bare / ".agents/run-delivery.json").write_text(json.dumps({"schemaVersion": "delivery-flow/1"}))
+            commit(bare, "a repository with no delivery")
+            code, out = fx.flow("claim", "--slots", "1", "--label", "nodelivery", "--", "true", cwd=bare)
+            self.assertEqual(code, 0, out)
+            self.assertIn("no delivery: the claim is unattributed", out)
+            self.assertEqual([(e["delivery"], e.get("story")) for e in history()
+                              if e.get("label") == "nodelivery" and e["event"] == "admitted"], [(None, None)])
+            # --now with no delivery: the machine's history alone records the override, and nothing is journalled.
+            code, out = fx.flow("claim", "--now", "--why", "w", "--label", "nodelivery-now", "--", "true", cwd=bare)
+            self.assertEqual(code, 0, out)
+            self.assertEqual([(e["delivery"], e["why"]) for e in history()
+                              if e.get("label") == "nodelivery-now" and e["event"] == "override"], [(None, "w")])
+            self.assertEqual(sorted(path.name for path in bare.iterdir()), [".agents", ".git"])
 
     def held_check(self, failures: list[str]):
         from tests.test_run_delivery_supervisor import hand_off, record, supervised

@@ -621,10 +621,18 @@
     if (line.state === "Ready") { return { words: "Plan reviewed", tone: "off" }; }
     return { words: line.state === "Proposed" ? "Not planned" : line.state, tone: "off" };
   }
-  /** A running line's health marks as faint words after its key: "lead not listening", "stale since 14:02", "quiet 7 h". */
+  /**
+   * A line's health marks as faint words after its key: "lead not listening", "stale since 14:02", "quiet 7 h", "page
+   * out of date since 14:02". A closed line says only its page mark, while its final cut isn't published.
+   */
   function healthOf(line) {
-    if (!running(line)) { return []; }
-    return list(line.marks).filter(isObject).map(function (mark) {
+    var marks = list(line.marks).filter(isObject);
+    if (!running(line)) {
+      if (CLOSED_STATES.indexOf(line.state) < 0) { return []; }
+      marks = marks.filter(function (mark) { return mark.kind === "page"; });
+    }
+    return marks.map(function (mark) {
+      if (mark.kind === "page") { var out = clockOf(mark.since); return out ? "page out of date since " + out : "page out of date"; }
       if (mark.kind === "listener") { return "lead not listening"; }
       if (mark.kind === "stale") { var at = clockOf(mark.since); return at ? "stale since " + at : "stale"; }
       if (mark.kind === "quiet") {

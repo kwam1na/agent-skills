@@ -52,6 +52,8 @@ PROGRAM_STEPS = frozenset({'previous','next','members'})
 # A member's watcher publishes its program's hub when the hub's own watcher isn't running, at most this often.
 HUB_KICK_SECONDS = 60
 HUB_LOG = 'hosted-hub.log'
+# Every watcher's failed attempts, one line each, beside the record it watches; the latest copy and the mirror leave it.
+WATCH_LOG = 'hosted-watch.log'
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
@@ -81,7 +83,7 @@ SAFE_ERRORS = ERRORS | frozenset(('sidecar_unsafe sidecar_unreadable sidecar_ove
  'transport_timeout response_oversize response_invalid remote_error transport receipt_invalid session_invalid '
  'delivery_key_invalid identity_missing identity_mismatch session_regressed receipt_regressed receipt_conflict '
  'source_unavailable source_path capture_deadline source_invalid source_changed owner_identity_mismatch '
- 'owner_stop_timeout status_corrupt source_missing retry_corrupt owner_start_failed owner_start_timeout '
+ 'secret_unbounded owner_stop_timeout status_corrupt source_missing retry_corrupt owner_start_failed owner_start_timeout '
  'not_configured request_oversize configuration_or_source_invalid confirmation_invalid receipt_mismatch configuration_changed sequence_reconcile '
  'terminal_corrupt terminal_unfinished terminal_source_changed terminal_expired final_publication_pending owner_elsewhere').split())
 # A projection refusal names its own bounded code, never the refused value, so a status can say which rule refused a cut.
@@ -93,9 +95,23 @@ PROJECTION_ERRORS = frozenset(('snapshot.byte_bound snapshot.configured_secret s
 SAFE_ERRORS |= PROJECTION_ERRORS
 
 class PublishError(RuntimeError):
-    def __init__(self, code, *, transient=False):
-        self.code, self.transient = code, transient
+    def __init__(self, code, *, transient=False, name=None):
+        # `name` is a configuration name the refusal is about, never a value.
+        self.code, self.transient, self.name = code, transient, name
         super().__init__(code)
+
+
+def configured_secrets(config):
+    """The configured secret values set in the environment. One holding whitespace is refused by its name: the bounded
+    cut drops a whitespace-free run whole, so only a secret with no whitespace can never be kept in part."""
+    values=[]
+    # A validated config always lists scrubEnv; one built by hand may not, and the token is gathered all the same.
+    for name in sorted(set(config.get('scrubEnv') or ())|{config['hosted']['tokenEnv']}):
+        value=os.environ.get(name)
+        if not value:continue
+        if any(character.isspace() for character in value):raise PublishError('secret_unbounded',name=name)
+        values.append(value)
+    return tuple(values)
 
 
 def refused(error):
@@ -262,9 +278,10 @@ def kind_of(key):
 class Publisher:
     """One local owner. Caller holds LOCK for every mutation and network step. `kind` is what it publishes: a
     delivery's line map, or a program's hub, which has its own renderer and its own snapshot contract."""
-    def __init__(self,state,config,key,api=None,*,secret_values=(),alive=lambda:True,kind=None):
+    def __init__(self,state,config,key,api=None,*,secret_values=(),alive=lambda:True,kind=None,may_resume=lambda:False):
         self.state,self.config,self.key,self.api,self.secrets=state,config,key,api,tuple(secret_values)
-        self.alive=alive
+        # Whether this delivery's lapsed lease is its own to resume: its watcher asks the record's seat.
+        self.alive,self.may_resume=alive,may_resume
         kind=kind_of(key) if kind is None else kind
         if kind not in ('delivery','program'):raise PublishError('kind_invalid')
         self.kind=kind
@@ -364,8 +381,9 @@ class Publisher:
         if remote['leaseUntil']<=int(time.time()*1000):
             # A hub's lease that lapsed while its own owner held it, as a viewer redeploy or outage leaves it, is
             # resumed by its watcher: a hub has one publisher, and adopt() has already refused any other owner.
-            # A delivery's needs `retry --resume`, since a seat that passed delivery on must not take it back.
-            if not resume and self.kind!='program':raise PublishError('resume_required')
+            # A delivery's is too while its seat publishes it; a seat that passed delivery on never takes it back, and
+            # needs `retry --resume`.
+            if not resume and self.kind!='program' and not self.may_resume():raise PublishError('resume_required')
             request={'mode':'resume','deliveryKey':self.key,'ownerId':d['ownerId'],'epoch':d['epoch']}
             d['sessionRequest']=request;self.save()
             remote=self.adopt(self.request('POST','session',public.encode(request)))
@@ -398,7 +416,7 @@ class Publisher:
             if existing is not None and existing!=data:raise PublishError('identity_corrupt')
             if existing is None:atomic(path,data)
             d['pending']=p;self.save()
-        atomic(self.state/STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
+        write_status(self.state,{'spec':'hosted-delivery-status/1','state':'pending'})
         headers.update({'X-Snapshot-Sequence':str(p['sequence']),'X-Snapshot-Digest':digest})
         accepted=receipt(self.commit_request('POST','snapshots',data,headers),self.renderer)
         if not all(accepted[k]==p[k] for k in p):raise PublishError('receipt_mismatch')
@@ -478,9 +496,8 @@ def terminal_record(directory):
             if notice is not None:
                 notice_shape(notice)
                 if notice['entry']!=entry:raise PublishError('terminal_corrupt')
+                # A sidecar for the same entry stands: a record that changed after the notice is cut again from it.
                 if value is None or value['entry']<entry:value=notice
-                elif value['entry']==entry and value['recordDigest']!=notice['recordDigest']:
-                    raise PublishError('terminal_source_changed')
     return value
 
 
@@ -495,7 +512,17 @@ def request_terminal(directory,source,approved_root,entry,document,*,timeout=Non
     root=Path(approved_root).resolve(strict=True);source=Path(source).resolve(strict=True)
     if not source.is_relative_to(root):raise PublishError('source_path')
     prior=read_terminal(directory,root);digest=record_digest(document)
-    if prior and prior['entry']==entry and prior['recordDigest']==digest:return prior
+    if prior and prior['entry']==entry:
+        if prior['recordDigest']==digest:return prior
+        # The same finished entry with a record that changed since: a re-cut, which the watcher captures afresh.
+        try:
+            with lock(directory/CONTROL,timeout=timeout):
+                current=read_terminal(directory,root)
+                if current['entry']!=entry:raise PublishError('terminal_source_changed')
+                atomic(directory/TERMINAL,recut(current,digest));return read_terminal(directory,root)
+        except PublishError as error:
+            if error.code!='owner_busy':raise
+            return prior
     at=int(time.time()*1000)
     intent={'spec':'hosted-terminal/1','entry':entry,'source':str(source.relative_to(root)),
             'recordDigest':digest,'requestedAt':at,'retryUntil':at+FINAL_RETRY_SECONDS*1000,
@@ -521,6 +548,11 @@ def request_terminal(directory,source,approved_root,entry,document,*,timeout=Non
     except PublishError as error:
         if error.code!='owner_busy':raise
     return notice
+
+
+def recut(intent,digest):
+    """`intent` cut again from a record whose digest is now `digest`: the same finished entry, captured afresh."""
+    return {**intent,'recordDigest':digest,'digest':None,'sourceFingerprint':None,'state':'capture-pending'}
 
 
 def mirror_hosted(source,destination,*,timeout=1):
@@ -597,14 +629,18 @@ def terminal_step(publisher,collect_terminal,approved_root,*,resume=False):
     directory=publisher.state;intent=read_terminal(directory,approved_root)
     if intent is None:raise PublishError('terminal_corrupt')
     source=terminal_source(intent,approved_root)
-    if (finished_entry(record_document(source))!=intent['entry']
-        or record_digest(record_document(source))!=intent['recordDigest']):raise PublishError('terminal_source_changed')
+    document=record_document(source)
+    # Only a changed finished entry, or a record that reopened, refuses: a later write beside the same close is a re-cut.
+    if finished_entry(document)!=intent['entry']:raise PublishError('terminal_source_changed')
+    if record_digest(document)!=intent['recordDigest']:
+        intent=recut(intent,record_digest(document));atomic(directory/TERMINAL,intent)
     if int(time.time()*1000)>=intent['retryUntil']:
         intent['state']='final-publication-pending';atomic(directory/TERMINAL,intent)
         result={'state':'final-publication-pending','code':'final_publication_pending'}
-        atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result});mirror_hosted(directory,source)
+        write_status(directory,{'spec':'hosted-delivery-status/1',**result});mirror_hosted(directory,source)
         return result
     try:
+        frozen_before=intent['digest'] is not None
         if intent['digest'] is None:
             value=collect_terminal();public.validate(value,secret_values=publisher.secrets)
             if finished_entry(value['document'])!=intent['entry']:raise PublishError('terminal_unfinished')
@@ -613,6 +649,21 @@ def terminal_step(publisher,collect_terminal,approved_root,*,resume=False):
             atomic(directory/(TERMINAL_BODY_PREFIX+sha+'.json'),data)
             intent.update(digest=sha,sourceFingerprint=value['sourceFingerprint'],state='publication-pending')
             atomic(directory/TERMINAL,intent)
+        # A cut an earlier attempt froze that the viewer already holds is final, whatever the local pending state said:
+        # nothing is sent again. A lapsed lease still lets reconcile adopt what the viewer holds.
+        held=lapsed=None
+        if frozen_before:
+            try:publisher.reconcile(resume=resume)
+            except PublishError as error:
+                if error.code!='resume_required':raise
+                lapsed=error
+            held=publisher.identity['receipt']
+        if held and held['digest']==intent['digest'] and held['sourceFingerprint']==intent['sourceFingerprint']:
+            intent['state']='published';atomic(directory/TERMINAL,intent)
+            result={'state':'final-published','sourceConfirmedAt':held['sourceConfirmedAt'],'receipt':held}
+            write_status(directory,{'spec':'hosted-delivery-status/1',**result})
+            return result
+        if lapsed is not None:raise lapsed
         data=regular(directory/(TERMINAL_BODY_PREFIX+intent['digest']+'.json'),public.MAX_BYTES)
         if data is None or hashlib.sha256(data).hexdigest()!=intent['digest']:raise PublishError('terminal_corrupt')
         value=json.loads(data)
@@ -631,7 +682,7 @@ def terminal_step(publisher,collect_terminal,approved_root,*,resume=False):
             raise PublishError('receipt_mismatch')
         intent['state']='published';atomic(directory/TERMINAL,intent)
         result={**result,'state':'final-published'}
-        atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result})
+        write_status(directory,{'spec':'hosted-delivery-status/1',**result})
         return result
     finally:mirror_hosted(directory,source)
 
@@ -656,9 +707,8 @@ def selected_files(directory):
     names=['state.json','journal.jsonl','plan.json',render.NEEDS_FILE,PROGRAM_LINK]
     if any((directory/name).is_symlink() or not (directory/name).resolve().is_relative_to(directory)
            for name in [*names,'review-artifacts']):raise PublishError('source_path')
-    # The files view's reads, and the forge's checks on the change request, which the local page leaves out when they
-    # can't be trusted, as the cut does.
-    names+=[render.LANE_CHANGES_FILE,render.FORGE_FILE]
+    # The files view's reads, which the local page leaves out when they can't be trusted, as the cut does.
+    names+=[render.LANE_CHANGES_FILE]
     state=render.review_state.read_state(directory)
     journal=render.review_state.read_journal(directory)
     subjects={row['subject'] for name in ('queue','planned') for row in state.get(name,[])}
@@ -776,10 +826,10 @@ def collect(inputs,arguments=None):
                     summary=render._read_run(run,run_id,rows[run_id],config['findings']['reportSpecs'])
                     if summary is None:raise PublishError('source_invalid',transient=True)
                     runs[run_id]=summary
-        # The same cut the local live view renders: its files view and the forge's checks on the change request, read here as there.
+        # The same cut the local live view renders: its files view, read here as there.
         value=public.project(doc,runs,config,source_fingerprint='0'*64,program=program_link(directory,config['hosted']) if config['hosted'] else None,
               plan=render.read_plan_block(directory,doc),needs=render.read_needs_block(directory),
-              files=render.read_lane_changes_block(directory),repository=root,forge=render.read_forge_block(directory,doc))
+              files=render.read_lane_changes_block(directory),repository=root)
         # Close the complete collection interval, including optional inputs and
         # payload construction, rather than verifying APIs before those reads.
         before=copy.deepcopy(trace)
@@ -1064,13 +1114,30 @@ def generation(arguments):
     return Path(arguments.generation or Path(__file__).resolve().parents[3]).absolute()
 
 
+# The states away from current: each carries `since`, when the stretch away began, kept across writes of the stretch.
+AWAY=('retrying','failed','stopped','final-publication-pending')
+
+
+def write_status(directory,value):
+    """Write the publisher's status, with `since` for a state away from current. An attempt's `pending` within a
+    stretch keeps the stretch's `since`; only current, or a final published, ends it."""
+    if value['state'] in (*AWAY,'pending'):
+        try:prior=read_json(directory/STATUS,optional=True)
+        except PublishError:prior=None
+        kept=prior.get('since') if isinstance(prior,dict) and prior.get('state') in (*AWAY,'pending') else None
+        if integer(kept):value={**value,'since':kept}
+        elif value['state'] in AWAY:value={**value,'since':int(time.time()*1000)}
+    atomic(directory/STATUS,value)
+
+
 def status(directory,config,key):
     value=read_json(directory/STATUS,optional=True)
     if value is None:value={'spec':'hosted-delivery-status/1','state':'disabled'}
-    if (not isinstance(value,dict) or not set(value)<={'spec','state','code','sourceConfirmedAt','receipt'}
+    if (not isinstance(value,dict) or not set(value)<={'spec','state','code','sourceConfirmedAt','receipt','since'}
         or value.get('spec')!='hosted-delivery-status/1' or value.get('state') not in ('pending','current','retrying','failed','stopped','disabled','final-published','final-publication-pending')
         or 'code' in value and (not isinstance(value['code'],str) or value['code'] not in SAFE_ERRORS)
-        or 'sourceConfirmedAt' in value and not integer(value['sourceConfirmedAt'])):raise PublishError('status_corrupt')
+        or 'sourceConfirmedAt' in value and not integer(value['sourceConfirmedAt'])
+        or 'since' in value and not integer(value['since'])):raise PublishError('status_corrupt')
     if value['state'] in ('current','final-published') and not {'receipt','sourceConfirmedAt'}<=set(value):raise PublishError('status_corrupt')
     if value['state'] in ('failed','retrying') and 'code' not in value:raise PublishError('status_corrupt')
     if 'receipt' in value:receipt(value['receipt'],PROGRAM_RENDERER if kind_of(key)=='program' else RENDERER)
@@ -1192,6 +1259,20 @@ def kick_hub(arguments,inputs,last):
     return now
 
 
+def log_attempt(directory,code,transient,name=None):
+    """Say why an attempt failed beside the record, as a hub's passes do in its own log: a refusal about a
+    configuration variable names it, never its value."""
+    line={'at':int(time.time()*1000),'code':code,'transient':transient,**({'name':name} if name else {})}
+    with open(directory/WATCH_LOG,'a',encoding='utf-8') as log:log.write(json.dumps(line)+'\n')
+
+
+def seat_publishes(directory):
+    """Whether this checkout's seat publishes the delivery whose record is `directory`: an unshared record's does, and
+    a shared one's while it holds delivery and has taken what was carried. Anything unreadable is no."""
+    try:return render.review_state._collab().delivery_taken(directory) is not False
+    except Exception:return False
+
+
 def watch(arguments,inputs):
     directory=inputs.state_directory;config=inputs.config
     owned_directory=directory.stat()
@@ -1230,12 +1311,16 @@ def watch(arguments,inputs):
     with lock(directory/LOCK,blocking=False):
         if not alive():raise PublishError('source_missing')
         token=os.environ.get(config['hosted']['tokenEnv'],'')
-        secret_values=[value for name in set(config['scrubEnv'])|{config['hosted']['tokenEnv']}
-                       if (value:=os.environ.get(name))]
+        try:secret_values=configured_secrets(config);unbounded=None
+        except PublishError as error:secret_values=();unbounded=error
         publisher=Publisher(directory,config['hosted'],arguments.key,secret_values=secret_values,alive=lambda:running and alive(),
-                            kind='program' if program else 'delivery')
+                            kind='program' if program else 'delivery',may_resume=lambda:seat_publishes(directory))
         status(directory,config['hosted'],arguments.key)
-        if not (directory/STATUS).exists():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
+        if not (directory/STATUS).exists():write_status(directory,{'spec':'hosted-delivery-status/1','state':'pending'})
+        if unbounded is not None:
+            # Nothing publishes with a secret the cut could keep in part: the watcher halts on it, naming its variable.
+            halted=True;write_status(directory,{'spec':'hosted-delivery-status/1','state':'failed','code':unbounded.code})
+            log_attempt(directory,unbounded.code,False,unbounded.name)
         atomic(directory/OWNER,{'pid':os.getpid(),'started':process_started(os.getpid()),'scriptDigest':script_digest,
                                'generation':hashlib.sha256(str(resolved).encode()).hexdigest(),
                                'archiveRoot':hashlib.sha256(str(approved).encode()).hexdigest()})
@@ -1243,7 +1328,7 @@ def watch(arguments,inputs):
             Transport(config['hosted']['origin'],config['hosted']['repositoryId'],publisher.identity['publicId'],token)
             publisher.api=child_transport(arguments,inputs)
         except PublishError as error:
-            halted=True;atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code})
+            halted=True;write_status(directory,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code})
         with monitor_liveness(within_window,signal_stop):
             while running and alive():
                 now=time.monotonic()
@@ -1256,13 +1341,12 @@ def watch(arguments,inputs):
                             Transport(config['hosted']['origin'],config['hosted']['repositoryId'],publisher.identity['publicId'],token)
                             publisher.api=child_transport(arguments,inputs);halted=False
                         except PublishError as error:
-                            halted=True;atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code})
+                            halted=True;write_status(directory,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code})
                 try:
                     fresh=load_inputs(arguments)
                     if fresh.config['hosted']!=config['hosted'] or fresh.state_directory!=directory:
                         raise PublishError('configuration_changed')
-                    publisher.secrets=tuple(value for name in set(fresh.config['scrubEnv'])|{config['hosted']['tokenEnv']}
-                                            if (value:=os.environ.get(name)))
+                    publisher.secrets=configured_secrets({**fresh.config,'hosted':config['hosted']})
                     intent=None if program else read_terminal(directory,approved)
                     if intent is not None:
                         # A reopened live record supersedes its old terminal request.
@@ -1291,13 +1375,16 @@ def watch(arguments,inputs):
                         else:kicked=kick_hub(arguments,fresh,kicked)
                         # A Complete hub's cut is its last: once the viewer holds it, the hub's watcher stops for good.
                         if program and drawn and drawn[-1]['program']['state']=='Complete':
-                            if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result,'state':'final-published'})
+                            if alive():write_status(directory,{'spec':'hosted-delivery-status/1',**result,'state':'final-published'})
                             terminal_done=True;break
-                        if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1',**result})
+                        if alive():write_status(directory,{'spec':'hosted-delivery-status/1',**result})
                 except (PublishError,public.ProjectionError,views.ConfigError,render.review_state.StateError,OSError) as error:
                     code=error.code if isinstance(error,PublishError) else refused(error).code
                     transient=error.transient if isinstance(error,PublishError) else True
-                    if alive():atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'retrying' if transient else 'failed','code':code})
+                    if alive():
+                        write_status(directory,{'spec':'hosted-delivery-status/1','state':'retrying' if transient else 'failed','code':code})
+                        # A pass of a watcher already halted is no attempt: its refusal was logged when it halted.
+                        if not halted:log_attempt(directory,code,transient,getattr(error,'name',None))
                     if transient:retry_at=time.monotonic()+retry_delay(attempt);attempt+=1
                     else:halted=True
                 # Fixed short sleeps keep record/generation disappearance independent
@@ -1307,9 +1394,9 @@ def watch(arguments,inputs):
             intent=read_terminal(directory,approved)
             if intent and not terminal_done:
                 intent['state']='final-publication-pending';atomic(directory/TERMINAL,intent)
-                atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'final-publication-pending','code':'final_publication_pending'})
+                write_status(directory,{'spec':'hosted-delivery-status/1','state':'final-publication-pending','code':'final_publication_pending'})
                 mirror_hosted(directory,terminal_source(intent,approved))
-            elif not terminal_done:atomic(directory/STATUS,{'spec':'hosted-delivery-status/1','state':'stopped'})
+            elif not terminal_done:write_status(directory,{'spec':'hosted-delivery-status/1','state':'stopped'})
 
 
 def start(arguments,inputs):
@@ -1336,12 +1423,22 @@ def start(arguments,inputs):
         current_generation=hashlib.sha256(str(generation(arguments).resolve()).encode()).hexdigest()
         if locked(directory/LOCK):
             if not process_matches(owner):raise PublishError('owner_identity_mismatch')
+            # One watcher per archive: a retry while it runs leaves it, which takes the retry request itself, unless a
+            # resume finds it failed or stopped.
+            if (getattr(arguments,'operation',None)=='retry' and getattr(arguments,'archive_root',None)
+                    and not (arguments.resume and status(directory,inputs.config['hosted'],arguments.key)['state'] in ('failed','stopped'))):
+                return status(directory,inputs.config['hosted'],arguments.key)
             approved=Path(arguments.archive_root).resolve() if getattr(arguments,'archive_root',None) else directory
             if (not arguments.resume and getattr(arguments,'operation',None)!='retry'
                 and owner['scriptDigest']==current_digest and owner['generation']==current_generation
                 and owner.get('archiveRoot')==hashlib.sha256(str(approved).encode()).hexdigest()):
                 return status(directory,inputs.config['hosted'],arguments.key)
             stop(directory)
+        # A secret the bounded cut could keep in part is refused here, by name, before any watcher starts; the status
+        # says so, for every view that reads it.
+        try:configured_secrets(inputs.config)
+        except PublishError as error:
+            write_status(directory,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code});raise
         command=[sys.executable,'-B',str(Path(__file__).resolve()),'watch','--config',arguments.config,'--binding',arguments.binding,
                  '--state-dir',str(directory),'--key',arguments.key,'--generation',str(generation(arguments))]
         if arguments.resume:command.append('--resume')
@@ -1424,6 +1521,7 @@ def main(argv=None):
     except (PublishError,views.ConfigError,public.ProjectionError,render.review_state.StateError,OSError,ValueError,TypeError,KeyError):
         error=sys.exc_info()[1]
         code=error.code if isinstance(error,PublishError) else 'configuration_or_source_invalid'
-        print(json.dumps({'error':code}));return 1
+        named={'name':error.name} if isinstance(error,PublishError) and error.name else {}
+        print(json.dumps({'error':code,**named}));return 1
 
 if __name__=='__main__':raise SystemExit(main())

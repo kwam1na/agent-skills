@@ -1,6 +1,6 @@
 {
   "name": "09-checks-running",
-  "title": "Checks still running",
+  "title": "Change request open, its forge checks unread",
   "now": "2026-10-30T12:00:00Z",
   "document": {
     "state": {
@@ -609,14 +609,8 @@
     "focus": {}
   },
   "needs": null,
-  "integration": {
-    "checks": {
-      "pending": 2,
-      "failing": []
-    }
-  },
   "expected": {
-    "sentence": "All 9 stories are in. #7's checks are still running.",
+    "sentence": "All 9 stories are in. #7 waits for your merge.",
     "link": [
       "#7",
       "https://github.com/acme/app/pull/7"
@@ -636,7 +630,7 @@
       [
         "Merge",
         "live",
-        "forge"
+        "you"
       ],
       [
         "Landed",

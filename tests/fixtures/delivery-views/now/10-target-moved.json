@@ -622,7 +622,6 @@
     "focus": {}
   },
   "needs": null,
-  "integration": null,
   "expected": {
     "sentence": "main moved. The lead is bringing #7 up to date.",
     "link": [

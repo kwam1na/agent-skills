@@ -6,7 +6,7 @@
 import { test } from "node:test";
 
 import { expect, openPage } from "./support.mjs";
-import { BOARDS, HOSTED, HOSTED_TWO, NOW, line, program, record, renderProgram, renderProgramRaw } from "./program-fixtures.mjs";
+import { BOARDS, HOSTED, HOSTED_TWO, NOW, line, program, record, recordFor, renderProgram, renderProgramRaw } from "./program-fixtures.mjs";
 
 const ADDRESS = "http://localhost/program/program";
 async function open(page, scenario = {}) {
@@ -908,4 +908,27 @@ test("decision identity, member route and keyboard return survive refresh and re
   expect(pushed.app.querySelector(".program-attention").textContent).toContain("Confirm open decisions in the member report");
   expect(pushed.app.querySelector(".program-coverage").textContent).toContain("Report");
   expect(pushed.app.querySelector(".program-attention").textContent).not.toContain("Needs you");
+});
+
+test("a line whose hosted page has fallen behind says so after its key, running or closed, as page out of date since then", async () => {
+  const since = Date.parse("2026-12-03T10:00:00Z");
+  const identity = { spec: "hosted-delivery-identity/1", receipt: { digest: "a".repeat(64) } };
+  const lines = [line(1, "Building", { stops: [1, 3] }), line(2, "Closed", { stops: [2, 2] }), line(3, "Building", { stops: [0, 2] }),
+    line(4, "Building", { stops: [0, 1] }), line(5, "Ready", { marks: [{ kind: "stale" }] })];
+  const records = {
+    1: { ...recordFor(lines[0]), files: { "hosted-identity.json": identity,
+      "hosted-status.json": { spec: "hosted-delivery-status/1", state: "failed", code: "network", since } } },
+    2: { ...recordFor(lines[1]), files: { "hosted-identity.json": identity,
+      "hosted-status.json": { spec: "hosted-delivery-status/1", state: "retrying", code: "network", since } } },
+    // A failed page that never said since when, and no publish to fall back on.
+    4: { ...recordFor(lines[3]), files: { "hosted-identity.json": { spec: "hosted-delivery-identity/1", receipt: { digest: "a".repeat(64) } },
+      "hosted-status.json": { spec: "hosted-delivery-status/1", state: "failed", code: "network" } } },
+  };
+  const doc = program(lines, { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." });
+  const [shown] = await open(renderProgram(doc, { records }));
+  const app = shown.app;
+  const health = (row) => [...app.querySelectorAll(`.program-line[data-row="${row}"] .line-health`)].map((node) => node.textContent);
+  // A plan-side line says no health words, even when it carries the stale mark of a record it couldn't read.
+  expect([1, 2, 3, 4, 5].map(health)).toEqual([["page out of date since 10:00"], ["page out of date since 10:00"], [],
+    ["page out of date"], []]);
 });

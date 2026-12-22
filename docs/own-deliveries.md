@@ -36,13 +36,15 @@ in `skills/` shows in a delivery here only after this.
 
 ## Credentials
 
-Nothing here reads a `.env`, this repository's or another's. Two variables reach the
+Nothing here reads a `.env`, this repository's or another's. Three variables reach the
 lead's shell, from wherever you keep such things:
 
 - `LINEAR_API_KEY`, a personal key from Linear's settings, for the tracker publisher and
   the tracker snapshot.
 - `GITHUB_TOKEN`, for the forge snapshot. `gh auth token` prints one for a signed-in
   `gh`, which the merge queue's `ready` and `merge` steps use as well.
+- `AGENT_SKILLS_DELIVERY_PUBLISH_TOKEN`, the hosted publisher's credential (see Hosted
+  progress).
 
 An agent's shell never sees a variable exported in the operator's terminal. On macOS,
 keep the key in the login keychain, where the command asks for it so it lands in no
@@ -52,11 +54,18 @@ shell history:
 security add-generic-password -a "$USER" -s LINEAR_API_KEY -w
 ```
 
-Then export both from `~/.zshenv`:
+The publishing token is kept the same way, under its own service and account:
+
+```bash
+security add-generic-password -s v26.hosted-delivery-publishing -a agent-skills -w
+```
+
+Then export them from `~/.zshenv`:
 
 ```bash
 export LINEAR_API_KEY="$(security find-generic-password -a "$USER" -s LINEAR_API_KEY -w)"
 export GITHUB_TOKEN="$(gh auth token)"
+export AGENT_SKILLS_DELIVERY_PUBLISH_TOKEN="$(security find-generic-password -s v26.hosted-delivery-publishing -a agent-skills -w 2>/dev/null)"
 ```
 
 zsh reads `~/.zshenv` for every shell, the non-interactive one an agent's tool runs
@@ -76,10 +85,11 @@ shows the link in its summary. Closing retains the acknowledged completed view.
 
 `AGENT_SKILLS_DELIVERY_PUBLISH_TOKEN` is a separate repository-scoped publishing
 credential, held in the login Keychain under service
-`v26.hosted-delivery-publishing`, account `agent-skills`. Retrieve it through the
-operator's approved Keychain access and supply the named variable in the
-environment of `lead-init`, or when starting or resuming `lead-run`. A running
-supervisor cannot receive a later shell export; restart it with the credential.
+`v26.hosted-delivery-publishing`, account `agent-skills`. The Credentials recipe
+exports it from `~/.zshenv` to every shell, an agent's included, so `lead-init` and
+`lead-run --resume` find it in their environment. A running supervisor cannot
+receive a later export: after storing or changing the token, restart it with
+`lead-run --resume`. `doctor` names this section when the variable is unset.
 The token belongs only in the publishing command's environment, never in source,
 arguments, delivery notes or share links. Cloudflare management credentials are
 not publishing credentials. Share the delivery's `/d/…` link; anyone receiving it

@@ -19,7 +19,7 @@ function corpus() {
 }
 const PAGE = pageWithRuns(corpus(), {}, { config: CONFIG });
 const LIVE = served(PAGE);
-const BLOCKS = ["runs", "links", "reviews", "needs", "files", "left-open", "integration", "suite", "models"];
+const BLOCKS = ["runs", "links", "reviews", "needs", "files", "left-open", "suite", "models"];
 
 /** The served page with one block changed: its words given one more space, or, where the page has none, one added. */
 function changed(page, name) {
@@ -51,6 +51,8 @@ test("a push draws the line map once, and a runs refresh draws again only when a
   for (const name of BLOCKS) {
     expect([name, await draws(changed(LIVE, name))]).toEqual([name, ["push", "runs"]]);
   }
+  // The forge-checks block an older renderer embedded is one the page no longer reads: changing it draws nothing.
+  expect(await draws(changed(LIVE, "integration"))).toEqual(["push"]);
 });
 
 /** A story told in one chapter, with a landing. */

@@ -656,7 +656,6 @@
       }
     ]
   },
-  "integration": null,
   "expected": {
     "sentence": "Lane 2 waits on you about keeping a story that grew past its plan.",
     "link": null,

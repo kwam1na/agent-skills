@@ -120,6 +120,8 @@ TOOL_NAMES = ("run_delivery.py", "flow.py")
 # The commands each shipped forge adapter answers; an adopter's own argv adapter is taken to answer all four.
 ADAPTER_COMMANDS = {name: ("find", "open", "get", "reviews", "ready", "retarget", "merge") for name in ("bitbucket", "github")}
 DEFAULT_ARCHIVE = "~/.local/share/run-delivery/archive/{repo}/{delivery}"
+# Where a repository that delivers its own work keeps its operator's guide, the credentials' place included.
+OWN_DELIVERIES_GUIDE = "docs/own-deliveries.md"
 # Adapter arguments that would carry a sign-in value into records, logs and evidence (flag name or assignment key).
 SECRET_ARGUMENT = re.compile(r"password|passwd|token|secret|api[-_]?key|credential", re.IGNORECASE)
 SEVERITIES = ("P0", "P1", "P2", "P3")
@@ -204,7 +206,8 @@ def remember_hosted(raw):
     name=member.get('tokenEnv')
     if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*',name):return
     value=os.environ.pop(name,None)
-    if value is not None:
+    # A variable exported empty is no token: storing it would hand the publisher an empty credential.
+    if value:
         HOSTED_TOKENS[(name,str(member.get('origin','')).rstrip('/'),str(member.get('repositoryId','')))]=value
 
 
@@ -275,8 +278,25 @@ def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5,pro
     done=run(command,cwd=c.root,check=False,timeout=timeout,env=environment,_publishing=True)
     try:answer=json.loads(done.stdout)
     except ValueError:return {'state':'failed','code':'publisher_unavailable'}
-    if done.returncode or not isinstance(answer,dict):return {'state':'failed','code':'publisher_unavailable'}
+    if done.returncode:return hosted_refusal(module,answer)
+    if not isinstance(answer,dict):return {'state':'failed','code':'publisher_unavailable'}
     return answer
+
+
+def hosted_refusal(module,answer):
+    """A publisher's refusal, as its own code when the publisher's safe set has it, with the configuration name it
+    names, never a value; any other failure is publisher_unavailable."""
+    code=answer.get('error') if isinstance(answer,dict) else None
+    if not isinstance(code,str) or code not in module.SAFE_ERRORS:return {'state':'failed','code':'publisher_unavailable'}
+    name=answer.get('name')
+    named={'name':name} if isinstance(name,str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,199}',name) else {}
+    return {'state':'failed','code':code,**named}
+
+
+def hosted_refused_line(answer):
+    """What a lead command says of a start the publisher refused naming a configuration variable, or None."""
+    if not isinstance(answer,dict) or answer.get('state')!='failed' or not answer.get('name'):return None
+    return f'hosted: refused {answer["code"]}: fix {answer["name"]}, which the hosted publisher refuses as it is'
 
 
 def start_hosted(c,*,resume=False,timeout=5):
@@ -343,8 +363,23 @@ def hosted_info(c,*,archive=None):
         if info.get('state')=='final-publication-pending' and 'receipt' not in info:
             identity=module.read_json(c.state/module.IDENTITY,optional=True)
             if identity and identity.get('receipt') is not None:info['receipt']=module.receipt(identity['receipt'])
+        # A status its watcher wrote while it ran is never current once that watcher is gone.
+        if info.get('state') in ('current','pending','retrying'):
+            if not module.process_matches(module.read_json(c.state/module.OWNER,optional=True)):
+                info={**info,'state':'stopped','code':'owner_gone','since':owner_gone_since(module,c.state,info)}
         return info
     except (ValueError,OSError,RuntimeError,Stop):return {'state':'failed','code':'hosted_status_unavailable'}
+
+
+def owner_gone_since(module,folder,info):
+    """When a publisher whose watcher is gone last showed life, in epoch milliseconds: the newest of its owner, status
+    and identity files' modification times, or the viewer's last confirmation when that is later. The owner file alone
+    won't do: the watcher writes it once, when it starts."""
+    times=[int((folder/name).stat().st_mtime*1000) for name in (module.OWNER,module.STATUS,module.IDENTITY)
+           if (folder/name).exists()]
+    confirmed=[value for value in (info.get('sourceConfirmedAt'),(info.get('receipt') or {}).get('sourceConfirmedAt'))
+               if type(value) is int]
+    return max(times+confirmed) if times or confirmed else None
 
 
 def hosted_line(c,*,archive=None):
@@ -352,7 +387,27 @@ def hosted_line(c,*,archive=None):
     if info.get('state')=='configured-no-delivery':return 'hosted: configured; no delivery selected'
     if info.get('state') in ('disabled','unpublished') and not info.get('url'):return None
     # Called only by explicit status/view/doctor output, never supervisor logs.
-    return 'hosted: '+str(info.get('state','unavailable'))+(' '+info['url'] if info.get('url') else '')
+    state=str(info.get('state','unavailable'))
+    said='hosted: '+state
+    if state not in ('current','final-published','final-publication-pending'):
+        why=' '.join(part for part in (info.get('code'),
+                                       f"since {utc_stamp(info['since']/1000)}" if type(info.get('since')) is int else None) if part)
+        if why:said+=f' ({why})'
+    said+=(' '+info['url'] if info.get('url') else '')
+    if (fix:=hosted_fix(c,info)):said+=f'; fix: {fix}'
+    return said
+
+
+def hosted_fix(c,info):
+    """The command that sets a publisher that stopped going again, or None: hosted-retry --resume, or lead-run --resume
+    when the publishing token is unset, since only a restart takes a later export. None for an archive, which has no
+    seat, and on a shared record's seat that doesn't publish it."""
+    if info.get('state') not in ('failed','stopped') and info.get('code')!='owner_gone':return None
+    if c is None or not delivery_publishes(c):return None
+    settings=hosted_settings(c)
+    member=settings[1] if settings else None
+    token=member and HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
+    return f"{flow_command()} {'hosted-retry --resume' if token else 'lead-run --resume'}"
 
 
 def copy_hosted(c,target):
@@ -381,18 +436,54 @@ def owned_hosted_processes(c):
 
 
 def hosted_retry(args):
+    if getattr(args,'pending',False):
+        for line in retry_pending(Config(repo(),need_delivery=False,pick=False)):print(line)
+        return
     if not args.archive:
         c=cfg()
         print(json.dumps(hosted_call(c,'retry',c.state,c.delivery,resume=args.resume)))
         return
     # The current checkout supplies trusted collection configuration. An archive
     # supplies only its bounded record and identity, never executable commands.
-    c=Config(repo(),need_delivery=False,pick=False)
-    record=archived_record(args.archive).resolve()
+    print(json.dumps(retry_archive(Config(repo(),need_delivery=False,pick=False),archived_record(args.archive).resolve(),args.resume)))
+
+
+def pending_archive(module,record):
+    """Whether an archived record's final cut is still pending with no watcher of its own running."""
+    if not (record/module.IDENTITY).is_file() or module.locked(record/module.LOCK):return False
+    try:return module.archive_status(record).get('state')=='final-publication-pending'
+    except (module.PublishError,OSError,ValueError):return False
+
+
+def retry_pending(c):
+    """`hosted-retry --pending`: retry, resumed, every archive under the archive location whose final cut is pending
+    with no watcher running, one line each; a final that published is left alone."""
+    module=hosted_module(c.release)
+    pattern=(c.flow_raw.get("cleanup") or {}).get("archive",DEFAULT_ARCHIVE)
+    root=Path(expand(pattern.split('{delivery}')[0],repo=c.main.name,delivery=''))
+    said=[]
+    for identity in sorted(root.rglob(module.IDENTITY)) if root.is_dir() else []:
+        record=identity.parent
+        if not pending_archive(module,record):continue
+        try:answer=retry_archive(c,record,True)
+        except (Stop,module.PublishError,OSError,ValueError) as error:answer={'state':'failed','code':getattr(error,'code',None) or str(error)}
+        said.append(f"hosted: {record}: {answer.get('state')}"+(f" ({answer['code']})" if answer.get('code') else ''))
+    return said or ['hosted: no pending final cut under '+str(root)]
+
+
+def retry_archive(c,record,resume,*,timeout=5):
+    """The archive retry: one watcher per archive, the archive's own identity, the current checkout's settings."""
     module=hosted_module(c.release)
     owner=module.read_json(record/module.OWNER,optional=True)
     if module.process_matches(owner) and not module.locked(record/module.LOCK):
         raise Stop('hosted: owner_elsewhere; retry after the recorded watcher exits')
+    # One watcher per archive: while one runs, a retry says where it stands and starts nothing, unless --resume finds
+    # it failed or stopped, when start stops it by its owner record and starts another.
+    if module.locked(record/module.LOCK):
+        # The watcher's own state decides, since the archive's status reads a pending final over a failed watcher.
+        watcher=(module.read_json(record/module.STATUS,optional=True) or {}).get('state')
+        if not (resume and watcher in ('failed','stopped')):
+            return module.archive_status(record)
     identity=module.read_json(record/module.IDENTITY)
     settings=hosted_settings(c)
     if settings is None:raise Stop('hosted: not_configured')
@@ -406,18 +497,22 @@ def hosted_retry(args):
         # materialize the request here without inventing a replacement identity.
         intent=module.request_terminal(record,record,record,entry,document,timeout=5)
     if intent['state']=='published':
-        print(json.dumps(module.archive_status(record)));return
+        return module.archive_status(record)
     at=int(time.time()*1000)
     intent.update(requestedAt=at,retryUntil=at+module.FINAL_RETRY_SECONDS*1000,state='publication-pending' if intent['digest'] else 'capture-pending')
     module.atomic(record/module.TERMINAL,intent)
     from types import SimpleNamespace
     proxy=SimpleNamespace(root=c.root,state=record,release=c.release,shelf=c.shelf,
                           delivery=identity['deliveryKey'],flow_raw={'cleanup':{'archive':str(record)}},main=c.main)
-    print(json.dumps(hosted_call(proxy,'retry',proxy.state,proxy.delivery,resume=args.resume)))
+    return hosted_call(proxy,'retry',proxy.state,proxy.delivery,resume=resume,timeout=timeout)
 
 
 def finalize_hosted(c,archive,closed,*,seconds=HOSTED_CLOSE_SECONDS):
-    began=time.monotonic();deadline=began+min(HOSTED_CLOSE_SECONDS,max(0,seconds))
+    budget=min(HOSTED_CLOSE_SECONDS,max(0,seconds))
+    began=time.monotonic();deadline=began+budget
+    # A budget that can afford it leaves part for keeping a pending final's watcher, so the close stays within it; a
+    # short one waits it all, and keeps the watcher only with what an early end leaves.
+    waited=deadline-(min(5,budget/2) if budget>=4 else 0)
     try:
         settings=hosted_settings(c)
         if settings is None:return {'state':'disabled'}
@@ -426,20 +521,51 @@ def finalize_hosted(c,archive,closed,*,seconds=HOSTED_CLOSE_SECONDS):
         module.request_terminal(c.state,record,archive_root(c),closed['id'],document,
                                 timeout=max(0,deadline-time.monotonic()))
         if time.monotonic()<deadline:start_hosted(c,timeout=min(5,deadline-time.monotonic()))
-        while time.monotonic()<deadline:
+        while time.monotonic()<waited:
             info=hosted_info(c)
             if info.get('state')=='final-published':return info
             if info.get('code') in ('credential_invalid','writer_fenced','unauthorized'):break
-            time.sleep(min(.1,max(0,deadline-time.monotonic())))
+            time.sleep(min(.1,max(0,waited-time.monotonic())))
+        keep_pending_final(c,record,deadline=deadline)
         return {'state':'final-publication-pending'}
     except (OSError,ValueError,RuntimeError,ImportError,Stop):return {'state':'final-publication-pending'}
+
+
+def keep_pending_final(c,record,*,deadline=None):
+    """A close that ends with its final cut pending: stop the live record's watcher, whose stop writes its last mirror
+    into the archive, and only then start the archive's own, resumed, so the retry outlives lead-retire and one
+    watcher at a time publishes the identity. A live watcher that couldn't be stopped in time is left to retry, and no
+    second starts. Both steps run within `deadline`, the close's own, and the live watcher is stopped only while enough
+    of it is left to start the archive's too. The archive's watcher runs from the main checkout's generation, which
+    lead-retire leaves, not the lead checkout's, which it removes."""
+    left=lambda:5 if deadline is None else max(0,deadline-time.monotonic())
+    with contextlib.suppress(OSError,ValueError,RuntimeError,ImportError,Stop,subprocess.TimeoutExpired):
+        if left()<2:return
+        # The main checkout's own pointer, holding this same generation: a watcher started from anything else dies when
+        # lead-retire removes the lead checkout, so the live one is left to retry instead.
+        pointer=c.main/'.agent-skills/current'
+        if not pointer.exists() or pointer.resolve().name!=Path(c.release).resolve().name:return
+        main=Config(c.main,need_delivery=False,pick=False)
+        main.release=pointer.resolve()
+        if hosted_call(c,'stop',c.state,c.delivery,timeout=left()/2).get('state') in ('stopped','not_running'):
+            if left()>0:retry_archive(main,record,True,timeout=left())
+
+
+def hosted_token(member):
+    """The token this process holds for the binding `member`: under its own variable, origin and repository, or, once
+    a base change rewrote the binding's origin or repository, the one value held under its variable, which is what the
+    lead's shell would export to a `lead-run --resume` there. None when there is none, or several."""
+    token=HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
+    if token is not None:return token
+    held={value for (name,_,_),value in HOSTED_TOKENS.items() if name==member['tokenEnv']}
+    return held.pop() if len(held)==1 else None
 
 
 def hosted_credentials_pipe(c):
     settings=hosted_settings(c)
     if settings is None:return None
     _,member=settings
-    token=HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
+    token=hosted_token(member)
     if token is None:return None
     if not re.fullmatch(r'[A-Za-z0-9_-]{43,128}',token):return None
     read,write=os.pipe()
@@ -4421,7 +4547,9 @@ def claim(args) -> None:
     """Claim machine slots for argv, waiting while the machine is full unless --now steps off with --why, then run it
     under the claim, measure it into the machine's cost record and release the claim, whatever happens to the run.
     The claim names this delivery and the story whose checkout it runs in."""
-    c = cfg()
+    global CFG
+    # A delivery that can be told is the claim's; with none, the claim is unattributed, labelled by --label alone.
+    c = cfg() if DELIVERY_ARG or setting("RUN_DELIVERY_DELIVERY") else (CFG := Config(repo(), need_delivery=False))
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:
         raise Stop("give the command to run after --")
@@ -4435,17 +4563,21 @@ def claim(args) -> None:
     # An unlabelled run is measured by a digest of its whole command line, as machine.py measures one, so no argument,
     # a secret included, reaches the shared ledger.
     subject = args.label or f"{Path(argv[0]).name} {hashlib.sha256(shlex.join(argv).encode('utf-8')).hexdigest()[:16]}"
-    story = claim_story(c)
+    delivery = getattr(c, "delivery", None)
+    if delivery is None:
+        print("no delivery: the claim is unattributed", file=sys.stderr)
+    story = claim_story(c) if delivery else None
     try:
         held = heavy_claim("run", subject, label=label, slots=args.slots, exclusive=args.exclusive, now_why=why,
-                           wait_seconds=args.wait_seconds, repository=machine_repository(), delivery=c.delivery,
+                           wait_seconds=args.wait_seconds, repository=machine_repository(), delivery=delivery,
                            story=story)
     except machine.GaveUp as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(MACHINE_GAVE_UP) from None
     with held:
-        if why is not None and stepped_off(held):
-            journal_override(c, story or c.delivery, f"ran {label} at once, stepping off the machine's wait", why)
+        # With no delivery there is no journal: the machine ledger alone records the override.
+        if why is not None and stepped_off(held) and delivery:
+            journal_override(c, story or delivery, f"ran {label} at once, stepping off the machine's wait", why)
         measured = machine.measured_run(argv, env={**os.environ, **held.child_environment()})
         held.record_cost(measured)
     code = measured.returncode
@@ -9819,6 +9951,8 @@ HOSTED_MEMBERS = "members"
 HOSTED_SECONDS = 15
 HOSTED_CURRENT_BYTES = 4096
 HOSTED_CUT_BYTES = 16 * 1024 * 1024
+# When a hosted copy's page last confirmed the cut the hub read, kept beside the copy, as the state sheet reads it.
+HOSTED_CURRENT = "hosted-current.json"
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -9840,8 +9974,10 @@ def hosted_read(url: str, limit: int) -> bytes:
     return body
 
 
-def hosted_cut(page: str) -> dict:
-    """The delivery cut a hosted page publishes now, checked against the digest its `/current` names."""
+def hosted_cut(page: str) -> tuple[dict, int | None]:
+    """The delivery cut a hosted page publishes now, checked against the digest its `/current` names, and when its
+    viewer last confirmed that cut with its publisher (`sourceConfirmedAt`, in milliseconds), or None when it doesn't
+    say."""
     current = json.loads(hosted_read(f"{page}/current", HOSTED_CURRENT_BYTES))
     digest = current.get("digest") if isinstance(current, dict) else None
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
@@ -9854,18 +9990,20 @@ def hosted_cut(page: str) -> dict:
     if not isinstance(document, dict) or not str(cut.get("schemaVersion", "")).startswith("hosted-delivery-snapshot/") \
             or not isinstance(document.get("state"), dict) or not isinstance(document.get("journal", []), list):
         raise ValueError("served no delivery cut")
-    return cut
+    confirmed = current.get("sourceConfirmedAt")
+    return cut, confirmed if type(confirmed) is int and confirmed > 0 else None
 
 
 def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tuple[dict | None, str | None]:
     """A member from another repository, from the hosted page its row links: its copy in the hub's folder, made fresh
-    from the page when `fetch`, and a warning when the page couldn't be read. A copy kept from an earlier read stands
-    while the page can't be read; with none, the member isn't found."""
+    from the page when `fetch`, with when the page's viewer last confirmed the cut (`hosted-current.json`), and a
+    warning when the page couldn't be read. A copy kept from an earlier read stands while the page can't be read, with
+    its confirmation as it was; with none, the member isn't found."""
     folder = hub / HOSTED_MEMBERS / key
     warning = None
     if fetch and not OFFLINE:
         try:
-            cut = hosted_cut(page)
+            cut, confirmed = hosted_cut(page)
         except (OSError, ValueError, UnicodeError, RecursionError) as error:
             said = str(error) if isinstance(error, ValueError) and not isinstance(error, UnicodeError) \
                 else type(error).__name__
@@ -9884,6 +10022,7 @@ def program_hosted(hub: Path, key: str, page: str, *, fetch: bool = True) -> tup
             else:
                 with contextlib.suppress(FileNotFoundError):
                     (folder / NEEDS_FILE).unlink()
+            written[HOSTED_CURRENT] = json.dumps({"sourceConfirmedAt": confirmed}, indent=2) + "\n"
             for name, text in written.items():
                 temporary = folder / f".{name}.{os.getpid()}"
                 temporary.write_text(text, encoding="utf-8")
@@ -10140,6 +10279,166 @@ def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[
     return doc, target, wrote, warning
 
 
+# The program session's wait: like the lead's, it polls and wakes on what changed, but over the hub as program-view
+# builds it, so it needs no hosted hub, and it holds no lease and no delivery's stop. Each item of the hub's attention
+# has a token, and one not seen before is a wake, logged beside the hub; the configured notifier hears the new items.
+PROGRAM_WAKES = "program-wakes.jsonl"
+PROGRAM_WAKES_READ = "program-wakes.read"
+PROGRAM_SEEN = "program-attention.json"
+PROGRAM_WAIT_POLL = 60
+PROGRAM_WAIT_TIMEOUT = 3600
+NOTIFY_SECONDS = 30
+MARK_WORDS = {"listener": "The lead isn't listening", "page": "Its hosted page is out of date"}
+
+
+def attention_tokens(doc: dict) -> dict[str, dict]:
+    """The hub's attention by token `row@kind@since@level`, each {row, key, what, since, waitingOn, token}: every need of its
+    attention list, once for each row it names, at the level of whom it waits on (`lead` for a lead's item overdue at
+    the operator's level, else `operator`), and each line's `listener` and `page` marks, at `mark`, which wait on the
+    lead. Pure."""
+    keys = {line.get("row"): line.get("key") for line in doc.get("lines") or [] if isinstance(line, dict)}
+    attention = (doc.get("program") or {}).get("attention") if isinstance(doc.get("program"), dict) else None
+    found: dict[str, dict] = {}
+    for need in (attention or {}).get("needs") or []:
+        waiting = "lead" if need.get("waitingOn") == "lead" else "operator"
+        for row in need.get("rows") or []:
+            token = f"{row}@{need.get('kind') or ''}@{need.get('since') or ''}@{waiting}"
+            found.setdefault(token, {"row": row, "key": keys.get(row), "what": need.get("text"),
+                                     "since": need.get("since"), "waitingOn": waiting, "token": token})
+    for line in doc.get("lines") or []:
+        for mark in line.get("marks") or [] if isinstance(line, dict) else []:
+            if not isinstance(mark, dict) or mark.get("kind") not in MARK_WORDS:
+                continue
+            why = f" ({mark['why']})" if isinstance(mark.get("why"), str) else ""
+            token = f"{line['row']}@{mark['kind']}@{mark.get('since') or ''}@mark"
+            found.setdefault(token, {"row": line["row"], "key": line.get("key"), "what": MARK_WORDS[mark["kind"]] + why,
+                                     "since": mark.get("since"), "waitingOn": "lead", "token": token})
+    return found
+
+
+def hub_hosted_page(hub: Path) -> str | None:
+    """The hub's hosted page, when its publisher holds a hosted identity for it."""
+    identity = load_json_quietly(hub / "hosted-identity.json") or {}
+    origin, public = identity.get("origin"), identity.get("publicId")
+    if isinstance(origin, str) and isinstance(public, str) and re.fullmatch(r"[a-f0-9]{64}", public):
+        return origin.rstrip("/") + "/p/" + public
+    return None
+
+
+def notify_digest(c, doc: dict, items: list[dict], hub: Path) -> dict | None:
+    """Run `program.notify`, an argv in the binding, once with a `program-digest/1` document on standard input naming
+    the program, its hosted hub and the new `items`, under NOTIFY_SECONDS. Its exit and its last line of output, or
+    why it couldn't run. None, and nothing runs, without one. A failure is said, never retried."""
+    argv = ((getattr(c, "flow_raw", None) or {}).get("program") or {}).get("notify")
+    if not (isinstance(argv, list) and argv and all(isinstance(word, str) and word for word in argv)):
+        return None
+    digest = {"spec": "program-digest/1", "program": doc["program"]["name"], "hub": hub_hosted_page(hub),
+              "items": [{name: item[name] for name in ("row", "key", "what", "since", "waitingOn", "token")}
+                        for item in items]}
+    try:
+        done = subprocess.run(argv, input=json.dumps(digest), capture_output=True, text=True, timeout=NOTIFY_SECONDS,
+                              cwd=getattr(c, "main", None))
+    except subprocess.TimeoutExpired:
+        return {"exit": None, "said": f"timed out after {NOTIFY_SECONDS} seconds"}
+    except OSError as error:
+        return {"exit": None, "said": f"couldn't run: {error.strerror or type(error).__name__}"}
+    lines = [line.strip() for line in (done.stdout or done.stderr or "").splitlines() if line.strip()]
+    return {"exit": done.returncode, "said": lines[-1][:200] if lines else None}
+
+
+def program_wait(c, plan: str, *, poll: float, timeout: float, follow: bool, refresh=None, clock=time.time,
+                 sleep=time.sleep, say=print) -> int:
+    """Read the hub every `poll` seconds (`refresh`: program_refresh with the hub watcher's forge spacing) and wake on
+    each token of its attention not seen before: log the wake to PROGRAM_WAKES beside the hub, run the notifier with
+    the new items, and print it, as one JSON line a wake under `follow`, which runs until stopped, else as the one
+    document of a wait that ends with it. What it has seen is kept beside the hub once each wake is logged, so the next
+    wait goes on from there, and a token gone from the hub is forgotten. A wait with no wake ends after `timeout` seconds, with WAIT_EXPIRED."""
+    hub = hub_folder(c, plan)
+    hub.mkdir(parents=True, exist_ok=True)
+    refresh = refresh or (lambda: program_refresh(c, plan, forge_after=HUB_FORGE_SECONDS)[0])
+    started = clock()
+    seen = set((load_json_quietly(hub / PROGRAM_SEEN) or {}).get("seen") or [])
+    while True:
+        doc = refresh()
+        tokens = attention_tokens(doc)
+        new = [item for token, item in tokens.items() if token not in seen]
+        wake = None
+        if new:
+            wake = {"spec": "program-wake/1", "at": utc_stamp(clock()), "program": doc["program"]["name"], "items": new}
+            notified = notify_digest(c, doc, new, hub)
+            if notified is not None:
+                wake["notify"] = notified
+            with open(hub / PROGRAM_WAKES, "a", encoding="utf-8") as log:
+                log.write(json.dumps(wake, separators=(",", ":")) + "\n")
+        # Seen only once its wake is logged: a wait stopped before then wakes for it again next time.
+        seen = set(tokens)
+        temporary = hub / f".{PROGRAM_SEEN}.{os.getpid()}"
+        temporary.write_text(json.dumps({"spec": "program-attention/1", "seen": sorted(seen)}, indent=2) + "\n",
+                             encoding="utf-8")
+        os.replace(temporary, hub / PROGRAM_SEEN)
+        if wake is not None:
+            say(json.dumps(wake, separators=(",", ":")) if follow else json.dumps(wake, indent=2))
+            if not follow:
+                return 0
+        elif not follow and clock() - started >= timeout:
+            say(f"program-wait: nothing new needs the program's attention in {round(clock() - started)} seconds")
+            return WAIT_EXPIRED
+        sleep(poll)
+
+
+def program_wake(c, plan: str, *, say=print) -> None:
+    """Print each wake of program-wait not yet read, oldest first, in words, and mark the last one shown read."""
+    hub = hub_folder(c, plan)
+    try:
+        lines = (hub / PROGRAM_WAKES).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    try:
+        read = int((hub / PROGRAM_WAKES_READ).read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        read = 0
+    unread = lines[read:]
+    if not unread:
+        say("program-wake: no unread wake")
+        return
+    for text in unread:
+        try:
+            wake = json.loads(text)
+        except ValueError:
+            continue
+        say(f"program-wake: {wake.get('program')}, at {wake.get('at')}:")
+        for item in wake.get("items") or []:
+            since = f", since {item['since']}" if item.get("since") else ""
+            what = str(item.get("what") or "").rstrip(".")
+            say(f"- line {item.get('row')} ({item.get('key') or 'no key'}): {what}{since}; "
+                f"waiting on the {item.get('waitingOn')}")
+        notified = wake.get("notify")
+        if isinstance(notified, dict):
+            ran = f"exited {notified['exit']}" if notified.get("exit") is not None else "didn't finish"
+            say(f"- the notifier {ran}" + (f": {notified['said']}" if notified.get("said") else ""))
+    (hub / PROGRAM_WAKES_READ).write_text(f"{len(lines)}\n", encoding="utf-8")
+
+
+def program_wait_command(args) -> None:
+    """`program-wait --plan PATH [--follow]`: program_wait over the program's hub, with no delivery."""
+    global CFG
+    c, plan = program_config(args.plan)
+    CFG = c
+    # A host reads a background command's lines as they come, so each is flushed.
+    code = program_wait(c, plan, poll=args.poll, timeout=args.timeout, follow=args.follow,
+                        say=lambda line: print(line, flush=True))
+    if code:
+        raise SystemExit(code)
+
+
+def program_wake_command(args) -> None:
+    """`program-wake --plan PATH`: the program wait's unread wakes, then marked read."""
+    global CFG
+    c, plan = program_config(args.plan)
+    CFG = c
+    program_wake(c, plan)
+
+
 # The program hub on the hosted viewer. The hub publishes from its own folder, beside program.json, under the key
 # `program.<folder>`, through the same publisher a delivery's record uses, in its program kind; its watcher re-reads the
 # program on every pass through `program-cut` and stops once its Complete cut is published. A member's hosted page is
@@ -10306,6 +10605,10 @@ def program_links(c, plan: str) -> list[str]:
                 module.atomic(record / module.PROGRAM_LINK, own)
             if found.get("source") == "archive" and (outcome := republish_archived(c, record, own, module)):
                 said.append(outcome)
+            # A member whose final cut is still pending, with no watcher, is retried: the hub sweeps its own.
+            elif found.get("source") == "archive" and pending_archive(module, record):
+                answer = retry_archive(c, record, True)
+                said.append(f"hosted hub: retrying {record.name}'s pending final cut ({answer.get('state')})")
         except (module.PublishError, OSError, ValueError, Stop) as error:
             said.append(f"hosted hub: {record.name} not linked: {getattr(error, 'code', None) or type(error).__name__}")
     return said
@@ -13228,7 +13531,7 @@ def lead_init(args) -> None:
     for item in planned:
         if (outcome := refine_outcome(c, item["subject"])) is not None:
             print(f"  refine: {outcome}")
-    start_hosted(c)
+    if (refused:=hosted_refused_line(start_hosted(c))):print(refused)
     if (line:=hosted_line(c)):print(line)
     if args.no_supervisor or supervisor_off():
         register_delivery(c, None)
@@ -14567,7 +14870,7 @@ def switch_base(c, args) -> None:
     print(f"next: regenerate the lane brief so it names {branch}: {flow_command()} lead-brief")
     resume = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
     if not args.no_supervisor and not supervisor_off():
-        print(run(resume).stdout.strip())
+        print(resume_supervisor(c, resume).stdout.strip())
     else:
         print(f"supervisor: parked; resume with {shlex.join(resume)}")
 
@@ -14808,7 +15111,7 @@ def lead_sync(args) -> None:
     print(f"moved {c.base_branch} to {intent['preparedHead']}; lanes start from {c.remote}/{c.base_branch}")
     resume = [sys.executable, "-B", str(c.root / TOOL_PATH), "--delivery", c.delivery, "lead-run", "--resume"]
     if not args.no_supervisor and not supervisor_off():
-        print(run(resume).stdout.strip())
+        print(resume_supervisor(c, resume).stdout.strip())
     else:
         print(f"supervisor: parked; resume with {shlex.join(resume)}")
 
@@ -17729,6 +18032,24 @@ def supervisor_off() -> bool:
     return os.environ.get("RUN_DELIVERY_SUPERVISOR") == "off"
 
 
+def resume_supervisor(c, resume: list[str]) -> subprocess.CompletedProcess:
+    """Run `resume`, a `lead-run --resume`, after a base change, handing it the hosted token through the private pipe
+    start_supervisor uses: this process quarantined the token from its environment, so the restarted publisher would
+    otherwise start without it. A hosted configuration that doesn't validate hands nothing; the restarted `lead-run --resume` reports it."""
+    try:
+        descriptor = hosted_credentials_pipe(c)
+    except Stop:
+        descriptor = None
+    environment = dict(os.environ)
+    if descriptor is not None:
+        environment["RUN_DELIVERY_HOSTED_FD"] = str(descriptor)
+    try:
+        return run(resume, env=environment, pass_fds=() if descriptor is None else (descriptor,))
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
 def start_supervisor(c) -> str:
     """Start `lead-run` detached, in a session of its own, and return the live view's address once it holds the lock.
     Its Node is checked here first, so a refusal reaches the lead's shell rather than its log."""
@@ -18086,35 +18407,39 @@ def render_views(c, only: str | None = None) -> str:
 def copy_latest(c, attempts: int = 5) -> Path:
     """Copy the record and the flow log, under the state lock, into the archive location's one `latest` folder, so a
     current copy outlives the lead's checkout. A detached run (a fullHealth rerun writing its log, say) can change or
-    remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error."""
+    remove a file while it is copied: the copy starts again, up to `attempts` times, and raises the last error. The
+    hosted mirror and the swap happen under the same lock, so copies land in the order they read the record and a
+    copy that read first never replaces a later one."""
     target = archive_root(c) / "latest"
     staging = target.with_name(f".latest.{os.getpid()}")
     for attempt in range(1, attempts + 1):
         shutil.rmtree(staging, ignore_errors=True)
         staging.mkdir(parents=True)
-        try:
-            with open(c.state / "state.lock", "a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+        with open(c.state / "state.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
                 try:
                     shutil.copytree(c.state, staging / c.state.name,
                                     ignore=shutil.ignore_patterns("*.lock", "hosted-*", ".hosted-*"))
                     if c.flow_log.exists():
                         shutil.copytree(c.flow_log, staging / "flow-log", ignore=shutil.ignore_patterns("*.lock"))
-                finally:
-                    fcntl.flock(lock, fcntl.LOCK_UN)
-            break
-        except OSError:
-            if attempt == attempts:
-                shutil.rmtree(staging, ignore_errors=True)
-                raise
-            time.sleep(0.1 * attempt)
-    copy_hosted(c,staging/c.state.name)
-    old = target.with_name(f".latest.{os.getpid()}.old")
-    if target.exists():
-        os.replace(target, old)
-    os.replace(staging, target)
-    shutil.rmtree(old, ignore_errors=True)
-    return target
+                except OSError:
+                    if attempt == attempts:
+                        shutil.rmtree(staging, ignore_errors=True)
+                        raise
+                else:
+                    # The mirror locks the staging folder, never the state lock held here.
+                    copy_hosted(c,staging/c.state.name)
+                    old = target.with_name(f".latest.{os.getpid()}.old")
+                    if target.exists():
+                        os.replace(target, old)
+                    os.replace(staging, target)
+                    shutil.rmtree(old, ignore_errors=True)
+                    return target
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+        time.sleep(0.1 * attempt)
+    raise AssertionError("unreachable: the last attempt returns or raises")
 
 
 # The lead's listener. `lead-wait` wraps the state tool's `wait` and keeps a lease in the record while it runs; the
@@ -18170,11 +18495,13 @@ def parent_gone(lease: dict) -> bool:
     parent = lease.get("parent")
     if not isinstance(parent, dict):
         return False
-    if type(parent.get("pid")) is int and parent["pid"] == 1:  # its starter had ended before it read it: detached
-        return True
+    started = parent.get("started")
+    if type(parent.get("pid")) is int and parent["pid"] == 1:
+        # Re-parented to an init before it read its starter: detached. Unless pid 1 started it, as a container's
+        # entrypoint does, when it is judged by its start time as any starter is.
+        return parent.get("starter") is not True or (isinstance(started, str) and process_started(1) != started)
     if not valid_pid(parent.get("pid")):
         return False
-    started = parent.get("started")
     if not isinstance(started, str):
         return process_gone(parent["pid"])
     return process_started(parent["pid"]) != started
@@ -18277,10 +18604,10 @@ def drop_lease(state: Path, pid: int) -> None:
 
 
 def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = False, every: float | None = None,
-               clock: Callable[[], float] = time.time) -> int:
+               clock: Callable[[], float] = time.time, starter: bool = False) -> int:
     """Keep this process's lease while `proc` runs, rewriting it every `every` seconds, and remove it when `proc` ends
     or this process is stopped; returns `proc`'s exit code. A `proc` that restarts its wait names its `after`, which
-    each refresh carries."""
+    each refresh carries. `starter` says the parent is pid 1 and started this process, as pid_one_starts reads it."""
     every = LEAD_WAIT_REFRESH_SECONDS if every is None else every
     pid = os.getpid()
     started = utc_stamp(clock())
@@ -18289,7 +18616,7 @@ def hold_lease(state: Path, proc, *, after: int, checkout: Path, follow: bool = 
     parent = os.getppid()
     lease = {"pid": pid, "startedAt": started, "updatedAt": started, "after": after, "checkout": str(checkout),
              "follow": follow, "pidStarted": process_started(pid),
-             "parent": {"pid": parent, "started": process_started(parent)},
+             "parent": {"pid": parent, "started": process_started(parent), **({"starter": True} if starter else {})},
              "session": os.environ.get(SESSION_VARIABLE, "").strip() or None}
 
     def refresh() -> None:
@@ -18424,12 +18751,14 @@ class Listener:
     started with the last result's `restart`. Each result that is a wake goes into the wake log; under `follow` it is
     also one line on standard output, and an expiry with nothing to say starts the next wait silently. A failed wait
     is logged and ends it with its code. `ended` says when nobody needs it any more (its starter gone, its close
-    finished, its record gone): either form then ends at its next check."""
+    finished, its record gone): either form then ends at its next check. `why` says why, for a wake that tells the lead
+    the listener ended itself, or None when its close finished or its record went, which ends it with nothing to say."""
 
     def __init__(self, start: Callable[[list[str]], object], passed: list[str], *, output: Path, log: Path,
-                 follow: bool, after: int, ended: Callable[[], bool] = lambda: False, say=print) -> None:
+                 follow: bool, after: int, ended: Callable[[], bool] = lambda: False,
+                 why: Callable[[], str | None] = lambda: None, say=print) -> None:
         self.start, self.output, self.log, self.follow, self.after = start, output, log, follow, after
-        self.ended, self.say = ended, say
+        self.ended, self.why, self.say = ended, why, say
         self.moved: Callable[[], None] = lambda: None  # hold_lease rewrites the lease through it on each restart
         self.code: int | None = None
         self.woke = False  # a one-shot wait that ended on a wake, so its lease drops for the lead to start the next
@@ -18458,28 +18787,44 @@ class Listener:
                 if self.ended():
                     self.terminate()
                     self.code = 0
+                    self.ending()
                     break
                 raise
             result = self.result(code)
             failed = code not in (0, WAIT_EXPIRED) or not result.get("ok", False)
             if failed and self.ended():  # the record went with the close: nothing failed
                 self.code = 0
+                self.ending()
                 break
             if failed or is_wake(code, result):
-                number = log_wake(self.log, result)
+                self.tell(result)
                 self.woke = not self.follow and not failed
-                if self.follow:
-                    self.say(json.dumps({"wake": number, "woke": result.get("woke", "error"), "log": str(self.log)},
-                                        sort_keys=True), flush=True)
             restart = result.get("restart")
-            if not self.follow or failed or not isinstance(restart, list) or self.ended():
+            if not self.follow or failed or not isinstance(restart, list):
                 self.code = code if not self.follow or failed else 0
+                break
+            if self.ended():
+                self.code = 0
+                self.ending()
                 break
             with contextlib.suppress(ValueError, IndexError):
                 self.after = int(restart[restart.index("--after") + 1])
             self.proc = self.begin(restart)
             self.moved()
         return self.code
+
+    def tell(self, result: dict) -> None:
+        """Log one wake, and under `follow` print its line."""
+        number = log_wake(self.log, result)
+        if self.follow:
+            self.say(json.dumps({"wake": number, "woke": result.get("woke", "error"), "log": str(self.log)},
+                                sort_keys=True), flush=True)
+
+    def ending(self) -> None:
+        """Say why this listener ends itself, as a wake the lead reads, unless its close finished or its record went."""
+        why = self.why()
+        if why is not None:
+            self.tell({"ok": False, "code": "listener_ended", "error": why})
 
     def poll(self) -> int | None:
         return self.code
@@ -18515,6 +18860,19 @@ def last_restart(c, journal: list[dict]) -> list[str] | None:
         return None
     through = journal[-1]["id"] if journal else 0
     return restart if 0 <= after <= through else None
+
+
+def beneath(restart: list[str], passed: list[str]) -> list[str]:
+    """The last wait's `restart` with the lead's own wait arguments over it: an option the lead gives replaces every
+    one of that option the restart carries, and the restart's others stand."""
+    given = {word.split("=", 1)[0] for word in passed if word.startswith("--")}
+    kept, words = [], iter(restart)
+    for word in words:
+        name = word.split("=", 1)[0]
+        value = [] if "=" in word else [next(words, "")]
+        if name not in given:
+            kept += [word, *value]
+    return kept + passed
 
 
 def lead_wait_command(c, doc: dict) -> str:
@@ -18618,11 +18976,23 @@ def lead_wait(args) -> None:
     record_session(c, "lead")
     if quiet is not None:
         write_target_quiet(c.state, quiet)
+    # It starts where the lead last stopped listening: the last wait's restart, while it fits the journal, beneath
+    # the lead's own arguments. With none, after the journal's last entry.
+    journal = load_state()["journal"]
+    restart = last_restart(c, journal)
+    source = "as --after gave it" if parsed.after is not None else "where the last wait stopped"
+    if restart is not None:
+        passed = beneath(restart, passed)
+        parsed = _validator().wait_arguments(passed)
     after = parsed.after
     if after is None:
-        journal = load_state()["journal"]
         after = journal[-1]["id"] if journal else 0
         passed = ["--after", str(after), *passed]
+        source = "the journal's last entry"
+    # Said only to a person at a terminal: a host that captures the command merges its standard error with the wait's
+    # document, or with --follow's one line a wake, and a reader of either takes nothing else.
+    if sys.stderr.isatty():
+        print(f"lead-wait: listening after journal entry {after}, {source}", file=sys.stderr, flush=True)
     if parsed.output is None:
         wait_output(c).parent.mkdir(parents=True, exist_ok=True)
         passed.append(f"--output={wait_output(c)}")
@@ -18635,10 +19005,46 @@ def lead_wait(args) -> None:
                                            **quiet)
     parent = os.getppid()
     # A listener whose starting process is gone has nobody to tell: its parent changes when that process ends.
-    # One whose starter ended before it read its parent was re-parented already, to pid 1: it started detached.
+    # One whose starter ended before it read its parent was re-parented already, to pid 1: it started detached. Unless
+    # pid 1 isn't an init, when pid 1 started it.
+    starter = parent == 1 and pid_one_starts()
     listener = Listener(start, passed, output=output, log=wake_log(c), follow=follow, after=after,
-                        ended=lambda: parent == 1 or os.getppid() != parent or listener_ended(c))
-    sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow))
+                        ended=lambda: (parent == 1 and not starter) or os.getppid() != parent or listener_ended(c),
+                        why=lambda: None if listener_ended(c) else starter_gone(parent, starter))
+    sys.exit(hold_lease(c.state, listener, after=after, checkout=c.root, follow=follow, starter=starter))
+
+
+# The command names of a system's or a container's init: a pid 1 by one of these adopts a process whose starter ended,
+# and started none it holds. Any other pid 1, a container's entrypoint, started its children itself.
+INIT_NAMES = frozenset({"launchd", "init", "systemd", "tini", "dumb-init", "catatonit", "docker-init"})
+
+
+def init_name(name: str) -> bool:
+    """Whether a command name, as ps prints it, is an init's: by its basename, so a full path reads as its name."""
+    return os.path.basename(name.strip()) in INIT_NAMES
+
+
+def pid_one_name() -> str | None:
+    """Pid 1's command name, as `ps -o comm= -p 1` prints it, or None when it can't be read."""
+    with contextlib.suppress(OSError):
+        done = subprocess.run(["ps", "-o", "comm=", "-p", "1"], capture_output=True, text=True, check=False)
+        return done.stdout.strip() or None
+    return None
+
+
+def pid_one_starts(read: Callable[[], str | None] | None = None) -> bool:
+    """Whether pid 1 is a real starter: its name, read once, is readable and not an init's. An unreadable name is read
+    as an init's."""
+    name = (read or pid_one_name)()
+    return bool(name and name.strip()) and not init_name(name)
+
+
+def starter_gone(parent: int, starter: bool = False) -> str:
+    """Why a listener whose delivery still needs it ends itself: what started it is gone. A listener re-parented to
+    pid 1 before it read its parent started detached; one pid 1 started is told apart by `starter`."""
+    if parent == 1 and not starter:
+        return "it started detached: what started it had ended before it read its parent, and pid 1 took it in"
+    return f"the process that started it, pid {parent}, is gone"
 
 
 def check_replace(held: dict) -> None:
@@ -18696,6 +19102,8 @@ def wake_words(wake: dict, c=None) -> list[str]:
     """One wake in the lead's words: what woke it, then each event, lane, signal and claim it carries. An assignment
     the supervisor gave when its blocker merged names the message file to send its lane, among the lead's files of
     ``c``'s delivery."""
+    if not wake.get("ok", True) and wake.get("code") == "listener_ended":
+        return [f"Wake {wake['wake']}: the listener ended itself: {wake.get('error')}"]
     if not wake.get("ok", True):
         return [f"Wake {wake['wake']}: the wait failed: {wake.get('error') or wake.get('code')}"]
     lines = [f"Wake {wake['wake']} ({wake.get('woke')}), through journal entry {wake.get('through')}:"]
@@ -18715,7 +19123,22 @@ def wake_words(wake: dict, c=None) -> list[str]:
     for claim in wake.get("claimWaits") or []:
         blocked = f"; it {claim['blockedBy']}" if claim.get("blockedBy") else ""
         lines.append(f"- claim {claim.get('label')} has waited {claim.get('waitedSeconds')} seconds{blocked}")
+    for item in wake.get("attention") or []:
+        lines.append(f"- {item.get('kind')}: {item.get('text')}{attention_said(c, item)}")
     return lines
+
+
+def attention_said(c, item: dict, now: float | None = None) -> str:
+    """How long an overdue attention item has stood, in the table of wait sentences' words, or nothing for a new one,
+    which reads no configuration."""
+    since = stamp_seconds(item.get("since"))
+    if item.get("level") not in ("lead", "operator") or since is None:
+        return ""
+    tool = _validator(c.release if c is not None else None)
+    minutes = max(0, int(((time.time() if now is None else now) - since) // 60))
+    said = tool.wait_said(tool.load_wait_words(), "needsYou", "overdue",
+                          {"level": item["level"], "age": f"{minutes} minutes"})
+    return f". {said[:1].upper()}{said[1:]}"
 
 
 def lead_wake(args) -> None:
@@ -19469,6 +19892,8 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
         items.append({"holding": False, "source": f"{wake_log(c).name} beside the flow logs", **said, "kind": "listener",
                       "who": "lead", "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
                                                 "until": said["clears"]}})
+    items += attention_needs(c, doc)
+    items += hosted_needs(c)
     for name in flapping:
         items.append({"holding": True, "source": f"the supervisor's {name}", "clears": f"the {name} staying up",
                       "text": f"The supervisor's {name} won't stay up; its log is "
@@ -19492,7 +19917,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                       "kind": "compounding", "who": "lead", "fields": {"stub": str(stub)}})
     items += lane_change_needs(c, doc["state"])
     items += format_needs(c, doc, record_needs(doc, items))
-    return say_needs(c, doc, items + waits_needing(c, doc, items))
+    return mark_overdue(say_needs(c, doc, items + waits_needing(c, doc, items)), time.time(), attention_limits(c))
 
 
 # A queue row at one of these stages, or a lane in one of these states, can move without a person.
@@ -19714,6 +20139,144 @@ def lane_named(lane: str) -> str:
     return f"lane {numbered.group(1)}" if numbered else lane
 
 
+# The attention block of `.agents/run-delivery.json`: how long something may stand before it is named.
+ATTENTION_DEFAULTS = {"leadSeconds": 1800, "operatorSeconds": 3600, "laneQuietSeconds": 3600, "deafSeconds": 120}
+# The kinds of a lead's item that stall when they stand too long. Progress and holds the lead chose never age, nor does
+# an item with no `since`.
+OVERDUE_KINDS = frozenset({"stopped", "baseBroken", "baseHealth", "blocker", "runnerHold", "unaccepted", "laneBlocked",
+                           "laneAsks", "healthFailed", "readyToStart", "assignmentStranded", "laneQuiet", "listenerDeaf",
+                           "hostedStopped"})
+
+
+def attention_seconds(c, name: str) -> int:
+    """`attention.<name>`, a whole number of seconds from 0 to 86400, 0 turning its rule off; anything else reads as
+    the default. A view never refuses over it."""
+    block = (getattr(c, "flow_raw", None) or {}).get("attention")
+    value = block.get(name) if isinstance(block, dict) else None
+    if type(value) is int and 0 <= value <= 86400:
+        return value
+    return ATTENTION_DEFAULTS[name]
+
+
+def attention_limits(c) -> dict[str, int]:
+    """Every `attention` limit, as `attention_seconds` reads each."""
+    return {name: attention_seconds(c, name) for name in ATTENTION_DEFAULTS}
+
+
+def attention_problems(raw: dict) -> list[str]:
+    """What is wrong with the configuration's `attention` block, which the views read as the defaults instead."""
+    block = raw.get("attention")
+    if block is None:
+        return []
+    if not isinstance(block, dict):
+        return ["`attention` is not an object"]
+    problems = [f"`attention.{name}` is {json.dumps(value)}, not a whole number of seconds from 0 to 86400"
+                for name, value in block.items() if name in ATTENTION_DEFAULTS
+                and not (type(value) is int and 0 <= value <= 86400)]
+    problems += [f"unknown key `attention.{name}`" for name in block if name not in ATTENTION_DEFAULTS]
+    limits = attention_limits(types.SimpleNamespace(flow_raw=raw))
+    lead, operator = limits["leadSeconds"], limits["operatorSeconds"]
+    if lead and operator and operator < lead:
+        problems.append(f"`attention.operatorSeconds` {operator} is below `attention.leadSeconds` {lead}: an item would "
+                        "reach the operator before the lead's limit")
+    return problems
+
+
+def mark_overdue(items: list[dict], now: float, limits: dict[str, int]) -> list[dict]:
+    """Each lead's item of an `OVERDUE_KINDS` kind whose `since` is older than `leadSeconds` gains `overdue`, `{level,
+    seconds, limit}`: `operator` past `operatorSeconds`, else `lead`. A limit of 0 turns its level off. It changes no
+    item's `holding`, `who` or `text`."""
+    marked = []
+    for item in items:
+        since = stamp_seconds(item.get("since"))
+        if item.get("who") != "lead" or item.get("kind") not in OVERDUE_KINDS or since is None:
+            marked.append(item)
+            continue
+        age = now - since
+        level = next((name for name, key in (("operator", "operatorSeconds"), ("lead", "leadSeconds"))
+                      if limits[key] and age > limits[key]), None)
+        marked.append({**item, "overdue": {"level": level, "seconds": int(age), "limit": limits[f"{level}Seconds"]}}
+                      if level else item)
+    return marked
+
+
+def hosted_needs(c) -> list[dict]:
+    """The `hostedStopped` item, holding nothing, when this seat publishes the delivery and its hosted publisher has
+    stopped: `failed` or `stopped`, or `retrying` for longer than `attention.leadSeconds`. Its `since` is when the
+    stretch began, and its text names the code and the command that starts it again."""
+    try:
+        # A config with no shelf, as some views build, publishes nothing to ask after.
+        if (getattr(c, "delivery", None) is None or getattr(c, "shelf", None) is None or hosted_settings(c) is None
+                or not delivery_publishes(c)):
+            return []
+    except (Stop, ValueError, OSError):
+        return []
+    info = hosted_info(c)
+    state, since = info.get("state"), info.get("since")
+    if state not in ("failed", "stopped", "retrying"):
+        return []
+    if state == "retrying" and (type(since) is not int or time.time() - since / 1000 <= attention_seconds(c, "leadSeconds")):
+        return []
+    at = utc_stamp(since / 1000) if type(since) is int else None
+    code = info.get("code") or state
+    command = hosted_fix(c, info) or f"{flow_command()} hosted-retry"
+    detail = f"The hosted publisher is {state} ({code})" + (f" since {at}" if at else "")
+    item = {"holding": False, "source": "hosted-status.json in the record", "text": f"{detail}: run {command}",
+            "clears": "the hosted publisher reads current again", "kind": "hostedStopped", "who": "lead",
+            "fields": {"state": state, "code": code, "command": command, "detail": detail}}
+    return [{**item, "since": at}] if at else [item]
+
+
+def quiet_lane_needs(c, doc: dict, now: float) -> list[dict]:
+    """A `laneQuiet` item, holding nothing, for each lane at work whose row hasn't moved for `laneQuietSeconds`; its
+    `since` is when it turned quiet, so it ages from there."""
+    limit = attention_seconds(c, "laneQuietSeconds")
+    if not limit or not doc["state"].get("lanes"):
+        return []
+    items = []
+    for lane in _validator(c.release).quiet_lanes(doc["state"], limit, now).values():
+        minutes = lane["quietSeconds"] // 60
+        detail = f"{lane['id']} ({lane['state']}) hasn't moved for {minutes} minutes: {lane['focus'] or 'no focus said'}"
+        items.append({"holding": False, "source": f"{lane['id']}'s row in the record", "text": detail,
+                      "clears": f"{lane['id']}'s row moves", "kind": "laneQuiet", "who": "lead", "lane": lane["id"],
+                      "since": utc_stamp(now - lane["quietSeconds"] + limit),
+                      "fields": {"focus": lane["focus"], "minutes": minutes}})
+    return items
+
+
+def deaf_listener(c, doc: dict, lease: dict | None, now: float) -> dict | None:
+    """The `listenerDeaf` item, or None: a live listener whose wait sits behind an entry it should have woken for,
+    journalled more than `attention.deafSeconds` ago. It hears nothing, though its lease reads as listening. It clears
+    once the lease's `after` passes the entry."""
+    after = (lease or {}).get("after")
+    if type(after) is not int:
+        return None
+    limit = attention_seconds(c, "deafSeconds")
+    if not limit:
+        return None
+    entries, tool = doc["journal"], _validator(c.release)
+    for entry in entries:
+        at = stamp_seconds(entry.get("at"))
+        if entry["id"] <= after or at is None or now - at <= limit or not tool.is_wake(entry, entries):
+            continue
+        # The row's words name no command; the item's text, which the lead reads, does.
+        detail = (f"The lead's listener, pid {lease['pid']}, hasn't woken for journal entry {entry['id']} "
+                  f"({entry['kind']}), journalled {round(now - at)} seconds ago: its wait starts after entry {after}")
+        return {"holding": False, "source": f"{LEAD_WAIT_LEASE} in the record",
+                "text": f"{detail}. Stop it by its pid and start the lead-wait lead-wake names",
+                "clears": f"the listener's wait passes entry {entry['id']}", "kind": "listenerDeaf", "who": "lead",
+                "since": entry["at"], "fields": {"entry": entry["id"], "pid": lease["pid"], "detail": detail}}
+    return None
+
+
+def attention_needs(c, doc: dict) -> list[dict]:
+    """The attention items of one pass: a live listener that hears nothing, and each lane gone quiet."""
+    now = time.time()
+    lease = lead_listener(c.state)
+    deaf = deaf_listener(c, doc, lease, now) if lease is not None else None
+    return ([deaf] if deaf else []) + quiet_lane_needs(c, doc, now)
+
+
 def listening_words(c, state: dict, removed: set[str] | frozenset[str] = frozenset()) -> dict:
     """The "Needs you" item's text and what clears it while no lead-wait runs, from the table of wait sentences: the
     lanes still at work, by name, leaving out a spent one (``removed`` as `listener_needed` takes it). The lead's own
@@ -19862,8 +20425,10 @@ NEED_SCOPES = {
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
     "stale": "queue", "suiteRunning": "queue", "parked": "delivery",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
+    "laneQuiet": "lane:<lane>", "hostedStopped": "delivery",
     "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
-    "flapping": "seat:<writer>", "listener": "seat:<writer>", "laneUnreadable": "seat:<writer>",
+    "flapping": "seat:<writer>", "listener": "seat:<writer>", "listenerDeaf": "seat:<writer>",
+    "laneUnreadable": "seat:<writer>",
     "startUnrecorded": "seat:<writer>", "planChanged": "seat:<writer>",
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
@@ -20014,14 +20579,15 @@ def needs_summary(c, items: list[dict], seats: dict | None = None, viewer: str |
         return delivery_state.wait_said(table, "needsYou", "summary", {"shape": "empty", "parts": [], "holding": 0})
     if seats is None:
         whom: dict[str, int] = {}
+        # A missing, null or empty holder is the lead's, as render.needs_summary counts it.
         for item in sorted(items, key=lambda item: item.get("who") != "operator"):
-            whom[item.get("who", "lead")] = whom.get(item.get("who", "lead"), 0) + 1
+            whom[item.get("who") or "lead"] = whom.get(item.get("who") or "lead", 0) + 1
         parts = [delivery_state.wait_said(table, "needsYou", "part", {
             "count": count, "whom": delivery_state.wait_said(table, "needsYou", "whom", {"who": who})})
             for who, count in whom.items()]
     else:
         # The viewer's own calls first, a person's before the lead's, then everyone else's, each in the list's order.
-        readers = [need_who(seats, item.get("who", "lead"), item.get("seat"), viewer) for item in sorted(
+        readers = [need_who(seats, item.get("who") or "lead", item.get("seat"), viewer) for item in sorted(
             items, key=lambda item: (viewer is None or item.get("seat") != viewer, item.get("who") != "operator"))]
         counted: dict[str, int] = {}
         for reader in readers:
@@ -20611,15 +21177,56 @@ def note_posture(c, posture: dict) -> str | None:
     return append_full_health(c, {"head": posture["baseTipSha"], "code": code, **said})
 
 
+def suite_at(entries: list[dict], head: str, tree_of: Callable[[str], str | None]) -> dict | None:
+    """The latest lead-suite run in the suite log at this head: its commit is the head, or its commit's tree is the
+    head's tree. A run with no commit, or no finished result (an `unreadable` line is a run that never started), is
+    none; a tree that can't be read matches nothing."""
+    tree: str | None = None
+    for entry in reversed(entries):
+        commit = entry.get("commit")
+        if not isinstance(commit, str) or entry.get("result") not in SUITE_FINISHED:
+            continue
+        if commit == head:
+            return entry
+        if tree is None:
+            tree = tree_of(head) or ""
+        if tree and tree_of(commit) == tree:
+            return entry
+    return None
+
+
+def record_suite_result(c, head: str, run: dict, posture: str) -> str:
+    """A lead-suite run at the head, recorded as the head's fullHealth result, once: its result, whatever it is, with
+    the run's own log, or the suite log when the run kept none, and the posture it was found under, so a later pass
+    reads no change of posture. Under focused it holds nothing."""
+    log = run.get("log") or str(flow_log("suite", c.delivery))
+    entry = {"head": head, "result": run["result"], "source": "lead-suite", "commit": run["commit"], "log": log,
+             "posture": posture, **({"flakes": run["flakes"]} if run.get("flakes") else {})}
+    latest = latest_close_out(full_health_entries(c))
+    rebuilt = ""
+    if not (latest and all(latest.get(key) == entry[key] for key in ("head", "result", "source", "commit", "log"))):
+        rebuilt = append_full_health(c, entry)
+    words = f"fullHealth {run['result']} at {head[:10]}: the lead-suite run at {run['commit'][:10]}, its log {log}"
+    return words + (f"; {rebuilt}" if "not rebuilt" in rebuilt else "")
+
+
 def record_focused(c, posture: dict) -> str:
-    """The close-out under `focused`: no run, and a skip in the log unless a real pass already stands at this head. Once
-    per head, source and reason. The first skip is journalled; each later one is the posture change's to say."""
+    """The close-out under `focused`: no run, and a skip in the log unless a real pass already stands at this head or a
+    lead-suite run covered it, which is recorded as the head's result. Once per head, source and reason. The skip's
+    reason is this delivery's own facts, never the declaration's text, which only posture.changed reports. The first
+    skip is journalled; each later one is the posture change's to say."""
     head, said = posture["baseTipSha"], posture_said(posture)
+    said = {**said, "reason": (f"the base declares the {said['posture']} posture on {said['source']} at {head[:10]}; "
+                               f"no full run at {head[:10]}")}
     with plan_lock(c):
         note_posture(c, posture)
         last, _ = full_health_results(c, head)
-        if last and last["result"] == "passed":
+        if last and last["result"] == "passed" and last.get("source") != "lead-suite":
             return f"fullHealth passed at {head[:10]}"
+        run = suite_at(read_log("suite", c.delivery), head,
+                       lambda commit: git("rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}", check=False) or None)
+        if run is not None:
+            return record_suite_result(c, head, run, said["posture"])
         words = (f"fullHealth skipped at {head[:10]} under the {said['posture']} posture declared on {said['source']}, and "
                  f"no run started: {said['reason']}")
         entries = full_health_entries(c)
@@ -20996,6 +21603,11 @@ def full_health_step(c, wait: bool = False) -> tuple[bool, str]:
     # A flaky run is the head's result, which holds nothing at the close by itself.
     if last and last["result"] in ("passed", "flaky"):
         return True, f"fullHealth {last['result']} at {head[:10]}{named}"
+    # A lead-suite run over its budget passed every test, as the suite's own exit 3 says: it holds nothing, and the
+    # close says it ran over.
+    if last and last["result"] == "over-budget":
+        return True, (f"fullHealth over-budget at {head[:10]}{named}: every test passed, and the run went over its time "
+                      "budget")
     if last and not rerun:
         return False, f"fullHealth failed at {head[:10]}{named}; it runs again at a later head, or on lead-resolve full-health"
     found = shared_seat(c)
@@ -23187,7 +23799,8 @@ def lead_run(args) -> None:
         record_session(c, "lead")
         for line in stop_orphans(c):
             print(line)
-        start_hosted(c,resume=True)
+        if (refused := hosted_refused_line(start_hosted(c, resume=True))):
+            print(refused)
         address = start_supervisor(c)
         print(f"supervisor: running; live view {address}{live_fallback(c.state)}" + listener_words(c))
         return
@@ -24972,6 +25585,7 @@ class Doctor:
             ("lenses", "review lenses", ("config",), self.review_lenses),
             ("generation", "release generation", ("platform",), self.generation),
             ("hooks", "host hooks", ("config",), self.hooks),
+            ("attention", "attention limits", ("config",), self.attention),
             ("committed", "release on the delivery base", ("config", "binding", "generation"), self.committed),
             ("gates", "gates", ("config", "binding"), self.gates),
             ("lanes", "lane checkouts ignored", ("config",), self.lanes),
@@ -25115,6 +25729,15 @@ class Doctor:
             return "wrong", (f"the running generation {running} is the receipt's previous one, not its current "
                              f"{receipt.get('generation')}; fix: run the tool as {TOOL_PATH}")
         return "ok", f"{running[:12]} is the current generation in {path.name} ({receipt['release']['releaseId']})"
+
+    def attention(self):
+        """The `attention` limits. A bad one is reported, never refused: the views read it as its default."""
+        raw = self.c.flow_raw if self.c else {}
+        problems = attention_problems(raw)
+        limits = ", ".join(f"{name} {value}" for name, value in attention_limits(types.SimpleNamespace(flow_raw=raw)).items())
+        if problems:
+            return "warn", f"{'; '.join(problems)}; read as {limits}; fix: in {CONFIG}, set each to a whole number of seconds from 0 to 86400, operatorSeconds not below leadSeconds"
+        return "ok", limits
 
     def hooks(self):
         """The configuration's hook modes, refused when one names an unknown hook or mode. Reported, never refused:
@@ -25528,7 +26151,16 @@ class Doctor:
             _,member=settings
             token=HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
             said=hosted_line(self.c) or 'hosted: pending'
-            if not token:return 'warn',said+'; '+member['tokenEnv']+' is unset; export it to start or retry publishing'
+            if not token:
+                # A repository whose own guide says where the token is kept is pointed there; the words name the
+                # guide, never a value.
+                where=("export it from where the repository's own guide keeps it (`"+OWN_DELIVERIES_GUIDE+"`, Hosted "
+                       "progress), then restart the supervisor with lead-run --resume"
+                       if getattr(self.c,'root',None) and (Path(self.c.root)/OWN_DELIVERIES_GUIDE).is_file()
+                       else 'export it to start or retry publishing')
+                return 'warn',said+'; '+member['tokenEnv']+' is unset; '+where
+            # A publisher that stopped is said with its code, since and fix, never as current.
+            if hosted_info(self.c).get('state') in ('failed','stopped') and delivery_publishes(self.c):return 'warn',said
             hubs=hub_troubles(self.c)
             if hubs:return 'warn','; '.join([said,*hubs])
             return 'ok',said
@@ -27209,6 +27841,18 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--plan", required=True, help="the program plan; its Epics table, and its members' plan files and "
                    "review records, are read from the working tree that holds it")
     p.set_defaults(fn=program_view_command)
+    p = command(sub, "program-wait", help="wait on the program's hub, as program-view builds it, and wake once for each "
+                "new item of its attention: an operator's item, a lead's item past the operator's limit, a lead not "
+                "listening or a page out of date")
+    p.add_argument("--plan", required=True, help="the program plan, as program-view takes it")
+    p.add_argument("--follow", action="store_true", help="keep waiting, one JSON line a wake, until stopped")
+    p.add_argument("--poll", type=float, default=PROGRAM_WAIT_POLL, help="seconds between reads of the hub")
+    p.add_argument("--timeout", type=float, default=PROGRAM_WAIT_TIMEOUT, help="without --follow, the seconds a wait "
+                   "with no wake runs before it ends, with exit 3")
+    p.set_defaults(fn=program_wait_command)
+    p = command(sub, "program-wake", help="print the program wait's unread wakes and mark them read")
+    p.add_argument("--plan", required=True, help="the program plan, as program-view takes it")
+    p.set_defaults(fn=program_wake_command)
     p = command(sub, "program-cut", help=argparse.SUPPRESS)
     p.add_argument("--plan", required=True)
     p.set_defaults(fn=program_cut_command)
@@ -27253,7 +27897,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--why", help="with --now: why the run steps off waiting for the machine, which is recorded")
     p.set_defaults(fn=mutants_cmd, argv=[])  # the check is what follows --, which main splits off
     p = command(sub, "claim", help="claim machine slots, waiting while the machine is full, then run the command "
-                "after -- under the claim")
+                "after -- under the claim; with no delivery it can tell, the claim is unattributed")
     p.add_argument("--slots", type=int, default=1, help="the slots to claim before a measured run says (default 1)")
     p.add_argument("--label", help="what the run is, as the machine shows it and measures it (default: the command)")
     p.add_argument("--exclusive", action="store_true", help="run with nothing else admitted beside it")
@@ -27678,6 +28322,8 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=view)
     p = command(sub, "hosted-retry", help="retry the owned publisher, or a frozen archived terminal cut")
     p.add_argument('--archive',type=Path)
+    p.add_argument('--pending',action='store_true',
+                   help='retry every archive under the archive location whose final cut is pending with no watcher')
     p.add_argument('--resume',action='store_true',help='explicitly resume this owner after lease expiry')
     p.set_defaults(fn=hosted_retry)
     p = command(sub, "tracker-retry", help="post what a closed delivery's tracker lacked, from its archive")

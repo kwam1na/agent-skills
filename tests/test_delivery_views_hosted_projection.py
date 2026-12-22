@@ -90,12 +90,9 @@ def full_record():
     return doc, runs, plan, needs, files
 
 
-CHECKS = {'checks': {'pending': 0, 'failing': [{'name': 'lint', 'onTarget': True}]}}
-
-
 def project_full(**kw):
     doc, runs, plan, needs, files = full_record()
-    return public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files, forge=CHECKS, **kw)
+    return public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files, **kw)
 
 
 class PrivateRetrospectiveProjectionTests(unittest.TestCase):
@@ -866,8 +863,8 @@ class ProjectionTests(unittest.TestCase):
     def test_the_snapshot_is_the_local_live_views_own_cut(self):
         doc, runs, plan, needs, files = full_record()
         local = render.line_map_data(doc, runs, FORGE, theme_key='hosted-delivery', history=None,
-                                     plan=plan, needs=needs, files=files, forge=CHECKS)
-        value = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files, forge=CHECKS)
+                                     plan=plan, needs=needs, files=files)
+        value = public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files)
         # Every block the local page embeds is published as the local page has it. The differences are the sibling's
         # hosted link, a read capability, and a base merge's nonce, which the local page takes for a commit.
         expected = copy.deepcopy(local)
@@ -888,10 +885,9 @@ class ProjectionTests(unittest.TestCase):
         public.validate(value)
         # The local page's own blocks are the same construction.
         page = render.render_line_map(doc, runs, FORGE, theme_key='hosted-delivery', history=None, plan=plan,
-                                      needs=needs, files=files, forge=CHECKS)
+                                      needs=needs, files=files)
         for key, element in [('document', 'delivery-state'), ('runs', 'delivery-runs'), ('reviews', 'delivery-reviews'),
-                             ('links', 'delivery-links'), ('needs', 'delivery-needs'), ('files', 'delivery-files'),
-                             ('integration', 'delivery-integration')]:
+                             ('links', 'delivery-links'), ('needs', 'delivery-needs'), ('files', 'delivery-files')]:
             self.assertEqual(local[key], block(page, element))
 
     def test_the_full_record_publishes_its_story_facts_paths_evidence_and_integration(self):
@@ -901,7 +897,8 @@ class ProjectionTests(unittest.TestCase):
         self.assertIsInstance(document.get('story'), dict)
         self.assertEqual(document['state']['meta']['integration'],
                          {'base': 'integrate/app', 'target': 'main', 'remote': 'origin'})
-        self.assertEqual(value['integration'], CHECKS)
+        # The forge's checks on the change request are no fact any page draws, so no cut carries them.
+        self.assertNotIn('integration', value)
         decided = document['journal'][-2]
         self.assertEqual((decided['kind'], decided['because'], decided['data']['why']),
                          ('decision.recorded', [decided['because'][0]],
@@ -919,8 +916,8 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(document['state']['siblings'], [{'name': 'web', 'addedAt': document['journal'][-1]['at']}])
 
     def test_each_now_fixture_publishes_exactly_what_the_local_page_draws_its_now_from(self):
-        """Both pages draw Now with the same line-map.js from the record, the Needs you list and the forge's checks: the
-        hosted cut of each stage and override carries those as the local page embeds them."""
+        """Both pages draw Now with the same line-map.js from the record and the Needs you list: the hosted cut of each
+        stage and override carries those as the local page embeds them."""
         fixtures = sorted((ROOT / 'tests/fixtures/delivery-views/now').glob('*.json'))
         self.assertEqual(len(fixtures), 16)
         for path in fixtures:
@@ -932,11 +929,10 @@ class ProjectionTests(unittest.TestCase):
                     (state / render.NEEDS_FILE).write_text(json.dumps(fixture['needs']))
                     needs = render.read_needs_block(state)
                 page = render.render_line_map(fixture['document'], {}, FORGE, theme_key='hosted-delivery', history=None,
-                                              needs=needs, forge=fixture['integration'])
-                value = public.project(fixture['document'], {}, FORGE, source_fingerprint='1' * 64, needs=needs,
-                                       forge=fixture['integration'])
+                                              needs=needs)
+                value = public.project(fixture['document'], {}, FORGE, source_fingerprint='1' * 64, needs=needs)
                 for key, element in [('document', 'delivery-state'), ('needs', 'delivery-needs'), ('links', 'delivery-links'),
-                                     ('integration', 'delivery-integration'), ('view', 'delivery-view')]:
+                                     ('view', 'delivery-view')]:
                     expected = block(page, element)
                     if key == 'view':
                         expected = {**expected, 'history': None}
@@ -1122,6 +1118,72 @@ class ProjectionTests(unittest.TestCase):
         at_bound = copy.deepcopy(value)
         at_bound['document']['journal'][0]['data']['note'] = 'x' * 65536
         public.validate(at_bound)
+
+    def test_a_text_past_the_bound_is_cut_in_the_cut_saying_so_and_the_record_keeps_it_whole(self):
+        for size in (65536, 65537, 164896):
+            with self.subTest(size=size):
+                doc, runs = source()
+                detail = ('abcd ' * 40000)[:size]
+                doc['journal'].append({'id': 2, 'at': '2026-11-15T00:00:01Z', 'kind': 'candidate.stopped', 'lane': 'one',
+                                       'subject': 'APP-1', 'data': {'reason': 'sync_step_failed', 'detail': detail}})
+                kept = copy.deepcopy(doc)
+                value = public.project(doc, runs, config(), source_fingerprint='1' * 64)
+                said = value['document']['journal'][-1]['data']['detail']
+                if size == 65536:
+                    self.assertEqual(said, detail)
+                else:
+                    # Character 65,000 starts a word, so the cut keeps the first 65,000, less the space before it.
+                    self.assertEqual(said, detail[:64999] + f' … ({size:,} characters; the record holds them whole)')
+                # Every text the cut derives from it, the story's own included, is within the bound; the record isn't
+                # touched, and the fingerprint stays the source's.
+                self.assertLessEqual(max(len(text) for text in public._strings(value)), 65536)
+                self.assertEqual(doc, kept)
+                self.assertEqual(value['sourceFingerprint'], '1' * 64)
+        # A text outside the record's own blocks, a run's brief, is cut the same way.
+        doc, runs = source()
+        runs['run-1']['roundDetail'][0]['briefs']['lens.security']['brief']['text'] = 'b ' * 35000
+        value = public.project(doc, runs, config(), source_fingerprint='1' * 64)
+        self.assertEqual(value['runs']['run-1']['roundDetail'][0]['briefs']['lens.security']['brief']['text'],
+                         'b ' * 32499 + 'b … (70,000 characters; the record holds them whole)')
+
+    def test_bounded_cuts_values_at_a_whitespace_run_and_never_keys(self):
+        said = lambda length: f'… ({length:,} characters; the record holds them whole)'
+        long = 'v ' * 35000
+        self.assertEqual(public.bounded({'a': [long, 'short', 3, None], 'b': {'c': long}}),
+                         {'a': ['v ' * 32499 + 'v ' + said(70000), 'short', 3, None], 'b': {'c': 'v ' * 32499 + 'v ' + said(70000)}})
+        for name, text, cut in (
+                # A run of non-whitespace the cut would split goes whole, however early it starts.
+                ('a run from character 60,001', 'x' * 60000 + ' ' + 'T' * 10000 + ' tail', 'x' * 60000 + ' ' + said(70006)),
+                # Whitespace at character 65,000 splits nothing: the first 65,000 stay.
+                ('whitespace at character 65,000', 'y' * 65000 + ' ' + 'z' * 10000, 'y' * 65000 + ' ' + said(75001)),
+                ('a run ending at character 65,000', 'w' * 64000 + ' ' + 'q' * 999 + ' ' + 'r' * 5000,
+                 'w' * 64000 + ' ' + 'q' * 999 + ' ' + said(70001)),
+                # One run with no whitespace at all keeps nothing but the marker.
+                ('one run', 'v' * 70000, said(70000)),
+                ('whitespace and then one run', ' ' * 10 + 'v' * 70000, said(70010))):
+            with self.subTest(name):
+                self.assertEqual(public.bounded(text), cut)
+        doc, runs = source()
+        doc['state']['meta']['k' * 2049] = 1
+        with self.assertRaisesRegex(public.ProjectionError, '^snapshot.text_bound$'):
+            public.project(doc, runs, config(), source_fingerprint='1' * 64)
+
+    def test_a_configured_secret_the_cut_would_split_is_dropped_whole_wherever_the_text_is(self):
+        secret = 'S3CRETTOKEN-' + 'q' * 20
+        for place, at in (('journal', 64990), ('journal', 70000), ('run brief', 64990)):
+            with self.subTest(place=place, at=at):
+                doc, runs = source()
+                text = 'x ' * (at // 2) + secret + ' x' * ((165000 - at) // 2)
+                if place == 'journal':
+                    doc['journal'].append({'id': 2, 'at': '2026-11-15T00:00:01Z', 'kind': 'candidate.stopped',
+                                           'lane': 'one', 'subject': 'APP-1',
+                                           'data': {'reason': 'sync_step_failed', 'detail': text}})
+                else:
+                    runs['run-1']['roundDetail'][0]['briefs']['lens.security']['brief']['text'] = text
+                value = public.project(doc, runs, config(), source_fingerprint='1' * 64, secret_values=(secret,))
+                published = public.encode(value).decode()
+                self.assertNotIn(secret[:4], published)
+                self.assertIn('characters; the record holds them whole)', published)
 
     def test_unsafe_links_are_not_published(self):
         doc, runs = source()

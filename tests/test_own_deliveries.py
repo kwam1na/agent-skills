@@ -896,11 +896,25 @@ class TrackerUpdatesAndCredentials(unittest.TestCase):
         self.assertIn('export GITHUB_TOKEN="$(gh auth token)"', section)
         # How the plan's doctor fix line is met here: the setup check names the variable, and this recipe sets it.
         self.assertIn("The setup check names `LINEAR_API_KEY` when it's unset, and this recipe is its fix here.", section)
-        self.assertIn("Then export both from `~/.zshenv`:", section)
+        self.assertIn("Then export them from `~/.zshenv`:", section)
+        # The publishing token is stored and exported the same way, so an agent's shell has it too.
+        self.assertIn("security add-generic-password -s v26.hosted-delivery-publishing -a agent-skills -w", section)
+        self.assertIn('export AGENT_SKILLS_DELIVERY_PUBLISH_TOKEN="$(security find-generic-password -s '
+                      'v26.hosted-delivery-publishing -a agent-skills -w 2>/dev/null)"', section)
         # The interactive-only file is named once, as what an agent's shell doesn't read.
         self.assertEqual(section.count("~/.zshrc"), 1, section)
         self.assertIn("zsh reads `~/.zshenv` for every shell, the non-interactive one an agent's tool runs included, "
                       "and `~/.zshrc` only for an interactive one.", section)
+
+
+    def test_hosted_progress_says_the_recipe_supplies_the_token_and_a_running_supervisor_needs_a_restart(self) -> None:
+        section = _section("Hosted progress", "Runs on the live view")
+        self.assertIn("The Credentials recipe exports it from `~/.zshenv` to every shell, an agent's included, so "
+                      "`lead-init` and `lead-run --resume` find it in their environment.", section)
+        self.assertIn("A running supervisor cannot receive a later export: after storing or changing the token, restart "
+                      "it with `lead-run --resume`.", section)
+        # The old by-hand step is gone: the recipe supplies the variable.
+        self.assertNotIn("supply the named variable", section)
 
 
 class LeadChoosesChecksAtAcceptance(unittest.TestCase):
