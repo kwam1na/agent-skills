@@ -417,8 +417,9 @@
 
   /** How long ago a time was, as the attention list says it: "12 min", "9 h", "4 d"; null without a time. */
   function ageOf(stamp) {
+    if (typeof stamp !== "string") { return null; }
     var at = Date.parse(stamp);
-    if (typeof stamp !== "string" || isNaN(at)) { return null; }
+    if (isNaN(at)) { return null; }
     var minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
     if (minutes < 60) { return minutes + " min"; }
     if (minutes < 48 * 60) { return Math.floor(minutes / 60) + " h"; }
@@ -486,29 +487,78 @@
     one.style.setProperty("--c", colour(row));
     return one;
   }
+  // A fresh hub can still be reading an old member. Show both ages. Never echo private read errors.
+  function coverageOf(doc, ordered) {
+    var summary = doc.program.membership;
+    var members = doc.lines.filter(function (line) { return line.member || line.key; });
+    function marked(line, kind) {
+      return list(line.marks).some(function (mark) { return isObject(mark) && mark.kind === kind; });
+    }
+    var outside = members.filter(function (line) { return line.listed === false || marked(line, "unlisted"); }).length;
+    var listed = members.length - outside;
+    var parts = [];
+    if (outside) { parts.push(outside + " outside the plan"); }
+    function ago(stamp) {
+      var age = ageOf(stamp);
+      return age === "0 min" ? "just now" : age ? age + " ago" : "age unknown";
+    }
+    var times = ["Report " + ago(doc.updated)];
+    var verified = false;
+    if (isObject(summary)) {
+      var missing = members.filter(function (line) { return marked(line, "unfound"); }).length;
+      var stale = members.filter(function (line) { return marked(line, "stale"); }).length;
+      var failures = list(summary.problems).length;
+      if (missing) { parts.push(missing + " not found"); }
+      if (stale) { parts.push(stale + " stale"); }
+      if (failures) { parts.push(plural(failures, "failed read", "failed reads")); }
+      var active = members.some(running);
+      // Match the producer's one-hour stale threshold even when the browser keeps a previous report.
+      var fresh = function (stamp) {
+        if (typeof stamp !== "string") { return false; }
+        var age = Date.now() - Date.parse(stamp);
+        return age >= 0 && age <= 3600000;
+      };
+      verified = ordered && fresh(doc.updated) && summary.complete === true && listed > 0 &&
+        summary.listed === listed && !outside && !missing && !stale && !failures &&
+        summary.unlisted === 0 && summary.unfound === 0 && summary.stale === 0 && Array.isArray(summary.problems) &&
+        (active ? fresh(summary.oldest) : summary.oldest === null);
+      if (active) { times.push("Oldest update " + ago(summary.oldest)); }
+    } else {
+      var absent = members.filter(function (line) { return !line.stops; }).length;
+      if (absent) { parts.push(absent + " without a record"); }
+    }
+    return { title: listed + " listed · " + (verified ? "All accounted for" : "Coverage unverified"),
+      detail: parts.join(" · "), ages: times.join(" · ") };
+  }
+
   /**
    * The attention list, above the map and the Lines: every Needs you row, then at most five Waiting on rows, longest
    * wait first, and "N more people", which shows the rest. A row names what needs deciding or whom lines wait on, then
    * up to three of its lines as numbered chips in their colours and "+N", then how long it has waited. Clicking a row
    * brings its lines forward and fades the rest; clicking it again clears that.
    */
-  var lastAttention;
+  var lastAttention, refreshCoverage;
   function drawAttention(doc) {
+    refreshCoverage = null;
     var said = attentionOf(doc);
     if (!said) { return null; }
     var box = el("section", "program-attention");
     var shared = Boolean(globalThis.deliveryProgramHosted);
     box.setAttribute("aria-label", "Decisions and outside waits");
     box.tabIndex = -1;
-    var members = doc.lines.filter(function (line) { return line.member || line.key; });
-    var missing = members.filter(function (line) { return !line.stops; });
-    var report = ageOf(doc.updated);
-    box.appendChild(el("p", "program-coverage", (missing.length ? missing.length + " without a record · " : "") +
-      members.length + " listed · Coverage unverified · Report " + (report ? report + " ago" : "age unknown")));
     var identity = JSON.stringify([location.pathname, doc.schemaVersion, doc.program.plan, doc.program.folder, doc.program.default]);
     var published = Date.parse(doc.updated);
+    var older = lastAttention && lastAttention.identity === identity && published < lastAttention.published;
+    var coverage = el("p", "program-coverage program-membership");
+    refreshCoverage = function () {
+      var text = coverageOf(doc, doc.program.plan && !older);
+      coverage.replaceChildren(el("strong", "", text.title), el("span", "", text.ages));
+      if (text.detail) { coverage.appendChild(el("span", "membership-gaps", text.detail)); }
+    };
+    refreshCoverage();
+    box.appendChild(coverage);
     if (doc.program.plan && Number.isFinite(published)) {
-      if (lastAttention && lastAttention.identity === identity && published < lastAttention.published) {
+      if (older) {
         box.appendChild(el("p", "attention-none",
           "Older report · Decision status unknown. Refresh the program or check the member reports."));
         return box;
@@ -901,6 +951,8 @@
     });
   }
   var store = globalThis.deliveryStateStore;
+  // The hosted viewer may receive no new cut while its evidence ages.
+  setInterval(function () { if (refreshCoverage) { refreshCoverage(); } }, 60000);
   if (store && typeof store.subscribe === "function") {
     try { store.subscribe(reread); } catch (error) { /* the page shows what it embeds */ }
   }
