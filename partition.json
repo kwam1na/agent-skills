@@ -4182,17 +4182,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T13:36:02.505173Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4086",
-          "title": "Pin that a held member's Go to row opens that member's own page"
-        }
+        "now": null
       }
     },
     {
