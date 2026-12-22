@@ -515,6 +515,10 @@ class LeadPlanChangeTests(unittest.TestCase):
             (fx.main / "docs/other.md").write_text("other\n")
             self.edited(fx, "docs/plan.md", plan.read_text() + "\nMore.\n", subject="FX-1: plan change c9 (W)")
             self.push_refused(fx, "(FX-1: plan change c9 (W)) changes docs/other.md, and plans.home is default")
+        with self.subTest("this delivery's plan change that also changes a file outside the folder is pushed"):
+            (fx.main / "src/app.txt").write_text("beside the plan change\n")
+            self.edited(fx, "docs/plan.md", plan.read_text() + "\nBeside.\n", subject="FX-1: plan change c9 (W)")
+            self.pushed(fx)
         with self.subTest("another delivery's plan change on this delivery's plan is refused"):
             self.edited(fx, "docs/plan.md", plan.read_text() + "\nMore.\n", subject="FX-9: plan change c1 (W)")
             self.push_refused(fx, "(FX-9: plan change c1 (W)) changes docs/plan.md")

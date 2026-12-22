@@ -10970,6 +10970,8 @@ def plan_home_refusal(c, base: str, since: str, head: str) -> str | None:
             continue
         if workflow_plan_commit(c, sha, subject, [path for path in changed if path in own]):
             under = [path for path in under if path not in own]  # this delivery's own write, but beyond its own files
+            if not under:
+                continue  # nothing beyond its own files is under the folder: no plan edited off its home
         elif any(path in own for path in under):
             if not fetched:
                 run(["git", "fetch", "-q", c.remote, default], cwd=c.root, check=False)
