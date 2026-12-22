@@ -5037,6 +5037,13 @@
     var cut = words.lastIndexOf(" ", 96);
     return { title: words.slice(0, cut > 40 ? cut : 96) + "…", rest: words };
   }
+  /** What a merge-gating approval holds: the merges of the stories it names, or every merge. Empty for any other. */
+  function gatesSaid(entry) {
+    if (entry.gates !== "merge") { return ""; }
+    var stories = list(entry.stories).map(text).filter(Boolean);
+    return stories.length ? " · gates merges of " + stories.join(", ") : " · gates every merge";
+  }
+
   /** The blocking approvals: who holds how many, then one folded row per approval, opened to read the whole of it. */
   function approvalList(entries) {
     var owners = [];
@@ -5715,7 +5722,7 @@
       var ahead = plan.approvals.filter(function (entry) { return isObject(entry) && entry.state === "waiting"; });
       plan.approvals.filter(isObject).forEach(function (entry) {
         approvals.appendChild(add(el("li", entry.state === "done" ? "done" : closedEntry(doc) ? "lapsed" : "waiting"), el("span", null, entry.state === "done" ? "Done" : closedEntry(doc) ? "Not recorded" : "Waiting"),
-          " ", text(entry.text), text(entry.who) ? " · " + text(entry.who) : ""));
+          " ", text(entry.text), text(entry.who) ? " · " + text(entry.who) : "", gatesSaid(entry)));
       });
       folds.appendChild(closedEntry(doc) ? fold("approvals", "Approvals", plan.approvals.filter(isObject).length, approvals) : fold("approvals", "Approvals ahead", ahead.length, approvals));
     }

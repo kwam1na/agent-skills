@@ -11272,9 +11272,15 @@ def plan_approval(c, raw: dict, args) -> None:
     entry = next((item for item in raw.get("approvals") or [] if item.get("id") == args.id), None)
     if entry is None:
         raise Stop(f"no approval {args.id} in {c.delivery_where}; an approval without an id is changed by hand")
+    if args.stories is not None and (unknown := [key for key in args.stories if key not in raw["stories"]]):
+        raise Stop(f"{', '.join(unknown)} isn't a story of {c.delivery}: an approval gates this delivery's merges only")
     entry["state"] = args.state
     if args.who:
         entry["who"] = args.who
+    if args.gates:
+        entry["gates"] = args.gates
+    if args.stories is not None:
+        entry["stories"] = args.stories
     with plan_lock(c):
         original = c.delivery_path.read_text()
         c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
@@ -28298,6 +28304,9 @@ def main(argv: list[str] | None = None) -> None:
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "approval", help="mark one approval done or waiting, and commit the delivery file")
     q.add_argument("id"); q.add_argument("--state", required=True, choices=["done", "waiting"]); q.add_argument("--who")
+    q.add_argument("--gates", choices=["merge"], help="the approval holds merges while it waits")
+    q.add_argument("--stories", nargs="+", metavar="KEY", help="with --gates: the stories whose merges it holds "
+                   "(default: every story)")
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "why", help="give a recorded change its reason")
     q.add_argument("change"); q.add_argument("--why", required=True); q.set_defaults(fn=lead_plan)
