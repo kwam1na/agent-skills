@@ -469,16 +469,23 @@ Decisions for V26-4327, the lead's under the same grant, recorded when it joined
 31. **A note no round reviewed is said, not refused, with the command that reviews it.** When `requested` records and
     the decision's note path changed since `meta.baseHead` but no reduced integration round's candidate holds it, the
     output gains "the note <path> has had no integration review: " and one command, from a shared
-    `note_review_command(c, folder)`, chosen from the latest integration round, prepared or reduced (a lead who ran
-    the integration review before deciding reaches the first two). When the latest round `<n>` is reduced, it is `<flow>
-    lead-integrate review-prepare --round <n+1>`, said as reviewing the delta from that round's candidate, which holds
-    the note. When round `<n>` is prepared but not reduced, it is `<flow> lead-integrate review-reduce --round <n>` and
-    then `<flow> lead-integrate review-prepare --round <n+1>`, the next round reviewing the delta that holds the note.
-    When `<n+1>` is past the bound, the named `review-prepare` carries `--grace --why TEXT`, which
-    `integration_review_prepare` otherwise refuses it without. Only when no integration round has been prepared is it
-    `<flow> lead-integrate review-prepare --round 1 --note --why TEXT`, said as reviewing the note alone. Once a reduced
-    round's candidate holds the note, the line is gone. The ticket's refusals are the two in decision 30; holding the
-    request on a review is the operator's to rule.
+    `note_review_command(c, folder)`, chosen from the latest integration round, prepared or reduced (a lead who ran the
+    integration review before deciding reaches every case but the last). The next round after a round `<n>` is `<flow>
+    lead-integrate review-prepare --round <n+1>` while `<n>` is below the bound; `review-prepare --round <n+1> --grace
+    --why TEXT` when `<n>` is the bound, since `integration_review_prepare` refuses the grace round without them; and
+    none when `<n>` is already the grace round (`<bound+1>`), since `integration_review_prepare` refuses any round past
+    it and no command grants an integration round more. When the latest round `<n>` is reduced, the line names the next
+    round, said as reviewing the delta from that round's candidate, which holds the note. When round `<n>` is prepared
+    but not reduced and its candidate holds the note (prepared after the note's commit), it names only `<flow>
+    lead-integrate review-reduce --round <n>`, which reviews the note; the next round would be refused there as "HEAD is
+    the candidate of the previous round". When round `<n>` is prepared, not reduced and its candidate lacks the note, it
+    names `review-reduce --round <n>` and then the next round. Where no next round exists, the line names no
+    `review-prepare` at all: it says "no integration round remains for the note: round <n> was the grace round, so
+    holding the change request is the operator's to rule" (after `review-reduce --round <n>` when that round is still
+    unreduced). Neither the line nor decision 32's refusal ever names `--round <bound+2>`. Only when no integration
+    round has been prepared is it `<flow> lead-integrate review-prepare --round 1 --note --why TEXT`, said as reviewing
+    the note alone. Once a reduced round's candidate holds the note, the line is gone. The ticket's refusals are the two
+    in decision 30; holding the request on a review is the operator's to rule.
 32. **A note round is integration round 1 narrowed to the note.** `lead-integrate review-prepare --round 1 --note --why
     TEXT` takes the first lens `integration_lenses` gives (the delivery's first declared story lens not on request) as
     the round's one lens, which round 1's meta then fixes as every integration round's lenses do. Its scope is the
@@ -492,9 +499,10 @@ Decisions for V26-4327, the lead's under the same grant, recorded when it joined
     candidate, as today. Reduce, journalling (`review.started`, `review.round` under the delivery's key) and the epic
     post are unchanged, so no record shape moves. `--note` is refused, writing nothing: past round 1; beside `--since`;
     when no `required` decision with a note path stands; when HEAD's tree lacks the note as a file; and when round 1
-    already exists without `--note`, prepared or reduced, a refusal that names the same command `note_review_command`
-    gives for that state (decision 31): `review-prepare --round <n+1>` after a reduced round `<n>`, or `review-reduce
-    --round <n>` then `review-prepare --round <n+1>` after a prepared one, with `--grace --why TEXT` past the bound.
+    already exists without `--note`, prepared or reduced, a refusal that says what `note_review_command` gives for that
+    state (decision 31): the next round, with `--grace --why TEXT` for the grace round; `review-reduce --round <n>`
+    alone for a prepared round whose candidate holds the note, or before the next round for one that lacks it; and, past
+    the grace round, no command but that no integration round remains for the note and the operator rules.
 33. **The skill's follow-up path is for no open change request.** compound-learning's Decide paragraph replaces "Where
     none does, such as at an exhausted review bound or at close-out, it goes to a follow-up item, which carries the note
     through a review of its own" with: a learning whose change request is open rides it even when no review round
@@ -587,7 +595,8 @@ Required. Each story carries its own docs:
     decision whose note isn't in `--head` is refused naming the note, journalling nothing either way; with the
     integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` and `review-reduce` leave a
     reviewed note on the candidate, and with round 1 prepared or reduced before the note, reduce (where needed) and the
-    next round are named and review it; on a record with an integration step the `compounding` item and the integration
+    next round, with `--grace --why` for the grace round, are named and review it, while past the grace round no command
+    is named and the operator rules; on a record with an integration step the `compounding` item and the integration
     commands name the decision before the change request; and compound-learning sends a learning to a follow-up item
     only when no change request is open.
 13. Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason. The one
@@ -947,11 +956,14 @@ reviewed with it" (How it works today). This story adds only what is missing.
   refusals; after the write, decision 31's line when it applies.
 - `integration_review_prepare` and its parser entry: `--note`, with decision 32's lens, scope and refusals;
   `integration_brief` takes `note` and writes the scope section for it.
-- `note_review_command(c, folder) -> str`: decision 31's command, from the latest integration round, prepared or
-  reduced: after a reduced round `<n>`, `review-prepare --round <n+1>`; after a prepared, unreduced round `<n>`,
-  `review-reduce --round <n>` then `review-prepare --round <n+1>`; `--grace --why TEXT` added when `<n+1>` is past
-  `c.bound`; with no round prepared, `review-prepare --round 1 --note --why TEXT`. Decision 31's line, decision 32's
-  refusal and `lead_compound`'s line all take it from here.
+- `note_review_command(c, folder) -> str`: decision 31's words, from the latest integration round, prepared or
+  reduced. The next round after `<n>`: `review-prepare --round <n+1>` for `<n>` below `c.bound`, with `--grace --why
+  TEXT` for `<n>` equal to `c.bound`, and none for `<n>` equal to `c.bound + 1`. After a reduced round, the next
+  round; after a prepared, unreduced round whose candidate holds the note, `review-reduce --round <n>` alone; after one
+  whose candidate lacks it, `review-reduce --round <n>` then the next round; where no next round exists, "no
+  integration round remains for the note" and that the operator rules, naming no `review-prepare`; with no round
+  prepared, `review-prepare --round 1 --note --why TEXT`. Decision 31's line, decision 32's refusal and
+  `lead_compound`'s line all take it from here.
 - `lead_compound`: after it journals a `required` decision on a record with an integration step, one line naming what
   comes next: "commit <note> on <base> if it isn't there yet; the change request into <target> must hold it", followed
   by "; <note_review_command> reviews it" only under decision 31's condition (no reduced integration round's candidate
@@ -977,7 +989,9 @@ Done when:
 - With a `required` decision naming a note path that `--head` doesn't hold as a file, it is refused naming the note,
   even when the note is committed at a later HEAD; with the note in `--head`, it records.
 - A lead whose integration round 1 was prepared or reduced before the note is sent to reduce it where needed and then
-  to the next round, which reviews the note, and never only to a refused `--note`.
+  to the next round, which reviews the note, and never only to a refused `--note`; the grace round is named with
+  `--grace --why`, and past the grace round the lead is told no integration round remains and the operator rules,
+  never a command that can't run.
 - With the integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` prepares one lens's
   brief on the note alone, and `review-reduce` journals the round, so a reviewed note is on the candidate.
 - On a record with an integration step, the `compounding` item and `lead-integrate merged` name the decision as the
@@ -1006,6 +1020,18 @@ Scenarios:
 - The same fixture, the review prepared and not reduced: prepare integration round 1 without reducing it, then commit
   the note and record a `required` decision. `requested` names `review-reduce --round 1` and `review-prepare --round
   2`, and not `--note`; `review-prepare --round 1 --note` is refused naming the same two commands.
+- The same fixture, a prepared round that holds the note: commit the note, record a `required` decision, then prepare
+  integration round 1 without `--note` and leave it unreduced. `requested` names `review-reduce --round 1` and no
+  `review-prepare`; after round 1 is reduced, the line is gone.
+- The same fixture with `review.bound` set to 1 (through the class's `own_config`, as its grace-round row already
+  does), the grace round named: reduce integration round 1, commit the note and record a `required` decision.
+  `requested` names `review-prepare --round 2 --grace --why`; that command run as named, with a reason, is accepted
+  and prepares round 2; after round 2 is reduced, the line is gone.
+- The same fixture with `review.bound` set to 1, past the grace round: reduce integration rounds 1 and 2 (the grace
+  round, with `--grace --why`) at candidates without the note, then commit the note and record a `required` decision.
+  `requested` records and says no integration round remains for the note and that the operator rules; neither its
+  output nor the refusal of `review-prepare --round 1 --note` names a `review-prepare --round` command to run, and
+  neither names `--round 3`.
 - The same fixture, with that `required` decision and the note committed: `review-prepare --round 1 --note` without
   `--why` is refused; with `--why` it writes one brief, for the first declared lens, whose scope names the note's path
   and no commit, and journals `review.started` with that lens and the reason; `review-reduce --round 1` journals one
@@ -1318,9 +1344,10 @@ Discovered from `AGENTS.md`, `.agents/orchestration.json` and `.agents/run-deliv
   are two `plan-view` runs on a fixture class that already builds a preview; the docs, friction and headline rows run
   commands the classes already run, on their fixtures; the existing `lead-compound` callers gain one file write each.
 - V26-4327's rows run on `IntegrationStepTests`' kept fixture: its `requested` cases are a few more `lead-integrate`
-  runs, its note round is one prepare and one reduce and its review-first row two of each, as the class's review
-  rows already run, and its decisions are state-tool journal writes; `compounding_note` and the sentence check are
-  in-process. The existing `requested` callers gain one journal write each.
+  runs, its note round and its review-first, prepared-round, grace-round and past-grace rows are one to two prepares and
+  reduces each, as the class's review rows already run, and its decisions are state-tool journal writes;
+  `compounding_note` and the sentence check are in-process. The existing `requested` callers gain one journal write
+  each.
 - The four view rows join page files and render classes that already build their pages and records.
 - No class is marked `run_serially`. If a full run still goes over, the story that tips it makes its own cases cheaper
   before it merges.
