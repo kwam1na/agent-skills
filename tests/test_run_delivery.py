@@ -12746,6 +12746,7 @@ class LiveLeadChangesTests(unittest.TestCase):
             bare = fx.tmp / "bare"
             bare.mkdir()
             sh("git", "init", "-q", "-b", "main", cwd=bare)
+            quieten(bare)
             (bare / ".agents").mkdir()
             (bare / ".agents/orchestration.json").write_text(json.dumps(
                 {"schemaVersion": "orchestration-binding/1", "base": {"remote": "origin", "ref": "main"}}))
