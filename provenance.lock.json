@@ -1153,7 +1153,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "257139316741f4d53aa8721229996535ee952579753525785c8c5e2b9048a017"
+          "sha256": "955723f66af89df4cceaa513a63403d30c86554e6a67bb4eab0718b3bcb7929c"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1319,7 +1319,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "194d6e882e3827010a9ca44f900a11f6757e91c5630542cd3f7ff063648d2965"
+          "sha256": "96dbfcb51aa4e18215cbf44ed423a21feccaac948e68679c2707fc4ecffc40ce"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

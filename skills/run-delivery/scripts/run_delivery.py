@@ -10136,8 +10136,9 @@ def member_card(c) -> dict:
         closed_at = next((entry.get("at") for entry in reversed(read_journal_quietly(Path(folder)))
                           if entry.get("kind") == "delivery.closed" and isinstance(entry.get("at"), str)), None)
         card.update(phase="closed" if facts.get("finishMet") else "ended", closedAt=closed_at or card["at"],
-                    finishMet=bool(facts.get("finishMet")),
-                    archive={"locator": archive_locator(key, Path(archive or folder))})
+                    finishMet=bool(facts.get("finishMet")))
+        if locator := archive_locator(key, Path(archive or folder)):
+            card["archive"] = {"locator": locator}
     return card
 
 
@@ -10148,21 +10149,31 @@ def archive_locators_file() -> Path:
     return Path(home) / "agent-skills" / "archive-locators.json"
 
 
-def archive_locator(key: str, folder: Path) -> str:
+def archive_locator(key: str, folder: Path) -> str | None:
     """The opaque locator a closed card names its archive by: the one this machine's map already gives the folder, else
-    a new random one, recorded there. A card on a remote names neither the machine nor the folder."""
+    a new random one, recorded there. Reading, choosing and recording happen under the map's lock, so concurrent closes
+    each keep theirs. None, said on stderr, when the map can't be read or written: a card never names a locator its
+    map doesn't hold, and a later close or card step tries again. A card on a remote names neither machine nor folder."""
     where = archive_locators_file()
-    known = load_json_quietly(where) or {}
-    found = next((locator for locator, entry in known.items()
-                  if isinstance(entry, dict) and entry.get("path") == str(folder)), None)
-    if found:
-        return found
-    locator = secrets.token_hex(8)
-    known[locator] = {"key": key, "path": str(folder), "at": now()}
-    with contextlib.suppress(OSError):
+    try:
         where.parent.mkdir(parents=True, exist_ok=True)
-        replace_file(where, json.dumps(known, indent=2) + "\n")
-    return locator
+        with open(where.with_name(where.name + ".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            known = json.loads(where.read_text(encoding="utf-8")) if where.exists() else {}
+            if not isinstance(known, dict):
+                raise ValueError("the map isn't an object")
+            found = next((locator for locator, entry in known.items()
+                          if isinstance(entry, dict) and entry.get("path") == str(folder)), None)
+            if found:
+                return found
+            locator = secrets.token_hex(8)
+            known[locator] = {"key": key, "path": str(folder), "at": now()}
+            replace_file(where, json.dumps(known, indent=2) + "\n")
+            return locator
+    except (OSError, ValueError, RecursionError) as error:
+        print(f"member card: {key}'s archive locator wasn't recorded ({type(error).__name__}), so its card names no "
+              "archive; a later close or card step tries again", file=sys.stderr)
+        return None
 
 
 def read_journal_quietly(folder: Path) -> list[dict]:
@@ -10234,7 +10245,9 @@ def card_step(c) -> str:
     card = member_card(c)
     kept = c.flow_log / f"{c.delivery}.card.json"
     before = load_json_quietly(kept) or {}
-    if (before.get("page"), before.get("phase")) == (card["page"], card["phase"]):
+    # A closed card pushed with no archive, its locator unrecorded then, is pushed again once it has one.
+    if (before.get("page"), before.get("phase"), "archive" in before) \
+            == (card["page"], card["phase"], "archive" in card):
         return "card unchanged"
     return publish_card(c, card, kept) or "card unchanged"
 

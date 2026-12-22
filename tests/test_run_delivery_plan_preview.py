@@ -3965,5 +3965,82 @@ class RehearsalInputsTests(unittest.TestCase):
                         self.assertEqual({k: v[key] for k, v in result["decisions"].items()}, expected[key])
 
 
+class ArchiveLocatorTests(unittest.TestCase):
+    """`archive_locator`: the private map from a closed card's locator to its archive folder, in-process, with its state
+    home in a temporary folder."""
+
+    def setUp(self) -> None:
+        self.flow = HostedMemberTests.load()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
+        patcher = unittest.mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "state")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def mapped(self) -> dict:
+        return json.loads((self.tmp / "state/agent-skills/archive-locators.json").read_text())
+
+    def test_concurrent_closes_each_keep_their_mapping(self) -> None:
+        """Twelve archives closed across four threads, each held after choosing its locator until the others have
+        chosen theirs or a moment passes: every locator is in the map, naming its own folder."""
+        folders = [self.tmp / "archive" / f"PH-{n}" for n in range(12)]
+        meet, now = threading.Barrier(4), self.flow.now
+
+        def held():
+            with contextlib.suppress(threading.BrokenBarrierError):
+                meet.wait(timeout=0.2)
+            return now()
+
+        got: dict[Path, str | None] = {}
+
+        def close(mine: list[Path]) -> None:
+            for folder in mine:
+                got[folder] = self.flow.archive_locator(folder.name, folder)
+        with unittest.mock.patch.object(self.flow, "now", held):
+            threads = [threading.Thread(target=close, args=(folders[n::4],)) for n in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        mapped = self.mapped()
+        self.assertEqual(len(set(got.values())), 12)
+        self.assertEqual({got[folder]: mapped[got[folder]]["path"] for folder in folders},
+                         {got[folder]: str(folder) for folder in folders})
+        # A second close of one archive names it by the same locator, and records nothing new.
+        self.assertEqual(self.flow.archive_locator("PH-0", folders[0]), got[folders[0]])
+        self.assertEqual(len(self.mapped()), 12)
+
+    def test_a_map_that_cant_be_written_or_read_gives_no_locator_and_is_left_alone(self) -> None:
+        (self.tmp / "state").write_text("a file, not a folder\n")
+        with unittest.mock.patch("sys.stderr", io.StringIO()) as said:
+            self.assertIsNone(self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1"))
+        self.assertIn("PH-1's archive locator wasn't recorded", said.getvalue())
+        self.assertNotIn(str(self.tmp), said.getvalue())
+        # A map that isn't one is never replaced by a map of one.
+        (self.tmp / "state").unlink()
+        where = self.tmp / "state/agent-skills/archive-locators.json"
+        where.parent.mkdir(parents=True)
+        where.write_text("not json\n")
+        with unittest.mock.patch("sys.stderr", io.StringIO()):
+            self.assertIsNone(self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1"))
+        self.assertEqual(where.read_text(), "not json\n")
+
+    def test_a_closed_card_pushed_with_no_archive_is_pushed_again_once_it_has_one(self) -> None:
+        c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), flow_log=self.tmp)
+        closed = {"key": "PH-1", "phase": "closed", "page": None, "at": "2026-12-03T12:00:00Z"}
+        (self.tmp / "PH-1.card.json").write_text(json.dumps(closed))
+        pushed = []
+        with unittest.mock.patch.object(self.flow, "cards_wanted", lambda c, plan: True), \
+                unittest.mock.patch.object(self.flow, "publish_card",
+                                           lambda c, card, kept: pushed.append(card) or "member card: closed"):
+            with unittest.mock.patch.object(self.flow, "member_card", return_value=closed):
+                self.assertEqual(self.flow.card_step(c), "card unchanged")
+            located = {**closed, "archive": {"locator": "0f1e2d3c4b5a6978"}}
+            with unittest.mock.patch.object(self.flow, "member_card", return_value=located):
+                self.assertEqual(self.flow.card_step(c), "member card: closed")
+        self.assertEqual(pushed, [located])
+
+
 if __name__ == "__main__":
     unittest.main()

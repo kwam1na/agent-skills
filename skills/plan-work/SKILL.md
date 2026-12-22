@@ -288,7 +288,9 @@ Membership:
   naming its archive's locator. A card names no machine, user or absolute
   path: the closing machine maps the locator to its archive folder in its own
   `agent-skills/archive-locators.json` under `$XDG_STATE_HOME`, else
-  `~/.local/state`, which never leaves it.
+  `~/.local/state`, which never leaves it. A close whose map can't be written
+  says so and pushes its card with no archive, and a later close or card step
+  tries again.
 - A keyed row whose plan sits elsewhere and that names no repository is no
   member: the hub leaves it out and says so in a warning.
 - A member with no record, archive or card is Proposed while its plan file is
