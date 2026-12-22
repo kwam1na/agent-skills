@@ -8608,8 +8608,6 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         fill = lambda text, values: [text := text.replace(name, value) for name, value in values.items()][-1]
         plan = template.replace(story, fill(story, first) + fill(story, second).replace("not blocked.", "after EX-2."))
         plan = plan.replace(row, fill(row, first) + fill(row, second))
-        # The template asks for the plan's own words in place of each mark line, so the Goal's paragraph is the outcome.
-        plan = re.sub(r"^\*(?!\*).*?\*\n\n?", "", plan, flags=re.MULTILINE | re.DOTALL)
         plan = fill(plan, {"<title>": "Greet visitors", "<slug>": "greet-visitors", "<outcome>": "Visitors are greeted.",
                            "<in-scope item>": "The greeting.", "<decision>": "English only", "<reason>": "For now.",
                            "<out-of-scope item>": "Translations.", "<docs response>": "not-required: no doc changes.",
@@ -8617,6 +8615,8 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
                            "<scenario>": "A visit shows it.", "<sensor>": "The unit tests.",
                            "<approval>": "The operator approves the plan."})
         self.assertIsNone(re.search(r"<[^<>\n]+>", plan), plan)
+        # The template asks for the plan's own words in place of each mark line, so the Goal's paragraph is the outcome.
+        plan = re.sub(r"^\*(?!\*).*?\*\n\n?", "", plan, flags=re.MULTILINE | re.DOTALL)
         self.assertNotIn("\n*", plan)
         fx = self.fixture()
         code, out, drafted = self.setup(fx, plan, key="EX-1")

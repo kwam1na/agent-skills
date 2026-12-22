@@ -468,10 +468,15 @@ PLAN_TEMPLATE_MARKS = [
 
 
 def plan_template_marks(text: str) -> list[tuple[str, str | None]]:
-    """Each `## ` heading of a plan template, in order, with the kind its next line's italic mark opens with."""
-    found = re.findall(r"^## (.+)\n\n(.*)$", text, re.MULTILINE)
-    kind = re.compile(r"^\*(Required|Read by run-delivery|Optional):")
-    return [(heading, (kind.match(line) or [None, None])[1]) for heading, line in found]
+    """Each `## ` heading of a plan template, in order, with the kind its next line's italic mark opens with. An optional
+    section's mark counts only when it says when to include it."""
+    kind = re.compile(r"^\*(Required|Read by run-delivery):|^\*(Optional): include it when ")
+    marks = []
+    for heading, line in re.findall(r"^## (.+)\n\n(.*)$", text, re.MULTILINE):
+        found = kind.match(line)
+        marks.append((heading, (found.group(1) or found.group(2)) if found else None))
+    return marks
+
 
 class DeclaredMechanicsCorpusTests(unittest.TestCase):
     """Pin the declared mechanics in the repository's durable text."""
@@ -546,8 +551,10 @@ class DeclaredMechanicsCorpusTests(unittest.TestCase):
         self.assertEqual(plan_template_marks(template), PLAN_TEMPLATE_MARKS)
         # Deleting a section, adding one or changing a mark each fails the pin.
         for changed in (template.replace("## Risks\n", "", 1),
-                        template.replace("## Sensors\n", "## Glossary\n\n*Optional: when terms need it.*\n\n## Sensors\n", 1),
-                        template.replace("## Scope\n\n*Required:", "## Scope\n\n*Optional:", 1)):
+                        template.replace("## Sensors\n", "## Glossary\n\n*Optional: include it when terms need it.*\n\n"
+                                                          "## Sensors\n", 1),
+                        template.replace("## Scope\n\n*Required:", "## Scope\n\n*Optional:", 1),
+                        template.replace("## Risks\n\n*Optional: include it when", "## Risks\n\n*Optional: risks,", 1)):
             self.assertNotEqual(changed, template)
             self.assertNotEqual(plan_template_marks(changed), PLAN_TEMPLATE_MARKS)
 
