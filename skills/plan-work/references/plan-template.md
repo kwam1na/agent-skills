@@ -46,8 +46,9 @@ shows each numbered item as a decision.*
 
 ## Docs response
 
-*Required: whether the docs must change. Write `required`, with what changes
-and what carries it, or `not-required`, with why.*
+*Required: whether the docs must change. Write `required`, with the docs that
+change and what carries them, or `not-required`, with why. Plan review flags a
+plan without this section.*
 
 <docs response>
 

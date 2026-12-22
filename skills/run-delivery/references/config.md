@@ -660,9 +660,9 @@ your own should do the same. Among run-delivery's commands a PR-review wait retr
 `pr-review --wait`, and `find`, `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most
 60, until the wait's deadline, where the refusal carries the last transient message. `lead-accept`'s `ready` and
 `lead-sync --to-integration`'s `retarget`, writes that are safe to repeat, are retried the same way for at most 120
-seconds. run-delivery never retries `open` or `merge`. `pr-review-current` exits 75 for a
-last call that failed transiently, with or without `--wait`, and 4 when its wait ended before every required review
-arrived, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
+seconds. run-delivery never retries `open` or `merge`. `pr-review-current` exits 75 for a last call that failed
+transiently, with or without `--wait`, and 4 when its wait ended before every required review arrived or with the pipeline
+still pending, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
 other command, refuse at once. The merge queue tries the binding's `candidate`, `ready`,
 `reviewGate` and `merge` steps again on exit 75 the same way, for the binding's `forgeRetrySeconds` (300 by default),
 then puts the candidate back to the queue as `forge_unavailable` and leaves the base alone. So a `reviewGate`'s `timeoutSeconds` must exceed `review.pr`'s `waitSeconds` by at least 120,
