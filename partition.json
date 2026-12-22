@@ -4761,6 +4761,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 393
+      },
+      "path": "planned[subject=V26-3947]/changeRequest",
+      "value": "https://github.com/kwam1na/agent-skills/pull/844"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 392
       },
       "path": "planned[subject=V26-3947]/files",
@@ -4781,10 +4790,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 392
+        "seq": 393
       },
       "path": "planned[subject=V26-3947]/stage",
-      "value": "planned"
+      "value": "review"
     },
     {
       "origin": {
@@ -4794,6 +4803,15 @@
       },
       "path": "planned[subject=V26-3947]/title",
       "value": "Read the hosted snapshot count after the delivery handover returns"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 393
+      },
+      "path": "planned[subject=V26-3947]/trackerStarted",
+      "value": true
     },
     {
       "origin": {
@@ -17298,5 +17316,5 @@
       "removed": true
     }
   ],
-  "through": 392
+  "through": 393
 }
