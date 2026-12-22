@@ -2991,7 +2991,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 396
+        "seq": 450
       },
       "path": "laneOwnership",
       "value": {
@@ -3034,7 +3034,6 @@
           "tests/test_collab_two_machines.py",
           "tests/test_run_delivery_compounding.py",
           "tests/test_run_delivery_pr_review.py",
-          "tests/test_collab_colead_runtime.py",
           "tests/test_journal_kinds.py",
           "tests/test_journal_shape.py"
         ]
@@ -3960,7 +3959,8 @@
             {
               "expectedSeconds": 57,
               "label": "tests.test_registry",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:16:59.703236Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 62,
@@ -15691,7 +15691,8 @@
         },
         {
           "id": "tests.test_registry",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hosted",
@@ -16948,7 +16949,8 @@
         },
         {
           "id": "tests.test_registry",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hosted",
@@ -17633,5 +17635,5 @@
       "removed": true
     }
   ],
-  "through": 450
+  "through": 451
 }
