@@ -16456,10 +16456,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 272
+        "seq": 377
       },
       "path": "queue[subject=V26-4084]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
