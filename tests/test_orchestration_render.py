@@ -2176,6 +2176,31 @@ class LiveProgramHubTests(unittest.TestCase):
         (programs / "admin" / "program.json").write_text("{}", encoding="utf-8")
         self.assertNotEqual(self.view.program_key(), key)
 
+    def test_a_server_started_without_a_binding_watches_where_the_main_checkouts_binding_puts_the_hubs(self) -> None:
+        root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        main = root / "main"
+        main.mkdir()
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        quieten(main)
+        (main / ".agents").mkdir()
+        (main / ".agents" / "orchestration.json").write_text(json.dumps({"workRoot": ".worktrees/x"}), encoding="utf-8")
+        hub = main / ".worktrees" / "program" / "admin" / "program.json"
+        hub.parent.mkdir(parents=True)
+        hub.write_text("{}", encoding="utf-8")
+        view = render_state.LiveView(root / "state", None, common=main / ".git")
+        self.assertIn(str(hub), {entry[0] for entry in view.program_key()})
+
+    def test_live_hands_its_binding_to_the_server(self) -> None:
+        root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "state").mkdir()
+        binding = root / "binding.json"
+        binding.write_text(json.dumps({"state": {}, "workRoot": ".worktrees/x"}), encoding="utf-8")
+        with mock.patch.object(render_state, "serve_live") as serve:
+            render_state._live_from_args(["--dir", str(root / "state"), "--binding", str(binding)])
+        self.assertEqual(serve.call_args.kwargs["binding"], binding)
+
     def test_a_server_outside_any_repository_serves_no_hub(self) -> None:
         root = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
