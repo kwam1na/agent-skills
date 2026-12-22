@@ -407,8 +407,9 @@ class TwoMachinesTests(PlanningRecordCase):
         # delivery moves to b, whose supervisor takes the hosted identity a carried and publishes as it: the public
         # link is unchanged, and no tracker update is posted twice.
         identity = json.loads((self.a / "hosted-identity.json").read_text())
-        published = self.snapshots()
         self.run_at(fx.main, "collab", "give", "--scope", "delivery", "--to", seat_b, "--wait", "60")
+        # Counted once the give has returned: a snapshot a sent while parking for it can't meet the wait for b's.
+        published = self.snapshots()
         self.reaches(self.b, "scope.transferred", "delivery reaches b", scope="delivery")
         self.converged("after delivery moved to b", self.ran)
         self.taken(identity, published)
