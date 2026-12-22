@@ -2918,25 +2918,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 581
+        "seq": 582
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 558
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*"
-          ]
-        },
         {
           "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
           "check": "hosted.browser",
@@ -3015,6 +3000,21 @@
             ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*",
             ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
+          ]
+        },
+        {
+          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 582
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*"
           ]
         }
       ]
@@ -18707,5 +18707,5 @@
       "removed": true
     }
   ],
-  "through": 581
+  "through": 582
 }
