@@ -1540,7 +1540,7 @@ class Config:
         if required:
             named = (f"{', '.join(left)} aren't known to be closed, and no record of theirs is open here" if left
                      else f"deliveries {', '.join(files) or 'none'}, none of them open")
-            again = "".join(f"\n  {flow_command()} --delivery {key} {shlex.join(COMMAND_ARGS)}" for key in left[:5])
+            again = "".join(f"\n  {flow_command(self)} --delivery {key} {shlex.join(COMMAND_ARGS)}" for key in left[:5])
             more = f"\n  and {len(left) - 5} more" if len(left) > 5 else ""
             raise Stop(f"can't tell which delivery this is (branch {branch}; {named}); pass --delivery KEY"
                        f"{self.base_hint()}" + (f"; run it again with the delivery it is for:{again}{more}" if left else ""))
@@ -3066,10 +3066,10 @@ def review_wait(args) -> None:
         watch.sleep(min(watch.poll(REVIEW_WAIT_POLL), left))
 
 
-def flow_command() -> str:
+def flow_command(c=None) -> str:
     """The command briefs and messages name: the stable installed path, never a generation or projection path, or
-    the configured release's own copy when the `release` key names one."""
-    c = CFG
+    the configured release's own copy when the `release` key names one. A config still being built passes itself."""
+    c = CFG if c is None else c
     if c is not None and c.release_override:
         return f"python3 -B {Path(c.release_override) / 'skills/run-delivery/scripts/run_delivery.py'}"
     return f"python3 -B {TOOL_PATH}"

@@ -11721,6 +11721,21 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         offered = [line.split(" --delivery ")[1].split()[0] for line in out.splitlines() if " --delivery FX-" in line]
         self.assertEqual(offered, ["FX-1", "FX-11", "FX-12", "FX-5", "FX-7"], out)
         self.assertIn("  and 2 more", out)
+        # A configured release is the command the refusal names, though no config is current while it is built.
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        (m / ".agents/run-delivery.json").write_text(json.dumps({**conf, "release": "~/tooling/.agent-skills/current"}))
+        commit(m, "FX-1: use the tooling installation")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        home = fx.tmp / "home"
+        home.mkdir()
+        (home / "tooling").symlink_to(self.install)
+        fx.env["HOME"] = str(home)
+        code, out, _ = self.picked(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn("\n  python3 -B ~/tooling/.agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      "--delivery FX-1 lead-hints\n", out)
+
+    def test_two_not_closed_with_one_record_open_here_selects_that_one(self) -> None:
         fx = self.fixture({"FX-1": "started", "FX-5": "started"})
         m = fx.main
         path = m / ".agents/deliveries/FX-5.json"
