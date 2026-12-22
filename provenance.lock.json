@@ -1203,7 +1203,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "afb011812ddc4c059cadbf7e788a6c7485a2da69ae6fb6af3e183967e4cee2ed"
+          "sha256": "c490dc5cedbf334cfeef8131062ab7309677df6fac75d71ef8e6647baf2df7cb"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
