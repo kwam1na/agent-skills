@@ -5812,10 +5812,13 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 118
       },
       "path": "regionsSettled",
-      "value": 0
+      "value": {
+        "seat": "s-8858c5832b25",
+        "seq": 118
+      }
     },
     {
       "origin": {
