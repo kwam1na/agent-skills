@@ -7,32 +7,19 @@
       "plan": {
         "approvals": [
           {
-            "state": "waiting",
-            "text": "The lead approves this plan under the operator's standing grant once its review aligns, and records that it did. The V26-4327 amendment of 2026-12-22 is approved the same way before `lead-setup`."
-          },
-          {
-            "state": "waiting",
-            "text": "The tracker edits above are made before `lead-setup`, and the delivery base is asked at setup."
-          },
-          {
-            "state": "waiting",
-            "text": "The lead runs `hosted.browser` at the wave-4 base before closing V26-3831 and V26-3832; if it fails, they stay open as tracked follow-ups (finish line 13)."
-          },
-          {
-            "state": "waiting",
-            "text": "Wave 4's candidate, carrying this epic and epic 7, is cut, applied here, and promoted on the same commit (program decision 4)."
-          },
-          {
-            "state": "waiting",
-            "text": "After the release is applied, this repository records a docs response for each later delivery with `lead-docs`. Making the docs response hold a close is a later ruling for the operator."
+            "id": "base",
+            "state": "done",
+            "text": "Base: lands on integrate/plans-docs, its own integration base, reviewed into main at close-out",
+            "who": "lead, under the operator's standing grant of 2026-12-17"
           }
         ],
         "approved": {
-          "at": "2026-12-22T03:34:54Z",
+          "at": "2026-12-22T03:44:33.379321Z",
+          "review": "taken after the delivery started · after 6 review rounds · every lens aligned",
           "snapshot": {
             "finish": [
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -42,7 +29,7 @@
                 "text": "`skills/plan-work/references/plan-template.md` exists, marks every section required, read by run-delivery, or optional as decision 7 lists them, and a pin holds that list; `SKILL.md` names it from \"Bound the Plan\" and \"Plan Format for a Delivery\"."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -52,7 +39,7 @@
                 "text": "A copy of the template with its placeholders filled drafts through `lead-setup` with its lanes, owns, order and finish lines, and none of `draft_delivery`'s notes about them."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -62,7 +49,7 @@
                 "text": "plan-work's delivery format names exactly the labels `build_preview` reads, and a test fails when either side gains or loses one."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -72,7 +59,7 @@
                 "text": "`AGENTS.md` says what a lane row for a new test module owns and that a core output holds no web address, and a corpus pin holds both."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -82,7 +69,7 @@
                 "text": "`lead-docs` records `docs.recorded`; a delivery without one, once its work is done, shows a non-holding `docsResponse` item; plan review prints its flag for a plan without `## Docs response`; the kernel, plan-work and execute-work say the decision, and the registry, wait words and guide list the new kinds."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -92,7 +79,7 @@
                 "text": "`lead-compound` with \"What was hard\" still at its placeholder or holding a `(to confirm)` line is refused naming the note and the section; \"Nothing was hard.\" passes; a delivery with two queue stops and a refused tracker post gets a stub with those three prompts; `lead-close` says the note's state."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -102,7 +89,7 @@
                 "text": "With two open deliveries, every command in a rendered lane brief and in an assignment message carries `--delivery <key>`, and a command without it prints the command to run again for each."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -112,7 +99,7 @@
                 "text": "A decision held at `lead-setup` is journalled by `lead-init` after the lead sets `stateDirectory` in between."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -122,7 +109,7 @@
                 "text": "`lead-plan headline` carries a drafted summary from a headline over 600 characters, and writes a summary within the bound for a new one."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -132,7 +119,7 @@
                 "text": "A preview built under one generation is rebuilt by `plan-view` under the next applied one, with its pin moved and `plan.updated` journalled; under a generation that isn't the applied one it is refused as before with `plan.json` unchanged."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -142,7 +129,7 @@
                 "text": "The four V26-3838 rows and the strengthened squash-cleanup pin pass, the two squash mutants fail it, and the two allowed forms pass it."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -152,7 +139,7 @@
                 "text": "`lead-integrate requested` with no compound-learning decision is refused naming the step, and with a required decision whose note isn't in `--head` is refused naming the note, journalling nothing either way; with the integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` and `review-reduce` leave a reviewed note on the candidate; on a record with an integration step the `compounding` item and the integration commands name the decision before the change request; and compound-learning sends a learning to a follow-up item only when no change request is open."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -162,7 +149,7 @@
                 "text": "Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason. The one exception: if `hosted.browser` fails at the wave-4 base, V26-3831 and V26-3832 stay open as tracked follow-ups with the failing run on each, outside this epic, and the finish line is met with them named that way at the close. The epic does not fix the hosted viewer's tests."
               },
               {
-                "at": "2026-12-22T03:34:54Z",
+                "at": "2026-12-22T03:44:33.379321Z",
                 "covers": {
                   "criteria": [],
                   "proofs": []
@@ -177,27 +164,15 @@
                 "criteria": [
                   {
                     "id": "v26-4179-1",
-                    "text": "In-process, in a new class in `tests/test_run_delivery_plan_preview.py` that builds no fixture: the backticked spans in the format's bullet equal `PREVIEW_CRITERIA_LABELS`; with the constant patched to add `\"Acceptance criteria:\"`, the comparison fails; a story section with an `Acceptance criteria:` list and a `Done when:` list, through `preview_criteria` with the constant as shipped, gives only the `Done when` items, and with the patched constant gives both."
+                    "text": "plan-work's delivery format names every label plan_labelled_list is called with in build_preview."
                   },
                   {
                     "id": "v26-4179-2",
-                    "text": "In the same class: `inspect.getsource(build_preview)` holds no `plan_labelled_list(` call with a quoted label, so a `build_preview` that keeps `\"Scenarios:\"` or `\"Done when\"` literals beside the constant fails."
+                    "text": "A test fails when build_preview reads a label the format doesn't name, or the format names one it doesn't read."
                   },
                   {
                     "id": "v26-4179-3",
-                    "text": "The existing rows that assert `shop-91-*` criteria from `- Scenarios:` and `Done when` pass unchanged."
-                  },
-                  {
-                    "id": "v26-4179-4",
-                    "text": "plan-work's delivery format names every label `build_preview` reads, and no other."
-                  },
-                  {
-                    "id": "v26-4179-5",
-                    "text": "A test fails when the constant gains a label the format doesn't name, or the format names one the constant lacks."
-                  },
-                  {
-                    "id": "v26-4179-6",
-                    "text": "A story whose list carries a named label shows its criteria in the preview, as today."
+                    "text": "A story section whose list carries a documented label shows its criteria in the plan preview."
                   }
                 ],
                 "proofs": [
@@ -212,27 +187,15 @@
                 "criteria": [
                   {
                     "id": "v26-4178-1",
-                    "text": "A corpus pin in `tests/test_declared_mechanics_corpus.py` that `SKILL.md` names `references/plan-template.md` in both sections, and that the template's `## ` headings, each with the kind its following mark line opens with, equal in order the list decision 7 gives: (Goal, required), (How it works today, optional), (Scope, required), (Decisions recorded here, optional), (Out of scope, required), (Docs response, required), (Finish line, required), (Units and order, read by run-delivery), (Stories, read by run-delivery), (Tracker changes before setup, optional), (Shared resources, optional), (Rec…"
+                    "text": "skills/plan-work/references/plan-template.md exists, and every section in it is marked required, run-delivery-read or optional."
                   },
                   {
                     "id": "v26-4178-2",
-                    "text": "In `RunDeliverySetupTests`, on the class's fixture: the template filled as decision 8 says holds no `<...>` placeholder, and drafts two stories on `lane-1` and `lane-2`, the second `after` the first, each lane owning its row's paths, one finish line, and the output holds none of \"left it unassigned\", \"has stories but no row\", \"drafted no finish lines\"."
+                    "text": "SKILL.md names the template."
                   },
                   {
                     "id": "v26-4178-3",
-                    "text": "`validate-registry.py` passes with the template listed, which proves it holds no `core.leakage` literal."
-                  },
-                  {
-                    "id": "v26-4178-4",
-                    "text": "`skills/plan-work/references/plan-template.md` exists, and every section in it is marked required, read by run-delivery, or optional with when to include it."
-                  },
-                  {
-                    "id": "v26-4178-5",
-                    "text": "`SKILL.md` names the template from \"Bound the Plan\" and \"Plan Format for a Delivery\"."
-                  },
-                  {
-                    "id": "v26-4178-6",
-                    "text": "A plan made from the template, with its placeholders filled, drafts through `lead-setup` with no note for lanes, owns, order or finish lines."
+                    "text": "A plan made from the template, with its placeholders filled, drafts through lead-setup with no \"couldn't draft\" note for lanes, owns, order or finish lines."
                   }
                 ],
                 "proofs": [
@@ -247,19 +210,15 @@
                 "criteria": [
                   {
                     "id": "v26-3834-1",
-                    "text": "`tests/test_declared_mechanics_corpus.py`'s `AGENTS.md` phrases gain the two sentences; deleting either fails the pin (proved red by removing it, with no provenance refresh needed since `AGENTS.md` is no release output)."
+                    "text": "AGENTS.md says what a lane row for a story adding a test module owns, and why."
                   },
                   {
                     "id": "v26-3834-2",
-                    "text": "`AGENTS.md` says what a lane row for a story adding a test module owns, and why."
+                    "text": "AGENTS.md says a core output holds no web address and names the command that lists one."
                   },
                   {
                     "id": "v26-3834-3",
-                    "text": "`AGENTS.md` says a core output holds no web address and names the command that lists one."
-                  },
-                  {
-                    "id": "v26-3834-4",
-                    "text": "A corpus pin holds both sentences."
+                    "text": "A corpus pin holds both sentences. V26-3828 rides with this story and closes with it."
                   }
                 ],
                 "proofs": [
@@ -274,35 +233,19 @@
                 "criteria": [
                   {
                     "id": "v26-4214-1",
-                    "text": "In `tests/test_run_delivery_compounding.py`, on its fixture: `lead-docs --required --ref \"V26-X docs story\"` and `--not-required --why \"no reader-facing change\"` each journal one `docs.recorded` with that data; an empty `--ref` or `--why` is refused with nothing journalled; with work open it still records."
+                    "text": "compound-delivery-kernel, plan-work and its template, execute-work's handoff, the plan-review brief and close-out each carry the docs response."
                   },
                   {
                     "id": "v26-4214-2",
-                    "text": "The same fixture: once no work is open and no docs decision stands, `needs_you` holds a `docsResponse` item that doesn't hold, and the close completes on the compound-learning decision alone; after `lead-docs` the item is gone; the friction stub's \"Shown, never holding\" lists it while it stands."
+                    "text": "lead-docs records docs.recorded, which the delivery's record holds, the tracker posts to the epic, and the kernel has the run report carry as decision.recorded."
                   },
                   {
                     "id": "v26-4214-3",
-                    "text": "In `tests/test_run_delivery_plan_review.py`, on its fixture: `plan-review prepare` on a plan without `## Docs response` prints the flag and each brief carries the sentence; with the section, neither; the round is prepared either way."
+                    "text": "A delivery with no docs response is flagged, not held: once its work is done, \"Needs you\" shows a non-holding docsResponse item, and the close proceeds without it."
                   },
                   {
                     "id": "v26-4214-4",
-                    "text": "Registry rows and vectors pass `tests/test_journal_kinds.py`; the narrator words for both outcomes render."
-                  },
-                  {
-                    "id": "v26-4214-5",
-                    "text": "`compound-delivery-kernel`, `plan-work` and its template, execute-work's handoff, the plan-review brief and close-out each carry the docs response."
-                  },
-                  {
-                    "id": "v26-4214-6",
-                    "text": "`lead-docs` records `docs.recorded`, which the delivery's record holds, the tracker posts to the epic, and the kernel has the run report carry as `decision.recorded`."
-                  },
-                  {
-                    "id": "v26-4214-7",
-                    "text": "A delivery with no docs response is flagged, not held: once its work is done, \"Needs you\" shows a non-holding `docsResponse` item, and the close proceeds without it."
-                  },
-                  {
-                    "id": "v26-4214-8",
-                    "text": "A plan with no `## Docs response` section is flagged by `plan-review prepare`, not refused."
+                    "text": "A plan with no ## Docs response section is flagged by plan-review prepare, not refused."
                   }
                 ],
                 "proofs": [
@@ -317,22 +260,14 @@
                 "criteria": [
                   {
                     "id": "v26-4165-1",
-                    "text": "First pinned as it is: `test_lead_plan_headline_changes_the_delivery_file_and_the_record_in_one_commit` passes unchanged."
+                    "text": "A delivery set up with a headline over 600 characters, then given a new headline by lead-plan headline, has an outcome.summary that is the new headline's drafted form."
                   },
                   {
                     "id": "v26-4165-2",
-                    "text": "In the same class, on its fixture: a 700-character headline drafted at setup, then `lead-plan headline` with a short one, carries the summary; then with an 800-character one, the summary is 600 characters ending \"…\"; a delivery file whose summary was hand-edited keeps it through a headline change."
-                  },
-                  {
-                    "id": "v26-4165-3",
-                    "text": "A delivery set up with a headline over 600 characters, then given a new headline by `lead-plan headline`, has an `outcome.summary` that is the new headline's drafted form."
-                  },
-                  {
-                    "id": "v26-4165-4",
                     "text": "A new headline over 600 characters writes a summary within the bound."
                   },
                   {
-                    "id": "v26-4165-5",
+                    "id": "v26-4165-3",
                     "text": "A summary the lead wrote by hand is left alone."
                   }
                 ],
@@ -348,23 +283,15 @@
                 "criteria": [
                   {
                     "id": "v26-4164-1",
-                    "text": "First pinned as it is: the existing hold-and-journal rows in `tests/test_run_delivery.py` pass."
+                    "text": "A decision held at lead-setup is journalled by lead-init after the lead sets stateDirectory between them."
                   },
                   {
                     "id": "v26-4164-2",
-                    "text": "On the same fixture: setup with `--why`, then `stateDirectory` set in the delivery file, then `lead-init`: the journal holds the decision once and neither file remains; a held file placed at the old path journals once; a decision held by `lead-push` before the record is journalled the same way; `--replace` with a held decision journals it in the new record."
-                  },
-                  {
-                    "id": "v26-4164-3",
-                    "text": "A decision held at `lead-setup` is journalled by `lead-init` after the lead sets `stateDirectory` between them."
-                  },
-                  {
-                    "id": "v26-4164-4",
                     "text": "A decision held beside the record by an older generation is still journalled, once."
                   },
                   {
-                    "id": "v26-4164-5",
-                    "text": "`lead-init --replace` still journals a held decision in the fresh record."
+                    "id": "v26-4164-3",
+                    "text": "lead-init --replace still journals a held decision in the fresh record."
                   }
                 ],
                 "proofs": [
@@ -379,35 +306,19 @@
                 "criteria": [
                   {
                     "id": "v26-4239-1",
-                    "text": "On the fixture the lane-brief rows already build, with the binding granting lanes push and draft pull requests and configuring pr-review and format: every line of the rendered brief that runs the run-delivery script carries ` --delivery FX-1`, and the push, open-pr, pr-review and format lines are each asserted present and carrying it; no line running `machine.py` does; the rows that read the brief's commands still pass with the flag in place."
+                    "text": "With two open deliveries, every command in a rendered brief carries --delivery , and the machine ledger's command doesn't."
                   },
                   {
                     "id": "v26-4239-2",
-                    "text": "`assign_command` on a record with no ownership and a planned lane that differs gives a `lead-own --seed` prefix and a `lead-assign` that both carry the flag."
+                    "text": "The assignment message's lane-start lines and the lead-assign that lane-start's refusal names carry it."
                   },
                   {
                     "id": "v26-4239-3",
-                    "text": "A second delivery file beside the fixture's: `lane-start` from a checkout that names neither prints both corrected commands; with one delivery the refusal never appears."
+                    "text": "A command without --delivery among several deliveries prints the corrected command for each."
                   },
                   {
                     "id": "v26-4239-4",
-                    "text": "`lead-assign`'s message and `lane-start`'s `lane.unassigned` refusal name commands carrying the flag."
-                  },
-                  {
-                    "id": "v26-4239-5",
-                    "text": "With two open deliveries, every command in a rendered brief carries `--delivery <key>`, and the machine ledger's command doesn't."
-                  },
-                  {
-                    "id": "v26-4239-6",
-                    "text": "The assignment message's `lane-start` lines and the `lead-assign` that `lane-start`'s refusal names carry it."
-                  },
-                  {
-                    "id": "v26-4239-7",
-                    "text": "A command without `--delivery` among several deliveries prints the corrected command for each."
-                  },
-                  {
-                    "id": "v26-4239-8",
-                    "text": "`lead-brief` says the assignment message is what a lane is handed, and names each owed assignment."
+                    "text": "lead-brief says the assignment message is what a lane is handed, and names each owed assignment."
                   }
                 ],
                 "proofs": [
@@ -422,35 +333,19 @@
                 "criteria": [
                   {
                     "id": "v26-4244-1",
-                    "text": "In `tests/test_run_delivery_compounding.py`, on its fixture: the existing close row writes \"Nothing was hard.\" under the section before `lead-compound`, and passes as before; an untouched stub is refused with the path, the section and the placeholder line, and nothing journalled; a stub with one `(to confirm)` line left is refused naming it; with no stub, `lead-compound` writes it and refuses."
+                    "text": "lead-compound with the placeholder still in place is refused, naming the note and the section."
                   },
                   {
                     "id": "v26-4244-2",
-                    "text": "The same fixture's journal given two `candidate.stopped` entries and a ledger `failed` line: the stub's section holds three `(to confirm)` lines and the placeholder; a pass after the lead edits the section keeps the lead's text; a pass after the lead deletes one prompt and leaves the others keeps that prompt deleted."
-                  },
-                  {
-                    "id": "v26-4244-3",
-                    "text": "`lead-close --without-compounding` over an untouched stub closes and says \"still holds its placeholder\"."
-                  },
-                  {
-                    "id": "v26-4244-4",
-                    "text": "Each existing caller that records a decision writes \"Nothing was hard.\" under \"What was hard\" in the stub before `lead-compound` (writing the stub with that section if no pass has written it yet): `tests/test_run_delivery_gaps.py`, `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py` (through its `decided` helper, and its direct call), `tests/test_collab_two_machines.py` and `tests/test_run_delivery_hosted.py`; the guide's end-to-end row in `tests/test_run_delivery.py` does the same before its `lead-compound`. Each then passes as before."
-                  },
-                  {
-                    "id": "v26-4244-5",
-                    "text": "`lead-compound` with the placeholder still in place is refused, naming the note and the section."
-                  },
-                  {
-                    "id": "v26-4244-6",
                     "text": "A note reading \"Nothing was hard.\" passes."
                   },
                   {
-                    "id": "v26-4244-7",
+                    "id": "v26-4244-3",
                     "text": "A delivery with two queue stops and a refused tracker post gets a stub pre-filled with those three lines as prompts."
                   },
                   {
-                    "id": "v26-4244-8",
-                    "text": "`lead-close`'s result says whether the note was written."
+                    "id": "v26-4244-4",
+                    "text": "lead-close's result says whether the note was written: \"friction note: : written\", \"... still holds its placeholder\" or \"... has N unconfirmed prompts\" (decision 18); it reports, never refuses."
                   }
                 ],
                 "proofs": [
@@ -465,47 +360,23 @@
                 "criteria": [
                   {
                     "id": "v26-4327-1",
-                    "text": "In `IntegrationStepTests` (`tests/test_run_delivery.py`), on its fixture, with a class helper that journals a `compounding.recorded` through the state tool, since `lead-compound` reads open work and, after V26-4244, the friction note: `requested` with no decision exits 2 naming \"the compound-learning decision\" and `lead-compound`, and the journal gains no `integration.requested`; with a `required` decision whose reference is `docs/solutions/x/note-2026-12-22.md`, absent at the merge head, it exits 2 naming that path; after a commit adding the note, `requested` at the new head records and says…"
+                    "text": "lead-integrate requested with no compound-learning decision recorded is refused, naming the decision and the command that records it, with nothing journalled."
                   },
                   {
                     "id": "v26-4327-2",
-                    "text": "The same fixture, with that `required` decision and the note committed: `review-prepare --round 1 --note` without `--why` is refused; with `--why` it writes one brief, for the first declared lens, whose scope names the note's path and no commit, and journals `review.started` with that lens and the reason; `review-reduce --round 1` journals one `review.round`; `--note` at round 2, and `--note` after a round 1 prepared without it, are refused writing nothing. The rows reuse the class's existing prepare and reduce steps and build no new fixture."
+                    "text": "With a required decision naming a note path that --head doesn't hold, it is refused naming the note. With the note committed, it records."
                   },
                   {
                     "id": "v26-4327-3",
-                    "text": "`lead-integrate merged` on a record with no decision prints the \"next:\" line; after a decision it doesn't. The `compounding` item's text on that record carries the change-request clause; on `tests/test_run_delivery_compounding.py`'s fixture, which has no integration step, the item's text is unchanged."
+                    "text": "With the integration review skipped, review-prepare --round 1 --note --why TEXT prepares one lens's brief on the note alone, and review-reduce journals the round."
                   },
                   {
                     "id": "v26-4327-4",
-                    "text": "Each existing `requested` caller that records one gets a decision first through the helper and passes as before: `test_lead_integrate_journals_each_fact_under_the_delivery_s_key` (its three `requested` runs) and `tests/test_run_delivery_peers.py`'s `test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle`. `test_lead_integrate_refuses_what_it_cannot_record_and_journals_nothing` needs none: its head and no-integration refusals still come first, and it gains the no-decision case."
+                    "text": "On a record with an integration step, the compounding item and lead-integrate merged name the decision as the step before the change request."
                   },
                   {
                     "id": "v26-4327-5",
-                    "text": "In-process: `compounding_note` gives the path for `docs/solutions/a/b.md` and `skills/x/SKILL.md`, and None for `V26-1`, `https://example.test/a/b`, `a note in docs/solutions/a.md`, and any `not-required` or `skipped` decision."
-                  },
-                  {
-                    "id": "v26-4327-6",
-                    "text": "`tests/test_compound_learning_corpus.py`: the kernel's new sentence and compound-learning's new Decide sentences are pinned present; decision 33's sentence check finds nothing in any skill of the profiles that carry compound-learning, and refuses two mutants appended to compound-learning's text, the withdrawn sentence and \"When the review was skipped, the learning goes to a follow-up item.\", while the new Decide sentences pass it; \"No note lands unreviewed\" stays pinned. `tests/test_run_delivery_compounding.py`'s guide pin gains the new sentence, and its existing sentence stays."
-                  },
-                  {
-                    "id": "v26-4327-7",
-                    "text": "`lead-integrate requested` with no compound-learning decision recorded is refused, naming the decision as the step before the change request and the command that records it, with nothing journalled."
-                  },
-                  {
-                    "id": "v26-4327-8",
-                    "text": "With a `required` decision naming a note path that `--head` doesn't hold, it is refused naming the note; with the note committed, it records."
-                  },
-                  {
-                    "id": "v26-4327-9",
-                    "text": "With the integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` prepares one lens's brief on the note alone, and `review-reduce` journals the round, so a reviewed note is on the candidate."
-                  },
-                  {
-                    "id": "v26-4327-10",
-                    "text": "On a record with an integration step, the `compounding` item and `lead-integrate merged` name the decision as the step before the change request."
-                  },
-                  {
-                    "id": "v26-4327-11",
-                    "text": "compound-learning's follow-up path is reached only when no change request is open, and the kernel says an expedited merge still carries the note."
+                    "text": "compound-learning's follow-up path is reached only when no change request is open."
                   }
                 ],
                 "proofs": [
@@ -520,23 +391,11 @@
                 "criteria": [
                   {
                     "id": "v26-3821-1",
-                    "text": "In-process: `preview_writer_move` moves an older pin and an unpinned record when the running generation is the active one; moves nothing when they match, when the running generation is the receipt's `previous`, or when the running generation is unidentified."
+                    "text": "A preview built under one generation is rebuilt by plan-view under the next applied one: its pin moves and plan.updated is journalled."
                   },
                   {
                     "id": "v26-3821-2",
-                    "text": "On the fixture `tests/test_run_delivery_plan_preview.py` already builds: a built preview whose record's pin is rewritten to another digest is rebuilt by `plan-view` after a plan commit, says it moved the record, and holds the fixture generation's pin and a new `plan.updated`."
-                  },
-                  {
-                    "id": "v26-3821-3",
-                    "text": "The same fixture, with the record's pin rewritten to another digest and `.agent-skills/active.json` rewritten so the fixture generation appears only as its `previous` (as `tests/test_run_delivery.py` already rewrites receipts naming other generations): `plan-view` after a plan commit runs no `writer-upgrade`, is refused, and leaves `plan.json` and the pin unchanged. This row observes `preview_writer_step`'s real read of the receipt, so a step that passes the running generation as the active one, reads `previous` as current, or moves on a `None` from `preview_writer_move` fails it. (An in-proc…"
-                  },
-                  {
-                    "id": "v26-3821-4",
-                    "text": "A preview built under one generation is rebuilt by `plan-view` under the next applied one: its pin moves and `plan.updated` is journalled."
-                  },
-                  {
-                    "id": "v26-3821-5",
-                    "text": "Under a generation that is not the applied one, the rebuild is refused as before and `plan.json` is unchanged."
+                    "text": "Under a generation that is not the applied one, the rebuild is refused as before and plan.json is unchanged."
                   }
                 ],
                 "proofs": [
@@ -551,30 +410,18 @@
                 "criteria": [
                   {
                     "id": "v26-3838-1",
-                    "text": "In a `tests/delivery_views_page/` file that renders a run summary with a forge `fileUrl`: the note's reference is a link with the file address the record's `links.files` gives."
+                    "text": "A page row drives a review note's (path:line) through links.files and fileHref into a run summary's link."
                   },
                   {
                     "id": "v26-3838-2",
-                    "text": "In `tests/test_delivery_views_render.py`: a settled closure whose `fixCommit` differs from the round's `candidateRef` keeps its own commit; `file_links` over a note citing `./src/app/main.py:3` keys the link by the reference as written and resolves `src/app/main.py`; with `FILE_LINKS_MAX` patched to 2, three references give two links."
+                    "text": "render.py's fixCommit read is pinned where candidateRef differs from it."
                   },
                   {
                     "id": "v26-3838-3",
-                    "text": "In the run-summary page file: a resolution whose first sentence is 40 characters lifts as its verdict, and one of 41 doesn't."
+                    "text": "file_links' ./ strip and its FILE_LINKS_MAX cap each have a row."
                   },
                   {
                     "id": "v26-3838-4",
-                    "text": "A page row drives a review note's `(path:line)` through `links.files` and `fileHref` into a run summary's link."
-                  },
-                  {
-                    "id": "v26-3838-5",
-                    "text": "`render.py`'s `fixCommit` read is pinned where `candidateRef` differs from it."
-                  },
-                  {
-                    "id": "v26-3838-6",
-                    "text": "`file_links`' `./` strip and its `FILE_LINKS_MAX` cap each have a row."
-                  },
-                  {
-                    "id": "v26-3838-7",
                     "text": "The closure verdict lift has a row at and past its 40-character bound."
                   }
                 ],
@@ -590,22 +437,10 @@
                 "criteria": [
                   {
                     "id": "v26-3510-1",
-                    "text": "In-process: the guide's text passes; each mutant appended to it fails, naming the sentence."
+                    "text": "A sentence of adopting.md naming a squash and \"unmerged\" must name the adapter's get or the recorded change request (the single-sentence rule), and a sentence naming \"unmerged\" after one naming a squash must have one of the two name a condition (the two-sentence rule)."
                   },
                   {
                     "id": "v26-3510-2",
-                    "text": "The split mutant, \"Cleanup handles a squashed story. It reports it unmerged.\", passes the single-sentence rule on its own and fails only the two-sentence rule; the row asserts both, so deleting the two-sentence rule fails it."
-                  },
-                  {
-                    "id": "v26-3510-3",
-                    "text": "Each allowed form appended to the guide passes: \"Cleanup reports a squashed story unmerged when the adapter has no `get`.\" and \"Cleanup handles a squashed story. It reports it unmerged when the queue row has no recorded change request.\""
-                  },
-                  {
-                    "id": "v26-3510-4",
-                    "text": "A sentence of `adopting.md` naming a squash and \"unmerged\" must name the adapter's `get` or the recorded change request (the single-sentence rule), and a sentence naming \"unmerged\" after one naming a squash must have one of the two name a condition (the two-sentence rule)."
-                  },
-                  {
-                    "id": "v26-3510-5",
                     "text": "Both mutants of decision 27 fail the check, the two allowed forms pass it, and the guide as it stands passes it."
                   }
                 ],
@@ -624,7 +459,7 @@
         "evidence": {},
         "finish": [
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -634,7 +469,7 @@
             "text": "`skills/plan-work/references/plan-template.md` exists, marks every section required, read by run-delivery, or optional as decision 7 lists them, and a pin holds that list; `SKILL.md` names it from \"Bound the Plan\" and \"Plan Format for a Delivery\"."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -644,7 +479,7 @@
             "text": "A copy of the template with its placeholders filled drafts through `lead-setup` with its lanes, owns, order and finish lines, and none of `draft_delivery`'s notes about them."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -654,7 +489,7 @@
             "text": "plan-work's delivery format names exactly the labels `build_preview` reads, and a test fails when either side gains or loses one."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -664,7 +499,7 @@
             "text": "`AGENTS.md` says what a lane row for a new test module owns and that a core output holds no web address, and a corpus pin holds both."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -674,7 +509,7 @@
             "text": "`lead-docs` records `docs.recorded`; a delivery without one, once its work is done, shows a non-holding `docsResponse` item; plan review prints its flag for a plan without `## Docs response`; the kernel, plan-work and execute-work say the decision, and the registry, wait words and guide list the new kinds."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -684,7 +519,7 @@
             "text": "`lead-compound` with \"What was hard\" still at its placeholder or holding a `(to confirm)` line is refused naming the note and the section; \"Nothing was hard.\" passes; a delivery with two queue stops and a refused tracker post gets a stub with those three prompts; `lead-close` says the note's state."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -694,7 +529,7 @@
             "text": "With two open deliveries, every command in a rendered lane brief and in an assignment message carries `--delivery <key>`, and a command without it prints the command to run again for each."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -704,7 +539,7 @@
             "text": "A decision held at `lead-setup` is journalled by `lead-init` after the lead sets `stateDirectory` in between."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -714,7 +549,7 @@
             "text": "`lead-plan headline` carries a drafted summary from a headline over 600 characters, and writes a summary within the bound for a new one."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -724,7 +559,7 @@
             "text": "A preview built under one generation is rebuilt by `plan-view` under the next applied one, with its pin moved and `plan.updated` journalled; under a generation that isn't the applied one it is refused as before with `plan.json` unchanged."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -734,7 +569,7 @@
             "text": "The four V26-3838 rows and the strengthened squash-cleanup pin pass, the two squash mutants fail it, and the two allowed forms pass it."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -744,7 +579,7 @@
             "text": "`lead-integrate requested` with no compound-learning decision is refused naming the step, and with a required decision whose note isn't in `--head` is refused naming the note, journalling nothing either way; with the integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` and `review-reduce` leave a reviewed note on the candidate; on a record with an integration step the `compounding` item and the integration commands name the decision before the change request; and compound-learning sends a learning to a follow-up item only when no change request is open."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -754,7 +589,7 @@
             "text": "Every item this epic's row names is Done, closed as a duplicate, or closed as obsolete with its reason. The one exception: if `hosted.browser` fails at the wave-4 base, V26-3831 and V26-3832 stay open as tracked follow-ups with the failing run on each, outside this epic, and the finish line is met with them named that way at the close. The epic does not fix the hosted viewer's tests."
           },
           {
-            "at": "2026-12-22T03:34:54Z",
+            "at": "2026-12-22T03:44:33.379321Z",
             "covers": {
               "criteria": [],
               "proofs": []
@@ -764,20 +599,8 @@
             "text": "The full suite passes on the integration candidate inside `tests/suite-budget.json`, with no number in it raised."
           }
         ],
-        "outOfScope": [
-          "Changing what `lead-setup` parses from a plan, or reading criteria from a plan at setup.",
-          "Where plans are saved and how a program plan is laid out: epic 7 (V26-4247).",
-          "Making the docs response hold a close or refuse a plan.",
-          "A run-event kind for the docs response.",
-          "Moving a planning record's writer pin from `plan-view`.",
-          "Measuring or recording how long a lead waited.",
-          "View source changes for V26-3838's rows; a row that finds a defect files it as a follow-up.",
-          "A lead step in `lead-hints`' `work-hints/1` (decision 29).",
-          "Refusing `lead-integrate requested` for a note no round reviewed (decision 31), or for a decision that isn't `required`.",
-          "Rewriting the twelve `docs/solutions/` notes that name ticket ids: the check that refused them was removed at `a47e3bff` as policy, and outcome names stay a review judgement."
-        ],
         "outcome": {
-          "summary": "Plan preview (agent review only): Make plans and docs say what the tools read and what changed - Plan",
+          "summary": "Make plans and docs say what the tools read and what changed",
           "text": "A plan written for a delivery says, without anyone knowing the tool's rules, what the tools will read from it, and a delivery says what it changed for the people and agents who rely on it:"
         },
         "planReview": {
@@ -1025,7 +848,7 @@
                   "id": "adversarial-testing-r5-1",
                   "lens": "lens.adversarial-testing",
                   "severity": "P1",
-                  "state": "unresolved",
+                  "state": "resolved",
                   "summary": "The new past-the-bound branch of `note_review_command` has no row, and nothing tests one step past it. Deleting the `--grace --why TEXT` addition leaves the suite green. When the latest reduced round is already the grace round, the named `review-prepare --round <n+1>` is one `in…"
                 }
               ],
@@ -1043,249 +866,35 @@
                 "lens.adversarial-testing": "changes",
                 "lens.outcome-correctness": "approve"
               }
-            }
-          ],
-          "state": "open"
-        },
-        "preview": {
-          "approval": "endorsed",
-          "commit": "4e82ec44eae2b5a45f85901ea73e88ea568e679e",
-          "decisions": [
-            {
-              "body": [
-                "(program decision 4). This epic adds a journal kind and a Needs-you kind, so wave 4 goes out as a candidate, is applied here, and is promoted on the same commit."
-              ],
-              "head": "Candidate first"
             },
             {
-              "body": [
-                "(program decision 6), as the merge queue and the release rule read it after epic 2."
-              ],
-              "head": "Known flakes proceed"
-            },
-            {
-              "body": [
-                "(program decision 3). Each pin below was read at `12a782df`; the twelve the code has overtaken close as obsolete with their reasons."
-              ],
-              "head": "Pins re-read at the base"
-            },
-            {
-              "body": [
-                "(V26-4179's open choice). The preview does not also read `Acceptance criteria:` or the bold `Test scenarios.` and `Acceptance criteria.` these plans use. In this program's plans, \"Acceptance criteria.\" points elsewhere (\"Under Tracker changes before setup\") rather than listing criteria, so reading it would show the pointer as a criterion; and a delivery's criteria are the tracker's, which `lead-setup` reads. The fix is the format and the template naming the two labels, and plans using them. The labels become a tuple constant, `PREVIEW_CRITERIA_LABELS`, which a new pure `preview_criteria(body)…"
-              ],
-              "head": "The preview's labels stay `Scenarios:` and `Done when`"
-            },
-            {
-              "body": [
-                "\"Plan Format for a Delivery\" gains one bullet whose only backticked spans are the labels, in the constant's order; it writes lead-setup without backticks. The test extracts the backticked spans from that bullet and compares them to `PREVIEW_CRITERIA_LABELS`. A second assertion calls `preview_criteria` with the constant as shipped and as patched. A third reads `build_preview`'s source with `inspect.getsource` and asserts it holds no `plan_labelled_list` call with a label literal, so a `build_preview` that keeps its own literals beside the constant fails."
-              ],
-              "head": "The format names the labels in one bullet a test reads."
-            },
-            {
-              "body": [
-                "It is a core output, so it names no provider, forge or tracker and holds no web address; it names `lead-setup`, `plan-view` and `plan-review` as `SKILL.md` already does. It names no plans folder: where a plan is saved is plan-work's Handoff, which epic 7 (V26-4247, plans in one place) owns. Epic 8 owns \"Bound the Plan\", \"Plan Format for a Delivery\" and the new template; epic 7 owns \"Handoff\" and \"Plan Format for a Program\". Neither epic edits the other's sections, and whichever lands second rebases its own."
-              ],
-              "head": "The template is provider-neutral and location-neutral."
-            },
-            {
-              "body": [
-                "In order, each heading followed by one italic line giving its mark:",
+              "at": "2026-12-22T03:55:50.604033Z",
+              "candidateRef": "d2d3b1727f39c7bc0b3abba727ff4773a7b70040",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 6,
+              "settled": [
                 {
-                  "items": [
-                    "front matter (`title`, `reviewSlug`, `status`): run-delivery reads `title` and `reviewSlug`;",
-                    "`# <title> - Plan`: run-delivery reads it when front matter has no `title`;",
-                    "`## Goal`: required (the outcome); run-delivery reads its first paragraph as the outcome;",
-                    "`## How it works today`: optional, when the plan changes existing behaviour;",
-                    "`## Scope`: required (in-scope work);",
-                    "`## Decisions recorded here`: optional, when the plan settles an either-or; the preview reads it;",
-                    "`## Out of scope`: required; the preview reads it;",
-                    "`## Docs response`: required (V26-4214); plan review flags a plan without it;",
-                    "`## Finish line`: required; run-delivery reads its top-level list as the finish lines;",
-                    "`## Units and order`: read by run-delivery, for a plan a delivery runs; its four columns, with one example row;",
-                    "`## Stories`, each `### KEY. Title` with the lane sentence, the posture, `Files:`, then a `Done when:` list and a `Scenarios:` list: read by run-delivery and the preview; the template says the delivery's criteria come from the tracker at setup, and these two lists are what the preview draws until then;",
-                    "`## Tracker changes before setup`: optional, when tickets must change before `lead-setup`;",
-                    "`## Shared resources`: optional, when lanes or lenses share files, ports or machines (plan-work's \"Plan Extension Pins and Shared Resources\");",
-                    "`## Record shape and release`: optional, when the plan changes a record's shape or a contract;",
-                    "`## Sensors`: required;",
-                    "`## Approval handoffs`: required; the preview reads it;",
-                    "`## Risks`: optional. Required means \"Bound the Plan\" asks for it; the dependencies and the posture are written inside `## Units and order` and each story, which the template says. Each mark line opens with its kind, \"Required\", \"Read by run-delivery\" or \"Optional\"; a section that is required and also read (Goal, Out of scope, Finish line, Approval handoffs) is marked required, and an optional one the preview reads (Decisions recorded here) is marked optional. A corpus pin holds the ordered list of `## ` headings with each one's kind to this list."
-                  ]
+                  "fixCommit": "d2d3b1727f39c7bc0b3abba727ff4773a7b70040",
+                  "id": "adversarial-testing-r5-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as proposed. Decision 31 now splits the next round three ways by `<n>`: plain `review-prepare --round <n+1>` below the bound, `--grace --why TEXT` at the bound, and no next round when `<n>` is already the grace round. In that last case the line names no `review-prepare` and says that no integration round remains and the operator rules. It also states that neither the line nor decision 32's refusal ever names `--round <bound+2>` (docs/plans/workflow-hardening/plans-docs.md:469-488, 499-505). The `note_review_command` Design bullet and the Done when match (docs/plans/workflow-hardening/…",
+                  "state": "fixed"
                 }
               ],
-              "head": "The template's sections and marks."
-            },
-            {
-              "body": [
-                "Every placeholder in the template stands for one value, such as `<title>`, `<KEY>`, `<lane>` or `<path>`, never a sentence, so the template supplies every sentence run-delivery reads. One case in `RunDeliverySetupTests` copies the template, repeats its one story and its one units row, fills the placeholders by string replacement (two stories on two lanes, one after the other, one finish line), asserts no `<...>` placeholder remains, drafts it with `lead-setup` on the class's fixture, and asserts the drafted lanes, owns, order and finish lines and that the output holds none of `draft_delivery`…"
-              ],
-              "head": "The round trip is a test row, not a new module."
-            },
-            {
-              "body": [
-                "(V26-3834, V26-3828). Both rules are this repository's; plan-work's \"Discover Repository Authority\" already sends a planner to the repository's instructions. One short paragraph near the catalog-and-provenance paragraph says both, pointing at `docs/own-deliveries.md` for the catalogue and naming `scripts/check-core-leakage.py`. A corpus pin in `tests/test_declared_mechanics_corpus.py` holds the two sentences."
-              ],
-              "head": "This repository's rules live in `AGENTS.md`, not in plan-work"
-            },
-            {
-              "body": [
-                "(V26-4214). `docs.recorded`, with `{outcome: required, reference}` or `{outcome: not-required, why}`, mirrors `compounding.recorded`'s shape and types: a new `docsOutcome` type (`required`, `not-required`) and the existing reference and prose types. It is not a field on `compounding.recorded`: the ticket keeps them two decisions, a learning and a change, and one delivery can need either. They are decided together in the guidance, not in one entry."
-              ],
-              "head": "The docs response is its own decision and its own journal kind"
-            },
-            {
-              "body": [
-                "journals it, refused for an empty reference or reason, like `lead-compound`. A second call records a second entry; the latest stands. It is allowed while work is open, since a plan's docs response is known before the work ends; the reference names the story that carries the docs, a file, or a tracked follow-up."
-              ],
-              "head": "`lead-docs --required --ref REF | --not-required --why TEXT`"
-            },
-            {
-              "body": [
-                "A delivery with no `docs.recorded` since its last reopening, once no work is open, shows a non-holding Needs-you item of a new kind, `docsResponse`, whose `clears` is the `lead-docs` command. The friction stub's \"Shown, never holding\" lists it like any non-holding item. No close waits on it. A `required` response's docs ride in a story, which the close already waits on, or in a follow-up its reference names. A later release may make it hold; this one doesn't."
-              ],
-              "head": "Flagged, never held, in this release."
-            },
-            {
-              "body": [
-                "`plan_review_prepare` prints \"the plan records no docs response (`## Docs response`)\" when the plan at the candidate has no such heading, and `plan_brief`'s context then adds one sentence asking each lens to raise it as a finding if the plan changes what readers rely on. With the heading present the context asks the lens to judge the response with the rest."
-              ],
-              "head": "Plan review flags, never refuses."
-            },
-            {
-              "body": [
-                "The kernel's \"Report the Run\" names the docs response as one of the forks a delivery workflow emits as `decision.recorded`, naming the fork `docs response` and the choice. No run-event kind is added: the runtime accepts only its own kinds."
-              ],
-              "head": "The run report uses `decision.recorded`."
-            },
-            {
-              "body": [
-                "The kernel's Review gains \"and the docs response\" in \"Review against acceptance criteria, repository authority, and sensor evidence\", and execute-work's handoff records \"the docs response and its reason or what carries it\" beside the compounding outcome. A missing docs response does not make execute-work's delivery `partial` in this release (decision 12)."
-              ],
-              "head": "Delivery review checks it through the kernel."
-            },
-            {
-              "body": [
-                "\"What was hard\" is unwritten while it holds the placeholder line `(yours: what was hard, and why)` or any line starting `- (to confirm) `. `lead-compound --required` and `--not-required` both refuse then, naming the note's path, the section and each such line, with nothing journalled. A note whose section holds \"Nothing was hard.\" passes. When the stub doesn't exist yet, `lead-compound` writes it first (through `write_friction_stub`, as the supervisor does) and then refuses the same way, so the refusal always names a file the lead can open."
-              ],
-              "head": "The friction refusal reads two markers."
-            },
-            {
-              "body": [
-                "When the section equals the last default a pass generated, each write regenerates it from the record (`write_friction_stub` keeps that default beside the stub, as `<key>.friction-default.md` in the flow log, and compares the section to it byte for byte): one `- (to confirm) ...` line per `candidate.stopped` (its story and reason), per `check.retried` and `fullhealth.rerun` (what was run again), per refused tracker post (the ledger's `failed` lines as `tracker_publisher` reads them), per `ownership.granted` (the path and lane) and per `base.broken`, at most ten per source with \"and N more\" aft…"
-              ],
-              "head": "The prompts."
-            },
-            {
-              "body": [
-                "(V26-4244's \"checks the same\"). `lead-close` is the close for when the supervisor is down and takes `--without-compounding`; its result gains one line, \"friction note: <path>: written\", \"... still holds its placeholder\" or \"... has N unconfirmed prompts\". `lead-compound` is where the gate sits, because the decision is what the note is for."
-              ],
-              "head": "`lead-close` reports, never refuses, on the note"
-            },
-            {
-              "body": [
-                "(V26-4239's open choice). A brief written while one delivery is open goes wrong when a second opens, and `--delivery` is harmless with one. `lead_brief` fills `{{flow}}` with `flow_command()` plus `delivery_option(c)`; `{{machine}}` keeps `machine_command()`, which never carries it. The assignment message's `lane-start` lines carry it too, and so do `assign_command`'s `lead-assign` and its `lead-own --seed` prefix. The brief's commands that don't go through `{{flow}}`, the push and open-pr commands from `authority_text`, the pr-review command from `pr_review_text` and the format command from …"
-              ],
-              "head": "`--delivery` on every lane command, always"
-            },
-            {
-              "body": [
-                "(V26-4239's second want). The brief is one file per delivery and a lane is handed the assignment message, which only `lead-assign` prints, so nothing can hand a lane its start before its assignment; `lane-start` already refuses an unassigned story naming the `lead-assign`. `lead-brief` gains one line, \"Hand each lane its assignment message from lead-assign; it names this brief\", and lists each lane with nothing assigned with the `lead-assign` that would assign its next startable story (`owed_lines`, as today). The template's opening says a lane starts only from its assignment message."
-              ],
-              "head": "No per-lane brief is refused"
-            },
-            {
-              "body": [
-                "for each delivery not known to be closed: `flow_command()` with `--delivery <key>` then the command line as given (`shlex.join` of the arguments after the script), at most five, then \"and N more\"."
-              ],
-              "head": "`pick_delivery`'s refusal prints the command again"
-            },
-            {
-              "body": [
-                "(V26-4164): `<main>/<work>/held-decisions/<key>.jsonl`, through a new `held_decisions_file(c, key)`. `hold_setup_decision`, `lead_push`'s pre-record hold and `journal_held_decisions` use it. `journal_held_decisions` also reads, once, the old file beside the record (`held_decisions_path(c.flow_log)`), so a decision an older generation held is journalled, and removes both. `replace_record` no longer moves held decisions aside: they no longer sit in the flow log it archives. `journal_held_before`'s probe checks either file."
-              ],
-              "head": "Held decisions live per delivery key in the work directory"
-            },
-            {
-              "body": [
-                "(V26-4165). `outcome_summary(headline)` returns the headline cut to `OUTCOME_SUMMARY` with \"…\", as `setup_outcome` does today; `setup_outcome` calls it. `lead_plan_headline` carries the summary when it equals `outcome_summary(old headline)` (which is the old headline itself when it is short) and writes `outcome_summary(new headline)`. A summary the lead wrote by hand is left alone, as today."
-              ],
-              "head": "One bound for a summary"
-            },
-            {
-              "body": [
-                "(V26-3821). In `rebuild_preview`, under the preview lock and before the record is patched or journalled, a new `preview_writer_step(folder)` reads the record's pin and the running generation. When they differ and the running generation is the one `.agent-skills/active.json` names as current, it runs the state tool's `writer-upgrade --writer lead --expected <pinned digest or unpinned> --reason \"plan-view rebuilt the preview with <releaseId>\"` and says \"moved the preview record to <releaseId>\" in the build's said words. A generation that is not the applied one (the receipt's `previous`) moves n…"
-              ],
-              "head": "A preview record follows the applied release"
-            },
-            {
-              "body": [
-                "Both name the same pin and the same fix."
-              ],
-              "head": "V26-3835 closes as a duplicate of V26-3821."
-            },
-            {
-              "body": [
-                "The wheel, touch and launcher rows exist (How it works today)."
-              ],
-              "head": "V26-3838 is narrowed to its four open gaps."
-            },
-            {
-              "body": [
-                "The check has two rules. The single-sentence rule: a sentence of `adopting.md`'s that names a squash and \"unmerged\" must name one of the two conditions the paragraph gives: \"`get`\" or \"recorded change request\". The two-sentence rule: a sentence naming \"unmerged\" whose previous sentence names a squash is refused unless one of the two names a condition. Two mutants are pinned red in-process, on the normalized text with the mutant appended: \"Cleanup reports a squashed story unmerged when the forge squashes it.\", which the single-sentence rule refuses, and \"Cleanup handles a squashed story. It re…"
-              ],
-              "head": "V26-3510 strengthens the pin."
-            },
-            {
-              "body": [
-                "Lane 1 holds plan-work, the kernel and the docs response, whose stories edit the same skill pages in turn. Lane 2 holds the lead's setup, brief and close-out commands, each a different function of `run_delivery.py` and none of lane 1's. Lane 3 holds the preview's rebuild and the test-only rows. V26-4327, added on 2026-12-22, is lane 2's tier-2 story (decision 34)."
-              ],
-              "head": "Three lanes."
-            },
-            {
-              "body": [
-                "On a record with an integration step, the `compounding` item's text gains one clause, \"the change request into <target> waits on it, and a note it keeps rides that request\", and its `clears` is unchanged. `lead-integrate merged`, `review-prepare` and `review-reduce` each print one line while no decision stands: \"next: the compound-learning decision (<stub path>), before lead-integrate requested; <flow> lead-compound records it\". A record without an integration step reads as today. The ticket also names `lead-hints`; it prints `work-hints/1`, a document of a lane's stories and their order that…"
-              ],
-              "head": "The decision is named where the lead looks once the last story lands; `lead-hints` is left alone."
-            },
-            {
-              "body": [
-                "First, no decision since the delivery last reopened (`compounding_decision`): \"the compound-learning decision isn't recorded: run $compound-learning on the friction stub <path> and record it with <flow> lead-compound before the change request into <target>; a note it keeps rides that request\". A `skipped` decision counts as recorded, since `lead-close --without-compounding WHY` journalled the lead's reason. Second, a `required` decision whose reference names a file, read as a note path, that `--head`'s tree doesn't hold: \"the note <path> the compound-learning decision names isn't in <head>: c…"
-              ],
-              "head": "`lead-integrate requested` refuses two things, journalling nothing."
-            },
-            {
-              "body": [
-                "When `requested` records and the decision's note path changed since `meta.baseHead` but no reduced integration round's candidate holds it, the output gains \"the note <path> has had no integration review: <flow> lead-integrate review-prepare --round 1 --note --why TEXT reviews it alone\". The ticket's refusals are the two in decision 30; holding the request on a review is the operator's to rule."
-              ],
-              "head": "A note no round reviewed is said, not refused."
-            },
-            {
-              "body": [
-                "`lead-integrate review-prepare --round 1 --note --why TEXT` takes the first lens `integration_lenses` gives (the delivery's first declared story lens not on request) as the round's one lens, which round 1's meta then fixes as every integration round's lenses do. Its scope is the standing `required` decision's note path, read whole at the clean HEAD, in place of `integration_scope`'s commits: `integration_brief` gains a `note` argument and its scope section names the file and says the round reviews the note alone because the integration review was skipped, with `--why` as the reason. `--why` i…"
-              ],
-              "head": "A note round is integration round 1 narrowed to the note."
-            },
-            {
-              "body": [
-                "compound-learning's Decide paragraph replaces \"Where none does, such as at an exhausted review bound or at close-out, it goes to a follow-up item, which carries the note through a review of its own\" with: a learning whose change request is open rides it even when no review round remains, because the review was skipped on a ruling or its bound was reached, and gets a review of its own on the note alone before the change merges; only a learning with no change request open, such as one first seen after the merge, goes to a follow-up item, which carries the note through a review of its own. \"No n…"
-              ],
-              "head": "The skill's follow-up path is for no open change request."
-            },
-            {
-              "body": [
-                "It edits `lead_compound`'s output after V26-4244's refusal, the `compounding` item beside lane 1's `docsResponse` item in `needs_you`, the kernel's Review bullet beside lane 1's docs sentence, and the guide's close-out beside both lanes' edits. Starting it once both have merged gives it every one of those regions at its final text, with no region claim between lanes."
-              ],
-              "head": "V26-4327 is lane 2's tier-2 story, after V26-4244 and V26-4214."
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
             }
           ],
-          "endorsements": [
-            {
-              "commit": "4e82ec44eae2b5a45f85901ea73e88ea568e679e",
-              "label": "Kwamina",
-              "seat": "s-e92c04690492"
-            }
-          ],
-          "layout": "delivery",
-          "plan": "docs/plans/workflow-hardening/plans-docs.md"
+          "state": "aligned"
         },
         "proofKinds": [
           {
@@ -1311,27 +920,15 @@
             "criteria": [
               {
                 "id": "v26-4179-1",
-                "text": "In-process, in a new class in `tests/test_run_delivery_plan_preview.py` that builds no fixture: the backticked spans in the format's bullet equal `PREVIEW_CRITERIA_LABELS`; with the constant patched to add `\"Acceptance criteria:\"`, the comparison fails; a story section with an `Acceptance criteria:` list and a `Done when:` list, through `preview_criteria` with the constant as shipped, gives only the `Done when` items, and with the patched constant gives both."
+                "text": "plan-work's delivery format names every label plan_labelled_list is called with in build_preview."
               },
               {
                 "id": "v26-4179-2",
-                "text": "In the same class: `inspect.getsource(build_preview)` holds no `plan_labelled_list(` call with a quoted label, so a `build_preview` that keeps `\"Scenarios:\"` or `\"Done when\"` literals beside the constant fails."
+                "text": "A test fails when build_preview reads a label the format doesn't name, or the format names one it doesn't read."
               },
               {
                 "id": "v26-4179-3",
-                "text": "The existing rows that assert `shop-91-*` criteria from `- Scenarios:` and `Done when` pass unchanged."
-              },
-              {
-                "id": "v26-4179-4",
-                "text": "plan-work's delivery format names every label `build_preview` reads, and no other."
-              },
-              {
-                "id": "v26-4179-5",
-                "text": "A test fails when the constant gains a label the format doesn't name, or the format names one the constant lacks."
-              },
-              {
-                "id": "v26-4179-6",
-                "text": "A story whose list carries a named label shows its criteria in the preview, as today."
+                "text": "A story section whose list carries a documented label shows its criteria in the plan preview."
               }
             ],
             "proofs": [
@@ -1346,27 +943,15 @@
             "criteria": [
               {
                 "id": "v26-4178-1",
-                "text": "A corpus pin in `tests/test_declared_mechanics_corpus.py` that `SKILL.md` names `references/plan-template.md` in both sections, and that the template's `## ` headings, each with the kind its following mark line opens with, equal in order the list decision 7 gives: (Goal, required), (How it works today, optional), (Scope, required), (Decisions recorded here, optional), (Out of scope, required), (Docs response, required), (Finish line, required), (Units and order, read by run-delivery), (Stories, read by run-delivery), (Tracker changes before setup, optional), (Shared resources, optional), (Rec…"
+                "text": "skills/plan-work/references/plan-template.md exists, and every section in it is marked required, run-delivery-read or optional."
               },
               {
                 "id": "v26-4178-2",
-                "text": "In `RunDeliverySetupTests`, on the class's fixture: the template filled as decision 8 says holds no `<...>` placeholder, and drafts two stories on `lane-1` and `lane-2`, the second `after` the first, each lane owning its row's paths, one finish line, and the output holds none of \"left it unassigned\", \"has stories but no row\", \"drafted no finish lines\"."
+                "text": "SKILL.md names the template."
               },
               {
                 "id": "v26-4178-3",
-                "text": "`validate-registry.py` passes with the template listed, which proves it holds no `core.leakage` literal."
-              },
-              {
-                "id": "v26-4178-4",
-                "text": "`skills/plan-work/references/plan-template.md` exists, and every section in it is marked required, read by run-delivery, or optional with when to include it."
-              },
-              {
-                "id": "v26-4178-5",
-                "text": "`SKILL.md` names the template from \"Bound the Plan\" and \"Plan Format for a Delivery\"."
-              },
-              {
-                "id": "v26-4178-6",
-                "text": "A plan made from the template, with its placeholders filled, drafts through `lead-setup` with no note for lanes, owns, order or finish lines."
+                "text": "A plan made from the template, with its placeholders filled, drafts through lead-setup with no \"couldn't draft\" note for lanes, owns, order or finish lines."
               }
             ],
             "proofs": [
@@ -1381,19 +966,15 @@
             "criteria": [
               {
                 "id": "v26-3834-1",
-                "text": "`tests/test_declared_mechanics_corpus.py`'s `AGENTS.md` phrases gain the two sentences; deleting either fails the pin (proved red by removing it, with no provenance refresh needed since `AGENTS.md` is no release output)."
+                "text": "AGENTS.md says what a lane row for a story adding a test module owns, and why."
               },
               {
                 "id": "v26-3834-2",
-                "text": "`AGENTS.md` says what a lane row for a story adding a test module owns, and why."
+                "text": "AGENTS.md says a core output holds no web address and names the command that lists one."
               },
               {
                 "id": "v26-3834-3",
-                "text": "`AGENTS.md` says a core output holds no web address and names the command that lists one."
-              },
-              {
-                "id": "v26-3834-4",
-                "text": "A corpus pin holds both sentences."
+                "text": "A corpus pin holds both sentences. V26-3828 rides with this story and closes with it."
               }
             ],
             "proofs": [
@@ -1408,35 +989,19 @@
             "criteria": [
               {
                 "id": "v26-4214-1",
-                "text": "In `tests/test_run_delivery_compounding.py`, on its fixture: `lead-docs --required --ref \"V26-X docs story\"` and `--not-required --why \"no reader-facing change\"` each journal one `docs.recorded` with that data; an empty `--ref` or `--why` is refused with nothing journalled; with work open it still records."
+                "text": "compound-delivery-kernel, plan-work and its template, execute-work's handoff, the plan-review brief and close-out each carry the docs response."
               },
               {
                 "id": "v26-4214-2",
-                "text": "The same fixture: once no work is open and no docs decision stands, `needs_you` holds a `docsResponse` item that doesn't hold, and the close completes on the compound-learning decision alone; after `lead-docs` the item is gone; the friction stub's \"Shown, never holding\" lists it while it stands."
+                "text": "lead-docs records docs.recorded, which the delivery's record holds, the tracker posts to the epic, and the kernel has the run report carry as decision.recorded."
               },
               {
                 "id": "v26-4214-3",
-                "text": "In `tests/test_run_delivery_plan_review.py`, on its fixture: `plan-review prepare` on a plan without `## Docs response` prints the flag and each brief carries the sentence; with the section, neither; the round is prepared either way."
+                "text": "A delivery with no docs response is flagged, not held: once its work is done, \"Needs you\" shows a non-holding docsResponse item, and the close proceeds without it."
               },
               {
                 "id": "v26-4214-4",
-                "text": "Registry rows and vectors pass `tests/test_journal_kinds.py`; the narrator words for both outcomes render."
-              },
-              {
-                "id": "v26-4214-5",
-                "text": "`compound-delivery-kernel`, `plan-work` and its template, execute-work's handoff, the plan-review brief and close-out each carry the docs response."
-              },
-              {
-                "id": "v26-4214-6",
-                "text": "`lead-docs` records `docs.recorded`, which the delivery's record holds, the tracker posts to the epic, and the kernel has the run report carry as `decision.recorded`."
-              },
-              {
-                "id": "v26-4214-7",
-                "text": "A delivery with no docs response is flagged, not held: once its work is done, \"Needs you\" shows a non-holding `docsResponse` item, and the close proceeds without it."
-              },
-              {
-                "id": "v26-4214-8",
-                "text": "A plan with no `## Docs response` section is flagged by `plan-review prepare`, not refused."
+                "text": "A plan with no ## Docs response section is flagged by plan-review prepare, not refused."
               }
             ],
             "proofs": [
@@ -1451,22 +1016,14 @@
             "criteria": [
               {
                 "id": "v26-4165-1",
-                "text": "First pinned as it is: `test_lead_plan_headline_changes_the_delivery_file_and_the_record_in_one_commit` passes unchanged."
+                "text": "A delivery set up with a headline over 600 characters, then given a new headline by lead-plan headline, has an outcome.summary that is the new headline's drafted form."
               },
               {
                 "id": "v26-4165-2",
-                "text": "In the same class, on its fixture: a 700-character headline drafted at setup, then `lead-plan headline` with a short one, carries the summary; then with an 800-character one, the summary is 600 characters ending \"…\"; a delivery file whose summary was hand-edited keeps it through a headline change."
-              },
-              {
-                "id": "v26-4165-3",
-                "text": "A delivery set up with a headline over 600 characters, then given a new headline by `lead-plan headline`, has an `outcome.summary` that is the new headline's drafted form."
-              },
-              {
-                "id": "v26-4165-4",
                 "text": "A new headline over 600 characters writes a summary within the bound."
               },
               {
-                "id": "v26-4165-5",
+                "id": "v26-4165-3",
                 "text": "A summary the lead wrote by hand is left alone."
               }
             ],
@@ -1482,23 +1039,15 @@
             "criteria": [
               {
                 "id": "v26-4164-1",
-                "text": "First pinned as it is: the existing hold-and-journal rows in `tests/test_run_delivery.py` pass."
+                "text": "A decision held at lead-setup is journalled by lead-init after the lead sets stateDirectory between them."
               },
               {
                 "id": "v26-4164-2",
-                "text": "On the same fixture: setup with `--why`, then `stateDirectory` set in the delivery file, then `lead-init`: the journal holds the decision once and neither file remains; a held file placed at the old path journals once; a decision held by `lead-push` before the record is journalled the same way; `--replace` with a held decision journals it in the new record."
-              },
-              {
-                "id": "v26-4164-3",
-                "text": "A decision held at `lead-setup` is journalled by `lead-init` after the lead sets `stateDirectory` between them."
-              },
-              {
-                "id": "v26-4164-4",
                 "text": "A decision held beside the record by an older generation is still journalled, once."
               },
               {
-                "id": "v26-4164-5",
-                "text": "`lead-init --replace` still journals a held decision in the fresh record."
+                "id": "v26-4164-3",
+                "text": "lead-init --replace still journals a held decision in the fresh record."
               }
             ],
             "proofs": [
@@ -1513,35 +1062,19 @@
             "criteria": [
               {
                 "id": "v26-4239-1",
-                "text": "On the fixture the lane-brief rows already build, with the binding granting lanes push and draft pull requests and configuring pr-review and format: every line of the rendered brief that runs the run-delivery script carries ` --delivery FX-1`, and the push, open-pr, pr-review and format lines are each asserted present and carrying it; no line running `machine.py` does; the rows that read the brief's commands still pass with the flag in place."
+                "text": "With two open deliveries, every command in a rendered brief carries --delivery , and the machine ledger's command doesn't."
               },
               {
                 "id": "v26-4239-2",
-                "text": "`assign_command` on a record with no ownership and a planned lane that differs gives a `lead-own --seed` prefix and a `lead-assign` that both carry the flag."
+                "text": "The assignment message's lane-start lines and the lead-assign that lane-start's refusal names carry it."
               },
               {
                 "id": "v26-4239-3",
-                "text": "A second delivery file beside the fixture's: `lane-start` from a checkout that names neither prints both corrected commands; with one delivery the refusal never appears."
+                "text": "A command without --delivery among several deliveries prints the corrected command for each."
               },
               {
                 "id": "v26-4239-4",
-                "text": "`lead-assign`'s message and `lane-start`'s `lane.unassigned` refusal name commands carrying the flag."
-              },
-              {
-                "id": "v26-4239-5",
-                "text": "With two open deliveries, every command in a rendered brief carries `--delivery <key>`, and the machine ledger's command doesn't."
-              },
-              {
-                "id": "v26-4239-6",
-                "text": "The assignment message's `lane-start` lines and the `lead-assign` that `lane-start`'s refusal names carry it."
-              },
-              {
-                "id": "v26-4239-7",
-                "text": "A command without `--delivery` among several deliveries prints the corrected command for each."
-              },
-              {
-                "id": "v26-4239-8",
-                "text": "`lead-brief` says the assignment message is what a lane is handed, and names each owed assignment."
+                "text": "lead-brief says the assignment message is what a lane is handed, and names each owed assignment."
               }
             ],
             "proofs": [
@@ -1556,35 +1089,19 @@
             "criteria": [
               {
                 "id": "v26-4244-1",
-                "text": "In `tests/test_run_delivery_compounding.py`, on its fixture: the existing close row writes \"Nothing was hard.\" under the section before `lead-compound`, and passes as before; an untouched stub is refused with the path, the section and the placeholder line, and nothing journalled; a stub with one `(to confirm)` line left is refused naming it; with no stub, `lead-compound` writes it and refuses."
+                "text": "lead-compound with the placeholder still in place is refused, naming the note and the section."
               },
               {
                 "id": "v26-4244-2",
-                "text": "The same fixture's journal given two `candidate.stopped` entries and a ledger `failed` line: the stub's section holds three `(to confirm)` lines and the placeholder; a pass after the lead edits the section keeps the lead's text; a pass after the lead deletes one prompt and leaves the others keeps that prompt deleted."
-              },
-              {
-                "id": "v26-4244-3",
-                "text": "`lead-close --without-compounding` over an untouched stub closes and says \"still holds its placeholder\"."
-              },
-              {
-                "id": "v26-4244-4",
-                "text": "Each existing caller that records a decision writes \"Nothing was hard.\" under \"What was hard\" in the stub before `lead-compound` (writing the stub with that section if no pass has written it yet): `tests/test_run_delivery_gaps.py`, `tests/test_run_delivery_finish.py`, `tests/test_run_delivery_supervisor.py` (through its `decided` helper, and its direct call), `tests/test_collab_two_machines.py` and `tests/test_run_delivery_hosted.py`; the guide's end-to-end row in `tests/test_run_delivery.py` does the same before its `lead-compound`. Each then passes as before."
-              },
-              {
-                "id": "v26-4244-5",
-                "text": "`lead-compound` with the placeholder still in place is refused, naming the note and the section."
-              },
-              {
-                "id": "v26-4244-6",
                 "text": "A note reading \"Nothing was hard.\" passes."
               },
               {
-                "id": "v26-4244-7",
+                "id": "v26-4244-3",
                 "text": "A delivery with two queue stops and a refused tracker post gets a stub pre-filled with those three lines as prompts."
               },
               {
-                "id": "v26-4244-8",
-                "text": "`lead-close`'s result says whether the note was written."
+                "id": "v26-4244-4",
+                "text": "lead-close's result says whether the note was written: \"friction note: : written\", \"... still holds its placeholder\" or \"... has N unconfirmed prompts\" (decision 18); it reports, never refuses."
               }
             ],
             "proofs": [
@@ -1599,47 +1116,23 @@
             "criteria": [
               {
                 "id": "v26-4327-1",
-                "text": "In `IntegrationStepTests` (`tests/test_run_delivery.py`), on its fixture, with a class helper that journals a `compounding.recorded` through the state tool, since `lead-compound` reads open work and, after V26-4244, the friction note: `requested` with no decision exits 2 naming \"the compound-learning decision\" and `lead-compound`, and the journal gains no `integration.requested`; with a `required` decision whose reference is `docs/solutions/x/note-2026-12-22.md`, absent at the merge head, it exits 2 naming that path; after a commit adding the note, `requested` at the new head records and says…"
+                "text": "lead-integrate requested with no compound-learning decision recorded is refused, naming the decision and the command that records it, with nothing journalled."
               },
               {
                 "id": "v26-4327-2",
-                "text": "The same fixture, with that `required` decision and the note committed: `review-prepare --round 1 --note` without `--why` is refused; with `--why` it writes one brief, for the first declared lens, whose scope names the note's path and no commit, and journals `review.started` with that lens and the reason; `review-reduce --round 1` journals one `review.round`; `--note` at round 2, and `--note` after a round 1 prepared without it, are refused writing nothing. The rows reuse the class's existing prepare and reduce steps and build no new fixture."
+                "text": "With a required decision naming a note path that --head doesn't hold, it is refused naming the note. With the note committed, it records."
               },
               {
                 "id": "v26-4327-3",
-                "text": "`lead-integrate merged` on a record with no decision prints the \"next:\" line; after a decision it doesn't. The `compounding` item's text on that record carries the change-request clause; on `tests/test_run_delivery_compounding.py`'s fixture, which has no integration step, the item's text is unchanged."
+                "text": "With the integration review skipped, review-prepare --round 1 --note --why TEXT prepares one lens's brief on the note alone, and review-reduce journals the round."
               },
               {
                 "id": "v26-4327-4",
-                "text": "Each existing `requested` caller that records one gets a decision first through the helper and passes as before: `test_lead_integrate_journals_each_fact_under_the_delivery_s_key` (its three `requested` runs) and `tests/test_run_delivery_peers.py`'s `test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle`. `test_lead_integrate_refuses_what_it_cannot_record_and_journals_nothing` needs none: its head and no-integration refusals still come first, and it gains the no-decision case."
+                "text": "On a record with an integration step, the compounding item and lead-integrate merged name the decision as the step before the change request."
               },
               {
                 "id": "v26-4327-5",
-                "text": "In-process: `compounding_note` gives the path for `docs/solutions/a/b.md` and `skills/x/SKILL.md`, and None for `V26-1`, `https://example.test/a/b`, `a note in docs/solutions/a.md`, and any `not-required` or `skipped` decision."
-              },
-              {
-                "id": "v26-4327-6",
-                "text": "`tests/test_compound_learning_corpus.py`: the kernel's new sentence and compound-learning's new Decide sentences are pinned present; decision 33's sentence check finds nothing in any skill of the profiles that carry compound-learning, and refuses two mutants appended to compound-learning's text, the withdrawn sentence and \"When the review was skipped, the learning goes to a follow-up item.\", while the new Decide sentences pass it; \"No note lands unreviewed\" stays pinned. `tests/test_run_delivery_compounding.py`'s guide pin gains the new sentence, and its existing sentence stays."
-              },
-              {
-                "id": "v26-4327-7",
-                "text": "`lead-integrate requested` with no compound-learning decision recorded is refused, naming the decision as the step before the change request and the command that records it, with nothing journalled."
-              },
-              {
-                "id": "v26-4327-8",
-                "text": "With a `required` decision naming a note path that `--head` doesn't hold, it is refused naming the note; with the note committed, it records."
-              },
-              {
-                "id": "v26-4327-9",
-                "text": "With the integration review skipped, `lead-integrate review-prepare --round 1 --note --why TEXT` prepares one lens's brief on the note alone, and `review-reduce` journals the round, so a reviewed note is on the candidate."
-              },
-              {
-                "id": "v26-4327-10",
-                "text": "On a record with an integration step, the `compounding` item and `lead-integrate merged` name the decision as the step before the change request."
-              },
-              {
-                "id": "v26-4327-11",
-                "text": "compound-learning's follow-up path is reached only when no change request is open, and the kernel says an expedited merge still carries the note."
+                "text": "compound-learning's follow-up path is reached only when no change request is open."
               }
             ],
             "proofs": [
@@ -1654,23 +1147,11 @@
             "criteria": [
               {
                 "id": "v26-3821-1",
-                "text": "In-process: `preview_writer_move` moves an older pin and an unpinned record when the running generation is the active one; moves nothing when they match, when the running generation is the receipt's `previous`, or when the running generation is unidentified."
+                "text": "A preview built under one generation is rebuilt by plan-view under the next applied one: its pin moves and plan.updated is journalled."
               },
               {
                 "id": "v26-3821-2",
-                "text": "On the fixture `tests/test_run_delivery_plan_preview.py` already builds: a built preview whose record's pin is rewritten to another digest is rebuilt by `plan-view` after a plan commit, says it moved the record, and holds the fixture generation's pin and a new `plan.updated`."
-              },
-              {
-                "id": "v26-3821-3",
-                "text": "The same fixture, with the record's pin rewritten to another digest and `.agent-skills/active.json` rewritten so the fixture generation appears only as its `previous` (as `tests/test_run_delivery.py` already rewrites receipts naming other generations): `plan-view` after a plan commit runs no `writer-upgrade`, is refused, and leaves `plan.json` and the pin unchanged. This row observes `preview_writer_step`'s real read of the receipt, so a step that passes the running generation as the active one, reads `previous` as current, or moves on a `None` from `preview_writer_move` fails it. (An in-proc…"
-              },
-              {
-                "id": "v26-3821-4",
-                "text": "A preview built under one generation is rebuilt by `plan-view` under the next applied one: its pin moves and `plan.updated` is journalled."
-              },
-              {
-                "id": "v26-3821-5",
-                "text": "Under a generation that is not the applied one, the rebuild is refused as before and `plan.json` is unchanged."
+                "text": "Under a generation that is not the applied one, the rebuild is refused as before and plan.json is unchanged."
               }
             ],
             "proofs": [
@@ -1685,30 +1166,18 @@
             "criteria": [
               {
                 "id": "v26-3838-1",
-                "text": "In a `tests/delivery_views_page/` file that renders a run summary with a forge `fileUrl`: the note's reference is a link with the file address the record's `links.files` gives."
+                "text": "A page row drives a review note's (path:line) through links.files and fileHref into a run summary's link."
               },
               {
                 "id": "v26-3838-2",
-                "text": "In `tests/test_delivery_views_render.py`: a settled closure whose `fixCommit` differs from the round's `candidateRef` keeps its own commit; `file_links` over a note citing `./src/app/main.py:3` keys the link by the reference as written and resolves `src/app/main.py`; with `FILE_LINKS_MAX` patched to 2, three references give two links."
+                "text": "render.py's fixCommit read is pinned where candidateRef differs from it."
               },
               {
                 "id": "v26-3838-3",
-                "text": "In the run-summary page file: a resolution whose first sentence is 40 characters lifts as its verdict, and one of 41 doesn't."
+                "text": "file_links' ./ strip and its FILE_LINKS_MAX cap each have a row."
               },
               {
                 "id": "v26-3838-4",
-                "text": "A page row drives a review note's `(path:line)` through `links.files` and `fileHref` into a run summary's link."
-              },
-              {
-                "id": "v26-3838-5",
-                "text": "`render.py`'s `fixCommit` read is pinned where `candidateRef` differs from it."
-              },
-              {
-                "id": "v26-3838-6",
-                "text": "`file_links`' `./` strip and its `FILE_LINKS_MAX` cap each have a row."
-              },
-              {
-                "id": "v26-3838-7",
                 "text": "The closure verdict lift has a row at and past its 40-character bound."
               }
             ],
@@ -1724,22 +1193,10 @@
             "criteria": [
               {
                 "id": "v26-3510-1",
-                "text": "In-process: the guide's text passes; each mutant appended to it fails, naming the sentence."
+                "text": "A sentence of adopting.md naming a squash and \"unmerged\" must name the adapter's get or the recorded change request (the single-sentence rule), and a sentence naming \"unmerged\" after one naming a squash must have one of the two name a condition (the two-sentence rule)."
               },
               {
                 "id": "v26-3510-2",
-                "text": "The split mutant, \"Cleanup handles a squashed story. It reports it unmerged.\", passes the single-sentence rule on its own and fails only the two-sentence rule; the row asserts both, so deleting the two-sentence rule fails it."
-              },
-              {
-                "id": "v26-3510-3",
-                "text": "Each allowed form appended to the guide passes: \"Cleanup reports a squashed story unmerged when the adapter has no `get`.\" and \"Cleanup handles a squashed story. It reports it unmerged when the queue row has no recorded change request.\""
-              },
-              {
-                "id": "v26-3510-4",
-                "text": "A sentence of `adopting.md` naming a squash and \"unmerged\" must name the adapter's `get` or the recorded change request (the single-sentence rule), and a sentence naming \"unmerged\" after one naming a squash must have one of the two name a condition (the two-sentence rule)."
-              },
-              {
-                "id": "v26-3510-5",
                 "text": "Both mutants of decision 27 fail the check, the two allowed forms pass it, and the guide as it stands passes it."
               }
             ],
@@ -1752,7 +1209,7 @@
             "title": "Strengthen the squash-cleanup absence pin to the conditions the guide names"
           }
         ],
-        "updated": "2026-12-22T03:53:03.962349Z"
+        "updated": "2026-12-22T03:55:51.588182Z"
       }
     }
   },
@@ -1873,5 +1330,5 @@
       "value": true
     }
   ],
-  "through": 20
+  "through": 25
 }
