@@ -1939,7 +1939,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 406
+        "seq": 407
       },
       "path": "knownFailures",
       "value": [
@@ -2028,6 +2028,10 @@
         {
           "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 407
+          },
           "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4389",
           "tests": [
