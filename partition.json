@@ -8026,10 +8026,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 129
+        "seq": 140
       },
       "path": "queue[subject=V26-3821]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
