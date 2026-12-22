@@ -3372,7 +3372,8 @@
             },
             {
               "label": "tests.test_orchestration_render",
-              "state": "pending"
+              "startedAt": "2026-12-22T06:34:37.024018Z",
+              "state": "running"
             },
             {
               "label": "tests.test_delivery_views_render",
@@ -6092,7 +6093,8 @@
         },
         {
           "id": "tests.test_orchestration_render",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_render",
