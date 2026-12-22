@@ -33642,12 +33642,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 688
+        "seq": 946
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-8858c5832b25",
-        "seq": 684
+        "seq": 944
       }
     },
     {
