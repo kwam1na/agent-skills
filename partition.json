@@ -118,6 +118,16 @@
               "tenure": null
             }
           ],
+          "V26-4234": [
+            {
+              "at": "2026-12-22T16:41:43.347487Z",
+              "blocked": {},
+              "by": "s-8858c5832b25",
+              "head": "4d824dad19f860db3f49691c7b9b3c520ecabc1a",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4240": [
             {
               "at": "2026-12-22T08:28:33.959276Z",
@@ -4052,12 +4062,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 606
+        "seq": 640
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T16:42:14.431843Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4234",
+          "title": "Show members while they're being planned, and move a member's link from preview to delivery by itself"
+        }
       }
     },
     {
