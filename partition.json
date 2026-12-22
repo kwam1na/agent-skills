@@ -3071,7 +3071,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 643
+        "seq": 726
       },
       "path": "laneOwnership",
       "value": {
@@ -3097,7 +3097,6 @@
           "tests/test_program_hub_docs.py",
           "tests/test_orchestration_render.py",
           "tests/test_orchestration_state.py",
-          "skills/plan-work/SKILL.md",
           "tests/delivery_views_page/program-page.test.mjs",
           "tests/test_release_integration.py",
           "profiles/delivery-views.json",
@@ -32532,5 +32531,5 @@
       "removed": true
     }
   ],
-  "through": 726
+  "through": 727
 }
