@@ -2938,7 +2938,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 644
+        "seq": 645
       },
       "path": "knownFailures",
       "value": [
@@ -3001,6 +3001,10 @@
         {
           "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
           "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 645
+          },
           "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
@@ -3537,37 +3541,37 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 629
+        "seq": 646
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4215 review round 3"
+      "value": "V26-4215 review round 4"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 629
+        "seq": 646
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T16:34:08.415969Z"
+      "value": "2026-12-22T16:58:42.811999Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 634
+        "seq": 646
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-22T16:36:37.080643Z"
+      "value": "2026-12-22T16:58:42.806815Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 634
+        "seq": 646
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "handed"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -28832,5 +28836,5 @@
       "removed": true
     }
   ],
-  "through": 645
+  "through": 646
 }
