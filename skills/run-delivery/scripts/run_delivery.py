@@ -9292,6 +9292,8 @@ PREVIEW_CAPS = {"units": (200, "story", "stories"), "finish": (30, "finish line"
                 "approvals": (100, "approval", "approvals"), "outOfScope": (100, "out-of-scope item", "out-of-scope items"),
                 "decisions": (100, "decision", "decisions")}
 PREVIEW_CRITERIA = 1000  # every unit's criteria together
+# The labels a story's criteria lists open with, read in this order; plan-work's delivery format names them.
+PREVIEW_CRITERIA_LABELS = ("Scenarios:", "Done when")
 PREVIEW_OUTCOME_TEXT = 2000
 
 
@@ -9300,7 +9302,7 @@ def preview_folder(c, slug: str) -> Path:
 
 
 def plan_labelled_list(section: str, label: str) -> list[str]:
-    """The items of the list a story section opens with `label` (`Scenarios:`, `Done when`), each with its deeper lines
+    """The items of the list a story section opens with `label` (one of PREVIEW_CRITERIA_LABELS), each with its deeper lines
     joined to one line as plan_list_items joins them: the items nested under a bullet that opens with the label, or the
     list right after a paragraph line that does. A `Done when` bullet with nothing nested under it is its own one item.
     Only the first such list counts; none gives no items."""
@@ -9394,6 +9396,11 @@ def plan_finish_items(sections: list) -> list[str] | None:
     return None if body is None else plan_list_all(body)
 
 
+def preview_criteria(body: str) -> list[str]:
+    """A story section's criteria for the preview: the first list under each of PREVIEW_CRITERIA_LABELS, in order."""
+    return [item for label in PREVIEW_CRITERIA_LABELS for item in plan_labelled_list(body, label)]
+
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
@@ -9412,7 +9419,7 @@ def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, a
             continue
         key = found.group("key")
         seen.add(key)
-        criteria = [*plan_labelled_list(body, "Scenarios:"), *plan_labelled_list(body, "Done when")]
+        criteria = preview_criteria(body)
         unit_title = plan_line(found.group("title"))
         units.append({"subject": key, "title": unit_title,
                       "criteria": [{"id": f"{key.lower()}-{n}", "text": item} for n, item in enumerate(criteria, 1)],
@@ -13020,6 +13027,11 @@ def setup_headline(args, text: str) -> str:
 OUTCOME_SUMMARY, OUTCOME_TEXT = 600, 2000
 
 
+def outcome_summary(headline: str) -> str:
+    """The outcome summary drafted from a headline: the headline itself, cut to OUTCOME_SUMMARY with "…"."""
+    return headline if len(headline) <= OUTCOME_SUMMARY else headline[:OUTCOME_SUMMARY - 1] + "…"
+
+
 def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
     """The outcome lead-setup drafts: the headline as its summary, and as its text the epic's `## Outcome` paragraph
     when the tracker snapshot's parent gives it, else the first paragraph of the plan's `## Goal`; None with neither.
@@ -13027,8 +13039,9 @@ def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
     body = (parent or {}).get("outcome") or plan_goal(text)
     if not isinstance(body, str) or not body.strip():
         return None
-    bound = lambda words, room: words if len(words) <= room else words[:room - 1] + "…"
-    return {"summary": bound(headline, OUTCOME_SUMMARY), "text": bound(" ".join(body.split()), OUTCOME_TEXT)}
+    text = " ".join(body.split())
+    return {"summary": outcome_summary(headline),
+            "text": text if len(text) <= OUTCOME_TEXT else text[:OUTCOME_TEXT - 1] + "…"}
 
 
 def section_check(c, args, text: str, taken: tuple) -> tuple[dict | None, str | None]:
@@ -27274,9 +27287,12 @@ def lead_plan_headline(args) -> None:
     committed = raw.get("headline") != headline
     if committed:
         with plan_lock(c):
-            # An outcome whose summary is the old headline, as lead-setup drafts it, follows the headline.
-            if isinstance(raw.get("outcome"), dict) and raw["outcome"].get("summary") == raw.get("headline"):
-                raw["outcome"]["summary"] = headline
+            # An outcome whose summary is drafted from the old headline, as lead-setup drafts it, follows the
+            # headline at any length; one the lead wrote stays.
+            old = raw.get("headline")
+            if isinstance(raw.get("outcome"), dict) and isinstance(old, str) \
+                    and raw["outcome"].get("summary") == outcome_summary(old):
+                raw["outcome"]["summary"] = outcome_summary(headline)
             raw["headline"] = headline
             c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
             git("add", str(c.delivery_path), cwd=root)

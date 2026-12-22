@@ -191,6 +191,11 @@ delivery file from it, so no lane, file list or order is typed twice:
 - Each story's criteria come from its tracker item's Acceptance Criteria
   section, through the tracker snapshot. Without one, `lead-setup` drafts none
   and says so.
+- The plan preview draws a story's criteria from the first list under a line
+  that opens with `Scenarios:`, then the first under one that opens with
+  `Done when`. A list under any other label shows no criteria in the preview,
+  and lead-setup reads the delivery's criteria from the tracker instead, as the
+  bullet above says.
 
 ```markdown example plan-format
 # Greet visitors - Plan
