@@ -3059,7 +3059,8 @@
             {
               "expectedSeconds": 4,
               "label": "tests.test_run_event_emission_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:39:53.377806Z",
+              "state": "running"
             },
             {
               "label": "tests.test_siblings",
@@ -15001,7 +15002,8 @@
         },
         {
           "id": "tests.test_run_event_emission_corpus",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_siblings",
