@@ -1626,6 +1626,114 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4329]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4329]/reference",
+      "value": "V26-4329"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4329]/title",
+      "value": "Say in run-delivery's command reference that pr-review's gate exits 4 for a pending pipeline too"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3832]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3832]/reference",
+      "value": "V26-3832"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3832]/title",
+      "value": "hosted.browser fails on integrate/plan-preview-views candidates: 12 of 16 Playwright rows (issue-link popup, stop focus, the live line's hosting status, pointer-loss progress, delayed asset) time out, for V26-3776 at 6150fd7f and for V26-3777 at 764cd322,"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3831]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3831]/reference",
+      "value": "V26-3831"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3831]/title",
+      "value": "hosted.browser fails 10 hosted-viewer specs on the integration base itself (line map after the chapter-pages redesign), so every story that touches delivery-views assets sees it red"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3828]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3828]/reference",
+      "value": "V26-3828"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-3828]/title",
+      "value": "The core.leakage rule forbids https and any non-loopback http literal in core outputs such as render_state.py; the plan put a hosted-link filter there and only validate-registry caught it"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 25
       },
       "path": "laneOwnership",
@@ -1942,6 +2050,38 @@
       },
       "path": "meta/releasedHead",
       "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "meta/sourceReports",
+      "value": [
+        {
+          "note": "completed in the tracker but never recorded",
+          "subject": "V26-4312"
+        }
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "meta/sources",
+      "value": {
+        "forge": {
+          "since": "2026-12-22T03:56:31.013311Z",
+          "status": "observed"
+        },
+        "tracker": {
+          "since": "2026-12-22T03:56:31.013283Z",
+          "status": "observed"
+        }
+      }
     },
     {
       "origin": {
@@ -2723,6 +2863,64 @@
       },
       "path": "regionsSettled",
       "value": 0
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "tickets",
+      "value": {
+        "V26-3510": {
+          "summary": "Strengthen or narrow the squash-cleanup absence regex in tests/test_run_delivery.py SquashCleanupWordingTests. It misses restatements of the old 'cleanup reports a squashed story unmerged' claim when",
+          "title": "Strengthen or narrow the squash-cleanup absence regex in tests/test_run_delivery.py SquashCleanupWordingTests. It misses restatements of the old 'cleanup reports a squashed story unmerged' claim when"
+        },
+        "V26-3821": {
+          "summary": "Plan preview: a preview record pins the release that made it, so after another release is applied every plan-view that must patch or journal is refused (writer_generation_mismatch). And because plan.j",
+          "title": "Plan preview: a preview record pins the release that made it, so after another release is applied every plan-view that must patch or journal is refused (writer_generation_mismatch). And because plan.j"
+        },
+        "V26-3834": {
+          "summary": "The plan's lane row for a story that adds a test module omits .agents/orchestration.json and tests/test_own_deliveries.py, which every new test module must be catalogued in (StandingBinding.test_every_test_module_is_catalogued)",
+          "title": "The plan's lane row for a story that adds a test module omits .agents/orchestration.json and tests/test_own_deliveries.py, which every new test module must be catalogued in (StandingBinding.test_every_test_module_is_catalogued)"
+        },
+        "V26-3838": {
+          "summary": "Integration review round 1 found five test gaps in #488's chapter-pages UI, none of them defects: no page row drives links.files through fileHref into a run summary; render's fixCommit read is pinned only where candidateRef equals fixCommit; wheel and touch paging and the launcher's Enter have no row; file_links' ./ strip and FILE_LINKS_MAX cap are unpinned; the closure verdict lift has no row past its 5-word or 40-character limit",
+          "title": "Integration review round 1 found five test gaps in #488's chapter-pages UI, none of them defects: no page row drives links.files through fileHref into a run summary; render's fixCommit read is pinned only where candidateRef equals fixCommit; wheel and tou"
+        },
+        "V26-4164": {
+          "summary": "A decision held at setup sits beside the record folder the delivery file resolves to at setup, so a lead who sets stateDirectory between lead-setup and lead-init strands it",
+          "title": "A decision held at setup sits beside the record folder the delivery file resolves to at setup, so a lead who sets stateDirectory between lead-setup and lead-init strands it"
+        },
+        "V26-4165": {
+          "summary": "A headline over 600 characters drafts a shortened outcome.summary, which then no longer equals the headline, so lead-plan headline leaves it behind",
+          "title": "A headline over 600 characters drafts a shortened outcome.summary, which then no longer equals the headline, so lead-plan headline leaves it behind"
+        },
+        "V26-4178": {
+          "summary": "skills/plan-work/SKILL.md lists what every plan must record (\"Bound the Plan\") and the parts lead-setup reads by machine (\"Plan Format for a Delivery\"), but ships no template. Each plan rebuilds its structure from whichever earlier plan its author read. While planning epic V26-4173 on 2026-12-10, the author started from docs/plans/delivery-commands/setup-start.md, which is 656 lines. Its habitual sections then read as required: \"Decisions recorded here\", \"How it works today\", \"Tracker changes before setup\", \"Record shape and release\" and \"Risks\". The operator asked why plans were being shaped from earlier epics rather than from an instruction.",
+          "title": "Give plan-work a plan template that says which sections are required, read by run-delivery, or optional"
+        },
+        "V26-4179": {
+          "summary": "run-delivery's plan preview fills each story's criteria only from a list opening with Scenarios: or Done when (build_preview, skills/run-delivery/scripts/run_delivery.py:7976, via plan_labelled_list at :7868). plan-work's \"Plan Format for a Delivery\" says criteria come from the tracker at setup, and never names those labels. So a plan that labels its lists \"Acceptance criteria:\" shows an empty criteria column on the live and hosted plan views. V26-4173's plan did, and the operator caught it on the hosted page on 2026-12-10. It was relabelled Done when: at cb96f218.",
+          "title": "Name the labels the plan preview reads a story's criteria from, in plan-work's delivery format"
+        },
+        "V26-4214": {
+          "summary": "A delivery can change how something behaves and land without updating the docs that describe that behavior. The kernel makes compounding an explicit decision: a learning is required, with a reason and evidence, or not-required, with a reason, and it's decided before the final review-and-merge loop. Nothing makes the same decision for documentation.",
+          "title": "Make every delivery decide its docs response, like its compounding response"
+        },
+        "V26-4239": {
+          "summary": "A lane brief's commands omit --delivery, but the repository had several open deliveries at once (a program's epics), so every command needs it. The brief was also handed to the lane before the lead had assigned the lane in the record.",
+          "title": "Lane brief: carry --delivery when the repository has several open deliveries, and don't hand a brief over before its lane is assigned"
+        },
+        "V26-4244": {
+          "summary": "The supervisor writes a friction stub when the work is done, and asks the lead to fill in \"What was hard\" before running compound-learning and lead-compound. Across a program's ten epic deliveries, five of the six stubs found were left with the placeholder (yours: what was hard, and why). The deliveries closed anyway, each with a compounding decision recorded (for example, not-required, minutes before delivery.closed).",
+          "title": "Close-out archives a friction note whose \"What was hard\" is still the placeholder"
+        },
+        "V26-4327": {
+          "summary": "When a lead expedites an integration merge, the compound-learning note still rides the integration change and still gets reviewed, so a learning is never deferred to a follow-up while a change request is open. Epic plan: docs/plans/workflow-hardening/plans-docs.md, story V26-4327 (decisions 29 to 34).",
+          "title": "Keep the compound-learning note on the integration branch when a lead expedites the merge"
+        }
+      }
     }
   ],
   "through": 29
