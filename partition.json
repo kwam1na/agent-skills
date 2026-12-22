@@ -1939,23 +1939,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 405
+        "seq": 406
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 348
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
         {
           "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
           "check": "tests.test_run_delivery_supervisor",
@@ -2036,6 +2023,19 @@
             ".*EventTests\\..*",
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*"
+          ]
+        },
+        {
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "check": "hosted.browser",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 406
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "tests": [
+            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
           ]
         }
       ]
@@ -22414,5 +22414,5 @@
       "removed": true
     }
   ],
-  "through": 405
+  "through": 406
 }
