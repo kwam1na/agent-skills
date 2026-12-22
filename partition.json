@@ -3591,7 +3591,8 @@
             },
             {
               "label": "tests.test_review_orchestration",
-              "state": "pending"
+              "startedAt": "2026-12-22T20:21:07.921858Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 124,
@@ -25916,7 +25917,8 @@
         },
         {
           "id": "tests.test_review_orchestration",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
