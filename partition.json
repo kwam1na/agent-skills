@@ -5077,22 +5077,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 947
+        "seq": 951
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T22:25:21.058966Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4215",
-          "title": "Let an open approval hold a story's merge in the merge queue"
-        }
+        "now": null
       }
     },
     {
@@ -34082,5 +34072,5 @@
       "removed": true
     }
   ],
-  "through": 951
+  "through": 954
 }
