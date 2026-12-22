@@ -447,6 +447,13 @@ class TwoMachinesTests(PlanningRecordCase):
         closed = [(entry["origin"]["seat"], entry["origin"]["seq"]) for entry in journal(self.b)
                   if entry["kind"] == "delivery.closed"]
         self.assertEqual(named, set(closed[-1:]))
+        # a's archived copy takes the finished mark too. Its archive is in the fixture's temporary folder, which no
+        # checkout holds, so the copy has no seat and only the close's --archived lets it: closed.json and a's own marks
+        # are written before the copy's, so this is the one read that shows it. The pass may still be writing it.
+        archive = json.loads((self.a.parent / "flow-log" / f"{KEY}.closed.json").read_text())["archive"]
+        copy = Path(archive) / self.a.name / "state.json"
+        wait_for(lambda: ((json.loads(copy.read_text())["meta"].get("closing") or {}).get("finished") or {}).get(
+            "entry") == closing["finished"]["entry"], "a's archived copy taking the close's finished mark", 60)
         # The plan's branch and both seats' chains only ever moved forward on the remote.
         for ref in ("refs/heads/lead/FX-1", f"refs/agent-skills/{KEY}/{seat_a}", f"refs/agent-skills/{KEY}/{seat_b}"):
             assert_fast_forwards_only(fx.origin, ref)

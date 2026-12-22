@@ -10260,9 +10260,8 @@ def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[
     reads its release: built first from the last snapshot, and again only when the new one changes a release. With
     `forge_after`, the snapshot is taken only once the last is that many seconds old, as the hub's watcher asks on
     every pass. Returns the document, where it is, whether this wrote it, and a warning about the snapshot."""
-    folder = posixpath.basename(posixpath.dirname(plan)) or "."
     keys = program_keys(c, plan)
-    forge = c.main / c.work / PROGRAM_FOLDER / folder / PROGRAM_FORGE_FILE
+    forge = hub_folder(c, plan) / PROGRAM_FORGE_FILE
     first = program_releases(c, keys, load_json_quietly(forge))
     try:
         fresh = forge_after is not None and time.time() - forge.stat().st_mtime < forge_after
@@ -10460,7 +10459,12 @@ def hub_key(folder: str) -> str:
 
 
 def hub_folder(c, plan: str) -> Path:
-    return c.main / c.work / PROGRAM_FOLDER / (posixpath.basename(posixpath.dirname(plan)) or ".")
+    """A program plan's hub: under the binding's work directory's program folder, as delivery-views' render.py and the
+    live server resolve it, so every reader finds the one hub program-view builds. Outside git, under the configured
+    work directory."""
+    name = posixpath.basename(posixpath.dirname(plan)) or "."
+    programs = plan_validator(c).programs_folder(c.main, getattr(c, "binding", None))
+    return (programs if programs is not None else c.main / c.work / PROGRAM_FOLDER) / name
 
 
 def member_hosted_page(found: dict, member: dict) -> str | None:
