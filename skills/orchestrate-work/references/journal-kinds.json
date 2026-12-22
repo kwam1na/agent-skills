@@ -1585,6 +1585,14 @@
         "unshown": {
           "type": "names",
           "optional": true
+        },
+        "limitSeconds": {
+          "type": "seconds",
+          "optional": true
+        },
+        "seconds": {
+          "type": "seconds",
+          "optional": true
         }
       },
       "because": {
@@ -1596,7 +1604,7 @@
         "head": {
           "by": "timedOut",
           "cases": {
-            "true": "{check} ran out of time[; its retry didn't show {unshown:list} ran and passed][; its report could not be read: {found.unread}]"
+            "true": "{check} ran out of time[ at its {limitSeconds:duration} limit][; its retry didn't show {unshown:list} ran and passed][; its report could not be read: {found.unread}]"
           },
           "otherwise": "{check} failed[; its retry didn't show {unshown:list} ran and passed][; its report could not be read: {found.unread}]"
         },
