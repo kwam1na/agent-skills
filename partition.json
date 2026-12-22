@@ -3586,19 +3586,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 646
+        "seq": 656
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-22T16:58:42.806815Z"
+      "value": "2026-12-22T17:34:40.748223Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 646
+        "seq": 656
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "reviewing"
+      "value": "handed"
     },
     {
       "origin": {
@@ -21262,7 +21262,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 634
+        "seq": 656
       },
       "path": "queue[subject=V26-4215]/evidence",
       "value": [
@@ -21301,7 +21301,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080168Z",
+          "recordedAt": "2026-12-22T17:34:40.747765Z",
           "result": "passed",
           "seconds": 386.405,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21343,7 +21343,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080475Z",
+          "recordedAt": "2026-12-22T17:34:40.748042Z",
           "result": "passed",
           "seconds": 0.696,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21384,7 +21384,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080480Z",
+          "recordedAt": "2026-12-22T17:34:40.748048Z",
           "result": "passed",
           "seconds": 3.611,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21425,7 +21425,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080484Z",
+          "recordedAt": "2026-12-22T17:34:40.748052Z",
           "result": "passed",
           "seconds": 22.424,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21466,7 +21466,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080486Z",
+          "recordedAt": "2026-12-22T17:34:40.748055Z",
           "result": "passed",
           "seconds": 5.359,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21507,7 +21507,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080489Z",
+          "recordedAt": "2026-12-22T17:34:40.748058Z",
           "result": "passed",
           "seconds": 2.951,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21548,7 +21548,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080492Z",
+          "recordedAt": "2026-12-22T17:34:40.748061Z",
           "result": "passed",
           "seconds": 8.931,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21589,7 +21589,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080495Z",
+          "recordedAt": "2026-12-22T17:34:40.748064Z",
           "result": "passed",
           "seconds": 38.923,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21630,7 +21630,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080498Z",
+          "recordedAt": "2026-12-22T17:34:40.748067Z",
           "result": "passed",
           "seconds": 3.93,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21672,7 +21672,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080501Z",
+          "recordedAt": "2026-12-22T17:34:40.748070Z",
           "result": "passed",
           "seconds": 51.317,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21714,7 +21714,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080504Z",
+          "recordedAt": "2026-12-22T17:34:40.748074Z",
           "result": "passed",
           "seconds": 124.809,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21756,7 +21756,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080506Z",
+          "recordedAt": "2026-12-22T17:34:40.748077Z",
           "result": "passed",
           "seconds": 82.447,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21798,7 +21798,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080509Z",
+          "recordedAt": "2026-12-22T17:34:40.748080Z",
           "result": "passed",
           "seconds": 46.08,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21840,7 +21840,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080511Z",
+          "recordedAt": "2026-12-22T17:34:40.748083Z",
           "result": "passed",
           "seconds": 2.06,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21882,7 +21882,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080514Z",
+          "recordedAt": "2026-12-22T17:34:40.748085Z",
           "result": "passed",
           "seconds": 43.41,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21924,7 +21924,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080517Z",
+          "recordedAt": "2026-12-22T17:34:40.748088Z",
           "result": "passed",
           "seconds": 6.308,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -21966,7 +21966,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080519Z",
+          "recordedAt": "2026-12-22T17:34:40.748091Z",
           "result": "passed",
           "seconds": 218.572,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22008,7 +22008,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080522Z",
+          "recordedAt": "2026-12-22T17:34:40.748094Z",
           "result": "passed",
           "seconds": 27.444,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22050,7 +22050,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080525Z",
+          "recordedAt": "2026-12-22T17:34:40.748097Z",
           "result": "passed",
           "seconds": 12.487,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22092,7 +22092,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080527Z",
+          "recordedAt": "2026-12-22T17:34:40.748099Z",
           "result": "passed",
           "seconds": 71.736,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22134,7 +22134,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080530Z",
+          "recordedAt": "2026-12-22T17:34:40.748102Z",
           "result": "passed",
           "seconds": 1.164,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22176,14 +22176,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080532Z",
+          "recordedAt": "2026-12-22T17:34:40.748104Z",
           "result": "passed",
           "seconds": 5.385,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T14:58:15.654575Z",
+          "at": "2026-12-22T16:52:59.452646Z",
           "check": "tests.test_journal_shape",
           "definition": "sha256:d56dca1f1e0c013e0f30f14caeb014934c0fc94253f51a84b626188982d87370",
           "environment": {
@@ -22207,7 +22207,7 @@
               "USER"
             ]
           },
-          "head": "b3638632380c2788e841a931c225d4fe05cbe9dc",
+          "head": "14eaf347c5209364f17210e88ee00630157edb6e",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -22218,10 +22218,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080535Z",
-          "result": "failed",
-          "seconds": 6.934,
-          "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
+          "recordedAt": "2026-12-22T17:34:40.748107Z",
+          "result": "passed",
+          "seconds": 8.87,
+          "tree": "205103b6608745f1181a6c2b197e7f0292ce114b",
           "where": "runner"
         },
         {
@@ -22260,7 +22260,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080537Z",
+          "recordedAt": "2026-12-22T17:34:40.748110Z",
           "result": "passed",
           "seconds": 11.139,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22302,7 +22302,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080540Z",
+          "recordedAt": "2026-12-22T17:34:40.748113Z",
           "result": "passed",
           "seconds": 70.199,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22344,7 +22344,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080542Z",
+          "recordedAt": "2026-12-22T17:34:40.748116Z",
           "result": "passed",
           "seconds": 0.509,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22386,7 +22386,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080545Z",
+          "recordedAt": "2026-12-22T17:34:40.748119Z",
           "result": "passed",
           "seconds": 42.247,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22428,7 +22428,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080547Z",
+          "recordedAt": "2026-12-22T17:34:40.748122Z",
           "result": "passed",
           "seconds": 87.931,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22470,7 +22470,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080550Z",
+          "recordedAt": "2026-12-22T17:34:40.748124Z",
           "result": "failed",
           "seconds": 69.361,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22512,14 +22512,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080552Z",
+          "recordedAt": "2026-12-22T17:34:40.748127Z",
           "result": "passed",
           "seconds": 10.277,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T16:32:21.533951Z",
+          "at": "2026-12-22T17:30:24.917119Z",
           "check": "tests.test_linear_qualification",
           "definition": "sha256:003cd4c27313d4dc61b07a1a18e47cc477998f52f18a10398ddbd9f4a4b42ee0",
           "environment": {
@@ -22543,7 +22543,7 @@
               "USER"
             ]
           },
-          "head": "9f72b03d91db2111fa93d8d05a518ea2d878ad8f",
+          "head": "14eaf347c5209364f17210e88ee00630157edb6e",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -22554,10 +22554,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080554Z",
+          "recordedAt": "2026-12-22T17:34:40.748130Z",
           "result": "passed",
-          "seconds": 47.379,
-          "tree": "99a9f5e59d849541bd1d7147ec588f5405a4413d",
+          "seconds": 68.554,
+          "tree": "205103b6608745f1181a6c2b197e7f0292ce114b",
           "where": "runner"
         },
         {
@@ -22596,7 +22596,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080557Z",
+          "recordedAt": "2026-12-22T17:34:40.748133Z",
           "result": "passed",
           "seconds": 0.337,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22638,14 +22638,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080559Z",
+          "recordedAt": "2026-12-22T17:34:40.748136Z",
           "result": "passed",
           "seconds": 22.411,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T13:01:53.731366Z",
+          "at": "2026-12-22T17:09:40.954130Z",
           "check": "tests.test_merge_queue",
           "definition": "sha256:f8bc84df302a263eb78b971bfc3d475a33069a75527b5ac0104829ad348afabd",
           "environment": {
@@ -22669,7 +22669,7 @@
               "USER"
             ]
           },
-          "head": "b3638632380c2788e841a931c225d4fe05cbe9dc",
+          "head": "14eaf347c5209364f17210e88ee00630157edb6e",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -22680,10 +22680,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080562Z",
-          "result": "failed",
-          "seconds": 1404.185,
-          "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
+          "recordedAt": "2026-12-22T17:34:40.748139Z",
+          "result": "passed",
+          "seconds": 1001.422,
+          "tree": "205103b6608745f1181a6c2b197e7f0292ce114b",
           "where": "runner"
         },
         {
@@ -22722,7 +22722,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080564Z",
+          "recordedAt": "2026-12-22T17:34:40.748141Z",
           "result": "passed",
           "seconds": 0.295,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22764,7 +22764,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080567Z",
+          "recordedAt": "2026-12-22T17:34:40.748144Z",
           "result": "passed",
           "seconds": 46.911,
           "tree": "99a9f5e59d849541bd1d7147ec588f5405a4413d",
@@ -22806,7 +22806,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080569Z",
+          "recordedAt": "2026-12-22T17:34:40.748147Z",
           "result": "passed",
           "seconds": 91.565,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22848,7 +22848,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080571Z",
+          "recordedAt": "2026-12-22T17:34:40.748150Z",
           "result": "passed",
           "seconds": 76.48,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22890,7 +22890,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080574Z",
+          "recordedAt": "2026-12-22T17:34:40.748152Z",
           "result": "passed",
           "seconds": 3.77,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22932,7 +22932,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080577Z",
+          "recordedAt": "2026-12-22T17:34:40.748155Z",
           "result": "passed",
           "seconds": 31.925,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -22974,14 +22974,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080579Z",
+          "recordedAt": "2026-12-22T17:34:40.748158Z",
           "result": "passed",
           "seconds": 216.14,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T16:31:34.133779Z",
+          "at": "2026-12-22T17:31:38.063126Z",
           "check": "tests.test_registry",
           "definition": "sha256:47c421e535862f54df58cb1971e3ae6281d8cff257d9b3aadd77c16ff523a38d",
           "environment": {
@@ -23005,7 +23005,7 @@
               "USER"
             ]
           },
-          "head": "9f72b03d91db2111fa93d8d05a518ea2d878ad8f",
+          "head": "14eaf347c5209364f17210e88ee00630157edb6e",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -23016,10 +23016,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080581Z",
+          "recordedAt": "2026-12-22T17:34:40.748160Z",
           "result": "passed",
-          "seconds": 37.017,
-          "tree": "99a9f5e59d849541bd1d7147ec588f5405a4413d",
+          "seconds": 73.03,
+          "tree": "205103b6608745f1181a6c2b197e7f0292ce114b",
           "where": "runner"
         },
         {
@@ -23058,7 +23058,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080584Z",
+          "recordedAt": "2026-12-22T17:34:40.748163Z",
           "result": "passed",
           "seconds": 0.249,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23100,14 +23100,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080586Z",
+          "recordedAt": "2026-12-22T17:34:40.748166Z",
           "result": "passed",
           "seconds": 2.726,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T13:36:35.683105Z",
+          "at": "2026-12-22T17:29:16.269347Z",
           "check": "tests.test_run_delivery",
           "definition": "sha256:8bcd076734a025d815a59f14893269a3ea1e8ed749b39d8dde1abe47105e88ca",
           "environment": {
@@ -23131,7 +23131,7 @@
               "USER"
             ]
           },
-          "head": "b3638632380c2788e841a931c225d4fe05cbe9dc",
+          "head": "14eaf347c5209364f17210e88ee00630157edb6e",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -23142,10 +23142,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080589Z",
-          "result": "failed",
-          "seconds": 1368.699,
-          "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
+          "recordedAt": "2026-12-22T17:34:40.748168Z",
+          "result": "passed",
+          "seconds": 1088.89,
+          "tree": "205103b6608745f1181a6c2b197e7f0292ce114b",
           "where": "runner"
         },
         {
@@ -23184,7 +23184,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080591Z",
+          "recordedAt": "2026-12-22T17:34:40.748171Z",
           "result": "passed",
           "seconds": 41.286,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23226,14 +23226,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080594Z",
+          "recordedAt": "2026-12-22T17:34:40.748174Z",
           "result": "passed",
           "seconds": 113.581,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T13:54:40.942627Z",
+          "at": "2026-12-22T17:33:14.022181Z",
           "check": "tests.test_run_delivery_hosted",
           "definition": "sha256:46fe75873a705255d11a989453acbf912895d8d568908ad26be1cf4ebd4432b2",
           "environment": {
@@ -23257,7 +23257,7 @@
               "USER"
             ]
           },
-          "head": "b3638632380c2788e841a931c225d4fe05cbe9dc",
+          "head": "14eaf347c5209364f17210e88ee00630157edb6e",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -23268,10 +23268,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080596Z",
+          "recordedAt": "2026-12-22T17:34:40.748176Z",
           "result": "failed",
-          "seconds": 98.187,
-          "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
+          "seconds": 83.01,
+          "tree": "205103b6608745f1181a6c2b197e7f0292ce114b",
           "where": "runner"
         },
         {
@@ -23310,14 +23310,14 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080599Z",
+          "recordedAt": "2026-12-22T17:34:40.748179Z",
           "result": "passed",
           "seconds": 20.084,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T14:23:06.702848Z",
+          "at": "2026-12-22T17:31:50.981946Z",
           "check": "tests.test_run_delivery_peers",
           "definition": "sha256:09aba294297627436eb43e62ad7bd322ebe69bc1deb974ec7d14a75eed3e97b7",
           "environment": {
@@ -23341,7 +23341,7 @@
               "USER"
             ]
           },
-          "head": "b3638632380c2788e841a931c225d4fe05cbe9dc",
+          "head": "14eaf347c5209364f17210e88ee00630157edb6e",
           "host": {
             "platform": "Darwin 25.5.0 arm64",
             "tools": {
@@ -23352,10 +23352,10 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080601Z",
+          "recordedAt": "2026-12-22T17:34:40.748181Z",
           "result": "failed",
-          "seconds": 148.421,
-          "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
+          "seconds": 154.671,
+          "tree": "205103b6608745f1181a6c2b197e7f0292ce114b",
           "where": "runner"
         },
         {
@@ -23394,7 +23394,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080603Z",
+          "recordedAt": "2026-12-22T17:34:40.748184Z",
           "result": "passed",
           "seconds": 218.16,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23436,7 +23436,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080608Z",
+          "recordedAt": "2026-12-22T17:34:40.748187Z",
           "result": "passed",
           "seconds": 82.672,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23478,7 +23478,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080611Z",
+          "recordedAt": "2026-12-22T17:34:40.748189Z",
           "result": "passed",
           "seconds": 294.794,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23520,7 +23520,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080613Z",
+          "recordedAt": "2026-12-22T17:34:40.748192Z",
           "result": "passed",
           "seconds": 47.482,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23562,7 +23562,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080616Z",
+          "recordedAt": "2026-12-22T17:34:40.748195Z",
           "result": "passed",
           "seconds": 33.205,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23604,7 +23604,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080618Z",
+          "recordedAt": "2026-12-22T17:34:40.748197Z",
           "result": "passed",
           "seconds": 1324.906,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23646,7 +23646,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080621Z",
+          "recordedAt": "2026-12-22T17:34:40.748200Z",
           "result": "passed",
           "seconds": 41.906,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23688,7 +23688,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080623Z",
+          "recordedAt": "2026-12-22T17:34:40.748203Z",
           "result": "passed",
           "seconds": 274.827,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23730,7 +23730,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080626Z",
+          "recordedAt": "2026-12-22T17:34:40.748205Z",
           "result": "passed",
           "seconds": 4.365,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23772,7 +23772,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080628Z",
+          "recordedAt": "2026-12-22T17:34:40.748208Z",
           "result": "passed",
           "seconds": 45.111,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23814,7 +23814,7 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080631Z",
+          "recordedAt": "2026-12-22T17:34:40.748211Z",
           "result": "passed",
           "seconds": 12.258,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
@@ -23856,21 +23856,21 @@
               "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
             }
           },
-          "recordedAt": "2026-12-22T16:36:37.080633Z",
+          "recordedAt": "2026-12-22T17:34:40.748213Z",
           "result": "passed",
           "seconds": 43.813,
           "tree": "fba07d5e41c8fabe9780aac10fa7b6ab9e493ab5",
           "where": "runner"
         },
         {
-          "at": "2026-12-22T16:29:50.159628Z",
+          "at": "2026-12-22T17:31:39.992205Z",
           "check": "validate-registry",
           "definition": "sha256:8cb0ed2803a9dd77bd256c7ae6bf3a79e0041e524bf5096c69cacefd8932ac15",
-          "head": "9f72b03d91db2111fa93d8d05a518ea2d878ad8f",
-          "recordedAt": "2026-12-22T16:36:37.080636Z",
+          "head": "14eaf347c5209364f17210e88ee00630157edb6e",
+          "recordedAt": "2026-12-22T17:34:40.748215Z",
           "result": "passed",
-          "seconds": 0.477,
-          "tree": "99a9f5e59d849541bd1d7147ec588f5405a4413d",
+          "seconds": 0.999,
+          "tree": "205103b6608745f1181a6c2b197e7f0292ce114b",
           "where": "checkout"
         }
       ]
@@ -23905,10 +23905,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 634
+        "seq": 656
       },
       "path": "queue[subject=V26-4215]/head",
-      "value": "9f72b03d91db2111fa93d8d05a518ea2d878ad8f"
+      "value": "14eaf347c5209364f17210e88ee00630157edb6e"
     },
     {
       "origin": {
@@ -24022,10 +24022,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 634
+        "seq": 656
       },
       "path": "queue[subject=V26-4215]/reportedRounds",
-      "value": 3
+      "value": 4
     },
     {
       "origin": {
@@ -28933,5 +28933,5 @@
       "removed": true
     }
   ],
-  "through": 656
+  "through": 657
 }
