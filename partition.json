@@ -3075,7 +3075,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 715
+        "seq": 716
       },
       "path": "laneRegions",
       "value": [
@@ -3493,6 +3493,14 @@
           "lane": "lane-2",
           "path": "tests/test_declared_mechanics_corpus.py",
           "start": 521,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 170,
+          "lane": "lane-2",
+          "path": "tests/test_journal_kinds.py",
+          "start": 55,
           "story": "V26-4247"
         }
       ]
@@ -32462,5 +32470,5 @@
       "removed": true
     }
   ],
-  "through": 716
+  "through": 717
 }
