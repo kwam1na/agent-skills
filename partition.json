@@ -1921,37 +1921,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
+        "seq": 48
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4179: started"
+      "value": "V26-4179 review round 1"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
+        "seq": 48
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T03:57:52.634647Z"
+      "value": "2026-12-22T04:06:48.657396Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
+        "seq": 48
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T03:57:52.632520Z"
+      "value": "2026-12-22T04:06:48.657065Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 33
+        "seq": 48
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -1984,37 +1984,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 41
+        "seq": 47
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4165: proposed checks, then review"
+      "value": "V26-4165 review round 1"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 41
+        "seq": 47
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T04:04:33.839025Z"
+      "value": "2026-12-22T04:06:45.538020Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 41
+        "seq": 47
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-22T04:04:33.838729Z"
+      "value": "2026-12-22T04:06:45.537243Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 41
+        "seq": 47
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "working"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -3117,5 +3117,5 @@
       "removed": true
     }
   ],
-  "through": 46
+  "through": 48
 }
