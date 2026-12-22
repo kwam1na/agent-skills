@@ -3132,7 +3132,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 763
+        "seq": 764
       },
       "path": "laneRegions",
       "value": [
@@ -3606,6 +3606,14 @@
           "lane": "lane-3",
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
           "start": 8112,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
+          "end": 7930,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/scripts/delivery_state.py",
+          "start": 7928,
           "story": "V26-4403"
         }
       ]
