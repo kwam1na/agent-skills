@@ -3276,7 +3276,8 @@
             {
               "expectedSeconds": 60,
               "label": "tests.test_lead_wait",
-              "state": "pending"
+              "startedAt": "2026-12-22T14:43:22.306271Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 83,
@@ -15057,7 +15058,8 @@
         },
         {
           "id": "tests.test_lead_wait",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
