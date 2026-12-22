@@ -4566,7 +4566,8 @@
             {
               "expectedSeconds": 30,
               "label": "tests.test_delivery_views_render",
-              "state": "pending"
+              "startedAt": "2026-12-22T20:09:44.888109Z",
+              "state": "running"
             },
             {
               "label": "tests.test_delivery_views_review_projection",
@@ -21876,7 +21877,8 @@
         },
         {
           "id": "tests.test_delivery_views_render",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_review_projection",
