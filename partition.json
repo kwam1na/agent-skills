@@ -4163,26 +4163,33 @@
           "startedAt": "2026-12-22T11:55:27.762527Z",
           "steps": [
             {
+              "expectedSeconds": 62,
               "label": "tests.test_run_delivery_hosted",
               "state": "pending"
             },
             {
+              "expectedSeconds": 72,
               "label": "tests.test_own_deliveries",
               "state": "pending"
             },
             {
+              "expectedSeconds": 92,
               "label": "tests.test_linear_qualification",
-              "state": "pending"
+              "startedAt": "2026-12-22T11:56:17.021911Z",
+              "state": "running"
             },
             {
+              "expectedSeconds": 57,
               "label": "tests.test_registry",
               "state": "pending"
             },
             {
+              "expectedSeconds": 1,
               "label": "validate-registry",
               "state": "pending"
             },
             {
+              "expectedSeconds": 11,
               "label": "plan-record-fixtures",
               "state": "pending"
             }
@@ -15862,7 +15869,8 @@
         },
         {
           "id": "tests.test_linear_qualification",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_registry",
