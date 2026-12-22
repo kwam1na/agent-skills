@@ -263,7 +263,11 @@
     },
     "PL-1": {
       "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place",
-      "lane": "unassigned"
+      "lane": "lane-1",
+      "after": [
+        "V26-4255",
+        "V26-4240"
+      ]
     },
     "V26-4096": {
       "title": "Read a hub's plans from their home, print the local hub's address, and keep forge credentials from the hub's request child",
@@ -475,7 +479,7 @@
     },
     "V26-4213": {
       "title": "Join an existing integration base by command, with no checkout of the base",
-      "lane": "unassigned",
+      "lane": "lane-3",
       "criteria": [
         {
           "id": "v26-4213-1",
@@ -489,6 +493,10 @@
           "id": "v26-4213-3",
           "text": "adopting.md documents it."
         }
+      ],
+      "after": [
+        "V26-4172",
+        "V26-4247"
       ]
     },
     "V26-4245": {
