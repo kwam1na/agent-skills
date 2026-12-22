@@ -5934,6 +5934,42 @@
     {
       "origin": {
         "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 912
+      },
+      "path": "planned[subject=V26-4409]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 912
+      },
+      "path": "planned[subject=V26-4409]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 912
+      },
+      "path": "planned[subject=V26-4409]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 912
+      },
+      "path": "planned[subject=V26-4409]/title",
+      "value": "Repair the program-lifecycle base: list the member card's files in the skill-text test"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
         "seq": 1
       },
       "path": "queue[]",
@@ -35841,5 +35877,5 @@
       "removed": true
     }
   ],
-  "through": 912
+  "through": 914
 }
