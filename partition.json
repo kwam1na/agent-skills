@@ -2175,7 +2175,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "8384fea991a8d74989983648d49f15239276d7aa",
+            "ref": "integrate/plans-docs"
+          },
+          "startedAt": "2026-12-22T05:03:45.415122Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4179",
+          "title": "Name the labels the plan preview reads a story's criteria from, in plan-work's delivery format"
+        }
       }
     },
     {
@@ -4253,7 +4267,7 @@
         "seq": 74
       },
       "path": "queue[subject=V26-4179]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
