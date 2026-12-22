@@ -3421,7 +3421,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 210
+        "seq": 240
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3487,6 +3487,7 @@
             "flakes": 0,
             "seconds": [
               10,
+              11,
               11
             ]
           },
@@ -3535,7 +3536,8 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              48
+              48,
+              74
             ]
           },
           "tests.test_merge_queue": {
@@ -3571,7 +3573,8 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              42
+              42,
+              64
             ]
           },
           "tests.test_program_view": {
@@ -3583,7 +3586,8 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              39
+              39,
+              61
             ]
           },
           "tests.test_release_integration": {
@@ -3613,7 +3617,8 @@
           "tests.test_run_delivery_plan_preview": {
             "flakes": 0,
             "seconds": [
-              115
+              115,
+              156
             ]
           },
           "tests.test_run_delivery_supervisor": {
@@ -3632,12 +3637,14 @@
             "flakes": 0,
             "seconds": [
               0,
+              1,
               1
             ]
           }
         },
         "runs": [
-          4629
+          4629,
+          623
         ]
       }
     },
@@ -13651,5 +13658,5 @@
       "removed": true
     }
   ],
-  "through": 238
+  "through": 240
 }
