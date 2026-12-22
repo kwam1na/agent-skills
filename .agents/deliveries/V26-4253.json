@@ -207,6 +207,12 @@
       "after": [
         "V26-4255",
         "V26-4240"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4403-1",
+          "text": "On a fixture shaped like the 2026-12-17 hub (one plan-opened and one set-up delivery for its keys, 0 members), the hub reconciles within one pass, or the mismatch reaches the lead and the operator as attention; the same case against the base shows 0 members with no attention."
+        }
       ]
     },
     "V26-4096": {
