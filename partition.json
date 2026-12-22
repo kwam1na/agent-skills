@@ -2535,6 +2535,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 184
+      },
+      "path": "planned[subject=V26-3834]/changeRequest",
+      "value": "https://github.com/kwam1na/agent-skills/pull/840"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 25
       },
       "path": "planned[subject=V26-3834]/files",
