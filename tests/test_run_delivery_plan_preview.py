@@ -904,6 +904,105 @@ class ProgramForgeTimeoutTests(unittest.TestCase):
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class MemberCardTests(unittest.TestCase):
+    """Member cards, in process: where a member repository's remote is, where a member's delivery is found once it has
+    a card or a preview elsewhere, and how a card is pushed to its own ref on a real bare remote."""
+
+    AT = "2026-12-03T12:00:00Z"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.flow = HostedMemberTests.load()
+
+    def card(self, **change) -> dict:
+        return {"spec": "member-card/1", "key": "PH-1", "plan": "docs/plans/hub/PH-1.md", "program": None,
+                "slug": "hub-one", "phase": "running", "page": None, "at": self.AT, "stops": [0, 2],
+                "integration": None, **change}
+
+    def git(self, folder: Path, *argv: str) -> str:
+        return subprocess.run(["git", *argv], cwd=folder, check=True, text=True, capture_output=True).stdout.strip()
+
+    def test_a_member_repositorys_remote_is_the_hubs_with_its_owner_and_name_in_the_same_scheme(self) -> None:
+        for hub in ("https://github.com/acme/admin.git", "file:///tmp/forge/acme/admin.git",
+                    "git@github.com:acme/admin.git", "https://github.com/acme/admin"):
+            suffix = ".git" if hub.endswith(".git") else ""
+            head = hub[:hub.index("acme/")]
+            for repository, owner in (("billing", "acme"), ("other/billing", "other")):
+                with self.subTest(hub=hub, repository=repository):
+                    self.assertEqual(self.flow.card_remote(hub, repository),
+                                     (f"{head}{owner}/billing{suffix}", owner, "billing"))
+        self.assertIsNone(self.flow.card_remote("admin", "billing"))
+
+    def test_a_member_is_found_by_its_record_its_card_or_its_preview_by_plan_path(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        main = Path(temporary.name)
+        record = main / "record"
+        record.mkdir()
+        (record / "state.json").write_text("{}\n")
+        c = types.SimpleNamespace(main=main, work=".orchestration", release=ROOT, root=main)
+        running = {"source": "card", "phase": "running", "page": None, "path": "/hub/members/PH-1"}
+        closed = {**running, "phase": "closed"}
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=record), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=None):
+            # A running record and a running card: the record, which is live.
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md", card=lambda: running),
+                             {"source": "record", "path": str(record)})
+            # A card that closed outranks a record that hasn't: a close is final.
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md", card=lambda: closed),
+                             closed)
+            (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": self.AT}) + "\n")
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md", card=lambda: closed),
+                             {"source": "record", "path": str(record)})
+        preview = main / ".orchestration/plan-preview/hub-one"
+        preview.mkdir(parents=True)
+        (preview / "preview.json").write_text(json.dumps({"slug": "hub-one", "plan": "docs/plans/hub/PH-1.md"}))
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=None), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=None):
+            # No record or archive here: the card, else the preview its plan path names, though the plan isn't here.
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md", card=lambda: running),
+                             running)
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md"),
+                             {"source": "preview", "path": str(preview)})
+            self.assertEqual(self.flow.program_found(c, main, "PH-2", "docs/plans/hub/PH-2.md"), {"source": "plan"})
+
+    def test_a_card_is_pushed_to_its_own_ref_once_and_built_on_the_remotes_tip_when_it_moved(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        bare, mine, theirs = root / "acme/admin.git", root / "mine", root / "theirs"
+        for folder, argv in ((bare, ("init", "-q", "--bare")), (mine, ("init", "-q")), (theirs, ("init", "-q"))):
+            folder.mkdir(parents=True)
+            self.git(folder, *argv)
+            quieten(folder)
+        for folder in (mine, theirs):
+            self.git(folder, "remote", "add", "origin", bare.as_uri())
+        c = types.SimpleNamespace(root=mine, remote="origin", release=ROOT)
+        kept, ref = root / "flow/PH-1.card.json", "refs/agent-skills/cards/key/PH-1"
+        self.assertEqual(self.flow.publish_card(c, self.card(), kept), f"member card: {ref} is running")
+        first = self.git(bare, "rev-parse", ref)
+        self.assertEqual(json.loads(self.git(bare, "show", f"{ref}:card.json")), self.card())
+        # The same card written later pushes nothing.
+        self.assertIsNone(self.flow.publish_card(c, self.card(at="2026-12-03T13:00:00Z"), kept))
+        self.assertEqual(self.git(bare, "rev-parse", ref), first)
+        # Another machine moves the ref: the next push is refused once, then built on the remote's tip.
+        other = types.SimpleNamespace(root=theirs, remote="origin", release=ROOT)
+        self.git(theirs, "fetch", "-q", "origin", f"+{ref}:{ref}")
+        self.assertIsNotNone(self.flow.publish_card(other, self.card(stops=[1, 2]), root / "flow/theirs.json"))
+        moved = self.git(bare, "rev-parse", ref)
+        self.assertEqual(self.flow.publish_card(c, self.card(stops=[2, 2]), kept), f"member card: {ref} is running")
+        self.assertEqual(self.git(bare, "rev-parse", f"{ref}^"), moved)
+        self.assertEqual(json.loads(self.git(bare, "show", f"{ref}:card.json"))["stops"], [2, 2])
+        # A remote that can't be reached is said, and nothing fails.
+        self.git(mine, "remote", "set-url", "origin", (root / "gone.git").as_uri())
+        said = self.flow.publish_card(c, self.card(stops=[1, 1]), kept)
+        self.assertTrue(said.startswith("member card: not pushed: "), said)
+        # A card that isn't one is never pushed.
+        said = self.flow.publish_card(c, self.card(phase="sideways"), kept)
+        self.assertTrue(said.startswith("member card: not pushed: ProgramError"), said)
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ProgramViewTests(unittest.TestCase):
     """`program-view --plan`: the hub's document from a program plan and what the repository holds for each member.
 
@@ -1397,6 +1496,68 @@ class ProgramViewTests(unittest.TestCase):
                 self.assertFalse(self.forge().exists())
                 lines = {line["row"]: line for line in self.document()["lines"]}
                 self.assertEqual((lines[9]["state"], lines[9]["release"]), ("Closed", None))
+
+    def test_the_hub_reads_cards_on_its_own_remote_and_a_member_repositorys_and_a_preview_by_its_plan_path(self):
+        """A program of four: PH-21's plan is in a lead's worktree, with its preview in the main checkout; PH-22 runs on
+        another machine, known by its card on the hub's own remote; PH-23 is planned in another repository, whose card
+        the hub fetches from that repository's remote, derived from its own, and matches by the plan its row's forge
+        link names; PH-24 is planned here under the same slug. One program-view reads them all."""
+        flow, fx = HostedMemberTests.load(), self.fx
+        page = lambda mark: "https://127.0.0.1:9/d/" + mark * 64  # refused at once: the card's own facts stand
+        folder = fx.main / "docs/plans/cards"
+        folder.mkdir()
+        hub = fx.main.resolve() / ".orchestration/program/cards"
+        preview = fx.main / ".orchestration/plan-preview/cards-local"
+        billing = fx.tmp / "billing.git"
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.addCleanup(shutil.rmtree, hub, True)
+        self.addCleanup(shutil.rmtree, preview, True)
+        self.addCleanup(shutil.rmtree, billing, True)
+        (folder / "plan.md").write_text(
+            "# Cards\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+            "| 1 | [PH-21](PH-21-local.md): Planned in a lead's worktree | a | none |\n"
+            "| 2 | [PH-22](PH-22-carded.md): Running on another machine | b | none |\n"
+            "| 3 | [PH-23](https://github.com/acme/billing/blob/main/docs/plans/billing.md): Billing | c | none |\n"
+            "| 4 | [PH-24](PH-24-same.md): Planned here under the same slug | d | none |\n")
+        preview.mkdir(parents=True)
+        (preview / "preview.json").write_text(json.dumps({"slug": "cards-local", "plan": "docs/plans/cards/PH-21-local.md"}))
+        sh("git", "init", "-q", "--bare", billing)
+        quieten(billing)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+        def card(remote: Path, ref: str, **given) -> str:
+            value = {"spec": "member-card/1", "program": None, "slug": "same-slug", "at": stamp, **given}
+            commit = flow.card_commit(remote, value, None)
+            sh("git", "-C", remote, "update-ref", ref, commit)
+            return commit
+        card(fx.origin, "refs/agent-skills/cards/key/PH-22", key="PH-22", plan="docs/plans/cards/PH-22-carded.md",
+             slug="cards-carded", phase="running", page=page("a"), stops=[1, 3])
+        own = card(fx.origin, "refs/agent-skills/cards/plan/same-slug", key=None,
+                   plan="docs/plans/cards/PH-24-same.md", phase="planning", page=page("b"))
+        card(billing, "refs/agent-skills/cards/plan/same-slug", key=None, plan="docs/plans/billing.md",
+             phase="planning", page=page("c"))
+        self.addCleanup(lambda: [sh("git", "-C", fx.origin, "update-ref", "-d", ref) for ref in (
+            "refs/agent-skills/cards/key/PH-22", "refs/agent-skills/cards/plan/same-slug")])
+        self.program_view("docs/plans/cards/plan.md")
+        lines = {line["row"]: line for line in json.loads((hub / "program.json").read_text())["lines"]}
+        self.assertEqual({row: (line["state"], line["found"].get("source"), line["found"].get("page"))
+                          for row, line in lines.items()}, {
+            1: ("Planning", "preview", None), 2: ("Idle", "card", page("a")), 3: ("Planning", "card", page("c")),
+            4: ("Planning", "card", page("b"))})
+        self.assertEqual((lines[1]["found"]["path"], lines[2]["stops"]), (str(preview.resolve()), [1, 3]))
+        self.assertEqual(json.loads((hub / "members/PH-22/card.json").read_text())["key"], "PH-22")
+        # The member repository's cards were fetched beside the hub's own, never over them.
+        owner = fx.tmp.name
+        self.assertEqual(sh("git", "-C", fx.main, "rev-parse", "refs/agent-skills/cards/plan/same-slug").stdout.strip(), own)
+        self.assertTrue(sh("git", "-C", fx.main, "rev-parse",
+                           f"refs/agent-skills-peers/cards/{owner}/billing/plan/same-slug").stdout.strip())
+        # A card the own member writes next builds on its own ref's tip.
+        c = types.SimpleNamespace(root=fx.main, remote="origin", release=ROOT)
+        said = flow.publish_card(c, {"spec": "member-card/1", "key": None, "plan": "docs/plans/cards/PH-24-same.md",
+                                     "program": None, "slug": "same-slug", "phase": "planning", "page": page("d"),
+                                     "at": stamp}, fx.tmp / "kept-card.json")
+        self.assertEqual(said, "member card: refs/agent-skills/cards/plan/same-slug is planning")
+        self.assertEqual(sh("git", "-C", fx.origin, "rev-parse", "refs/agent-skills/cards/plan/same-slug^").stdout.strip(), own)
 
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)

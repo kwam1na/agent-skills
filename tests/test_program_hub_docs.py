@@ -62,6 +62,10 @@ class ProgramHubDocsTests(unittest.TestCase):
             "`Scope` and `Depends on`, and optionally `Cut from` and `Group`",
             "A delivery is a member when the table names its key and its link names a plan file in the program "
             "plan's own folder, not a subfolder or another folder.",
+            "by its key, else, while it is being planned, by the plan path its key's forge link names, so link the "
+            "plan's file, not a folder or a tracker page.",
+            "A keyed member found nowhere is Proposed and marked `unfound`, with why: what the hub looked for and "
+            "where. It means not seen yet, never not a member.",
             "An epic that delivers from another repository names it in parentheses after its title, as `Title "
             "(repository)`",
             "An epic from another repository is a member when its row names the repository.",
@@ -143,7 +147,12 @@ class ProgramHubDocsTests(unittest.TestCase):
             "## The program hub",
             f"The page asks again every {poll_seconds()} seconds, and the server answers 304 while `program.json`, "
             "every member's record and the minute stand still.",
-            "A member led from another machine shows only once its record or archive reaches this checkout",
+            "The hub reads a member, first match wins, from its live record, its archive, its card, its plan preview, "
+            "then its plan.",
+            "A planning card is plan-side, Planning, and links its preview; a card that closed outranks a record that "
+            "hasn't.",
+            "from the first card naming a delivery page the link moves by itself",
+            "**unfound:** a keyed member the hub looked for and hasn't seen yet, on a Proposed line, with `why`",
             f"**quiet:** no journal entry for {quiet_hours} hours, and the line waits on nobody.",
             "**stale:** the hub's copy is over an hour behind: a live record whose list wasn't rewritten for over an "
             "hour, or a hosted copy last read over an hour ago. A member whose folder can no longer be read keeps the line "

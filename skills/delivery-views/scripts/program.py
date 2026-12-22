@@ -364,6 +364,49 @@ def card_for(cards: Iterable[dict], key: str, link: str | None) -> dict | None:
     return max(matched, key=lambda card: len(card["plan"]), default=None)
 
 
+CARD_SPEC = "member-card/1"
+CARD_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def validate_card(value: object) -> dict:
+    """Refuse a member card (`member-card/1`) the hub can't trust, naming the key path and never echoing a value: its
+    key (null while planning), plan, the program plan it claims, slug, phase, page and when it was written, and once
+    closed when, whether every finish line was met, its stops, integration branch and where its archive is."""
+    card = _keys(value, "$", ("spec", "key", "plan", "program", "slug", "phase", "page", "at"),
+                 ("closedAt", "finishMet", "stops", "integration", "archive"))
+    _need(card["spec"] == CARD_SPEC, "$.spec", f"must be {CARD_SPEC}")
+    _need(card["key"] is None or isinstance(card["key"], str) and bool(KEY.match(card["key"])), "$.key",
+          "must be null or an issue key")
+    _text(card["plan"], "$.plan", 600)
+    _need(card["program"] is None or isinstance(card["program"], str) and 0 < len(card["program"]) <= 600,
+          "$.program", "must be null or the program plan's path")
+    _need(isinstance(card["slug"], str) and bool(CARD_SLUG.match(card["slug"])), "$.slug", "must be a review slug")
+    _need(card["phase"] in CARD_PHASES, "$.phase", f"must be one of {', '.join(CARD_PHASES)}")
+    _need(card["key"] is not None or card["phase"] == "planning", "$.key", "only a planning card has no key")
+    _need(card["page"] is None or isinstance(card["page"], str) and len(card["page"]) <= 2048
+          and bool(HOSTED_PAGE.match(card["page"])), "$.page", "must be null or a hosted page")
+    _need(isinstance(card["at"], str) and bool(TIMESTAMP.match(card["at"])), "$.at", "must be a UTC timestamp")
+    closed = card["phase"] in ("closed", "ended")
+    _need(closed == ("closedAt" in card), "$", "a closed or ended card says when it closed, and only then")
+    if closed:
+        _need(isinstance(card["closedAt"], str) and bool(TIMESTAMP.match(card["closedAt"])), "$.closedAt",
+              "must be a UTC timestamp")
+        _need(card.get("finishMet") is (card["phase"] == "closed"), "$.finishMet",
+              "is true for a closed card and false for an ended one")
+    stops = card.get("stops")
+    _need(stops is None or isinstance(stops, list) and len(stops) == 2 and all(
+        type(n) is int and n >= 0 for n in stops) and stops[0] <= stops[1], "$.stops", "must be [done, planned]")
+    _need(card.get("integration") is None or isinstance(card["integration"], str)
+          and 0 < len(card["integration"]) <= 255, "$.integration", "must be null or a branch name")
+    if card.get("archive") is not None:
+        archive = _keys(card["archive"], "$.archive", ("machine", "path"))
+        _text(archive["machine"], "$.archive.machine", 255)
+        _text(archive["path"], "$.archive.path", 4096)
+    size = len(json.dumps(card).encode("utf-8"))
+    _need(size <= 16 * 1024, "$", "a card holds at most 16 KiB")
+    return card
+
+
 def delivered(found: dict) -> bool:
     """Whether a line's found holds its delivery: a record, an archive, a hosted copy or a card, but a planning card,
     which is plan-side."""
@@ -396,7 +439,7 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
           now: datetime.datetime, default: str, check: Callable[[str, str], bool | None],
           branch: Callable[[str], str | None] = lambda key: None,
           hosted: Callable[[str, str], dict | None] = lambda key, page: None,
-          card: Callable[[str, str | None], dict | None] = lambda key, link: None,
+          card: Callable[[str, str | None, str], dict | None] = lambda key, link, repository: None,
           repository: str | None = None, remote: str | None = None, previous: object = None) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
 
@@ -412,7 +455,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     repository is found through `hosted(key, page)` when its row links its hosted page: {"source": "hosted", "path":
     ...}, the folder holding a copy of what that page publishes, as a record's folder holds it; or None when the page
     can't be read, and the line is plan-side then: Planning when its row links its plan, else Proposed. Before that, its
-    card: `card(key, link)`, matched by key, else, for a planning card, by the plan path the row's forge `link` names;
+    card: `card(key, link, repository)`, from the remote of the repository the row names, matched by key, else, for a
+    planning card, by the plan path the row's forge `link` names;
     a card found is read before the row's own hosted link, and a page that differs from the row's is a warning: the
     link moves by itself. `repository` names the repository the program plan sits in, for the page to name beside a
     member's key, and `remote` the remote whose cards were read, for the reason a member found nowhere gives (its
@@ -457,7 +501,7 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
             continue
         if row["plan"] is None:  # a member from another repository: its card, its hosted page, else its row
             linked = row["planLink"]
-            found = card(row["key"], row["link"])
+            found = card(row["key"], row["link"], row["repository"])
             if found is not None:
                 if found.get("source") != "card" or found.get("phase") not in CARD_PHASES:
                     raise ProgramError(f"row {row['row']}: card returned something other than a card")

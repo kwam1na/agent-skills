@@ -239,8 +239,8 @@ class StepTableTests(unittest.TestCase):
 
     def test_a_step_planted_in_the_pass_or_its_close_out_without_a_row_fails(self) -> None:
         source = RUN_DELIVERY.read_text(encoding="utf-8")
-        planted = source.replace('("latest", lambda: str(copy_latest(c))))',
-                                 '("latest", lambda: str(copy_latest(c))), ("planted", lambda: "x"))', 1)
+        planted = source.replace('("card", lambda: card_step(c)))',
+                                 '("card", lambda: card_step(c)), ("planted", lambda: "x"))', 1)
         self.assertNotEqual(planted, source)
         self.assertEqual(sorted(set(pass_steps(planted)) - set(table_steps())), ["planted"])
         closing = source.replace('entry["closeOut"], closed = close_out(c, self.flapping(), self.once)',

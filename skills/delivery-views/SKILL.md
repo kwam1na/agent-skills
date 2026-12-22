@@ -551,11 +551,20 @@ record and the minute stand still. Each record and archive line is read afresh
 from its member's record on every draw. Where each member was found, its
 release and how the lines stack stay as `program-view` built them.
 
-The hub reads its members from this machine's records and archives only. A
-member led from another machine shows only once its record or archive reaches
-this checkout; until then its line shows what its plan says. A member from
-another repository is read from the copy `program-view` keeps of the hosted page
-its row links, and is plan-side without one.
+The hub reads a member, first match wins, from its live record, its archive,
+its card, its plan preview, then its plan. A member card (`member-card/1`,
+`references/member-card.schema.json`) is pushed to the member's own remote by
+its plan preview and its lead, so a member led from another machine, or planned
+in another repository, is seen before its record or archive reaches this
+checkout: its line reads the card's page when it can, else the card's own facts,
+and a running card over an hour old is stale. A planning card is plan-side,
+Planning, and links its preview; a card that closed outranks a record that
+hasn't. A member from another repository is found by its card's key, else, while
+planning, by the plan path its row's forge link names, before the hosted page its
+row links: from the first card naming a delivery page the link moves by itself,
+and the build warns that the row's own link is older. A preview is found by its
+plan's slug, else by its plan path, so a plan still in a lead's worktree reads
+Planning.
 
 A line has exactly one state, the first that holds:
 
@@ -616,6 +625,10 @@ the attention list:
   read for over an hour (`unconfirmed`); then none of its copy's items are
   listed, and its state is read without them. A closed line carries this mark
   alone.
+- **unfound:** a keyed member the hub looked for and hasn't seen yet, on a
+  Proposed line, with `why`: what it looked for and where, worded "Not found:
+  not seen yet: no record, archive or preview here, no card on origin, and no
+  plan at …". It never means the row is no member.
 
 The program's state is the first that holds: Needs you (a line needs you),
 Underway (a line is running), Releasing (a line is Closed or In QA), Drafting

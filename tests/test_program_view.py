@@ -133,7 +133,7 @@ class Repository:
         self.asked.append((key, page))
         return self.copies.get(key)
 
-    def card(self, key: str, link: str | None) -> dict | None:
+    def card(self, key: str, link: str | None, repository: str) -> dict | None:
         self.carded.append((key, link))
         found = program.card_for(self.cards, key, link)
         return {"source": "card", "phase": found["phase"], "page": found["page"]} if found else None
