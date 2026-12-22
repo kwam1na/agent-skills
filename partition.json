@@ -10206,10 +10206,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 184
+        "seq": 185
       },
       "path": "queue[subject=V26-4178]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
