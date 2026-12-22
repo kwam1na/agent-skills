@@ -11123,6 +11123,12 @@ def lead_plan(args) -> None:
         queued = [q["subject"] for q in doc["state"]["queue"] if q["subject"] in change["subjects"]]
         if queued:
             raise Stop(f"{', '.join(queued)} is already in the queue; it can't be removed from the plan")
+        gating = [f"approval {item.get('id')} gates {key}" for item in raw.get("approvals") or [] if isinstance(item, dict)
+                  for key in item.get("stories") or [] if key in change["subjects"]]
+        if gating:
+            # An approval naming a story the delivery lacks reads as a mismatch for good: the approval goes first.
+            raise Stop(f"{'; '.join(gating)}; take it out of the approval's stories first, with lead-plan approval ID "
+                       "--state STATE --stories KEY..., or by hand when it is the only story the approval names")
         change["units"] = [plan_unit(c, key) for key in change["subjects"]]
         for key in change["subjects"]:
             del stories[key]
@@ -26659,9 +26665,8 @@ class Doctor:
         import delivery_state
         try:
             plan = json.loads(path.read_text())
-            stories = [unit["subject"] for unit in plan.get("units") or [] if not unit.get("removed")]
             found = delivery_state.approval_mismatches(shown_record(d.release, d.state)["journal"],
-                                                       plan.get("approvals") or [], stories)
+                                                       *delivery_state.plan_approvals(plan))
         except (ValueError, TypeError, KeyError, AttributeError) as error:
             return "wrong", f"{path} can't be read as a plan: {error}"
         if found:

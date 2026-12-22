@@ -676,7 +676,8 @@ class PlanReviewContractTests(unittest.TestCase):
         document["approvals"][0].update(id="approval-1", gates="merge", stories=["WORK-1"])
         self.assertEqual(list(validator.iter_errors(document)), [])
         for edit in ({"gates": "release"}, {"gates": "merge", "stories": "WORK-1"},
-                     {"gates": "merge", "stories": ["WORK-1", "WORK-1"]}, {"gates": "merge", "stories": ["a b"]}):
+                     {"gates": "merge", "stories": ["WORK-1", "WORK-1"]}, {"gates": "merge", "stories": ["a b"]},
+                     {"stories": ["WORK-1"]}):
             with self.subTest(edit=edit):
                 document = plan()
                 document["approvals"][0].update(edit)

@@ -3678,7 +3678,7 @@
    * What a held row says of the wait that holds it: the party and the words for a named wait, and for an approval's
    * wait the approval, with whom it waits on when that is someone rather than the approval itself.
    */
-  function heldFor(wait) {
+  function mergeHeldWords(wait) {
     if (!Object.prototype.hasOwnProperty.call(wait.data, "approval")) { return "Held for " + text(wait.data.on) + ": " + text(wait.data.text); }
     var named = "approval " + text(wait.data.approval);
     return "Held for " + named + (text(wait.data.on) === named ? "" : " (" + text(wait.data.on) + ")");
@@ -3696,7 +3696,7 @@
     var words, tone, review = null;
     var held = queued && key === "queued" ? mergeWaitFor(doc, subject) : null;
     if (queued && key === "pending") { words = "Waiting for the lead to accept"; tone = "waiting"; }
-    else if (held) { words = heldFor(held); tone = "waiting"; }
+    else if (held) { words = mergeHeldWords(held); tone = "waiting"; }
     else if (queued && (key === "queued" || IN_CHECKS[key])) { words = "Being checked before it lands"; tone = "checked"; }
     else if (!queued && (key === "building" || key === "review")) {
       var entries = journalFor(doc, subject, { "review.started": true, "review.round": true, "candidate.handed": true, "lane.assigned": true });

@@ -6046,6 +6046,13 @@ def approval_mismatches(journal: list[dict], approvals: list, stories) -> list[s
     return said
 
 
+def plan_approvals(plan: dict) -> tuple[list, list]:
+    """What ``approval_mismatches`` reads from a delivery-plan/1 document: its approvals, and the stories it holds,
+    every unit not removed."""
+    return (plan.get("approvals") or [],
+            [unit["subject"] for unit in plan.get("units") or [] if not unit.get("removed")])
+
+
 def approvals_current(journal: list[dict], directory) -> bool:
     """Whether the record's approvals, as ``directory/plan.json`` holds them, agree with the journal's standing approval
     waits: True only when ``approval_mismatches`` finds nothing. A public interface: the operator-experience
@@ -6053,8 +6060,7 @@ def approvals_current(journal: list[dict], directory) -> bool:
     read or verify, a missing or unreadable ``plan.json`` among them, is False, never an exception."""
     try:
         plan = json.loads((Path(directory) / "plan.json").read_text())
-        stories = [unit["subject"] for unit in plan.get("units") or [] if not unit.get("removed")]
-        return not approval_mismatches(journal, plan.get("approvals") or [], stories)
+        return not approval_mismatches(journal, *plan_approvals(plan))
     except Exception:  # noqa: BLE001 (a public read that answers False rather than raise)
         return False
 
