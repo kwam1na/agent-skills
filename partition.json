@@ -4473,7 +4473,8 @@
             },
             {
               "label": "tests.test_region_claims",
-              "state": "pending"
+              "startedAt": "2026-12-22T18:13:32.621426Z",
+              "state": "running"
             },
             {
               "label": "tests.test_region_grants",
@@ -27460,7 +27461,8 @@
         },
         {
           "id": "tests.test_region_claims",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_region_grants",
