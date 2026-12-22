@@ -2192,10 +2192,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 139
+        "seq": 154
       },
       "path": "meta/baseHead",
-      "value": "242f8583045c169dd1af7706729631685cbaa2b8"
+      "value": "9d74d463128448e2de7beaa3ee1cdb2d41b8720e"
     },
     {
       "origin": {
@@ -8088,6 +8088,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 154
+      },
+      "path": "queue[subject=V26-3821]/landedSha",
+      "value": "9d74d463128448e2de7beaa3ee1cdb2d41b8720e"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 129
       },
       "path": "queue[subject=V26-3821]/lane",
@@ -8629,7 +8638,7 @@
         "seq": 154
       },
       "path": "queue[subject=V26-3821]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
