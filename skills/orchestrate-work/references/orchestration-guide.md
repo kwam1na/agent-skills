@@ -223,6 +223,11 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   it offered; a question offers 2 to 6 options whose ids differ compared without
   case. A `message.received` names only a `question.asked` it replies to, and a
   `message.sent` names the `message.received` or `question.asked` it replies to.
+  The first private question reserves this delivery's questions and answers for
+  the original lead writer. A private entry carries only public progress.
+  Its options, the operator's words, identity and receipt stay beside the record
+  in the original checkout. A paired dashboard can record one permitted answer.
+  A peer can receive its progress without inheriting permission to answer.
 - **A kind is added in the registry, and nowhere else.** Give it every member a
   kind has, with words that reach each of its bracketed parts and variants, and
   add vectors for them beside the registry's own test. Kinds beginning `x.` are
@@ -948,6 +953,10 @@ notes. The configuration's integration branch and target document where the
 delivery ran. Keep local records, logs and temporary fixtures in the delivery
 archive.
 
+Run every test module both sides of the merge touch, whole, at the merged head:
+`lead-integrate merged` and `check <delivery> --proposed` name them and print
+the `check <delivery> <ids>` command that runs them.
+
 Before integration review, compare the target-owned paths against the fetched
 target. Confirm the standing binding and the target's exact archive digest in
 the receipt. Run the repository's integration gates in that restored tree.
@@ -1012,7 +1021,10 @@ or message sessions>`.
    characterization-first as the unit says.
 2. Then run your unit's sensors only: `<sensor commands>`. Never run a full
    suite in the lane `<except: name any suite the repository says is small
-   enough to run whole>`.
+   enough to run whole>`. Before hand-off, run every test module the story
+   touches whole through run-delivery's `check <key>`: `check <key>
+   --proposed` names them and ends with the command that runs the rest. A
+   `check <key> <id> --tests <ids>` run is for working, and shows as partial.
 3. Review with two lenses as subagents, `lens.outcome-correctness` and
    `lens.adversarial-testing`. Pass them the ticket's contract and the plan
    unit, and tell them not to spawn subagents. Resume the same reviewers each
@@ -1774,7 +1786,7 @@ it is not a freshness proof or permission to skip any admission check.
 | `alwaysRun` | Checks in the affected-check entry shape, run for every candidate. |
 | `fallback` | Checks in the affected-check entry shape, added when impact is unknown. |
 | `checkTimeoutSeconds` | The default check timeout. |
-| `checkTimeoutCeiling` | The maximum any check may ask for. |
+| `checkTimeoutCeiling` | The maximum any check may ask for, its `timeoutPerPath` allowance included. |
 | `forgeRetrySeconds` | Optional. How long the queue tries a forge step again while it exits 75: the candidate step, `ready`, `reviewGate` and `merge`. A whole number of seconds from 1 to 3600, 300 when absent. See "A forge that answers 75". |
 | `checkOutput` | Optional. `{failurePattern}`: a regular expression with a named group `id` and an optional named group `message`, matched line by line against a failed check's output. Each match is a failing test or step, shown in the record, the journal and the views. A check whose declared `report` was read takes its failing tests from the report instead; see "A check's report". |
 | `flakes` | Optional. Known flakes, each `{check, tests?, ref}`: the check's id, the regular expressions its flaky failure ids match in full (leave `tests` out when the whole check is flaky), and the reference that tracks the flake. Only a declaration with `tests` makes a failure a known flake; one without earns the check a retry. See "Known flakes" and "Flakes and retries". |
@@ -2597,12 +2609,19 @@ candidate. Such a check declares `"scope": "diff"` in the binding and takes its
 scope through a whole `{scopeFile}` element: the path of a file outside the
 checkout that lists the paths to check, sorted and each ended by NUL, as
 `git diff -z --name-only` prints them. A file, not arguments, since a scope can
-outgrow an argv. On the candidate's run the scope is the paths the candidate
+outgrow an argv. A diff check may also declare `timeoutPerPath`, a positive number of
+seconds its limit grows by for each path its scope file holds: its limit is
+its `timeoutSeconds`, else `checkTimeoutSeconds`, plus that allowance times the
+paths, never above `checkTimeoutCeiling`, rounded up to a whole second. The
+base re-run counts the base's scope, so its limit can differ from the
+candidate's. A check that selects its own tests from one widely read file still
+needs a larger `timeoutSeconds`: a scoped path is the only unit counted before
+a run. On the candidate's run the scope is the paths the candidate
 changes against the base head, old and new, that its synced tree has; on the
 base re-run, the same paths the base has. `run-checks` writes its own scope,
 from what the head changes since it forked from `--base`. A check without
-`scope`, or with `"fixed"`, runs as before. The runner refuses `{scopeFile}` or
-`preExisting` on a check that isn't diff-scoped. A diff check without
+`scope`, or with `"fixed"`, runs as before. The runner refuses `{scopeFile}`,
+`preExisting` or `timeoutPerPath` on a check that isn't diff-scoped. A diff check without
 `{scopeFile}` can't take a scope: it runs and is re-run as a fixed check, and
 `doctor` names it.
 
@@ -2623,7 +2642,24 @@ share nothing, so the candidate stops as before. A diff check never breaks the
 base: by its own measure the base's diff covers nothing, so a base run that
 fails it journals no `base.broken`. Its result depends on the base, so no
 recorded run of it is reused or carried across a base move, and its `scope` and
-`preExisting` are part of its definition.
+`preExisting` are part of its definition, as is its `timeoutPerPath`.
+
+### A check stopped at its limit
+
+A check that runs past its limit is stopped, not lost. The runner sends its
+process group `SIGTERM`, then reads its output for up to five seconds without
+reaping it, until it has exited and its output has ended, and then sends the
+whole group `SIGKILL`, whatever it did, so a child that ignored `SIGTERM` never
+outlives a leader that obeyed it. A runner that writes its report as it stops,
+in that grace, has it read. The run is `timed_out`, its time runs to the end of
+the grace, and its output and what its report found are kept as for a failure.
+The queue row's check carries `limitSeconds` from the moment it starts, and a
+base re-run's `baseRerun` the limit it ran under; `check.failed` adds
+`limitSeconds` and `seconds`, and reads "ran out of time at its N limit".
+Before a check starts, when the slowest passed run the machine ledger holds for
+it reaches 90% of its limit, its row carries `slowestSeconds`, and the line map
+says the slowest run against the limit. A timed-out run's list of failures is
+never complete, so it is never matched to a flake or a known failure.
 
 In a batch, a first culprit whose failures were all pre-existing lands alone,
 from its own prefix run, and the rest go back to queued for the next round. A

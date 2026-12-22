@@ -95,6 +95,80 @@ def project_full(**kw):
     return public.project(doc, runs, FORGE, source_fingerprint='1' * 64, plan=plan, needs=needs, files=files, **kw)
 
 
+class PrivateRetrospectiveProjectionTests(unittest.TestCase):
+    def test_local_and_hosted_pages_and_archive_ignore_study_meters_attestation_and_draft(self):
+        import contextlib
+        import runpy
+        from types import SimpleNamespace
+
+        data = runpy.run_path(str(ROOT / "tests/fixtures/model-selection/retrospective.py"))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "shop"
+        study, attempts = data["setup"](root)
+        tool = data["tool"]()
+        self.enterContext(contextlib.chdir(root))
+        self.enterContext(mock.patch.object(tool.rehearse, "dashboard_installation", return_value={"profile": "fixture"}))
+        self.enterContext(mock.patch.object(tool.pairing, "terminal", return_value=True))
+        reader = tool.Reader(tool.arguments([data["DELIVERY"], "--study", ".git/fixture/study.json", "--frozen",
+                                             str(ROOT / "docs/plans/model-selection/pilot")]))
+        flow = tool.flow
+        state = reader.record()
+        delivery = data["DELIVERY"]
+        cfg = SimpleNamespace(main=root, root=root, work=".orchestration", delivery=delivery,
+                              flow_raw={"cleanup": {"archive": str(root / "kept")}}, state=state,
+                              flow_log=root / ".orchestration/flow-log", raw={"lanes": {}, "stories": {}},
+                              effective_ownership=lambda _: {}, stories=[], delivery_path=Path(delivery + ".json"))
+        self.enterContext(mock.patch.object(flow, "archive_plan_review", return_value=None))
+
+        def shared():
+            doc = tool.document(state, delivery)
+            cut = public.project(doc, {}, config(), source_fingerprint="8" * 64)
+            page = render.render_line_map(cut["document"], cut["runs"], config(), theme_key="hosted", history=None)
+            local = render.render_line_map(doc, {}, config(), theme_key="local", history="history.html")
+            (state / "line-map.html").write_text(local, encoding="utf-8")
+            archive, _ = flow.archive_delivery(cfg)
+            files = {str(p.relative_to(archive)): p.read_bytes() for p in archive.rglob("*") if p.is_file()}
+            self.assertIn("state/line-map.html", files)
+            for public_bytes in (public.encode(cut), page.encode(), files["state/line-map.html"]):
+                self.assertIn(b"remaining credit", public_bytes)
+            return {**files, "outbound": public.encode(cut), "hosted.html": page.encode()}
+
+        before = shared()
+        risk, usage = "private-risk-marker", 18314724
+        study["cohort"]["risk"] = risk
+        for outcome in study["outcomes"]:
+            outcome["risk"] = risk
+        data["write"](reader.args.study, study)
+        attempts[-1]["receipt"]["usage"]["value"] = usage
+        data["write"](root / ".git/model-observations/v1.json", dict(schemaVersion="model-observations/1", attempts=attempts))
+        reader.save("audit", "economy", reader.read()["sourceRevision"])
+        reader.save("save", "economy", reader.read()["sourceRevision"])
+        view = tool.compare(reader.read(), {})
+        self.assertEqual(view["draft"]["preferences"]["intelligence"], "economy")
+        expected = tool.describe(view)
+        for marker in (risk, str(usage), "Private draft", "Consider Economy", view["sourceRevision"]):
+            self.assertIn(marker, expected)
+            self.assertNotIn(marker.encode(), b"\n".join(before.values()))
+        self.assertEqual(before, shared())
+        tool.observer.record("purge", "consultation")
+        self.assertIsNone(reader.read()["report"]["comparison"]["recommendation"])
+        self.assertEqual(before, shared())
+
+
+class PrivateDecisionProjectionTests(unittest.TestCase):
+    def test_a_confirmed_answer_leaves_only_progress_in_the_exact_cut_and_rendered_page(self):
+        from tests import test_run_delivery_questions as questions
+        state = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
+        sentinels = questions.progress_with_receipt(self, state)
+        doc = questions.state_tool.show(state)
+        published = public.encode(public.project(doc, {}, FORGE, source_fingerprint="1" * 64))
+        page = render.render_line_map(doc, {}, FORGE, theme_key="private", history=None).encode()
+        for cut in (public.encode(doc), published, page):
+            self.assertIn(b"Public progress for the operator", cut)
+            self.assertIn(b"question.answered", cut)
+            for marker in sentinels:
+                self.assertNotIn(marker.encode(), cut)
+
+
 class ProjectionTests(unittest.TestCase):
     def test_close_and_supervisor_needs_leave_their_machine_details_on_the_local_page(self):
         from tests.test_run_delivery import load_tool

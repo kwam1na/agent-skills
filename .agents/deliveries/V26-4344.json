@@ -1,0 +1,196 @@
+{
+  "schemaVersion": "delivery-flow-delivery/1",
+  "delivery": "V26-4344",
+  "headline": "Resolve decisions and recover work",
+  "outcome": {
+    "summary": "Resolve decisions and recover work",
+    "text": "An authorized operator can resolve one exception in chat or on the private page. A lost response, stale consent or conflicting answer cannot duplicate its effect."
+  },
+  "baseBranch": "integrate/operator-decisions",
+  "integrationTarget": "main",
+  "plan": "docs/plans/operator-experience/decisions.md",
+  "laneBrief": "docs/plans/operator-experience/decisions.lane-brief.md",
+  "brief": {
+    "notes": "docs/plans/operator-experience/decisions.lane-notes.md"
+  },
+  "context": {
+    "sections": [
+      "Scope"
+    ]
+  },
+  "lanes": {
+    "lane-1": {
+      "owns": [
+        "skills/run-delivery/*",
+        "skills/delivery-views/*",
+        "skills/orchestrate-work/*",
+        "tests/test_orchestration_state.py",
+        "tests/test_delivery_views_plan.py",
+        "tests/test_delivery_views_render.py",
+        "tests/test_run_delivery_hosted.py",
+        "tests/test_run_delivery_pr_review.py",
+        "tests/test_machine.py",
+        "tests/test_run_delivery_questions.py",
+        "tests/test_run_delivery_messaging.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_collab_scopes.py",
+        "tests/test_collab_two_machines.py",
+        "tests/test_delivery_views_page.py",
+        "tests/test_registry.py",
+        "tests/test_release_integration.py",
+        "tests/test_core_boundary.py",
+        "tests/test_profile_inventory.py",
+        "tests/test_catalog.py",
+        "docs/*",
+        "catalog.json",
+        "profiles/*",
+        "provenance.lock.json",
+        "tests/delivery_views_page/*",
+        "hosted/delivery-viewer/*",
+        "tests/test_delivery_views_hosted_projection.py",
+        "tests/test_delivery_views_snapshots.py",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/fixtures/journal-kinds/*",
+        "skills/compound-delivery-kernel/*",
+        "skills/obtain-review/*",
+        "skills/execute-work/*",
+        "tests/test_run_delivery_plan_preview.py",
+        "tests/test_run_delivery.py",
+        "tests/test_workflow_observation.py",
+        "tests/test_review_orchestration.py",
+        "tests/test_merge_queue.py"
+      ]
+    }
+  },
+  "stories": {
+    "V26-4345": {
+      "title": "Resolve a question once from conversation or a paired dashboard",
+      "lane": "lane-1",
+      "criteria": [
+        {
+          "id": "v26-4345-1",
+          "text": "Use one trusted lead decision path with the authenticated answer origin, scoped authority, visible effect and restart reconciliation. Support a closed page and existing notification routes."
+        },
+        {
+          "id": "v26-4345-2",
+          "text": "A valid response changes only the selected decision. A forged, stale, restricted or replayed response cannot act. A second seat cannot duplicate the effect."
+        }
+      ]
+    },
+    "V26-4346": {
+      "title": "Enforce the approved strategy at admission and review",
+      "lane": "lane-1",
+      "after": [
+        "V26-4345"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4346-1",
+          "text": "Bind approved proposals to explicit execution scope. Honor the delivery strategy for every new assignment, automatic release, review and restart without mutating registration or pinned work."
+        },
+        {
+          "id": "v26-4346-2",
+          "text": "A changed host, price, revision or policy holds affected work. An existing lane receives only a message. A new launch must match the approved and permitted pairing."
+        }
+      ]
+    },
+    "V26-4347": {
+      "title": "Recover work and guard every integration decision",
+      "lane": "lane-1",
+      "after": [
+        "V26-4346"
+      ],
+      "criteria": [
+        {
+          "id": "v26-4347-1",
+          "text": "Let an authorized operator pause, adjust capacity, request advice or higher assurance, restart, cancel, reassign and hold integration. Keep claims until acknowledgement and reconciliation prove a safe handoff."
+        },
+        {
+          "id": "v26-4347-2",
+          "text": "Protect direct merges and final promotion with current evidence, autonomy, holds and applicable human decisions. Disable unsupported actions with a reason and keep unrelated work moving."
+        }
+      ]
+    }
+  },
+  "finish": [
+    {
+      "id": "finish-1",
+      "text": "Answer a waiting question in the private dashboard or in conversation and see the same result in both.",
+      "covers": {
+        "criteria": [
+          "v26-4345-1",
+          "v26-4345-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "One question gets one answer"
+    },
+    {
+      "id": "finish-2",
+      "text": "Make sure new assignments, queued work and later reviews follow the strategy you accepted.",
+      "covers": {
+        "criteria": [
+          "v26-4346-1",
+          "v26-4346-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "New work follows your choices"
+    },
+    {
+      "id": "finish-3",
+      "text": "Pause or change work safely and see which approvals and checks still stand between it and a merge.",
+      "covers": {
+        "criteria": [
+          "v26-4347-1",
+          "v26-4347-2"
+        ],
+        "proofs": [
+          "review",
+          "merged"
+        ]
+      },
+      "label": "Pauses and approvals protect merges"
+    },
+    {
+      "id": "finish-4",
+      "text": "An authorized operator can resolve one exception in chat or on the private page. A lost response, stale consent or conflicting answer cannot duplicate its effect. The lead confirms this on the installed product and records any unavailable paths.",
+      "covers": {
+        "criteria": [],
+        "proofs": []
+      },
+      "label": "Recovery holds uncertain work"
+    }
+  ],
+  "authority": {
+    "push": true,
+    "draftPullRequests": true,
+    "readyPullRequests": true,
+    "grantedBy": "Operator authorized delivery at plan alignment",
+    "grantedOn": "2026-12-20"
+  },
+  "approvals": [
+    {
+      "id": "base",
+      "text": "Base: lands on integrate/operator-decisions, its own integration base, reviewed into main at close-out",
+      "state": "done",
+      "who": "Delivery lead under the operator approved independent program"
+    }
+  ],
+  "planReview": {
+    "lenses": [
+      "lens.outcome-correctness",
+      "lens.adversarial-testing"
+    ]
+  },
+  "outOfScope": [
+    "No change to hardening ownership, mandatory approvals or inherited defaults. No paid pilot, release from a lane or remote administration."
+  ]
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import concurrent.futures
 import contextlib
 import copy
 import errno
@@ -12,6 +13,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -127,6 +129,22 @@ args = sys.argv[2:]
 if args[:1] == ["--sleep-child"]:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     pathlib.Path(os.environ["MQ_LOG"] + ".child").write_text(str(child.pid))
+    time.sleep(60)
+if args[:1] == ["--stop-report"]:
+    # --stop-report PATH: with the candidate's change, runs past any limit, writing check-failures/1 at PATH as the
+    # tree's notes/stop.txt says: write (before it hangs), term (as SIGTERM stops it, then it exits) or none (never).
+    import json, signal
+    if pathlib.Path("src/app.txt").read_text() == "app one\\n":
+        sys.exit(0)
+    def write(*_):
+        pathlib.Path(args[1]).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(args[1]).write_text(json.dumps({"version": "check-failures/1", "failures": [{"id": "suite.test_slow"}],
+                                                     "totals": {"ran": 3, "failed": 1, "skipped": 0}}))
+    how = pathlib.Path("notes/stop.txt").read_text().strip()
+    if how == "write":
+        write()
+    if how == "term":
+        signal.signal(signal.SIGTERM, lambda *_: (write(), os._exit(1)))
     time.sleep(60)
 if args[:1] == ["--fail-with"]:
     # Fails with one line per failing test id, as a test runner prints them, but
@@ -350,6 +368,7 @@ if args[:1] == ["--needs-build"]:
 if args[:1] == ["--escape"]:
     # A grandchild that leaves the group but keeps the output pipes open.
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    print("escaped a grandchild", flush=True)
     time.sleep(60)
 if args[:1] == ["--dirty"]:
     pathlib.Path("stray-output.txt").write_text("left behind\\n")
@@ -3177,6 +3196,8 @@ class HardeningTests(MergeQueueTestCase):
         self.assertEqual(check["state"], "timed_out")
         # Without the bounded drain the runner waits out the grandchild's 30 seconds.
         self.assertLess(check["seconds"], 15)
+        # What it printed before the stop is kept, though the grandchild still held the pipes.
+        self.assertIn("escaped a grandchild", (adopter.state / check["log"]).read_text())
 
     def test_a_refusal_raised_mid_step_leaves_no_stage_in_progress(self) -> None:
         # {ref} has no value while syncing, so the lead input is refused after the stage moved.
@@ -4985,8 +5006,180 @@ class CheckVisibilityTests(MergeQueueTestCase):
         self.assertStopped(results, "check_failed")
         [failed] = self.journal(adopter, "check.failed")
         [started] = self.journal(adopter, "check.started")
+        entry = self.check_entry_of(results, "slow")
+        # The limit that stopped it, and how long it ran to its stop, on its entry, its row and its words.
         self.assertFacts(failed, "check.failed", {"check": "slow", "timedOut": True, "failing": [], "more": 0,
-                                                  "log": self.check_entry_of(results, "slow")["log"]}, because=[started])
+                                                  "log": entry["log"], "limitSeconds": 2, "seconds": entry["seconds"]},
+                         because=[started])
+        self.assertGreaterEqual(entry["seconds"], 2)
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "slow")
+        self.assertEqual((row["state"], row["limitSeconds"]), ("timed_out", 2))
+        self.assertNotIn("slowestSeconds", row)
+        self.assertEqual(state_tool.journal_words.words(failed)["head"], "slow ran out of time at its 2s limit")
+        self.assertEqual(state_tool.state_errors(state_tool.read_state(adopter.state)), [])
+
+    STOP_REPORT = {"path": "reports/suite.json", "format": "check-failures/1"}
+
+    def test_a_timed_out_check_keeps_the_report_it_wrote_before_or_as_it_stopped(self) -> None:
+        check = check_entry("suite", "--stop-report", "reports/suite.json", "src/app.txt", report=self.STOP_REPORT,
+                            timeoutSeconds=1)
+        for how, read in (("write", True), ("term", True), ("none", False)):
+            with self.subTest(how=how):
+                adopter = self.visible_adopter([check])
+                adopter.advance_base({".gitignore": "reports/\n"})
+                self.candidate(adopter, {"src/app.txt": "app two\n", "notes/stop.txt": how + "\n"})
+                results = self.run_queue(adopter, "feature")
+                self.assertStopped(results, "check_failed")
+                row = next(row for row in adopter.item("feature")["checks"] if row["id"] == "suite")
+                [failed] = self.journal(adopter, "check.failed")
+                self.assertEqual((row["state"], row["limitSeconds"]), ("timed_out", 1))
+                self.assertEqual((failed["data"]["timedOut"], failed["data"]["limitSeconds"]), (True, 1))
+                if read:
+                    # Written before the limit, or in the grace SIGTERM gave it: read, on the row and the failure.
+                    self.assertEqual([failure["id"] for failure in row["found"]["failures"]], ["suite.test_slow"])
+                    self.assertEqual(failed["data"]["found"], row["found"])
+                    self.assertNotIn("unread", row["found"])
+                else:
+                    self.assertIn("unread", row["found"])
+                    self.assertEqual(failed["data"]["found"], row["found"])
+                    self.assertTrue(state_tool.journal_words.words(failed)["head"].startswith(
+                        "suite ran out of time at its 1s limit; its report could not be read: "))
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX")
+    def test_a_check_past_its_limit_is_asked_to_stop_then_killed_and_nothing_in_its_group_outlives_it(self) -> None:
+        folder = self.directory
+        orphan, report = folder / "orphan.pid", folder / "report.json"
+        ignoring = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+        # A child that ignores SIGTERM, out of the pipes, under a leader that obeys it.
+        child = (f"import os, pathlib, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                 f"pathlib.Path({str(orphan)!r}).write_text(str(os.getpid())); time.sleep(60)")
+        # A child holding the pipes that writes its report a second after SIGTERM, under a leader that obeys it.
+        reporting = (f"import os, pathlib, signal, time\n"
+                     f"def stop(*_):\n    time.sleep(1)\n    pathlib.Path({str(report)!r}).write_text('{{}}')\n    os._exit(1)\n"
+                     f"signal.signal(signal.SIGTERM, stop)\ntime.sleep(60)")
+        loud = ("import os, signal, sys, time\n"
+                "def stop(*_):\n    sys.stdout.write('x' * 1000000)\n    sys.stdout.flush()\n    os._exit(1)\n"
+                "signal.signal(signal.SIGTERM, stop)\ntime.sleep(60)")
+        argvs = {"ignoring": [PY, "-c", ignoring],
+                 "orphan": ["sh", "-c", f"{shlex.quote(PY)} -c {shlex.quote(child)} >/dev/null 2>&1 & wait"],
+                 "reporting": ["sh", "-c", f"{shlex.quote(PY)} -c {shlex.quote(reporting)} & wait"],
+                 "loud": [PY, "-c", loud]}
+        grace, limit = 2, 1
+        with mock.patch.object(queue, "STOP_GRACE_SECONDS", grace), \
+                concurrent.futures.ThreadPoolExecutor(max_workers=len(argvs)) as pool:
+            running = {name: pool.submit(queue.run_process, argv, cwd=folder, env=dict(os.environ), timeout=limit,
+                                         measure=name == "loud") for name, argv in argvs.items()}
+            done = {name: future.result(timeout=60) for name, future in running.items()}
+        self.assertTrue(all(completed.timed_out and completed.returncode is None for completed in done.values()), done)
+        # One that ignores SIGTERM is killed once the grace is spent, and not before.
+        self.assertGreaterEqual(done["ignoring"].seconds, limit + grace - 0.2)
+        self.assertLess(done["ignoring"].seconds, limit + grace + queue.DRAIN_SECONDS)
+        # Its leader gone, the child that ignored SIGTERM is killed with the group.
+        pid = int(orphan.read_text())
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+        self.assertLess(done["orphan"].seconds, limit + grace)
+        # A runner its wrapper started still holds the pipes, so it has the grace to write its report.
+        self.assertTrue(report.exists())
+        self.assertLess(done["reporting"].seconds, limit + grace)
+        # One that prints as it stops never blocks on a full pipe.
+        self.assertEqual(len(done["loud"].stdout), 1000000)
+        self.assertLess(done["loud"].seconds, limit + grace)
+
+    # A diff check that fails at once on a tree carrying notes/added.txt, and elsewhere takes four seconds and passes.
+    SLOW_SCOPED = """
+import pathlib, sys, time
+if pathlib.Path("notes/added.txt").exists():
+    print("FAIL: test_added boom")
+    sys.exit(1)
+time.sleep(4)
+"""
+
+    def test_a_diff_checks_limit_follows_its_scope_on_the_candidate_and_on_the_base(self) -> None:
+        # A 1s limit and 2s more for each path in its scope. Notes are read by no regenerator, so a scope holds only
+        # what the candidate changes.
+        check = {"id": "slow", "argv": [PY, "tools/slow_scoped.py", "{scopeFile}"], "cwd": ".", "reasons": ["slow"],
+                 "prerequisites": [], "scope": "diff", "timeoutSeconds": 1, "timeoutPerPath": 2}
+        adopter = self.visible_adopter([check], postSync=[])
+        adopter.advance_base({"tools/slow_scoped.py": self.SLOW_SCOPED.lstrip(), "notes/one.txt": "one\n",
+                              "notes/two.txt": "two\n"})
+        rows: list[tuple] = []
+        real = queue.Runner.record_rerun
+
+        def recording(runner, subject, *args, **kwargs):
+            real(runner, subject, *args, **kwargs)
+            # The row as the base re-run left it, before the stop queues the candidate again.
+            row = next(row for row in adopter.item(subject)["checks"] if row["id"] == "slow")
+            rows.append((subject, row["state"], row["limitSeconds"], row["baseRerun"]["limitSeconds"]))
+            self.assertEqual(state_tool.state_errors(state_tool.read_state(adopter.state)), [])
+
+        # On the candidate its two paths give it 5 seconds, and it fails at once; on the base its one path gives it 3,
+        # which its four seconds there don't fit: the base re-run counts the base's own scope.
+        self.candidate(adopter, {"notes/one.txt": "one two\n", "notes/added.txt": "added\n"})
+        with mock.patch.object(queue.Runner, "record_rerun", recording):
+            self.assertStopped(self.run_queue(adopter, "feature"), "base_rerun_stopped")
+        self.assertEqual(rows, [("feature", "failed", 5, 3)])
+        [stopped] = self.journal(adopter, "base.rerun.stopped")
+        self.assertIn("timed out", stopped["data"]["why"])
+        # run-checks takes its limit from the scope it writes, what the head changes since it forked: one path gives
+        # 3 seconds, which the four don't fit, and two give 5, which they do.
+        narrow = adopter.lane_commit("narrow-lane", {"notes/one.txt": "one three\n"})
+        wide = adopter.lane_commit("wide-lane", {"notes/one.txt": "one three\n", "notes/two.txt": "two three\n"})
+        ledger = queue.machine.Ledger()
+        identity = queue.machine.repository_identity(adopter.lane)
+        for seconds in (1.5, 4.6):
+            ledger.record_cost(identity, "check", "slow", queue.machine.Measured(0, seconds, None, "passed"))
+        said = {}
+        for name, head in (("narrow", narrow), ("wide", wide)):
+            done = subprocess.run([PY, "-B", str(SCRIPTS / "merge_queue.py"), "--repo", str(adopter.lane), "--remote",
+                                   "origin", "--base", "main", "run-checks", "--head", head, "--checks", "slow"],
+                                  capture_output=True, text=True, check=False)
+            [said[name]] = json.loads(done.stdout)
+            said[name]["stderr"] = done.stderr
+        self.assertEqual({key: said["narrow"][key] for key in ("result", "timedOut", "limitSeconds")},
+                         {"result": "failed", "timedOut": True, "limitSeconds": 3})
+        self.assertIn("merge-queue: stopped at its 3s limit", Path(said["narrow"]["log"]).read_text())
+        self.assertEqual(said["wide"]["result"], "passed")
+        self.assertNotIn("timedOut", said["wide"])
+        # Its slowest passed run, 4.6s, is 92% of the wide head's 5s limit: said before the run, with the scope.
+        self.assertIn("slow: its slowest passed run took 4.6s, 92% of its 5s limit; its scope holds 2 paths; past the "
+                      "limit it is stopped and recorded as timed out", said["wide"]["stderr"])
+
+    def test_a_check_whose_slowest_passed_run_nears_its_limit_says_so_before_it_runs(self) -> None:
+        # The binding's own 20s limit, on an adopter other cases build too.
+        adopter = self.visible_adopter([check_entry("always")])
+        ledger = queue.machine.Ledger()
+        identity = queue.machine.repository_identity(adopter.operator)
+        for seconds in (1.5, 18):
+            ledger.record_cost(identity, "check", "always", queue.machine.Measured(0, seconds, None, "passed"))
+        self.candidate(adopter)
+        rows: list[dict] = []
+        real = queue.Runner.write_progress
+
+        def recording(runner, subjects, states):
+            rows.extend(copy.deepcopy([state for state in states if state["state"] == "running"
+                                       and state["id"] == "always"]))
+            return real(runner, subjects, states)
+
+        with mock.patch.object(queue.Runner, "write_progress", recording):
+            results = self.run_queue(adopter, "feature")
+        self.assertEqual(results[-1].document()["outcome"], "merged", results[-1].document()["stop"])
+        # The slowest at 90% of the limit, though the median, 9.75s, is far below it: said while it runs.
+        self.assertEqual([(row["limitSeconds"], row["slowestSeconds"]) for row in rows], [(20, 18)])
+        # At 89%, nothing is said: 1.5s and 2.7s are 90% of 3s, 1.5s and 2.67s aren't.
+        runner = adopter.runner()
+        for name, slowest in (("near", 2.7), ("under", 2.67)):
+            ledger.record_cost(identity, "check", name, queue.machine.Measured(0, 1.5, None, "passed"))
+            ledger.record_cost(identity, "check", name, queue.machine.Measured(0, slowest, None, "passed"))
+        self.assertEqual(runner.near_limit({"id": "near"}, 3), 2.7)
+        self.assertIsNone(runner.near_limit({"id": "under"}, 3))
 
     def test_a_passing_check_journals_no_failure(self) -> None:
         adopter = self.visible_adopter([check_entry("always")])
@@ -5569,6 +5762,56 @@ class CheckVisibilityTests(MergeQueueTestCase):
         self.assertEqual(self.seen(adopter), ["suite 1 False", "suite 2 False"])
         Draft202012Validator(schema("merge-queue-result")).validate(document)
 
+    def test_a_run_checks_record_names_its_failing_tests_from_its_report_else_the_pattern_else_says_why(self) -> None:
+        many = [f"test_{n:02d}" for n in range(12)]
+        adopter = self.visible_adopter([
+            check_entry("suite", "--junit", "reports/suite.xml", "xml", "test_alpha", "test_beta", report=self.REPORT),
+            check_entry("named", "--fail-with", *many), check_entry("silent", "--always-fail"), check_entry("fine"),
+            check_entry("unwritten", "--junit", "reports/unwritten.xml", "none",
+                        report={"path": "reports/unwritten.xml", "format": "junit"})])
+        # The head carries a report from some earlier run: run-checks clears it before the check runs.
+        head = adopter.lane_commit("feature", {"src/app.txt": "app two\n", "reports/suite.xml": "<testsuite/>\n"})
+        done = subprocess.run([PY, "-B", str(SCRIPTS / "merge_queue.py"), "--repo", str(adopter.lane), "--remote",
+                               "origin", "--base", "main", "run-checks", "--head", head, "--checks",
+                               "suite,named,silent,fine,unwritten"], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        records = json.loads(done.stdout)
+        suite, named, silent, fine, unwritten = records
+        self.assertEqual(self.seen(adopter), ["suite 1 False", "unwritten 1 False"])
+        # The report's ids, never the pattern's, with what it found.
+        self.assertEqual((suite["result"], suite["failures"], suite["found"]["totals"]),
+                         ("failed", ["suite.test_alpha", "suite.test_beta"], {"ran": 3, "failed": 2, "skipped": 0}))
+        self.assertNotIn("more", suite)
+        self.assertNotIn("hint", suite)
+        # No report: the pattern's, the first ten, and how many more.
+        self.assertEqual((named["failures"], named["more"]), (many[:10], 2))
+        self.assertNotIn("found", named)
+        self.assertNotIn("hint", named)
+        # Neither: nothing to name, and the record says why.
+        self.assertEqual((silent["result"], silent["hint"]), ("failed", "no-report"))
+        self.assertNotIn("failures", silent)
+        # A passing check reads no report and names nothing.
+        self.assertEqual(fine["result"], "passed")
+        self.assertFalse({"failures", "found", "more", "hint"} & set(fine))
+        # A declared report it never wrote names nothing, yet it declares one: unread, and no hint.
+        self.assertEqual((unwritten["result"], set(unwritten["found"])), ("failed", {"failures", "unread"}))
+        self.assertFalse({"failures", "hint"} & set(unwritten))
+
+    def test_a_run_checks_record_counts_a_reports_own_more(self) -> None:
+        # A report that bounds its own list: three listed and five more, which the record counts though it lists
+        # fewer than ten.
+        checkout = Path(tempfile.mkdtemp(prefix="mq-named-failures-"))
+        self.addCleanup(shutil.rmtree, checkout, True)
+        report = {"path": "reports/failures.json", "format": "check-failures/1"}
+        (checkout / "reports").mkdir()
+        (checkout / "reports/failures.json").write_text(json.dumps(
+            {"version": "check-failures/1", "failures": [{"id": name} for name in ("a", "b", "c")], "more": 5}))
+        runner = mock.Mock(failures=lambda completed: [], reported=queue.Runner.reported)
+        completed = queue.Completed(1, "", "", False, 1.0)
+        said = queue.Runner.named_failures(runner, {"cwd": ".", "report": report}, checkout, completed)
+        self.assertEqual((said["failures"], said["more"]), (["a", "b", "c"], 5))
+        self.assertFalse((checkout / "reports/failures.json").exists())
+
     def test_a_declared_report_that_is_unread_keeps_the_pattern_s_ids_and_the_verdict(self) -> None:
         # A report left at the path before the run, here by a prepare step, is removed and never read.
         stale = ("import pathlib; pathlib.Path('reports').mkdir(exist_ok=True); pathlib.Path('reports/suite.xml')"
@@ -5615,6 +5858,22 @@ class CheckVisibilityTests(MergeQueueTestCase):
         self.assertNotIn("found", row["baseRerun"])
         # The base re-run's checkout started without the candidate run's report, and its own was read and removed.
         self.assertEqual(self.seen(adopter), ["suite 1 False", "suite 2 False"])
+
+    def test_a_base_rerun_reads_no_report_its_prepare_step_left(self) -> None:
+        # Each fresh checkout's prepare step leaves a report at the check's path; the check itself never writes one.
+        left = json.dumps({"version": "check-failures/1", "failures": [{"id": "prepared.test_left"}],
+                           "totals": {"ran": 1, "failed": 1, "skipped": 0}})
+        prepare = [PY, "-c", "import pathlib, sys; path = pathlib.Path('reports/suite.json'); "
+                             "path.parent.mkdir(exist_ok=True); path.write_text(sys.argv[1])", left]
+        adopter = self.visible_adopter([check_entry("suite", "--fails-listed", report={
+            "path": "reports/suite.json", "format": "check-failures/1"})], prepare=[prepare])
+        adopter.advance_base({".gitignore": "reports/\n", "notes/suite.txt": "test_alpha\n"})
+        self.candidate(adopter)
+        self.assertStopped(self.run_queue(adopter, "feature"), "base_broken")
+        row = next(check for check in adopter.item("feature")["checks"] if check["id"] == "suite")
+        # The run's own failures, by the failure pattern, on the candidate and the base: never the prepare step's.
+        self.assertEqual((row["failures"], row["baseRerun"]["failures"]), (["test_alpha"], ["test_alpha"]))
+        self.assertIn("unread", row["found"])
 
     DIRECT = {"path": "reports/suite.json", "format": "check-failures/1"}
     NAMED_FLAKE = [{"check": "suite", "tests": ["test_.*"], "ref": "FLAKE-4"}]
@@ -5684,9 +5943,64 @@ class CheckVisibilityTests(MergeQueueTestCase):
                     continue
                 self.assertEqual(failed["data"]["unshown"], ids)
                 self.assertTrue(state_tool.journal_words.words(failed)["head"].startswith(
-                    f"suite {'ran out of time' if how == 'hang' else 'failed'}; its retry didn't show "
+                    f"suite {'ran out of time at its 5s limit' if how == 'hang' else 'failed'}; its retry didn't show "
                     f"{' and '.join(ids)} ran and passed"))
                 Draft202012Validator(schema("merge-queue-result")).validate(document)
+
+    def test_run_checks_with_tests_runs_only_those_and_passes_only_when_its_report_shows_each(self) -> None:
+        ids = ["test_one", "test_two"]
+        argv = ["--named", "reports/suite.json", "test_one"]
+
+        def adopter_with_prep(how: str) -> Adopter:
+            """The named check, with a prerequisite that fails on what notes/prep.txt lists."""
+            suite = check_entry("suite", *argv, how, report=self.DIRECT, prerequisites=["prep"],
+                                namedTests=[PY, "tools/check.py", "suite", *argv, how, "{ids}"])
+            adopter = self.visible_adopter([check_entry("prep", "--fails-listed"), suite])
+            adopter.advance_base({".gitignore": "reports/\n"})
+            return adopter
+
+        def costs(name: str) -> list:
+            return [entry for entry in queue.machine.Ledger().costs()["entries"] if entry["subject"] == name]
+
+        for how, result in (("pass", "passed"), ("one", "failed")):
+            with self.subTest(how=how):
+                self.fresh()
+                adopter = adopter_with_prep(how)
+                head = adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
+                run("fetch", "--quiet", "origin", cwd=adopter.operator)
+                prep, record = queue.run_checks(adopter.operator, remote="origin", base="main", head=head,
+                                                checks=["suite"], tests=ids)
+                # Only the named tests ran, and the record says which; a report that leaves one out fails the run.
+                self.assertEqual(self.named_runs(adopter), ["named " + " ".join(ids)])
+                self.assertEqual((record["check"], record["result"], record["only"]), ("suite", result, ids))
+                # The prerequisite ran whole, and only its run is a cost of the machine's: a run of some tests says
+                # nothing of what the whole check costs.
+                self.assertEqual((prep["check"], prep["result"], "only" in prep), ("prep", "passed", False))
+                self.assertTrue(costs("prep"))
+                self.assertEqual(costs("suite"), [])
+        # A prerequisite that fails skips the named check, and its skip is still a run of only those tests.
+        self.fresh()
+        adopter = adopter_with_prep("pass")
+        head = adopter.lane_commit("feature", {"notes/prep.txt": "test_prep\n"})
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        prep, record = queue.run_checks(adopter.operator, remote="origin", base="main", head=head, checks=["suite"],
+                                        tests=ids)
+        self.assertEqual((prep["result"], record["result"], record["only"]), ("failed", "skipped", ids))
+        self.assertEqual(self.named_runs(adopter), [])
+        self.fresh()
+        adopter = self.named_adopter("test_one", "pass", template=False)
+        head = adopter.lane_commit("feature", {"src/app.txt": "app two\n"})
+        run("fetch", "--quiet", "origin", cwd=adopter.operator)
+        for checks, tests, said in ((["suite"], ids, "suite declares no namedTests and report"),
+                                    (["suite", "other"], ids, "--tests runs one check"),
+                                    (["suite"], [], "--tests names no test")):
+            with self.subTest(said=said):
+                with self.assertRaises(queue.Stop) as stopped:
+                    queue.run_checks(adopter.operator, remote="origin", base="main", head=head, checks=checks,
+                                     tests=tests)
+                self.assertEqual(stopped.exception.reason, "tests_refused")
+                self.assertIn(said, stopped.exception.detail)
+        self.assertEqual(self.named_runs(adopter), [])
 
     def test_a_retry_runs_whole_without_both_declarations_or_a_complete_list(self) -> None:
         decide = queue.Runner.narrowed_ids
@@ -9547,7 +9861,7 @@ class InterruptedRunTests(MergeQueueTestCase):
         runner.kill()  # SIGKILL on POSIX, TerminateProcess on Windows: no cleanup runs.
         runner.wait()
         item = adopter.item("feature")
-        self.assertIn({"id": "hang", "state": "running"}, item["checks"])
+        self.assertIn({"id": "hang", "state": "running", "limitSeconds": 20}, item["checks"])
         self.assertEqual(item["stage"], "checking")
         self.assertIsNotNone(state_tool.read_state(adopter.state)["meta"]["checking"]["now"])
         # The orphaned check finishes once the flag is gone.
@@ -9832,6 +10146,41 @@ class ContractTests(unittest.TestCase):
         definitions = {queue.check_definition(check, binding) for check in
                        (plain, {**plain, "scope": "diff"}, {**plain, "scope": "diff", "preExisting": "strict"})}
         self.assertEqual(len(definitions), 3)
+
+    def test_a_checks_limit_is_its_own_or_the_bindings_and_a_diff_checks_grows_with_its_scope_to_the_ceiling(self) -> None:
+        binding = {"checkTimeoutSeconds": 1200, "checkTimeoutCeiling": 1800}
+        diff = {"id": "scoped", "argv": [PY, "tools/scoped.py", "{scopeFile}"], "cwd": ".", "reasons": ["scoped"],
+                "prerequisites": [], "scope": "diff", "timeoutSeconds": 1, "timeoutPerPath": 2}
+        self.assertEqual(queue.check_limit({}, binding), 1200)
+        self.assertEqual(queue.check_limit({"timeoutSeconds": 7}, binding, 3), 7)
+        # Only a diff check counts its scope.
+        self.assertEqual(queue.check_limit({**diff, "scope": "fixed"}, binding, 3), 1)
+        self.assertEqual([queue.check_limit(diff, binding, paths) for paths in (0, 2, 10000)], [1, 5, 1800])
+        # 1 + 1.1 * 3 is 4.3: rounded up, never truncated or rounded to the nearest.
+        self.assertEqual(queue.check_limit({**diff, "timeoutPerPath": 1.1}, binding, 3), 5)
+        # The scope a run counts is its scope file's, NUL-ended paths.
+        with tempfile.TemporaryDirectory() as temporary:
+            listed = Path(temporary) / "paths"
+            listed.write_bytes(b"a\0b c\0")
+            self.assertEqual(queue.scope_paths(queue.Context({"scopeFile": str(listed)})), 2)
+            self.assertEqual(queue.scope_paths(queue.Context({})), 0)
+            whole = Adopter(Path(temporary)).binding
+        whole["alwaysRun"] = [diff]
+        self.assertEqual(queue.binding_errors(whole), [])
+        # Its allowance is part of how it runs.
+        self.assertNotEqual(queue.check_definition(diff, whole),
+                            queue.check_definition({**diff, "timeoutPerPath": 3}, whole))
+        fixed = {**diff, "argv": [PY, "x"], "scope": "fixed"}
+        words = ("scoped: timeoutPerPath applies only to a diff-scoped check, whose scope it counts; fix: set scope to "
+                 "diff, or remove it")
+        whole["alwaysRun"] = [fixed]
+        self.assertIn(f"/alwaysRun: {words}", queue.binding_errors(whole))
+        self.assertIn(words, queue.selection_errors([fixed], whole, None))
+        whole["alwaysRun"] = [{**diff, "timeoutPerPath": 0}]
+        self.assertIn("/alwaysRun: scoped: timeoutPerPath must be a positive number of seconds; fix: remove it",
+                      queue.binding_errors(whole))
+        whole["alwaysRun"] = [{**diff, "timeoutPerPath": -1}]
+        self.assertTrue(any("timeoutPerPath" in error for error in queue.binding_errors(whole)))
 
     def test_placeholders_replace_whole_elements_only(self) -> None:
         context = queue.Context({"head": "h" * 40})
@@ -10487,7 +10836,9 @@ class ReusedCheckTests(MergeQueueTestCase):
                                  {"definition": queue.check_definition(checks[record["check"]], binding), "head": head,
                                   "tree": tree, "result": result, "where": "runner"})
                 self.assertGreaterEqual(record["seconds"], 0)
-                self.assertEqual(state_tool.evidence_errors([{key: value for key, value in record.items() if key != "log"}]), [])
+                # What a failed run adds of its output and failing tests stays out of a hand-off's evidence.
+                self.assertEqual(state_tool.evidence_errors([{key: value for key, value in record.items()
+                                                              if key not in ("log", "hint", "failures", "more", "found")}]), [])
                 names = record["environment"]["names"]
                 self.assertTrue({"PATH", "HOME", "MQ_LOG", "MQ_REMOTE", "GIT_AUTHOR_NAME"} <= set(names), names)
                 self.assertNotIn("MQ_PLANTED", names)
@@ -12647,3 +12998,283 @@ class OwnLaneWaitingOnAnotherStoryTests(MergeQueueTestCase):
         state_tool.reconcile(self.record.state, [snapshot])
         self.assertEqual(self.record.item("feature")["stage"], "merged")
         self.assertEqual(state_tool.state_errors(state_tool.read_state(self.record.state)), [])
+
+
+class ConditionalIntegrationTests(unittest.TestCase):
+    """Installed writer and local atomic forge. Only the forthcoming wait and approval producers are simulated."""
+    run_quietly = True
+
+    def test_direct_and_final_require_current_decisions_and_both_heads(self):
+        self.exercise_integration(resume=False)
+
+    def test_resume_confirmed_preparation_and_verify_durable_merge_receipts(self):
+        self.exercise_integration(resume=True)
+
+    def exercise_integration(self, *, resume):
+        from tests.test_run_delivery import StrategyDelivery, setup_delivery, sh
+
+        for final in (False, True):
+            def setup(fx):
+                path = setup_delivery(fx)
+                if final:
+                    doc = json.loads(path.read_text())
+                    doc["integrationTarget"] = "main"
+                    path.write_text(json.dumps(doc, indent=2) + "\n")
+                return path
+
+            example = StrategyDelivery(self, setup=setup, autonomy="guided")
+            example.accept()
+            example.go("lead-init")
+            example.terminal("controls.py", "critical", "--delivery", example.delivery)
+            state = example.show()
+            if final:
+                for item in state["planned"]:
+                    item.update(stage="settled", noChange=dict(evidence="covered", baseHead=example.head,
+                                handedAt="2026-12-01T00:00:00Z", settledAt="2026-12-01T00:00:00Z"))
+            else:
+                candidate = sh("git", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "checked",
+                               cwd=example.root).stdout.strip()
+                handed = example.head if resume else candidate
+                sh("git", "push", "-q", "origin", f"{handed}:refs/heads/story", cwd=example.root)
+                state["planned"] = [item for item in state["planned"] if item["subject"] != "FX-2"]
+                state["queue"] = [dict(order=0, subject="FX-2", title="Work", lane="lane-1", stage="merging",
+                                       head=handed, syncedHead=candidate, leadInputs=[], reportedRounds=2,
+                                       runId=None, checks=[])]
+            (example.record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+            if final:
+                example.refresh_grants(example.scope(integration=True))
+            hold = ["--delivery", example.delivery]
+            if not resume:
+                example.terminal("controls.py", "hold", *hold)
+                self.assertIn("Integration held", example.terminal("controls.py", "show", *hold))
+            driver = r"""
+import copy, json, sys, time, subprocess
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import controls
+import merge_queue as queue
+writer = controls.writer
+state = controls.decisions.state
+delivery = "FX-1"
+final = sys.argv[2] == "True"
+with writer.locked(delivery) as data:
+    pin = data["pin"]
+    context = writer.verified(data, integration=final)
+directory = Path(pin["directory"])
+remote = Path(subprocess.check_output(["git", "remote", "get-url", "origin"], text=True).strip())
+def git(*args, stdin=None):
+    return subprocess.check_output(["git", *args], text=True, cwd=remote, input=stdin).strip()
+class Conditional:
+    conditional_heads = True
+    omit = None
+    calls = 0
+    applied = {}
+    def inspect(self, request):
+        rows = {}
+        for key, scope in request["scopes"].items():
+            facts = copy.deepcopy(writer.assess(data, context, key))
+            facts["scope"] = facts["grant"]["scope"] = scope
+            facts["evidence"] = {
+              name: dict(scope=scope, check=name, role=role, actor="worker-"+name, independent=True,
+                         record="proof-"+name, attestation="signature-"+name, result="passed", fresh=True)
+              for name, role in (("tests","command"), ("smoke","command"), ("independent","reviewer"),
+                                 ("adversarial","adversarial")) if name != self.omit}
+            edit = copy.deepcopy(pin["edit"])
+            edit["preferences"]["assurance"] = "critical"
+            proposal = writer.strategy.proposal(dict(version=1, delivery=scope["delivery"], outcome=facts["outcome"], **edit),
+                                                facts, context["policy"], context["strategy"], context["source"]["policyCommit"])
+            facts["decisions"] = {name: dict(scope=scope, actor=facts["grant"]["operator"], fresh=True,
+                                      result="approved", revision=proposal["revision"], evidenceDigest=proposal["evidenceDigest"])
+                                  for name in ("integration", "human") if name != self.omit}
+            if self.omit in ("target","candidate"):
+                facts["decisions"]["human"]["scope"] = dict(scope, **{self.omit: "stale"})
+            rows[key] = facts
+        result = dict(request=request, facts=rows, authority=True, checks=True, review=True, expiresAt=time.time()+60)
+        if self.omit in ("checks", "review", "authority"):
+            result[self.omit] = False
+        elif self.omit == "echo":
+            result["request"] = dict(request, branch="other")
+        elif self.omit == "expire":
+            result["expiresAt"] = time.time()+0.1
+        step = request["step"]
+        if step in self.applied:
+            result["applied"] = dict(step=step, operation=self.applied[step], evidence="live refs",
+                                     target=git("rev-parse", request["base"]), candidate=git("rev-parse", request["branch"]))
+            if isinstance(self.omit, tuple) and self.omit[0] == step:
+                field = self.omit[1]
+                result["applied"][field] = "" if field == "evidence" else "wrong"
+        return result
+    def apply(self, request, digest, authorize):
+        if self.omit == "late hold":
+            state.merge_held = lambda journal: {"FX-2"}
+        if self.omit == "expire":
+            time.sleep(0.12)
+        operation = authorize()
+        self.operation = operation
+        self.calls += 1
+        step = request["step"]
+        action = dict(move="update refs/heads/{branch} {candidate} {handed}\nverify refs/heads/{base} {target}",
+                      ready="verify refs/heads/{branch} {candidate}\nverify refs/heads/{base} {target}").get(
+                      step, "verify refs/heads/{branch} {candidate}\nupdate refs/heads/{base} {candidate} {target}")
+        git("update-ref", "--stdin", stdin=("start\n"+action+"\nprepare\ncommit\n").format(**request))
+        self.applied[step] = operation
+        if self.omit == "after "+step:
+            state.merge_held = lambda journal: {"FX-2"}
+        if self.omit == "lost":
+            raise OSError("lost forge receipt")
+        return dict(status="applied", operation=operation, evidence="local transaction")
+adapter = Conditional()
+if final:
+    target = "main"
+    candidate = context["source"]["head"]
+    def attempt():
+        controls.promote(delivery, adapter)
+else:
+    target = pin["branch"]
+    candidate = context["state"]["queue"][0]["syncedHead"]
+    runner = queue.Runner(Path.cwd(), directory, remote="origin", base=target, conditional=adapter)
+    values = runner.context("FX-2", context["source"]["head"]).with_values(expectedHead=candidate, handed=candidate, branch="story")
+    def attempt():
+        runner.forge_step("merge", ["unreachable"], Path.cwd(), values, 10)
+def refused():
+    try:
+        attempt()
+    except (writer.Held, queue.Stop) as error:
+        assert adapter.calls == 0, error
+        with writer.locked(delivery) as current:
+            assert not current.get("integrations")
+        return str(error)
+    raise AssertionError("unexpected promotion")
+if sys.argv[3] == "resume":
+    state.approvals_current = lambda entries, record: record == directory
+    state.merge_held = lambda journal: set()
+    if final:
+        attempt()
+        assert list(adapter.applied) == ["promote"]
+    else:
+        # The fixture already has a checked pair. Use the real runner and remote,
+        # substituting only the binding lookup, staging checkout and candidate reader.
+        runner.binding = dict(checkTimeoutSeconds=10, ready=["unreachable"], merge=["unreachable"])
+        runner.load = lambda: git("rev-parse", target)
+        runner.checkout = lambda *args, **kwargs: Path.cwd()
+        runner.resolve = lambda *args: ("story", git("rev-parse", "story"))
+        runner.render = lambda: None
+        runner.push(candidate, "FX-2")
+        def merge():
+            runner.set_item("FX-2", stage="checked")
+            result = queue.Result("merge", "FX-2")
+            runner.merge("FX-2", result)
+            assert result.outcome == "merged"
+        handed = git("rev-parse", "story")
+        assert handed != candidate
+        git("update-ref", "refs/heads/story", candidate, handed)
+        try:
+            merge()
+            raise AssertionError("resumed without a receipt")
+        except queue.Stop as error:
+            assert "without a confirmed receipt" in str(error) and not adapter.calls, error
+        git("update-ref", "refs/heads/story", handed, candidate)
+        for after in ("move", "ready"):
+            adapter.omit = "after "+after
+            try:
+                merge()
+                raise AssertionError("a late hold did not stop the next step")
+            except queue.Stop as error:
+                assert "outstanding" in str(error), error
+            state.merge_held = lambda journal: set()
+            count = adapter.calls
+            for field in ("operation", "candidate", "target", "step", "evidence"):
+                adapter.omit = (after, field)
+                try:
+                    merge()
+                    raise AssertionError(("continued without independent proof", after, field))
+                except queue.Stop as error:
+                    assert "original branch" in str(error) and adapter.calls == count, error
+        adapter.omit = None
+        merge()
+        assert list(adapter.applied) == ["move","ready","merge"]
+    assert adapter.calls == len(adapter.applied)
+    with writer.locked(delivery) as current:
+        assert git("rev-parse", target) == candidate
+        assert all(current["integrations"][op]["status"] == "applied" for op in adapter.applied.values())
+    print("confirmed")
+    sys.exit(0)
+adapter.conditional_heads = False
+assert "unavailable" in refused()
+adapter.conditional_heads = True
+assert "Approval checks unavailable" in refused()
+state.approvals_current = lambda entries, record: record == directory
+state.merge_held = lambda journal: set()
+if sys.argv[3] == "held":
+    assert "Integration held" in refused()
+    print("held")
+    sys.exit(0)
+state.approvals_current = lambda entries, record: False
+assert "Verify approvals" in refused()
+state.approvals_current = lambda entries, record: record == directory
+state.merge_held = lambda journal: {"FX-2"}
+assert "outstanding" in refused()
+state.merge_held = lambda journal: set()
+for item in ("target", "candidate", "tests", "smoke", "independent", "adversarial", "human", "integration"):
+    adapter.omit = item
+    reason = refused()
+    assert "human decisions" in reason, (item, reason)
+for item in ("checks", "review", "authority", "echo", "expire"):
+    adapter.omit = item
+    reason = refused()
+    assert ("Refresh" if item == "expire" else "unavailable") in reason, (item, reason)
+adapter.omit = "late hold"
+assert "outstanding" in refused()
+state.merge_held = lambda journal: set()
+adapter.omit = None
+original = git("rev-parse", target)
+assert original != candidate
+git("update-ref", "refs/heads/"+target, candidate, original)
+refused()
+git("update-ref", "refs/heads/"+target, original, candidate)
+adapter.omit = "lost"
+try:
+    attempt()
+except (writer.Held, queue.Stop) as error:
+    assert "unknown" in str(error), error
+else:
+    raise AssertionError("lost receipt was confirmed")
+try:
+    attempt()
+except (writer.Held, queue.Stop):
+    pass
+for bad in ("identity", "evidence"):
+    def inspect(identity):
+        if bad == "identity":
+            identity["operation"] = "different"
+        return dict(status="applied", identity=identity, evidence="" if bad == "evidence" else "another attempt")
+    try:
+        controls.reconcile_forge(delivery, adapter.operation, inspect)
+        raise AssertionError("settled without the exact proof")
+    except writer.Held:
+        with writer.locked(delivery) as current:
+            assert current["integrations"][adapter.operation]["status"] == "pending"
+assert controls.reconcile_forge(delivery, adapter.operation, lambda identity:
+    dict(identity=identity, evidence="forge record", status="applied")) == "applied"
+assert git("rev-parse", target) == candidate and adapter.calls == 1
+print("landed")
+"""
+            def exercise(mode, script=driver):
+                return sh(PY, "-I", "-B", "-c", script, example.scripts, final, mode, cwd=example.root,
+                          env=example.fx.env, check=False)
+            if resume:
+                done = exercise("resume")
+                self.assertEqual(done.returncode, 0, done.stderr[-1800:])
+                self.assertEqual(done.stdout.strip(), "confirmed")
+                continue
+            done = exercise("held")
+            self.assertEqual(done.returncode, 0, done.stderr[-1800:])
+            self.assertEqual(done.stdout.strip(), "held")
+            example.terminal("controls.py", "release", *hold)
+            example.paired("hold")
+            example.paired("release")
+            self.assertNotIn("Integration held", example.terminal("controls.py", "show", *hold))
+            done = sh(PY, "-I", "-B", "-c", driver, example.scripts, final, "released", cwd=example.root, env=example.fx.env,
+                      check=False)
+            self.assertEqual(done.returncode, 0, done.stderr[-1800:])
+            self.assertEqual(done.stdout.strip(), "landed")

@@ -918,9 +918,6 @@ class ContractTests(unittest.TestCase):
         program.validate(doc)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 _FLOW: list = []
 
@@ -1104,3 +1101,6 @@ class ProgramWaitTests(unittest.TestCase):
         flow().program_wake(self.c, PLAN, say=said.append)
         self.assertIn("the notifier exited 1: sent to the operator", "\n".join(said))
 
+
+if __name__ == "__main__":
+    unittest.main()

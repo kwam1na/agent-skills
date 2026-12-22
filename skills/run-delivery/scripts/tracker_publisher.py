@@ -1072,10 +1072,10 @@ def ready_to_publish(state_dir: Path) -> bool:
 def posts_here(doc: dict, state_dir: Path) -> bool:
     """Whether this machine's publisher posts the record ``doc`` holds: always on an unshared record, and on a shared
     one only where ``ready_to_publish`` holds, judged from ``doc``'s own journal."""
-    if not (doc["state"].get("meta") or {}).get("collab"):
-        return True
     import delivery_state  # beside journal_words
 
+    if not (doc["state"].get("meta") or {}).get("collab"):
+        return not delivery_state.private_recovery_pending(state_dir)
     return delivery_state._collab().delivery_taken(state_dir, doc["journal"]) is not False
 
 
@@ -1241,9 +1241,10 @@ def main(argv: list[str] | None = None) -> int:
     with ledger_lock(state_dir, wait=False) as taken:
         if not taken:
             return 0  # Another run holds the ledger: it, or the next pass, posts these.
-        if shared and not ready_to_publish(state_dir):
-            # Under the lock, which a delivery handover holds while it journals the transfer: a shared record's updates
-            # are posted only by the seat holding delivery, once it has taken it.
+        # A handover can change the holder while this run waits for the ledger. Even an unshared
+        # render can predate recovery of a shared record in the same directory.
+        ready = ready_to_publish(state_dir) if shared else posts_here(doc, state_dir)
+        if not ready:
             return 0
         publisher = Publisher(doc, state_dir, conf, Adapter(conf, root), delivery, state_dir.parent / "flow-log")
         code, error = publisher.run()

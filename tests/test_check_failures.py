@@ -98,6 +98,51 @@ class JunitReaderTests(unittest.TestCase):
             "id": "sum handles negative numbers", "title": "sum handles negative numbers",
             "message": "Error: expect(received).toBe(expected) // Object.is equality"}])
 
+    def test_a_case_without_a_file_takes_its_nearest_suite_s(self) -> None:
+        found = check_failures.parse(junit_of(
+            '<testsuite name="outer" file="outer.test.ts">'
+            '<testsuite name="inner" file="inner.test.ts">'
+            '<testcase classname="c" name="test_nested"><failure/></testcase></testsuite>'
+            '<testcase classname="c" name="test_outer"><failure/></testcase>'
+            '<testcase classname="c" name="test_own" file="own.test.ts"><failure/></testcase>'
+            '<testcase classname="c" name="test_empty" file=""><failure/></testcase></testsuite>'
+            '<testcase classname="c" name="test_bare"><failure/></testcase>'), JUNIT)
+        self.assertEqual({failure["id"]: failure.get("where") for failure in found["failures"]}, {
+            # The nearest suite that names a file, not an outer one.
+            "c.test_nested": {"file": "inner.test.ts"},
+            "c.test_outer": {"file": "outer.test.ts"},
+            # A case's own file comes first.
+            "c.test_own": {"file": "own.test.ts"},
+            # An empty file is none: the suite's is taken.
+            "c.test_empty": {"file": "outer.test.ts"},
+            # No suite above it names one, and its classname is no path: no file.
+            "c.test_bare": None,
+        })
+
+    def test_a_name_that_starts_with_its_classname_is_the_id_and_any_other_is_joined_to_it(self) -> None:
+        found = check_failures.parse(junit_of(
+            '<testcase classname="sum" name="sum handles negative numbers"><failure/></testcase>'
+            '<testcase classname="suite.Case" name="test_x"><failure/></testcase>'
+            '<testcase classname="same" name="same"><failure/></testcase>'
+            '<testcase classname="test" name="test_prefix"><failure/></testcase>'
+            '<testcase classname="x" name="test_x"><failure/></testcase>'
+            '<testcase classname="Sum" name="sum twice"><failure/></testcase>'
+            '<testcase classname="k"><failure/></testcase>'
+            '<testcase name="alone"><failure/></testcase>'), JUNIT)
+        self.assertEqual([failure["id"] for failure in found["failures"]], [
+            "sum handles negative numbers",
+            "suite.Case.test_x",
+            "same",
+            # The rule is a plain prefix of the name, not a word of it.
+            "test_prefix",
+            # Containing the classname is not starting with it, and the prefix is matched case and all.
+            "x.test_x",
+            "Sum.sum twice",
+            # A classname with no name is the id alone, never "k.".
+            "k",
+            "alone",
+        ])
+
     def test_a_rerun_template_fills_each_failure_s_command_and_a_missing_field_leaves_none(self) -> None:
         report = {**JUNIT, "rerun": ["npx", "vitest", "run", "{file}", "-t", "{name}"]}
         self.assertEqual(parsed("vitest.xml", report)["failures"][0]["rerun"],

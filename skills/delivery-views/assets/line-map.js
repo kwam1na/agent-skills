@@ -989,11 +989,26 @@
         var counted = read ? foundTotals(found) : "";
         var known = shownStep(check).state === "known";
         var line = el("div", known ? "d3 d-known" : "d3", (checkTitle(check.title) || text(check.id)) + " "
-          + (known ? knownWords(check) : check.state === "timed_out" ? "timed out" : "failed")
+          + (known ? knownWords(check) : check.state === "timed_out" ? timedOutWords(check) : "failed")
           + preExistingWords(check, read ? list(found.failures).length + whole(found.more) : tests.length)
           + (tests.length ? ": " + tests.join(", ") : counted ? ": " + counted : ""));
         return found ? add(el("div", "d-found"), line, failureRows(found, text(check.id))) : line;
       });
+  }
+  // A timed-out check names the limit it was stopped at, when the record says it.
+  function timedOutWords(check) {
+    var limit = whole(check.limitSeconds);
+    return limit ? "timed out at its " + duration(limit) + " limit" : "timed out";
+  }
+  // A check still to run, or running, whose slowest passed run came near its limit says so before it ends.
+  function nearLimits(item) {
+    return list(item.checks).filter(function (check) {
+      return isObject(check) && (check.state === "pending" || check.state === "running") && typeof check.slowestSeconds === "number"
+        && whole(check.limitSeconds) > 0;
+    }).map(function (check) {
+      return el("div", "d3 d-near", (checkTitle(check.title) || text(check.id)) + ": its slowest run took "
+        + duration(check.slowestSeconds) + " of its " + duration(check.limitSeconds) + " limit");
+    });
   }
   /**
    * What a failed check's report found, as the record holds it: fields only, never worded from an id. The reader made
@@ -3610,6 +3625,7 @@
     var tickets = isObject(doc.state.tickets) ? doc.state.tickets : {};
     if (isObject(tickets[item.subject]) && text(tickets[item.subject].summary)) { nodes.push(el("div", "d2", text(tickets[item.subject].summary))); }
     if (item.stage === "stopped") { failures(item).forEach(function (node) { nodes.push(node); }); }
+    else { nearLimits(item).forEach(function (node) { nodes.push(node); }); }
     if (piece.planned && isObject(item.noChange) && text(item.noChange.evidence)) {
       nodes.push(el("div", "d2", "No change needed. Evidence, run at the main line's " + text(item.noChange.baseHead).slice(0, 10)
         + ": " + text(item.noChange.evidence)));

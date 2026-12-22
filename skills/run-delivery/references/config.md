@@ -200,6 +200,11 @@ checks may need no file at all.
   // A gate whose argv equals inApp.build.argv also stamps the in-app build when every gate passes.
   // A failed gate stops the run; `gate --keep-going` runs the rest still, recording each, and a hand-off may then
   // block a failed gate with `--blocked gate:<id>=<reason>`, which the lead accepts with `--accept-blocked gate:<id>`.
+  // An inline gate past its timeoutSeconds is stopped as the queue stops a check (SIGTERM, a grace of up to 5s for
+  // the gate to stop itself, then SIGKILL to its group) and recorded as a failed gate: exit null, timedOut, its
+  // limitSeconds and seconds, and what it printed; a gate or `check` run through run-checks records timedOut and
+  // limitSeconds on its failed record. A binding check that is diff-scoped may add timeoutPerPath seconds to its limit
+  // for each path its scope holds; run-checks says before a check runs when its slowest passed run reached 90% of it.
   "cleanup": {                                // optional
     "deleteRemoteBranches": false,            // lead-cleanup and lead-retire delete a merged remote branch only if true
     "archive": "~/.local/share/run-delivery/archive/{repo}/{delivery}"  // where the record is archived, and where
@@ -434,6 +439,27 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
   default false: when true, on a shared record the `delivery` holder's supervisor grants a requested plan section
   nobody holds on its next pass. Any other value is refused by both commands, naming the setting.
 
+### A check's `report`
+
+A binding check may declare `report: {path, format, rerun?}`, the file its runner writes naming each failing test, in
+`junit` or `check-failures/1` (the orchestration guide's "A check's report"). `check`, and `gate` for a gate or guard
+named by a check id, run it through `merge_queue.py run-checks`, which clears the report before the run and, after a
+failed or timed-out one, reads it as the queue does, then clears it. The record keeps what it found as `found`, and
+its failing tests as `failures`: the report's, else those the binding's `checkOutput.failurePattern` matches in the
+output, at most 10, with `more` counting the rest. A passing run reads nothing. The printed line names the first five
+and how many more, and the report's totals when it was read (`its report: 2 of 7 failed`) or why it wasn't.
+
+A failed run that names no failing test and declares no report gets `hint: "no-report"`, and its line is followed,
+once, by `<id> names no failing test and declares no report, so a flake or a known failure can't be matched to it`:
+a declared flake with test patterns and a known failure match failing tests by id. Declare a report to fix it. A jest,
+pytest or go suite names its failures through its runner's JUnit output (`jest-junit`, `pytest --junitxml`,
+`go-junit-report`); console output isn't parsed, since its form varies by version and reporter.
+
+A failed or timed-out inline gate has no report. Its whole output, stdout and stderr merged, is kept byte for byte at
+`review/<key>/gate-logs/<head>-<id>.log`; the gate's result in `gates.json` names it as `log`, beside the last 15 lines
+in `tail`, and the printed result names it after the tail. Its failing tests are those the failure pattern matches,
+as `failures` and `more`.
+
 ## `.agents/deliveries/<key>.json`
 
 ```jsonc
@@ -448,7 +474,8 @@ changes: the branch comes down by an explicit refspec into its remote-tracking r
   // "baseBranch" and "stateDirectory" are optional overrides: the binding names the base (baseBranch must be its
   // base.ref or match its bases), and the record lives in the lead's checkout (laneCheckout with the delivery key)
   // under the binding's state.directory. Integration setup writes baseBranch and integrationTarget, the standing
-  // branch that receives the reviewed integration at close-out.
+  // branch that receives the reviewed integration at close-out. With that step recorded, check runs under the
+  // delivery's own key in the lead's checkout, keeping its records in review/<delivery>/integration/checks.jsonl.
   // "stackedOn": optional, written only by lead-setup --integration --stacked-on BRANCH: {"branch": the other epic's
   // candidate branch the base was cut from, "head": the commit it was cut at, its fetched remote tip}. A rerun resumes
   // with no --stacked-on or naming this branch, and --force keeps the field. lead-integrate merged and requested say

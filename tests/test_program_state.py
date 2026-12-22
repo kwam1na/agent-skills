@@ -300,7 +300,10 @@ def lead_hold_entries(state: dict, journal: list[dict], *argv: str) -> list[dict
     # run-delivery's own main parses the command line and dispatches to lead_hold; what it does around every command
     # in a real repository (credentials, Node, hubs, held decisions, signals) stands still here.
     quiet = lambda *args, **kwargs: None  # noqa: E731
-    with mock.patch.object(rd, "cfg", lambda: types.SimpleNamespace(release=PRODUCT_ROOT)), \
+    # Give the unenrolled delivery its own empty store, independent of the invoking checkout.
+    with tempfile.TemporaryDirectory() as private, \
+            mock.patch.object(rd.admission.model, "store", return_value=Path(private) / "model-selection"), \
+            mock.patch.object(rd, "cfg", lambda: types.SimpleNamespace(release=PRODUCT_ROOT, delivery="PH-1")), \
             mock.patch.object(rd, "load_state", lambda: {"state": state, "journal": journal}), \
             mock.patch.object(rd, "state_tool", state_tool), mock.patch.object(rd, "flow_command", lambda: "run-delivery"), \
             mock.patch.object(rd, "receive_hosted_credentials", quiet), mock.patch.object(rd, "adopt_node", quiet), \

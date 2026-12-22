@@ -1050,6 +1050,16 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "limitSeconds": {
+                    "description": "The limit the check's run takes, in whole seconds, as the runner sets it when the check starts: its timeoutSeconds, else the binding's checkTimeoutSeconds, plus its timeoutPerPath for each path of a diff-scoped check's scope, never above checkTimeoutCeiling. A timed-out check keeps it. Absent on a record written before the runner recorded it.",
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "slowestSeconds": {
+                    "description": "Set when the check starts and the slowest passed run the machine ledger holds for it reaches 90% of limitSeconds: that run's seconds, so a view can say the check is near its limit before it ends.",
+                    "type": "number",
+                    "minimum": 0
+                  },
                   "baseRerun": {
                     "description": "For a check that failed on the candidate and was re-run on the base: that re-run's failing tests, as the binding's failure pattern finds them, and its output, relative to the state directory. After a declared flake's retry there, the retry's.",
                     "type": "object",
@@ -1067,6 +1077,11 @@
                       "log": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "limitSeconds": {
+                        "description": "The limit the re-run took, in whole seconds, from the base's own scope for a diff-scoped check. Absent on a record written before the runner recorded it.",
+                        "type": "integer",
+                        "minimum": 1
                       }
                     }
                   },
@@ -1900,6 +1915,11 @@
               "strict"
             ]
           },
+          "timeoutPerPath": {
+            "description": "For a diff-scoped check: seconds its limit grows by for each path its scope file holds, so a check over a wide change may run longer than over a narrow one. Its limit is timeoutSeconds (else the binding's checkTimeoutSeconds) plus this times the paths, never above checkTimeoutCeiling, rounded up to a whole second. Refused when it is 0, and on a check that isn't diff-scoped. Part of the check's definition.",
+            "type": "number",
+            "minimum": 0
+          },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
             "type": "object",
@@ -2634,6 +2654,11 @@
               "proceed",
               "strict"
             ]
+          },
+          "timeoutPerPath": {
+            "description": "For a diff-scoped check: seconds its limit grows by for each path its scope file holds, so a check over a wide change may run longer than over a narrow one. Its limit is timeoutSeconds (else the binding's checkTimeoutSeconds) plus this times the paths, never above checkTimeoutCeiling, rounded up to a whole second. Refused when it is 0, and on a check that isn't diff-scoped. Part of the check's definition.",
+            "type": "number",
+            "minimum": 0
           },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",
@@ -4419,6 +4444,11 @@
               "proceed",
               "strict"
             ]
+          },
+          "timeoutPerPath": {
+            "description": "For a diff-scoped check: seconds its limit grows by for each path its scope file holds, so a check over a wide change may run longer than over a narrow one. Its limit is timeoutSeconds (else the binding's checkTimeoutSeconds) plus this times the paths, never above checkTimeoutCeiling, rounded up to a whole second. Refused when it is 0, and on a check that isn't diff-scoped. Part of the check's definition.",
+            "type": "number",
+            "minimum": 0
           },
           "report": {
             "description": "Where the check's runner writes what failed, read after a failed or timed-out run and recorded as found. path is relative to the check's cwd, stays in the checkout, belongs to this check alone and must be ignored by git. It is removed before every run of the check. It changes what is recorded, not how the check runs, so it is not part of the check's definition digest.",

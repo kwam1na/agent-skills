@@ -12,7 +12,9 @@ itself; this loop is the only path.
 
 It keeps `messaging.jsonl` beside the record, under its own lock: one line per outbound fact or item edge with its
 `messageRef` and outcome (`post`, `amend`, `skip`, `failed`), and the home post's; one per inbound `messageRef` with
-the journal id it became (`received`) or `dropped`; and the fetch cursor (`cursor`). A transient failure stops the pass,
+the journal id it became (`received`) or `dropped`; and the fetch cursor (`cursor`). Before attempting a private
+question it binds its marker to the destination and policy (`routing`). A confirmed thread going on hold or
+becoming usable again adds one `verification` line without changing the receipt. A transient failure stops the pass,
 to be retried from there by the next; a permanent one writes `failed` and the pass goes on. A post whose answer was
 lost is settled by the adapter's `markers`: one listed is recorded and not posted again, and one not listed is posted
 on the next pass with the same marker.
@@ -42,7 +44,7 @@ LEDGER = "messaging.jsonl"
 LOCK = "messaging.lock"
 # An outbound fact or item edge: post, amend, skip or failed. An inbound reply: received (with the journal id it
 # became) or dropped (a sender outside the roster, counted). The fetch cursor: cursor.
-OUTCOMES = ("post", "amend", "skip", "failed", "received", "dropped", "cursor")
+OUTCOMES = ("post", "amend", "skip", "failed", "received", "dropped", "cursor", "routing", "verification")
 # The loop's three automatic replies, each journalled as a message.sent with its `auto` before it is posted.
 # What a pass says on a seat that doesn't run the channel now: `serve` ends on it, so the supervisor drops the child.
 NOT_HERE = "this seat does not hold delivery"
@@ -259,8 +261,19 @@ class Adapter:
 
     def markers(self, conversation: str, reply_to: str | None) -> dict[str, str]:
         answer = self.call("markers", "--conversation", conversation, *(["--reply-to", reply_to] if reply_to else []))
-        return {row["marker"]: row["messageRef"] for row in answer.get("markers") or []
-                if isinstance(row, dict) and isinstance(row.get("marker"), str) and isinstance(row.get("messageRef"), str)}
+        if not isinstance(answer.get("markers"), list):
+            raise AdapterFailure("missing notification markers", None)
+        found, refs = {}, set()
+        for row in answer["markers"]:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k]
+                                                    for k in ("marker", "messageRef")):
+                raise AdapterFailure("incomplete notification marker", None)
+            stamp, ref = row["marker"], row["messageRef"]
+            if stamp in found or ref in refs:
+                raise AdapterFailure("ambiguous notification markers", None)
+            found[stamp] = ref
+            refs.add(ref)
+        return found
 
 
 def transient(status: int | None) -> bool:
@@ -419,7 +432,7 @@ class Loop:
         # On a shared record: whether this seat holds delivery and has taken what was carried to it, read under the
         # ledger's lock on every pass, so a pass that reaches the lock after a handover posts and fetches nothing; and
         # this seat, whose own `seat:`-scoped items are the only ones it posts.
-        self.runs_here = runs_here or (lambda: True)
+        self.runs_here = runs_here
         self.seat = seat
         self.secrets = list(secrets or [])
         self.clock = clock
@@ -434,6 +447,7 @@ class Loop:
         self.can_fetch: bool | None = None
         self.posted = 0
         self.heard = 0
+        self.private = False
         # Whether this stretch of not listening has had its one `auto: not-listening` reply.
         self.quiet_replied = False
 
@@ -461,32 +475,146 @@ class Loop:
         with ledger_lock(self.state_dir, wait=False) as taken:
             if not taken:
                 return "another holds the ledger"
-            if not self.runs_here():
+            ready = self.runs_here() if self.runs_here is not None else runs_here(self.state_dir)
+            if not ready:
                 return NOT_HERE
             try:
                 self.publish(journal, quiet)
                 self.listen(quiet)
             except Transient as error:
+                if self.private:
+                    return "stopped, to retry: check the original notification route with the lead. Monitor Needs you."
                 return f"stopped, to retry: {error}"
-        return f"posted {self.posted}, heard {self.heard}"
+        held = " Check the original notification route for held questions." if self.held else ""
+        return f"posted {self.posted}, heard {self.heard}" + held
 
     def publish(self, journal: list[dict], quiet: bool) -> None:
         self.init = tracker_publisher.init_id(journal)
+        self.questions = {e["id"]: e for e in journal if e["kind"] == "question.asked" and e["data"].get("private")}
+        self.answers = {e["id"]: e["data"]["question"] for e in journal if e["kind"] == "question.answered"
+                        and e["data"]["question"] in self.questions}
+        self.private = bool(self.questions)
+        self.held, self.keep_cursor = set(), False
         self.origins = {entry["id"]: entry["origin"] for entry in journal if isinstance(entry.get("origin"), dict)}
         self.lines = [line for line in read_ledger(self.state_dir) if line.get("init") == self.init]
         self.known: dict[str | None, dict[str, str]] = {}
+        by_id = {entry["id"]: entry for entry in journal}
+        if self.private:
+            self.check_routes(by_id)
         if self.limit is None:
             described = self.describe()
             self.limit, self.can_fetch = described.get("postLimit"), bool(described.get("fetch"))
         if self.home() is None:
             self.post_home()
-        by_id = {entry["id"]: entry for entry in journal}
         kinds = self.registry["kinds"]
         for entry in journal:
             rule = (kinds.get(entry["kind"]) or {}).get("messaging")
             if rule:
                 self.publish_fact(entry, rule, by_id)
         self.publish_items(quiet)
+
+    def check_routes(self, by_id):
+        """Hold the whole destination on a switch and only the affected threads on a policy change."""
+        import decisions
+        if not decisions.trusted_receiver(self.adapter.root, self.state_dir, self.delivery, self.conf):
+            raise Transient("check the original lead's notification route")
+        self.route = decisions.model.digest(self.conf)
+        self.destination = decisions.destination(self.conf)
+        self.routed = {}
+        for line in self.lines:
+            if line["outcome"] != "routing":
+                continue
+            stamp = line.get("marker")
+            if (line.get("destination") != self.destination or not isinstance(stamp, str) or not stamp
+                    or not isinstance(line.get("route"), str) or stamp in self.routed):
+                raise Transient("unconfirmed notification destination")
+            self.routed[stamp] = line["route"]
+        confirmed = {}
+        for number, entry in self.questions.items():
+            post = decisions.question_post(self.lines, self.delivery, self.init, entry, self.conf)
+            if post is None:
+                self.held.add(number)
+                # Incomplete proof can be restored. Keep this policy's place until its thread is readable again.
+                stamp = decisions.question_marker(self.delivery, self.init, entry)
+                if self.routed.get(stamp, self.route) == self.route:
+                    self.keep_cursor = True
+            elif post.get("outcome") == "post":
+                confirmed[number] = post
+
+        # Earlier public questions can have been posted before the first private question. Only a
+        # resolved one can carry over. Its thread still has to match the original journal marker.
+        roots = dict(confirmed)
+        for entry in by_id.values():
+            if entry["kind"] == "question.answered" and entry["id"] not in self.answers:
+                number = entry["data"]["question"]
+                post = self.fact_line(number, "post")
+                if post and post["outcome"] == "post":
+                    roots[number] = post
+
+        # The backing account can change behind identical settings. Read its root markers once this
+        # pass before using the home, a cursor, or any previously confirmed question.
+        home = self.home()
+        verified = {}
+        try:
+            if home and self.settled("home", None) != home:
+                raise Transient("unconfirmed notification destination")
+            for number, post in roots.items():
+                what, ref = self.stamp_of(number), post.get("messageRef")
+                if (ref and "replyTo" not in post and post.get("marker") == marker(self.delivery, self.init, what)
+                        and self.settled(what, None) == ref):
+                    verified[number] = ref
+                else:
+                    self.held.add(number)
+                    self.keep_cursor = True
+            if not home and any(l["outcome"] in ("post", "cursor", "received", "dropped") for l in self.lines):
+                if not self.can_retry_home(verified, by_id):
+                    raise Transient("missing notification home")
+        except Transient:
+            for post in confirmed.values():
+                self.verify_thread(post, held=True)
+            raise
+        for number, post in confirmed.items():
+            self.verify_thread(post, held=number not in verified)
+
+    def can_retry_home(self, verified, by_id):
+        """If the first home failed, a confirmed question can still identify the original destination."""
+        attempts = [line for line in self.lines if line.get("home")]
+        if not attempts or not verified:
+            return False
+        stamp = marker(self.delivery, self.init, "home")
+        if any(line["outcome"] != "failed" or line.get("marker") != stamp
+               or "messageRef" not in line or line["messageRef"] is not None for line in attempts):
+            return False
+        roots = {}
+        for line in self.lines:
+            if line["outcome"] in ("cursor", "received", "dropped"):
+                return False  # Fetching requires a home. This ledger has lost its original receipt.
+            if line["outcome"] != "post":
+                continue
+            number, ref = line.get("journal"), line.get("messageRef")
+            if (type(number) is not int or number not in by_id or not isinstance(ref, str) or not ref
+                    or self.fact_line(number, "post") is not line):
+                return False
+            entry = by_id[number]
+            if entry["kind"] == "question.asked":
+                if number not in verified and number not in self.questions:
+                    return False
+                roots[number] = ref
+                continue
+            # An earlier reply belongs to one particular question. Never probe a held sibling.
+            parent = entry["data"].get("question" if entry["kind"] == "question.answered" else "inReplyTo")
+            what = self.stamp_of(number)
+            if (parent not in roots or line.get("replyTo") != roots[parent]
+                    or line.get("marker") != marker(self.delivery, self.init, what)):
+                return False
+            if parent in verified and self.settled(what, verified[parent]) != ref:
+                return False
+        return True
+
+    def verify_thread(self, post, *, held):
+        import decisions
+        if decisions.thread_held(self.lines, post) != held:
+            self.write(outcome="verification", marker=post["marker"], route=self.route, held=held)
 
     def describe(self) -> dict:
         try:
@@ -515,6 +643,8 @@ class Loop:
                     None)
 
     def fact_ref(self, journal_id: int) -> str | None:
+        if journal_id in self.held:
+            return None
         line = self.fact_line(journal_id, "post")
         return line.get("messageRef") if line and line["outcome"] == "post" else None
 
@@ -524,6 +654,16 @@ class Loop:
         """The body as sent, and why it can't be: a configured secret's value anywhere in it."""
         if any(secret in body for secret in self.secrets):
             return body, "it holds a configured secret's value"
+        if self.private and self.limit is not None and len(body) > self.limit:
+            question = self.questions.get(self.answers.get(journal_id, journal_id))
+            if question:
+                action = "Answered." if journal_id in self.answers else "Ask the lead."
+                short = f"{self.question_label(question)} · {action}"
+                if len(short) > self.limit:
+                    return "", "The notification limit cannot fit the question reference. Check Needs you with the lead."
+                if any(secret in short for secret in self.secrets):
+                    return "", "it holds a configured secret's value"
+                return short, None
         return cut(body, self.limit, self.delivery, journal_id), None
 
     def settled(self, what: str, parent: str | None) -> str | None:
@@ -549,7 +689,9 @@ class Loop:
         except AdapterFailure as failure:
             if transient(failure.status):
                 raise Transient(f"post: {failure}") from None
-            return "failed", None, str(failure)
+            return "failed", None, self.failure_reason(failure)
+        if self.private and parent is None and ref in self.known[parent].values():
+            raise Transient("ambiguous notification reference")
         self.known.setdefault(parent, {})[stamp] = ref
         self.posted += 1
         return "post", ref, ""
@@ -563,8 +705,11 @@ class Loop:
         except AdapterFailure as failure:
             if transient(failure.status):
                 raise Transient(f"amend: {failure}") from None
-            return "failed", str(failure)
+            return "failed", self.failure_reason(failure)
         return "amend", ""
+
+    def failure_reason(self, failure):
+        return "Notification failed. Check the original route with the lead." if self.private else str(failure)
 
     def home_body(self) -> str:
         text = (f"The {self.delivery} delivery: the lead's questions to the operator, their answers, and what waits "
@@ -583,8 +728,14 @@ class Loop:
         self.write(home=True, outcome=outcome, messageRef=ref, marker=marker(self.delivery, self.init, "home"),
                    **({"reason": reason} if reason else {}))
 
+    def question_label(self, entry: dict) -> str:
+        import decisions
+        return f"{self.delivery} · {decisions.question_reference(self.delivery, self.init, entry)}"
+
     def question_body(self, entry: dict) -> str:
         text = said(entry, self.registry)
+        if entry["data"].get("private"):
+            return f"{self.question_label(entry)}\n\n{text}"
         options = entry["data"].get("options") or []
         if options:
             text += "\n\n" + "\n".join(f"{option['id']}: {option['label']}" for option in options)
@@ -594,6 +745,9 @@ class Loop:
         if entry["kind"] == "question.asked":
             return self.question_body(entry)
         if entry["kind"] == "question.answered":
+            if entry["id"] in self.answers:
+                asked = self.questions[self.answers[entry["id"]]]
+                return f"{self.question_label(asked)} · Answer recorded with the lead."
             return f"Recorded: {said(entry, self.registry)}"
         return said(entry, self.registry)
 
@@ -612,12 +766,19 @@ class Loop:
         if target["kind"] == "message.received":
             # The loop's own post that message replied to, read from the journal and from nowhere else.
             ref = target["data"].get("replyTo")
+            question = target["data"].get("question")
+            if self.private and ref != (self.fact_ref(question) if question is not None else self.home()):
+                return False, None
             return isinstance(ref, str) and bool(ref), ref
         ref = self.fact_ref(named)
         return ref is not None, ref
 
     def publish_fact(self, entry: dict, rule: dict, by_id: dict) -> None:
         journal_id = entry["id"]
+        if self.held:
+            target = by_id.get(entry["data"].get("inReplyTo"), entry)
+            if target["data"].get("question", target["id"]) in self.held:
+                return  # Hold replies and amendments without writing a permanent skip.
         if rule["posts"] == "home" and self.home() is None:
             return  # It waits for the home post, which every pass tries again.
         if self.fact_line(journal_id, "post") is None:
@@ -625,10 +786,29 @@ class Loop:
             if not known:
                 self.write(journal=journal_id, action="post", outcome="skip", reason="the post it replies to was never made")
             else:
-                outcome, ref, reason = self.send(self.stamp_of(journal_id), self.fact_body(entry), parent, journal_id)
+                stamp = marker(self.delivery, self.init, self.stamp_of(journal_id))
+                proof = {}
+                made = None
+                if journal_id in self.questions or journal_id in self.answers:
+                    made = self.settled(self.stamp_of(journal_id), parent)
+                if journal_id in self.questions:
+                    proof["route"] = self.route
+                    if stamp not in self.routed:
+                        if made:
+                            # A marker without an attempt or receipt cannot prove which roster sent the question.
+                            self.held.add(journal_id)
+                            self.keep_cursor = True
+                            return
+                        self.write(outcome="routing", marker=stamp, route=self.route, destination=self.destination)
+                        self.routed[stamp] = self.route
+                if made:
+                    # A verified attempt already landed. New limits and secret checks apply to new sends.
+                    outcome, ref, reason = "post", made, "settled by its marker"
+                else:
+                    outcome, ref, reason = self.send(self.stamp_of(journal_id), self.fact_body(entry), parent, journal_id)
                 self.write(journal=journal_id, action="post", outcome=outcome, messageRef=ref,
-                           marker=marker(self.delivery, self.init, self.stamp_of(journal_id)),
-                           **({"replyTo": parent} if parent else {}), **({"reason": reason} if reason else {}))
+                           marker=stamp,
+                           **proof, **({"replyTo": parent} if parent else {}), **({"reason": reason} if reason else {}))
         amends = rule.get("amends")
         if amends and self.fact_line(journal_id, "amend") is None:
             if amends == "home":
@@ -636,7 +816,10 @@ class Loop:
             else:
                 asked = by_id.get(entry["data"].get("question"))
                 target = self.fact_ref(asked["id"]) if asked else None
-                body = (f"{self.question_body(asked)}\n\nAnswered: journal entry {journal_id}." if asked else "")
+                if journal_id in self.answers:
+                    body = self.fact_body(entry)
+                else:
+                    body = (f"{self.question_body(asked)}\n\nAnswered: journal entry {journal_id}." if asked else "")
             if target is None:
                 self.write(journal=journal_id, action="amend", outcome="skip", reason="the post it amends was never made")
             else:
@@ -717,14 +900,17 @@ class Loop:
             journal = sorted(read_journal(self.state_dir), key=lambda entry: entry["id"])
             roots = [self.home(), *(ref for entry in journal if entry["kind"] == "question.asked"
                                     and (ref := self.fact_ref(entry["id"])))]
-            cursor = next((line["cursor"] for line in reversed(self.lines) if line["outcome"] == "cursor"), None)
+            # A policy that cannot read an older thread must not advance that thread's cursor.
+            cursor = next((line["cursor"] for line in reversed(self.lines) if line["outcome"] == "cursor"
+                           and (not self.private or line.get("route") == self.route)), None)
             try:
                 messages, after = self.adapter.fetch(self.conf["conversation"], roots, cursor)
             except AdapterFailure as failure:
                 raise Transient(str(failure)) from None  # The adapter's failure names its operation.
-            fresh = [number for message in messages if (number := self.hear(message, journal)) is not None]
-            if after is not None and after != cursor:
-                self.write(cursor=after, outcome="cursor")
+            fresh = [number for message in messages if (not self.private or message["replyTo"] in roots)
+                     and (number := self.hear(message, journal)) is not None]
+            if not self.keep_cursor and after is not None and after != cursor:
+                self.write(cursor=after, outcome="cursor", **({"route": self.route} if self.private else {}))
         # A message gets at most one automatic reply: a secret's, else a session-only question's, else, once a
         # stretch, not listening, naming the oldest message of this fetch that has no other.
         replied = self.owed(sorted(read_journal(self.state_dir), key=lambda entry: entry["id"]))
@@ -739,12 +925,18 @@ class Loop:
     def hear(self, message: dict, journal: list[dict]) -> int | None:
         """One fetched reply: dropped and counted from outside the roster, skipped once heard, and otherwise journalled.
         Returns the journal id of a message this fetch journalled, else None."""
+        asked = next((entry for entry in journal if entry["kind"] == "question.asked"
+                      and self.fact_ref(entry["id"]) == message["replyTo"]), None)
+        private = asked and asked["data"].get("private")
         ref = message["messageRef"]
+        if private:
+            # A provider reference can itself contain the sender's identity.
+            ref = "private-" + hashlib.sha256(ref.encode()).hexdigest()
         if any(line.get("inbound") == ref for line in self.lines):
             return None
         label = self.roster().get(message["senderRef"])
         if label is None:
-            self.write(inbound=ref, outcome="dropped", senderRef=message["senderRef"])
+            self.write(inbound=ref, outcome="dropped", senderRef="private" if private else message["senderRef"])
             return None
         known = next((entry for entry in journal if entry["kind"] == "message.received"
                       and entry["data"].get("messageRef") == ref), None)
@@ -760,14 +952,18 @@ class Loop:
         else:
             keep = self.conf["keepCharacters"]
             data["text"], data["truncated"] = text[:keep], len(text) > keep
-        asked = next((entry for entry in journal if entry["kind"] == "question.asked"
-                      and self.fact_ref(entry["id"]) == message["replyTo"]), None)
         if asked is not None:
             data["question"] = asked["id"]
             offered = [option["id"] for option in asked["data"].get("options") or []]
             chosen = next((option for option in offered if option.casefold() == text.strip().casefold()), None)
             if chosen is not None and "withheld" not in data:
                 data["choice"] = chosen
+            if private:
+                import decisions
+                try:
+                    data = decisions.keep_message(self.state_dir, asked, data, self.conf)
+                except (OSError, ValueError, TypeError, KeyError):
+                    raise Transient("private reply unavailable, check the lead's record") from None
         number = journal_fact(self.state_dir, "message.received", data)
         self.write(inbound=ref, outcome="received", journal=number)
         self.heard += 1
@@ -785,7 +981,8 @@ class Loop:
                     if entry["kind"] == "message.sent" and entry["data"].get("auto")}
         reasons = {entry["id"]: entry["data"]["reason"] for entry in journal if entry["kind"] == "question.asked"}
         for entry in journal:
-            if entry["kind"] != "message.received" or entry["id"] in answered:
+            if (entry["kind"] != "message.received" or entry["id"] in answered
+                    or entry["data"].get("question") in self.held):
                 continue
             if entry["data"].get("withheld") == "secret":
                 self.reply("secret", entry["id"])

@@ -317,8 +317,11 @@ def snapshot_path(work):
     return store() / (work + ".json")
 
 
-def pin(work):
-    policy = trusted()
+def pin(work, *, approved=None, scope=None):
+    """Only the trusted delivery writer supplies an already validated, delivery-specific policy."""
+    require((approved is None) == (scope is None), "scope", "use the approved delivery and policy together")
+    policy = trusted() if approved is None else approved
+    validate(policy)
     path = snapshot_path(work)
     path.parent.mkdir(mode=0o700, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent) as stream:
@@ -329,7 +332,7 @@ def pin(work):
         except FileExistsError as exc:
             raise ValueError("snapshot exists: resume with its original digest or explicitly replan") from exc
     if policy["mode"] != "off":
-        init_requirements(path.with_suffix(".sqlite"), policy)
+        init_requirements(path.with_suffix(".sqlite"), policy, scope=scope)
     return dict(policyDigest=digest(policy), mode=policy["mode"])
 
 
@@ -365,15 +368,19 @@ def requirement(task, prior):
                 required=sorted(set(required).union(prior.get("required", []))))
 
 
-def init_requirements(path, policy):
+def snapshot_identity(work, policy, scope):
+    return digest([work, policy] if scope is None else [work, policy, scope])
+
+
+def init_requirements(path, policy, *, scope=None):
     path.touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE history (revision INTEGER PRIMARY KEY, snapshot TEXT, subject TEXT, "
                    "requirement TEXT, evidence TEXT)")
-        db.execute("INSERT INTO history(snapshot) VALUES (?)", (digest([path.stem, policy]),))
+        db.execute("INSERT INTO history(snapshot) VALUES (?)", (snapshot_identity(path.stem, policy, scope),))
 
 
-def assignment(args, payload):
+def assignment(args, payload, *, scope=None):
     policy = resume(args.work, args.digest)
     if policy["mode"] == "off":
         return resolve(policy, {})
@@ -395,7 +402,8 @@ def assignment(args, payload):
     require(stat.S_ISREG(path.lstat().st_mode), "requirements", "restore the trusted history")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        require(db.execute("SELECT snapshot FROM history WHERE revision=1").fetchone() == (digest([args.work, policy]),),
+        expected = snapshot_identity(args.work, policy, scope)
+        require(db.execute("SELECT snapshot FROM history WHERE revision=1").fetchone() == (expected,),
                 "requirements", "restore the matching history")
         aggregate = dict(floor=live.get("floor", "fast"), required=live.get("required", []))
         revisions, risks, task_minima = {}, set(), set()

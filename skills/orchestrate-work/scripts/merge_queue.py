@@ -27,9 +27,11 @@ import functools
 import datetime
 import hashlib
 import json
+import math
 import os
 import platform
 import re
+import select
 import selectors
 import shutil
 import signal
@@ -201,6 +203,10 @@ def within(path: Path, parent: Path) -> bool:
     return folded(path).is_relative_to(folded(parent))
 # How long a killed process's output is drained before the runner stops waiting.
 DRAIN_SECONDS = 5
+# How long a timed-out check's group has to stop itself after SIGTERM, before SIGKILL ends whatever is left of it.
+STOP_GRACE_SECONDS = 5
+# The share of its limit a check's slowest passed run reaches for the check to be said near it before it runs.
+NEAR_LIMIT = 0.9
 # Inherited variables that would point git somewhere other than the runner's checkouts.
 GIT_LOCATION_VARIABLES = frozenset({
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -796,6 +802,27 @@ def undetermined(check: dict, binding: dict) -> list[str]:
     return sorted(found)
 
 
+def check_limit(check: dict, binding: dict, scope_paths: int = 0) -> int:
+    """How long a run of ``check`` may take, in whole seconds: its timeoutSeconds, else the binding's
+    checkTimeoutSeconds, plus its timeoutPerPath for each of the ``scope_paths`` its scope file holds when it is
+    diff-scoped, never above checkTimeoutCeiling, rounded up."""
+    limit = check.get("timeoutSeconds", binding["checkTimeoutSeconds"])
+    if check.get("scope") == "diff" and check.get("timeoutPerPath"):
+        limit += check["timeoutPerPath"] * scope_paths
+    return math.ceil(min(limit, binding["checkTimeoutCeiling"]))
+
+
+def scope_paths(context: "Context") -> int:
+    """How many paths the scope file ``context`` names holds, or 0 with none."""
+    named = context.values.get("scopeFile")
+    if not named:
+        return 0
+    try:
+        return sum(1 for name in Path(named).read_bytes().split(b"\0") if name)
+    except OSError:
+        return 0
+
+
 def scoped(check: dict) -> bool:
     """Whether a check is diff-scoped and takes its scope as a file: only then is its base re-run run over the
     candidate's paths and its failures compared. A diff check without {scopeFile} runs and is re-run as a fixed one."""
@@ -874,6 +901,8 @@ def selection_errors(checks: list[dict], binding: dict, check_cwd: Path | None) 
         timeout = check.get("timeoutSeconds")
         if timeout is not None and timeout > binding["checkTimeoutCeiling"]:
             problems.append(f"{check['id']}: timeoutSeconds above the ceiling")
+        if check.get("timeoutPerPath") == 0:
+            problems.append(f"{check['id']}: timeoutPerPath must be a positive number of seconds; fix: remove it")
         if check_cwd is not None and inside(check_cwd, check["cwd"]) is None:
             problems.append(f"{check['id']}: cwd leaves the checkout")
         if check_cwd is None and (Path(check["cwd"]).is_absolute() or ".." in Path(check["cwd"]).parts):
@@ -885,6 +914,9 @@ def selection_errors(checks: list[dict], binding: dict, check_cwd: Path | None) 
             if "preExisting" in check:
                 problems.append(f"{check['id']}: preExisting applies only to a diff-scoped check; fix: set scope to "
                                 "diff, or remove it")
+            if "timeoutPerPath" in check:
+                problems.append(f"{check['id']}: timeoutPerPath applies only to a diff-scoped check, whose scope it "
+                                "counts; fix: set scope to diff, or remove it")
     problems += check_failures.declaration_errors(checks)
     if not problems and order_checks(checks) is None:
         problems.append("prerequisites form a cycle")
@@ -957,12 +989,13 @@ def run_process(
 ) -> Completed:
     """Run ``argv`` without a shell, in its own process group.
 
-    On timeout the whole group is killed, so children a check spawned go with
-    it. A missing executable is reported as a failure, not raised. ``track``
-    is given the process once it starts, and ``untrack`` once it has ended, so
-    a caller can stop its group meanwhile, by the pid it started. With
-    ``measure``, and no ``stdin``, the process is reaped with ``os.wait4``
-    where the system has it, so the result carries its CPU seconds.
+    On timeout the whole group is stopped as ``kill_group`` says: asked first,
+    then killed, so children a check spawned go with it. A missing executable
+    is reported as a failure, not raised. ``track`` is given the process once
+    it starts, and ``untrack`` once it has ended, so a caller can stop its
+    group meanwhile, by the pid it started. With ``measure``, the process is
+    reaped with ``os.wait4`` where the system has it, so the result carries
+    its CPU seconds.
     """
     started = time.monotonic()
     kwargs: dict = {}
@@ -990,8 +1023,8 @@ def run_process(
     if track is not None:
         track(process)
     try:
-        if measure and stdin is None and hasattr(os, "wait4"):
-            return _communicate_measured(process, timeout, started)
+        if os.name != "nt" and hasattr(os, "wait4"):
+            return _communicate_measured(process, timeout, started, stdin=stdin, measure=measure)
         return _communicate(process, stdin, timeout, started)
     finally:
         if untrack is not None:
@@ -999,7 +1032,8 @@ def run_process(
 
 
 def _communicate(process: subprocess.Popen, stdin: str | None, timeout: float | None, started: float) -> Completed:
-    """Wait for a started process, killing its group when it runs past ``timeout``."""
+    """Wait for a started process, killing its group when it runs past ``timeout``: Windows' way, where a pipe can't
+    be watched with a selector."""
     try:
         stdout, stderr = process.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -1020,32 +1054,62 @@ def _communicate(process: subprocess.Popen, stdin: str | None, timeout: float | 
     return Completed(process.returncode, stdout, stderr, False, time.monotonic() - started)
 
 
-def _communicate_measured(process: subprocess.Popen, timeout: float | None, started: float) -> Completed:
-    """``_communicate``, reaping with ``os.wait4`` so the CPU of the process and what it waited for is measured.
+def _communicate_measured(process: subprocess.Popen, timeout: float | None, started: float, stdin: str | None = None,
+                          measure: bool = True) -> Completed:
+    """``_communicate`` on POSIX: ``stdin`` written and both pipes read to their end in this thread, then the process
+    reaped with ``os.wait4``, so with ``measure`` the CPU of the process and what it waited for is measured.
 
-    As ``communicate`` does, both pipes are read to their end in this thread, then the process is reaped. A timeout
-    kills the whole group and ends the run as timed out, and a descendant outside the group that still holds the pipes
-    after the bounded drain is not waited for.
+    A timeout stops the whole group as ``kill_group`` says, spending the grace reading both pipes with the leader
+    left unreaped, so a check that prints as it stops never blocks on a full pipe and its group id stays reserved, and
+    ends the run as timed out. After the kill the pipes are drained for at most ``DRAIN_SECONDS``: a descendant
+    outside the group that still holds them is not waited for.
     """
-    with contextlib.suppress(OSError):
-        process.stdin.close()  # type: ignore[union-attr]
     streams = {process.stdout.fileno(): [], process.stderr.fileno(): []}  # type: ignore[union-attr]
     order = list(streams)
     selector = selectors.DefaultSelector()
     for descriptor in streams:
         selector.register(descriptor, selectors.EVENT_READ)
+    data = (stdin or "").encode("utf-8")
+    written = 0
+    writer = process.stdin.fileno() if data else None  # type: ignore[union-attr]
+    if writer is None:
+        with contextlib.suppress(OSError):
+            process.stdin.close()  # type: ignore[union-attr]
+    else:
+        selector.register(writer, selectors.EVENT_WRITE)
+
+    def stop_writing() -> None:
+        nonlocal writer
+        if writer is not None:
+            selector.unregister(writer)
+            writer = None
+            with contextlib.suppress(OSError):
+                process.stdin.close()  # type: ignore[union-attr]
 
     def read_until(deadline: float | None) -> None:
+        nonlocal written
         while selector.get_map():
             left = None if deadline is None else deadline - time.monotonic()
             if left is not None and left <= 0:
                 return
             for key, _ in selector.select(0.5 if left is None else min(left, 0.5)):
+                if key.fd == writer:
+                    try:
+                        written += os.write(key.fd, data[written:written + select.PIPE_BUF])
+                    except BrokenPipeError:
+                        written = len(data)
+                    if written >= len(data):
+                        stop_writing()
+                    continue
                 chunk = os.read(key.fd, 65536)
                 if chunk:
                     streams[key.fd].append(chunk)
                 else:
                     selector.unregister(key.fd)
+
+    def reading() -> bool:
+        """Whether either output pipe is still open."""
+        return any(key.fd in streams for key in selector.get_map().values())
 
     def reap(deadline: float | None) -> float | None:
         while True:
@@ -1071,6 +1135,16 @@ def _communicate_measured(process: subprocess.Popen, timeout: float | None, star
             with contextlib.suppress(OSError):
                 stream.close()  # type: ignore[union-attr]
 
+    def grace(deadline: float) -> None:
+        """Read both pipes until they reach their end and the leader has exited, or ``deadline`` passes."""
+        while time.monotonic() < deadline:
+            if reading():
+                read_until(min(deadline, time.monotonic() + 0.05))
+            else:
+                time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+            if not reading() and exited(process):
+                return
+
     deadline = None if timeout is None else started + timeout
     read_until(deadline)
     cpu = None
@@ -1079,18 +1153,42 @@ def _communicate_measured(process: subprocess.Popen, timeout: float | None, star
         if process.returncode is not None:
             closed()
             return Completed(process.returncode, text(order[0]), text(order[1]), False, time.monotonic() - started,
-                             cpu)
-    kill_group(process)
+                             cpu if measure else None)
+    stop_writing()
+    kill_group(process, grace)
     read_until(time.monotonic() + DRAIN_SECONDS)
-    drained = not selector.get_map()
-    if not drained:
-        # Something outside the group still holds the pipes: stop waiting for it.
+    if reading():
+        # Something outside the group still holds the pipes: stop waiting for it, keeping what it said so far.
         with contextlib.suppress(OSError):
             process.kill()
-    stdout, stderr = (text(order[0]), text(order[1])) if drained else ("", "")
+    stdout, stderr = text(order[0]), text(order[1])
     closed()
     cpu = reap(time.monotonic() + DRAIN_SECONDS)
-    return Completed(None, stdout, stderr, True, time.monotonic() - started, cpu)
+    return Completed(None, stdout, stderr, True, time.monotonic() - started, cpu if measure else None)
+
+
+def exited(process: subprocess.Popen) -> bool:
+    """Whether a process has exited, without reaping it, so its pid keeps its group's id reserved: ``waitid`` with
+    WNOWAIT where the system has it, a kqueue's exit filter on macOS, else never known."""
+    if hasattr(os, "waitid"):
+        try:
+            return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+        except ChildProcessError:
+            return True
+    if hasattr(select, "kqueue"):
+        queue = select.kqueue()
+        try:
+            watch = select.kevent(process.pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
+                                  fflags=select.KQ_NOTE_EXIT)
+            return bool(queue.control([watch], 1, 0))
+        except ProcessLookupError:
+            # A zombie can't be watched: it has exited.
+            return True
+        except OSError:
+            return False
+        finally:
+            queue.close()
+    return False
 
 
 def version_numbers(text: str) -> tuple[int, ...] | None:
@@ -1138,13 +1236,16 @@ def node_fields(version: str | None, minimum: tuple[int, ...] | None) -> dict:
     return {"node": version, **({"nodeBelowMinimum": True} if below else {})}
 
 
-def kill_group(process: subprocess.Popen) -> None:
-    """Kill a timed-out process and everything it started.
+def kill_group(process: subprocess.Popen, grace: Callable[[float], None] | None = None) -> None:
+    """Kill a process and everything it started.
 
-    On POSIX the process leads its own session, so the whole group goes. On
-    Windows the process starts in a new process group and ``taskkill /T``
-    ends its tree; a descendant that already detached from the tree survives,
-    and the bounded drain in ``run_process`` keeps the runner from waiting on it.
+    On POSIX the process leads its own session, so the whole group goes. With ``grace``, a timed-out check's stop:
+    the group is sent SIGTERM first, ``grace`` is given the time STOP_GRACE_SECONDS ends at to read the pipes until the
+    leader has exited and both reach their end, and then the group is sent SIGKILL whatever the leader did, so a child
+    that ignored SIGTERM never outlives a leader that obeyed it. ``grace`` never reaps the leader, so the group's id
+    is still its own. Without it the group is killed at once. On Windows the process starts in a new process group
+    and ``taskkill /T`` ends its tree at once; a descendant that already detached from the tree survives, and the
+    bounded drain in ``run_process`` keeps the runner from waiting on it.
     """
     if os.name == "nt":
         with contextlib.suppress(OSError):
@@ -1152,6 +1253,10 @@ def kill_group(process: subprocess.Popen) -> None:
         with contextlib.suppress(OSError):
             process.kill()
         return
+    if grace is not None:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGTERM)
+        grace(time.monotonic() + STOP_GRACE_SECONDS)
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
 
@@ -1305,6 +1410,7 @@ class Runner:
         renderer: list[str] | None = None,
         slot_wait: float | None = None,
         after_merge: bool = False,
+        conditional=None,
         # ``renderer`` is the interpreter prefix the wrapper runs under. ``slot_wait`` bounds the wait for the base's
         # merge slot, the binding's checkTimeoutSeconds when None; ``after_merge`` says this queue's last command merged.
     ) -> None:
@@ -1316,6 +1422,7 @@ class Runner:
         self.lock_wait = lock_wait
         self.slot_wait = slot_wait
         self.after_merge = after_merge
+        self.conditional = conditional
         self.seams = seams or {}
         self.renderer = renderer or [sys.executable, "-B"]
         # Notes collected while a subcommand runs, such as a failed render.
@@ -1447,6 +1554,14 @@ class Runner:
             self._machine = machine.Ledger()
             self._machine_repository = machine.repository_identity(self.repository)
         return self._machine
+
+    def near_limit(self, check: dict, limit: int) -> float | None:
+        """The slowest passed run the machine ledger holds for ``check``, when it reaches NEAR_LIMIT of ``limit``."""
+        with contextlib.suppress(machine.LedgerUnavailable, OSError):
+            slowest = self.ledger().estimate(self._machine_repository, "check", check["id"]).get("slowest")
+            if slowest is not None and slowest >= NEAR_LIMIT * limit:
+                return slowest
+        return None
 
     def check_slots(self, ids: list[str], binding: dict | None = None) -> int:
         """The machine slots a set of checks takes: the largest measured slots among them, times as many as run at once."""
@@ -1845,7 +1960,8 @@ class Runner:
         check that is running and never disagree. Every member of a batch shows
         the batch's checks. A step carries its times and its expected duration;
         a queue row's check carries its failing tests, what its report found,
-        its log, and the environment and host facts of its run. A reused check carries the head
+        its log, the environment and host facts of its run, the limit it runs
+        under and, near it, its slowest passed run. A reused check carries the head
         of the lane's run it was reused from, and an excused one the repair of the known failure it matched, or the
         references of the known flakes it failed only on.
         """
@@ -1863,7 +1979,8 @@ class Runner:
              **({"reusedFrom": record["reusedFrom"]} if "reusedFrom" in record else {}),
              **({"known": record["known"]} if "known" in record else {}),
              **({"flake": record["flake"]} if "flake" in record else {}),
-             **{key: record[key] for key in ("node", "nodeBelowMinimum", "environment", "host") if key in record}}
+             **{key: record[key] for key in ("node", "nodeBelowMinimum", "environment", "host", "limitSeconds",
+                                             "slowestSeconds") if key in record}}
             for record in states
         ]
 
@@ -1944,6 +2061,27 @@ class Runner:
         if found is None or "unread" in found:
             return pattern
         return [{"id": failure["id"], "message": failure.get("message", "")} for failure in found["failures"]]
+
+    def named_failures(self, check: dict, checkout: Path, completed: Completed) -> dict:
+        """What a failed run-checks record says of its failing tests, read as the queue reads them: its declared
+        report's ``found`` (read, then cleared), the ``failures`` ``reported`` gives as ids, at most STOP_FAILURES,
+        with ``more`` counting the rest, or, when it names none and declares no report, ``hint: "no-report"``."""
+        found = None
+        if check.get("report"):
+            found = check_failures.read(checkout, check["cwd"], check["report"])
+            check_failures.clear(checkout, check["cwd"], check["report"])
+        ids = [failure["id"] for failure in self.reported(found, self.failures(completed))]
+        # A read report counts the failures past its own list.
+        beyond = found.get("more", 0) if found is not None and "unread" not in found else 0
+        said: dict = {"found": found} if found is not None else {}
+        if ids:
+            said["failures"] = ids[:STOP_FAILURES]
+            rest = max(0, len(ids) - STOP_FAILURES) + beyond
+            if rest > 0:
+                said["more"] = rest
+        elif found is None:
+            said["hint"] = "no-report"
+        return said
 
     @staticmethod
     def narrowed_ids(check: dict, entry: dict) -> list[str] | None:
@@ -2268,8 +2406,12 @@ class Runner:
                                           f"{self.base}, or deliver to a base it serves (see {BASE_MISMATCH_GUIDE})")
         return binding
 
-    def run_records(self, head: str, ids: list[str]) -> list[dict]:
+    def run_records(self, head: str, ids: list[str], tests: list[str] | None = None) -> list[dict]:
         """Run checks at ``head`` the way the queue runs them, and return a record of each run: run-checks.
+
+        With ``tests``, the one check named runs only those tests through its namedTests template, after its
+        prerequisites run whole; it passes only when its report shows each ran and passed, and its record says
+        ``only``. A check that doesn't declare both namedTests and a report, or more than one check, is refused.
 
         The binding is read from the head's own tree, the one each definition is digested from, and the checks are
         its catalogue's and its own. A check's prerequisites run first, and one whose prerequisite didn't pass is
@@ -2285,6 +2427,10 @@ class Runner:
         if found.returncode != 0:
             raise Stop("ref_invalid", f"{head} is not a commit here")
         commit = found.stdout.strip()
+        if tests is not None and len(ids) != 1:
+            raise Stop("tests_refused", f"--tests runs one check's named tests, not {len(ids)} checks' ({', '.join(ids)})")
+        if tests is not None and not tests:
+            raise Stop("tests_refused", "--tests names no test")
         binding = self.read_binding(commit)
         self.binding = binding
         root = Path(binding["workRoot"])
@@ -2296,6 +2442,10 @@ class Runner:
         if unknown or not ids:
             raise Stop("check_unknown", f"the binding at {commit} has no check {', '.join(unknown)}" if unknown
                        else "name at least one check")
+        # binding_errors refuses a namedTests template without a report beside it, so the template is the test.
+        if tests is not None and not pool[ids[0]].get("namedTests"):
+            raise Stop("tests_refused", f"{ids[0]} declares no namedTests and report at {commit}, so no run can name "
+                                        "its tests and show they ran")
         chosen: list[dict] = []
 
         def add(name: str, seen: tuple[str, ...]) -> None:
@@ -2361,20 +2511,45 @@ class Runner:
             for check in ordered:
                 record = {"check": check["id"], "definition": check_definition(check, binding), "head": commit,
                           "tree": tree, "where": "runner"}
+                only = tests if tests is not None and check["id"] == ids[0] else None
+                if only is not None:
+                    record["only"] = only
                 if any(outcomes[name] != "passed" for name in check["prerequisites"]):
                     outcomes[check["id"]] = "skipped"
                     records.append({**record, "result": "skipped", "at": now()})
                     continue
-                completed = self.run_claimed(check, checkout, context)
+                limit = self.limit_of(check, context)
+                slowest = self.near_limit(check, limit)
+                if slowest is not None:
+                    # Said before the run, so a run stopped at its limit is no surprise.
+                    paths = (f"; its scope holds {scope_paths(context)} paths"
+                             if scoped(check) and check.get("timeoutPerPath") else "")
+                    print(f"{check['id']}: its slowest passed run took {slowest:g}s, {round(100 * slowest / limit)}% of "
+                          f"its {limit}s limit{paths}; past the limit it is stopped and recorded as timed out",
+                          file=sys.stderr, flush=True)
+                if check.get("report"):
+                    # No run reads a report another run left, a committed one included.
+                    check_failures.clear(checkout, check["cwd"], check["report"])
+                completed = self.run_claimed(check, checkout, context, only)
                 assert completed is not None
                 passed = completed.returncode == 0 and not completed.timed_out
+                if only is not None:
+                    # A run of some tests passes only when its own report shows each of them ran and passed.
+                    shown = self.shown(check_failures.read(checkout, check["cwd"], check["report"]), only)
+                    if passed and shown:
+                        check_failures.clear(checkout, check["cwd"], check["report"])
+                    passed = passed and shown
                 outcomes[check["id"]] = "passed" if passed else "failed"
                 record.update(result=outcomes[check["id"]], seconds=round(completed.seconds, 3), at=now(),
                               environment=self.check_environment(self.profile_environment(check), context)[1],
                               host=self.host_facts(check, checkout, context))
                 if not passed:
                     if completed.timed_out:
-                        completed.stderr += f"\nmerge-queue: stopped after {check.get('timeoutSeconds', binding['checkTimeoutSeconds'])} seconds\n"
+                        # Still a failed run, so the evidence reads as before; it says it was the limit that ended it.
+                        record.update(timedOut=True, limitSeconds=limit)
+                        completed.stderr += (f"\nmerge-queue: stopped at its {limit}s limit, after "
+                                             f"{round(completed.seconds)} seconds\n")
+                    record.update(self.named_failures(check, checkout, completed))
                     record["log"] = str(runs / self.save_log(check["id"], completed))
                 records.append(record)
             return records
@@ -2651,6 +2826,43 @@ class Runner:
             raise Stop("ref_invalid", f"{subject} resolved to the base branch")
         return branch, resolved["head"]
 
+    def conditional_step(self, step, context, *, resume_only=False):
+        """Inherited deliveries keep their forge commands. An enrolled one never falls back to argv."""
+        delivery = delivery_state.read_state(self.state_directory)["meta"].get("trackerParent")
+        if not delivery:
+            return None
+        common = Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+        name = hashlib.sha256(json.dumps(delivery).encode()).hexdigest()
+        try:
+            for path in (common / "delivery-strategy/approved" / (name + ".json"),
+                         common / "model-selection" / ("approval-" + name + ".pin")):
+                try:
+                    path.lstat()
+                    break
+                except FileNotFoundError:
+                    pass
+            else:
+                return None
+            scripts = Path(__file__).resolve().parents[2] / "run-delivery/scripts"
+            if Path.cwd() != self.repository or not (scripts / "controls.py").is_file():
+                raise Stop("merge_refused", "Use the approved installation in the lead checkout for integration.")
+            sys.path.insert(0, str(scripts))
+            try:
+                import controls
+            finally:
+                sys.path.remove(str(scripts))
+            values = context.values
+            try:
+                controls.integrate(delivery, self.conditional, step, values["expectedHead"], values["baseHead"],
+                                   subject=values["candidate"], branch=values["branch"], handed=values["handed"],
+                                   directory=self.state_directory, base=self.base, remote=self.remote,
+                                   resume_only=resume_only)
+            except controls.writer.Held as error:
+                raise Stop("merge_refused", str(error)) from None
+            return Completed(0, "", "", False, 0)
+        except (ImportError, OSError, KeyError, ValueError, TypeError, AttributeError):
+            raise Stop("merge_refused", "The lead must restore the private integration writer and current evidence.") from None
+
     def forge_step(self, step_id: str, argv: list[str], cwd: Path, context: Context, timeout: float,
                    landed: Callable[[], bool] | None = None) -> Completed:
         """Run a step that talks to the forge, trying it again while it exits 75, after a wait from FORGE_RETRY_FIRST
@@ -2660,6 +2872,10 @@ class Runner:
         limit = self.binding.get("forgeRetrySeconds", FORGE_RETRY_SECONDS)
         began, wait = self.clock(), FORGE_RETRY_FIRST
         while True:
+            if step_id in ("ready", "merge"):
+                guarded = self.conditional_step(step_id, context)
+                if guarded is not None:
+                    return guarded
             completed = self.run_argv(argv, cwd, context, timeout)
             if completed.timed_out or completed.returncode != machine.EX_TEMPFAIL:
                 return completed
@@ -3677,24 +3893,31 @@ class Runner:
 
     def run_one(self, check: dict, checkout: Path, context: Context, ids: list[str] | None = None) -> Completed | None:
         """Run a check whole, or with ``ids`` only those tests, through its namedTests template, in the same
-        environment and with the same timeout."""
+        environment and with the same limit, check_limit's."""
         cwd = inside(checkout, check["cwd"])
         if cwd is None:
             return None
-        timeout = check.get("timeoutSeconds", self.binding["checkTimeoutSeconds"])
         argv = check["argv"] if ids is None else check["namedTests"]
-        return self.run_declared(argv, cwd, context, timeout, profile=self.profile_environment(check), ids=ids)
+        return self.run_declared(argv, cwd, context, self.limit_of(check, context),
+                                 profile=self.profile_environment(check), ids=ids)
 
-    def run_claimed(self, check: dict, checkout: Path, context: Context) -> Completed | None:
-        """run-checks' run of one check, inside a machine claim of its own, waiting while the machine is full unless
-        run-checks was told --now or capped its wait; a capped wait that ends unadmitted raises ``machine.GaveUp``."""
+    def limit_of(self, check: dict, context: Context) -> int:
+        """The limit a run of ``check`` in ``context`` takes, from check_limit with its scope's paths counted: a base
+        re-run's context names the base's scope, so it counts the base's."""
+        return check_limit(check, self.binding, scope_paths(context) if scoped(check) else 0)
+
+    def run_claimed(self, check: dict, checkout: Path, context: Context,
+                    ids: list[str] | None = None) -> Completed | None:
+        """run-checks' run of one check, whole or with ``ids`` only those tests, inside a machine claim of its own,
+        waiting while the machine is full unless run-checks was told --now or capped its wait; a capped wait that ends
+        unadmitted raises ``machine.GaveUp``."""
         ledger = self.ledger()
         claim = ledger.acquire("check", check["id"], label=check["id"], slots=1, repository=self._machine_repository,
                                now_why=self.now_why, wait_seconds=self.wait_seconds)
         self.check_claim = claim
         try:
-            completed = self.run_one(check, checkout, context)
-            if completed is not None:
+            completed = self.run_one(check, checkout, context, ids)
+            if completed is not None and ids is None:
                 self.record_cost(check, completed)
             return completed
         finally:
@@ -3793,8 +4016,13 @@ class Runner:
             record = records[check["id"]]
             record.update(state="running", startedAt=now())
             for key in ("finishedAt", "failures", "found", "log", "known", "flake", "node", "nodeBelowMinimum", "environment",
-                        "host"):
+                        "host", "limitSeconds", "slowestSeconds"):
                 record.pop(key, None)
+            # The limit it runs under, and its slowest passed run when that comes near it, are said before it ends.
+            record["limitSeconds"] = self.limit_of(check, context)
+            slowest = self.near_limit(check, record["limitSeconds"])
+            if slowest is not None:
+                record["slowestSeconds"] = slowest
             if check.get("report"):
                 # No run reads a report another run left.
                 check_failures.clear(checkout, check["cwd"], check["report"])
@@ -3995,7 +4223,10 @@ class Runner:
                             data={"check": entry["id"], "timedOut": entry["state"] == "timed_out",
                                   "failing": failures[:STOP_FAILURES], "more": max(0, len(failures) - STOP_FAILURES),
                                   "log": entry["log"], **({"found": found} if found is not None else {}),
-                                  **({"unshown": entry["unshown"]} if entry.get("unshown") else {})},
+                                  **({"unshown": entry["unshown"]} if entry.get("unshown") else {}),
+                                  # A run stopped at its limit says which limit, and how long it ran to its stop.
+                                  **({"limitSeconds": records[entry["id"]]["limitSeconds"], "seconds": entry["seconds"]}
+                                     if entry["state"] == "timed_out" else {})},
                             because=[self.started.get(subject)])
         # A run that reused a check is not a whole run, so it does not shorten the run estimates.
         whole = checks and whole_run and not reused and not carried
@@ -4123,6 +4354,8 @@ class Runner:
                     continue
                 if check.get("report"):
                     check_failures.clear(base_checkout, check["cwd"], check["report"])
+                # The base's own scope sets its limit, as the candidate's sets the candidate's.
+                limit = self.limit_of(check, base_context)
                 completed = self.run_one(check, base_checkout, base_context)
                 if self.ending(subject) is not None:
                     break
@@ -4132,12 +4365,12 @@ class Runner:
                     continue
                 failures, log, found = self.rerun_outcome(check, base_checkout, completed)
                 if stopped_run(completed):
-                    self.record_rerun(subject, check["id"], failures, log)
+                    self.record_rerun(subject, check["id"], failures, log, limit=limit)
                     stopped = f"{stopped_words(check['id'], completed)} (log {log})"
                     break
                 deferred = no_verdict_words(check["id"], completed)
                 if deferred is not None:
-                    self.record_rerun(subject, check["id"], failures, log)
+                    self.record_rerun(subject, check["id"], failures, log, limit=limit)
                     stopped = f"{deferred} (log {log})"
                     break
                 retried = False
@@ -4161,17 +4394,17 @@ class Runner:
                     if self.ending(subject) is not None:
                         break
                     if not started_run(completed):
-                        self.record_rerun(subject, check["id"], failures, log)
+                        self.record_rerun(subject, check["id"], failures, log, limit=limit)
                         results.append({"check": check["id"], "result": "not_started", "retried": True, "log": log})
                         continue
                     failures, log, found = self.rerun_outcome(check, base_checkout, completed)
                     if stopped_run(completed):
-                        self.record_rerun(subject, check["id"], failures, log)
+                        self.record_rerun(subject, check["id"], failures, log, limit=limit)
                         stopped = f"{stopped_words(check['id'], completed)} on its flake retry (log {log})"
                         break
                     deferred = no_verdict_words(check["id"], completed)
                     if deferred is not None:
-                        self.record_rerun(subject, check["id"], failures, log)
+                        self.record_rerun(subject, check["id"], failures, log, limit=limit)
                         stopped = f"{deferred} on its flake retry (log {log})"
                         break
                 # A base run whose every failure is declared known reads as the base passing: the failure stays the
@@ -4209,7 +4442,7 @@ class Runner:
                         outcome = "unrelated"
                 # A diff check's base failure is over the candidate's scope, so it says nothing of the base at large:
                 # no verdict joins baseReruns for it.
-                self.record_rerun(subject, check["id"], failures, log,
+                self.record_rerun(subject, check["id"], failures, log, limit=limit,
                                   verdict=None if scoped(check) else
                                   ("failed" if failed_run(completed) else "passed", base_head),
                                   already=already)
@@ -4298,14 +4531,16 @@ class Runner:
         return failures, self.save_log(f"{check['id']}.base-rerun", completed), found
 
     def record_rerun(self, subject: str, check_id: str, failures: list[dict], log: str,
-                     verdict: tuple[str, str] | None = None, already: list[str] | None = None) -> None:
-        """Put a base re-run's failing tests and log on the candidate's queue row, beside its own run's, and, for a
-        diff check, ``already``: the candidate's failures the main line fails too, counted and the first named.
+                     verdict: tuple[str, str] | None = None, already: list[str] | None = None,
+                     limit: int | None = None) -> None:
+        """Put a base re-run's failing tests, log and ``limit`` on the candidate's queue row, beside its own run's, and,
+        for a diff check, ``already``: the candidate's failures the main line fails too, counted and the first named.
 
         A judged re-run also joins the record's baseReruns with its verdict and the base head it checked out,
         which outlive the row's checks, so select can warn of a selected check the base fails at that head.
         """
-        rerun = {**({"failures": [failure["id"] for failure in failures]} if failures else {}), "log": log}
+        rerun = {**({"failures": [failure["id"] for failure in failures]} if failures else {}), "log": log,
+                 **({"limitSeconds": limit} if limit is not None else {})}
 
         if verdict is not None and subject in self.checked:
             # A lone candidate's verdict joins baseReruns in the write that stops it (see stopped and rerun_verdict).
@@ -4436,7 +4671,8 @@ class Runner:
         self.seam("before_merge", subject)
         branch, head = self.resolve(subject, context, anchor)
         result.head = head
-        if head != handed:
+        resumed = head != handed
+        if resumed and (head != synced or not self.conditional):
             raise Stop("candidate_moved", f"{subject} moved from its handed head {handed} to {head}")
         if self.fetch_queued(subject) != synced:
             raise Stop("candidate_moved", f"{self.queue_ref(subject)} is no longer at {subject}'s checked head {synced}")
@@ -4453,7 +4689,7 @@ class Runner:
             delivery_state.slot_doing(self.slot_lock, {"what": "merge", "subject": subject})
         resolving = context
         context = context.with_values(
-            branch=branch, head=synced, expectedHead=synced, baseHead=base_head, treeSha=self.tree(synced),
+            branch=branch, head=synced, expectedHead=synced, baseHead=base_head, treeSha=self.tree(synced), handed=handed,
             checkMode="single" if batch_synced is None else "batch",
         )
         timeout = self.binding["checkTimeoutSeconds"]
@@ -4466,7 +4702,10 @@ class Runner:
             self.journal("review.gate.carried", subject,
                          data={"from": handed, "to": synced, "base": {"ref": self.base, "head": base_head}})
         # The forge merges a branch and a review gate reads the branch's head, so the branch holds the synced head now.
-        moved = self.move_branch(branch, handed, synced)
+        conditional = self.conditional_step("move", context, resume_only=resumed)
+        if resumed and conditional is None:
+            raise Stop("candidate_moved", f"{subject} moved from its handed head {handed} to {head}")
+        moved = conditional or self.move_branch(branch, handed, synced)
         if moved.returncode != 0:
             if self.remote_ref(f"refs/heads/{branch}") != handed:
                 raise Stop("candidate_moved",
@@ -4495,7 +4734,7 @@ class Runner:
                 raise Stop("merge_refused", f"merge refused {subject} at {synced}: {said}; {kept}")
         except BaseException as error:
             # Only the queue's own synced commit is dropped: a branch pushed to since is left alone, and the stop says so.
-            left = self.move_back(branch, synced, handed)
+            left = synced if conditional else self.move_back(branch, synced, handed)
             if isinstance(error, Stop):
                 error.left_on_branch = left
             raise
@@ -5657,7 +5896,8 @@ def serve(
 
 
 def run_checks(repository: Path, *, remote: str, base: str, head: str, checks: list[str],
-               now_why: str | None = None, wait_seconds: float | None = None) -> list[dict]:
+               now_why: str | None = None, wait_seconds: float | None = None,
+               tests: list[str] | None = None) -> list[dict]:
     """Run checks at ``head`` the way the queue does, from any checkout, and return a record of each run.
 
     Each check claims machine slots around its run and waits while the machine is full, unless ``now_why`` steps off
@@ -5666,7 +5906,7 @@ def run_checks(repository: Path, *, remote: str, base: str, head: str, checks: l
     runner.now_why = now_why
     runner.wait_seconds = wait_seconds
     try:
-        return runner.run_records(head, checks)
+        return runner.run_records(head, checks, tests)
     finally:
         shutil.rmtree(runner._bootstrap_hooks, ignore_errors=True)
 
@@ -5707,6 +5947,8 @@ def main(argv: list[str] | None = None) -> int:
     running.add_argument("--now", action="store_true", help="run each check at once, whatever the machine holds; "
                                                             "needs --why, which is recorded")
     running.add_argument("--why", help="why the run steps off waiting for the machine")
+    running.add_argument("--tests", help="with one check that declares namedTests and a report: run only these test "
+                                         "ids, comma-separated; the record says only")
     running.add_argument("--wait-seconds", type=float, help="the most each check waits for the machine; a wait that "
                                                             "ends unadmitted exits 75 and runs nothing more")
     args = parser.parse_args(argv)
@@ -5718,7 +5960,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             records = run_checks(args.repo, remote=args.remote, base=args.base, head=args.head,
                                  checks=[name for name in args.checks.split(",") if name],
-                                 now_why=args.why if args.now else None, wait_seconds=args.wait_seconds)
+                                 now_why=args.why if args.now else None, wait_seconds=args.wait_seconds,
+                                 tests=None if args.tests is None else [name for name in args.tests.split(",") if name])
         except machine.GaveUp as error:
             # Its waiting lines and this one are on stderr; stdout carries no record.
             sys.stderr.write(f"{error}\n")
