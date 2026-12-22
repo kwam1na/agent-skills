@@ -2684,72 +2684,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 276
+        "seq": 283
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T07:48:41.621192Z",
-          "steps": [
-            {
-              "finishedAt": "2026-12-22T07:53:01.425363Z",
-              "label": "tests.test_delivery_views_render",
-              "startedAt": "2026-12-22T07:52:25.084150Z",
-              "state": "passed"
-            },
-            {
-              "finishedAt": "2026-12-22T07:56:18.480107Z",
-              "label": "tests.test_delivery_views_page",
-              "startedAt": "2026-12-22T07:53:04.281687Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 43,
-              "finishedAt": "2026-12-22T07:51:47.381185Z",
-              "label": "tests.test_own_deliveries",
-              "startedAt": "2026-12-22T07:50:48.335710Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 51,
-              "finishedAt": "2026-12-22T07:49:55.783029Z",
-              "label": "tests.test_linear_qualification",
-              "startedAt": "2026-12-22T07:48:55.680792Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 41,
-              "finishedAt": "2026-12-22T07:50:44.791770Z",
-              "label": "tests.test_registry",
-              "startedAt": "2026-12-22T07:49:58.816677Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 2,
-              "finishedAt": "2026-12-22T07:52:15.788261Z",
-              "label": "tests.test_declared_mechanics_corpus",
-              "startedAt": "2026-12-22T07:52:10.248869Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-22T07:52:22.178495Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-22T07:52:18.952644Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 9,
-              "finishedAt": "2026-12-22T07:52:07.055247Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-22T07:51:51.166734Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-3838",
-          "title": "Batch of 2: V26-3838, V26-3834"
-        }
+        "now": null
       }
     },
     {
@@ -12416,5 +12356,5 @@
       "removed": true
     }
   ],
-  "through": 282
+  "through": 283
 }
