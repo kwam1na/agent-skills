@@ -4753,7 +4753,8 @@
             {
               "expectedSeconds": 28,
               "label": "tests.test_run_delivery_gaps",
-              "state": "pending"
+              "startedAt": "2026-12-22T20:11:39.031844Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_review_wait",
@@ -22565,7 +22566,8 @@
         },
         {
           "id": "tests.test_run_delivery_gaps",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_review_wait",
