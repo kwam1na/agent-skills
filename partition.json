@@ -2360,37 +2360,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 566
+        "seq": 567
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4244: input-table row at 6b4fda81 needs a region in orchestrate-work SKILL.md"
+      "value": "V26-4244: review round 3 at 6b4fda81"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 566
+        "seq": 567
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T22:00:37.123863Z"
+      "value": "2026-12-22T22:01:21.333885Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 566
+        "seq": 567
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-22T22:00:37.123576Z"
+      "value": "2026-12-22T22:01:21.333585Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 566
+        "seq": 567
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "blocked"
+      "value": "working"
     },
     {
       "origin": {
@@ -2405,19 +2405,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 566
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 566
+        "seq": 567
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -30473,6 +30464,15 @@
         "seq": 193
       },
       "path": "lanes[id=lane-2]/restedFrom",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 567
+      },
+      "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
     },
     {
