@@ -1663,11 +1663,20 @@
     {
       "origin": {
         "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 9
+      },
+      "path": "planned[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
         "seq": 1
       },
       "path": "queue[]",
       "value": true
     }
   ],
-  "through": 9
+  "through": 10
 }
