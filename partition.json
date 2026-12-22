@@ -21235,6 +21235,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 736
+      },
+      "path": "queue[subject=V26-4215]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "14eaf347c5209364f17210e88ee00630157edb6e",
+        "reason": "Round 4 aligned at 14eaf347 (doctor-row mutant killed); the three pins this change broke are fixed and their modules pass there; claims clean; 62 reader modules. lead_wait, hosted and peers are declared load rows (V26-4264, V26-4297/V26-4407, V26-4273) in modules this story doesn't change."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 634
       },
       "path": "queue[subject=V26-4215]/checks",
@@ -32546,5 +32559,5 @@
       "removed": true
     }
   ],
-  "through": 735
+  "through": 736
 }
