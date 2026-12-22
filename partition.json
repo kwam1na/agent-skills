@@ -2446,19 +2446,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 362
+        "seq": 367
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4239: started"
+      "value": "V26-4239: implemented test-first; mutants, then checks and review; regions asked of the lead"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 362
+        "seq": 367
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T11:11:56.657955Z"
+      "value": "2026-12-22T11:25:20.251219Z"
     },
     {
       "origin": {
