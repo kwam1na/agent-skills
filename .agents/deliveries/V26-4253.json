@@ -212,6 +212,10 @@
         {
           "id": "v26-4403-1",
           "text": "On a fixture shaped like the 2026-12-17 hub (one plan-opened and one set-up delivery for its keys, 0 members), the hub reconciles within one pass, or the mismatch reaches the lead and the operator as attention; the same case against the base shows 0 members with no attention."
+        },
+        {
+          "id": "v26-4403-2",
+          "text": "The shared membership test in tests/test_program_view.py: with two active deliveries, one plan link disappearing leaves both listed, one unfound; a removed row leaves that line unlisted and membership incomplete."
         }
       ]
     },
