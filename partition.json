@@ -3043,7 +3043,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 453
+        "seq": 454
       },
       "path": "laneRegions",
       "value": [
@@ -3389,6 +3389,14 @@
           "lane": "lane-3",
           "path": "tests/test_collab_colead_runtime.py",
           "start": 582,
+          "story": "V26-4172"
+        },
+        {
+          "baseHead": "2fa5cbbe3dffb021fb12806fed933e1e011c11b8",
+          "end": 588,
+          "lane": "lane-3",
+          "path": "tests/test_collab_colead_runtime.py",
+          "start": 587,
           "story": "V26-4172"
         }
       ]
@@ -17659,5 +17667,5 @@
       "removed": true
     }
   ],
-  "through": 454
+  "through": 455
 }
