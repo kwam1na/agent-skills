@@ -1814,7 +1814,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 39
+        "seq": 40
       },
       "path": "laneRegions",
       "value": [
@@ -1848,6 +1848,14 @@
           "lane": "lane-2",
           "path": "tests/test_run_delivery.py",
           "start": 15954,
+          "story": "V26-4165"
+        },
+        {
+          "baseHead": "8384fea991a8d74989983648d49f15239276d7aa",
+          "end": 575,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 574,
           "story": "V26-4165"
         }
       ]
@@ -3069,5 +3077,5 @@
       "removed": true
     }
   ],
-  "through": 40
+  "through": 41
 }
