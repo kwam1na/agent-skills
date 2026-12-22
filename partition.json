@@ -3149,7 +3149,8 @@
             {
               "expectedSeconds": 374,
               "label": "tests.test_run_delivery_tracker",
-              "state": "pending"
+              "startedAt": "2026-12-22T15:48:26.256243Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 29,
@@ -19778,7 +19779,8 @@
         },
         {
           "id": "tests.test_run_delivery_tracker",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_key_collision",
