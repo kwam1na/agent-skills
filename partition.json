@@ -2,8 +2,7 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3947",
-        "V26-4409"
+        "V26-3947"
       ],
       "closedEntry": null,
       "logs": {
@@ -5926,6 +5925,15 @@
       "value": [
         "V26-4215"
       ]
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 955
+      },
+      "path": "planned[subject=V26-4247]/changeRequest",
+      "value": "https://github.com/kwam1na/agent-skills/pull/860"
     },
     {
       "origin": {
