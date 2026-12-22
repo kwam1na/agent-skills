@@ -207,6 +207,8 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         " each review round it obtains, nested inside `execute`",
     ),
     "skills/compound-delivery-kernel/SKILL.md": (
+        "The docs response is one such fork in every delivery workflow, named"
+        " `docs response`, with the choice made.",
         # Decision 4: the capability stays optional and silent.
         "What is emitted is observability, not evidence. No gate, approval, or"
         " finish-line decision reads it, and a refused or failed emission never"
