@@ -3657,6 +3657,24 @@
   }
 
   /**
+   * The standing named wait that holds a story's merge, as the queue reads it: a wait on the story itself, or an
+   * approval's wait naming it or naming no story at all. The latest such wait, or null when none holds it.
+   */
+  function mergeWaitFor(doc, subject) {
+    var journal = list(doc.journal).filter(isObject);
+    var cleared = {};
+    journal.forEach(function (entry) {
+      if (entry.kind === "wait.cleared") { list(entry.answers).forEach(function (id) { cleared[id] = true; }); }
+    });
+    return journal.filter(function (entry) {
+      if (entry.kind !== "wait.named" || cleared[entry.id] || !isObject(entry.data) || entry.data.holds !== "merge") { return false; }
+      if (!Object.prototype.hasOwnProperty.call(entry.data, "approval")) { return entry.subject === subject; }
+      var stories = list(entry.data.stories);
+      return !stories.length || stories.indexOf(subject) >= 0;
+    }).pop() || null;
+  }
+
+  /**
    * Where a story stands before it lands, as a state line with a dot: green while its lane moves it, amber while it
    * waits on something, grey while the merge queue checks it. Before hand-off, how its review ended; and, while its
    * lane is on it, the lane's own words and how long ago it said them. Null for a story that has landed, stopped or not
@@ -3666,7 +3684,9 @@
     var item = piece.item, subject = item.subject, key = stageKey(item);
     var queued = !piece.planned && list(doc.state.queue).some(function (entry) { return isObject(entry) && entry.subject === subject; });
     var words, tone, review = null;
+    var held = queued && key === "queued" ? mergeWaitFor(doc, subject) : null;
     if (queued && key === "pending") { words = "Waiting for the lead to accept"; tone = "waiting"; }
+    else if (held) { words = "Held for " + text(held.data.on) + ": " + text(held.data.text); tone = "waiting"; }
     else if (queued && (key === "queued" || IN_CHECKS[key])) { words = "Being checked before it lands"; tone = "checked"; }
     else if (!queued && (key === "building" || key === "review")) {
       var entries = journalFor(doc, subject, { "review.started": true, "review.round": true, "candidate.handed": true, "lane.assigned": true });
@@ -3946,7 +3966,7 @@
   // The steps of a piece's merge check: which kinds belong to it. What each says, and its label, come from the story.
   var HISTORY = table({ "candidate.handed": true, "check.started": true, "check.finished": true, "check.failed": true, "check.retried": true, "check.excused": true,
     "check.reused": true, "check.carried": true, "base.rerun.started": true, "base.rerun.finished": true, "base.rerun.stopped": true,
-    "candidate.stopped": true, "candidate.merged": true });
+    "candidate.stopped": true, "candidate.merged": true, "wait.named": true, "wait.cleared": true });
   /** One step as the story tells it: its head and line. */
   function stepSaid(doc, entry) {
     var words = entryWords(doc, entry);

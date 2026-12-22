@@ -134,6 +134,8 @@ TABLE = {
     "lease.released": ("S", "note", "lease holder", "answers:lease.granted", "ticket-or-epic: Lease released"),
     "story.held": ("S", "decision", "*text* on?", "", "ticket: Waiting"),
     "story.unheld": ("S", "note", "", "answers:story.held", "ticket: Waiting"),
+    "wait.named": ("H", "decision", "on *text* holds approval? stories?", "", "ticket-or-epic: Waiting"),
+    "wait.cleared": ("H", "note", "on", "answers:wait.named", "ticket-or-epic: Waiting"),
     "assignment.queued": ("S", "decision", "lane *title* after *note?* grants?", "", "ticket: Waiting"),
     "assignment.withdrawn": ("S", "note", "", "answers:assignment.queued", "ticket: Waiting"),
     "release.started": ("H", "note", "head", "", "-"),

@@ -175,3 +175,17 @@ test("a list that waits on the reader leads ahead of a running check", async () 
   expect(order.indexOf("needs-you")).toBe(order.indexOf("now-state") + 1);
   expect(order.indexOf("checking")).toBe(order.indexOf("needs-you") + 1);
 });
+
+test("a named wait is the operator's row in the supervisor's words, holding the finish for a merge wait only", async () => {
+  const merge = { holding: true, source: "journal entry 7 (wait.named)", text: "t", clears: "c", kind: "namedWait", who: "operator",
+    subject: "APP-2", since: "2026-11-17T11:30:00Z", fields: { entry: 7, on: "Finance", holds: "merge", detail: "the budget" },
+    said: { headline: "Waiting on Finance before merging APP-2", why: "the budget.",
+            clears: "Clears when the lead records that Finance has answered.", who: "You" } };
+  const release = { ...merge, holding: false, subject: undefined, source: "journal entry 8 (wait.named)",
+    said: { ...merge.said, headline: "Waiting on Legal", why: "the terms." } };
+  const page = await shown(needs({ items: [merge, release] }));
+  const drawn = rows(page).map((row) => [row.querySelector(".a1").textContent, row.getAttribute("data-who"),
+    row.classList.contains("is-holding")]);
+  expect(drawn).toEqual([["Waiting on Finance before merging APP-2", "operator", true], ["Waiting on Legal", "operator", false]]);
+  expect(rows(page)[0].querySelector(".nr-clears").textContent).toBe("Clears when the lead records that Finance has answered.");
+});

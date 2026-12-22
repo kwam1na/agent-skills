@@ -3455,6 +3455,46 @@ class ParkedByTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.parked(queue, lanes, needs), [])
 
+    def test_each_standing_wait_is_one_operator_item_holding_the_close_for_a_merge_wait_only(self) -> None:
+        journal = [{"id": 3, "at": "2026-12-01T10:00:00Z", "kind": "wait.named", "subject": "FX-4",
+                    "data": {"on": "Finance", "text": "the budget", "holds": "merge"}},
+                   {"id": 4, "at": "2026-12-01T11:00:00Z", "kind": "wait.named", "subject": None,
+                    "data": {"on": "Legal", "text": "the terms", "holds": "release"}},
+                   {"id": 5, "at": "2026-12-01T12:00:00Z", "kind": "wait.named", "subject": "FX-5",
+                    "data": {"on": "Ops", "text": "a window", "holds": "merge"}},
+                   {"id": 6, "at": "2026-12-01T13:00:00Z", "kind": "wait.cleared", "subject": "FX-5",
+                    "data": {"on": "Ops"}, "answers": [5]}]
+        items = self.tool.named_wait_needs({"state": {"queue": []}, "journal": journal})
+        self.assertEqual([(item["kind"], item["who"], item["holding"], item.get("subject"), item["since"],
+                           item["fields"]) for item in items],
+                         [("namedWait", "operator", True, "FX-4", "2026-12-01T10:00:00Z",
+                           {"entry": 3, "on": "Finance", "holds": "merge", "detail": "the budget"}),
+                          ("namedWait", "operator", False, None, "2026-12-01T11:00:00Z",
+                           {"entry": 4, "on": "Legal", "holds": "release", "detail": "the terms"})])
+        self.assertTrue(items[0]["clears"].endswith("lead-wait-on --clear 3"), items[0]["clears"])
+
+    def test_a_delivery_whose_only_queued_row_a_merge_wait_holds_is_parked(self) -> None:
+        item = {"holding": True, "who": "operator", "text": "Waiting on Finance before FX-4's merge: the budget",
+                "kind": "namedWait"}
+        idle = [{"id": "lane-1", "state": "idle"}]
+        wait = {"id": 3, "kind": "wait.named", "subject": "FX-4", "data": {"on": "Finance", "text": "t", "holds": "merge"}}
+        queued = [{"subject": "FX-2", "stage": "merged"}, {"subject": "FX-4", "stage": "queued"}]
+
+        def parked(journal: list[dict]) -> list[str]:
+            doc = {"state": {"queue": queued, "planned": [], "lanes": idle, "meta": {}}, "journal": journal}
+            return self.tool.parked_by(doc, [item])
+        self.assertEqual(parked([wait]), [item["text"]])
+        # With no wait the same row is in flight, and so it is once the wait clears or when it holds only the release.
+        self.assertEqual(parked([]), [])
+        self.assertEqual(parked([wait, {"id": 4, "kind": "wait.cleared", "subject": "FX-4", "data": {"on": "Finance"},
+                                        "answers": [3]}]), [])
+        self.assertEqual(parked([{**wait, "data": {**wait["data"], "holds": "release"}, "subject": None}]), [])
+        # An approval's wait naming no story holds the row though the journal never names it.
+        self.assertEqual(parked([{**wait, "subject": None, "data": {**wait["data"], "approval": "a1"}}]), [item["text"]])
+        # A held row the queue has already taken is under way whatever the wait says.
+        queued[1]["stage"] = "checking"
+        self.assertEqual(parked([wait]), [])
+
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SpentLaneCloseTests(unittest.TestCase):

@@ -5934,6 +5934,59 @@ def _holds(journal: list[dict]) -> dict[str, dict]:
     return held
 
 
+def standing_waits(journal: list[dict]) -> list[dict]:
+    """The named waits still standing, whole and in journal order: each ``wait.named`` no ``wait.cleared`` answers.
+    Reads the journal alone."""
+    cleared = {answered for entry in journal if entry.get("kind") == "wait.cleared"
+               for answered in entry.get("answers") or []}
+    return [entry for entry in journal if entry.get("kind") == "wait.named" and entry.get("id") not in cleared]
+
+
+def _merge_holds(journal: list[dict]) -> tuple[set, bool]:
+    """The subjects standing merge waits name, and whether one holds every merge: an approval's wait naming no story.
+    An entry it can't make out holds nothing."""
+    held: set = set()
+    every = False
+    for entry in standing_waits(journal):
+        data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
+        if data.get("holds") != "merge":
+            continue
+        if "approval" in data:
+            stories = data.get("stories") or []
+            if not isinstance(stories, list):
+                continue
+            if stories:
+                held.update(story for story in stories if isinstance(story, str))
+            else:
+                every = True
+        elif isinstance(entry.get("subject"), str):
+            held.add(entry["subject"])
+    return held, every
+
+
+def merge_holds_every(journal: list[dict]) -> bool:
+    """Whether a standing approval wait naming no story holds every merge, whatever the queue holds."""
+    try:
+        return _merge_holds(journal)[1]
+    except (AttributeError, TypeError):
+        return False
+
+
+def merge_held(journal: list[dict]) -> set:
+    """The subjects whose merge a standing wait holds, as a ``set``, empty when none is held: a story wait's subject,
+    an approval wait's ``stories``, or, for an approval wait naming no story, every subject the journal names (the
+    queue holds every row then, as ``merge_holds_every`` says). A release wait holds no subject. A public interface:
+    the operator-experience program's merge controls call it and require a ``set``, so it never raises on a journal
+    it can read, and an entry it can't make out holds nothing."""
+    try:
+        held, every = _merge_holds(journal)
+        if every:
+            held.update(entry["subject"] for entry in journal if isinstance(entry.get("subject"), str))
+    except (AttributeError, TypeError):
+        return set()
+    return held
+
+
 def pending_assignments(document: dict) -> dict[str, dict]:
     """The assignments the lead queued on a blocker that still wait for it, by story: each story's latest
     ``assignment.queued`` that no later ``lane.assigned`` or ``assignment.withdrawn`` for it has ended. Reads the

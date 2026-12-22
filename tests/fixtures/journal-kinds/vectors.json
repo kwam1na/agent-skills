@@ -2761,6 +2761,63 @@
       "line": ""
     },
     {
+      "kind": "wait.named",
+      "lane": null,
+      "subject": "APP-13",
+      "data": {
+        "on": "Finance",
+        "text": "Finance signs off the budget",
+        "holds": "merge"
+      },
+      "head": "Waiting on Finance before merging APP-13",
+      "line": "Finance signs off the budget"
+    },
+    {
+      "kind": "wait.named",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "on": "Legal",
+        "text": "Legal approves the terms",
+        "holds": "merge",
+        "approval": "a1"
+      },
+      "head": "Waiting on Legal before merging",
+      "line": "Legal approves the terms"
+    },
+    {
+      "kind": "wait.named",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "on": "Marketing",
+        "text": "The launch date is set",
+        "holds": "release"
+      },
+      "head": "Waiting on Marketing before the release",
+      "line": "The launch date is set"
+    },
+    {
+      "kind": "wait.cleared",
+      "lane": null,
+      "subject": "APP-13",
+      "data": {
+        "on": "Finance"
+      },
+      "head": "No longer waiting on Finance for APP-13",
+      "line": ""
+    },
+    {
+      "kind": "wait.cleared",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "on": "Marketing"
+      },
+      "head": "No longer waiting on Marketing",
+      "line": ""
+    },
+    {
       "kind": "lease.granted",
       "lane": "lane-1",
       "subject": "APP-12",

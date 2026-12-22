@@ -877,6 +877,13 @@
           "maxLength": 300
         }
       }
+    },
+    "waitHolds": {
+      "description": "What a named wait holds: a story's merge, or the delivery's release.",
+      "enum": [
+        "merge",
+        "release"
+      ]
     }
   },
   "kinds": {
@@ -3521,6 +3528,80 @@
         "heading": "Waiting"
       },
       "instruction": "On the ticket: the lead has cleared its reason, and the story is free to go on.",
+      "messaging": null
+    },
+    "wait.named": {
+      "altitude": "headline",
+      "tone": "decision",
+      "label": "Waiting",
+      "data": {
+        "on": {
+          "type": "name"
+        },
+        "text": {
+          "type": "prose"
+        },
+        "holds": {
+          "type": "waitHolds"
+        },
+        "approval": {
+          "type": "name",
+          "optional": true
+        },
+        "stories": {
+          "type": "names",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "holds",
+          "cases": {
+            "merge": "Waiting on {on} before merging[ {subject:ticket}]"
+          },
+          "otherwise": "Waiting on {on} before the release"
+        },
+        "line": "{text}"
+      },
+      "explain": "The lead records a wait on a named party: a started story's merge, or the delivery's release, holds until the wait clears.",
+      "tracker": {
+        "posts": "ticket-or-epic",
+        "heading": "Waiting"
+      },
+      "instruction": "On the ticket whose merge it concerns, or the epic, naming a subject that isn't a ticket of this delivery: the party it names, and the lead's words.",
+      "messaging": null
+    },
+    "wait.cleared": {
+      "altitude": "headline",
+      "tone": "note",
+      "label": "Wait cleared",
+      "data": {
+        "on": {
+          "type": "name"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [
+        "wait.named"
+      ],
+      "opensThread": false,
+      "words": {
+        "head": "No longer waiting on {on}[ for {subject:ticket}]",
+        "line": ""
+      },
+      "explain": "A named wait has cleared, and what it held is free to go on.",
+      "tracker": {
+        "posts": "ticket-or-epic",
+        "heading": "Waiting"
+      },
+      "instruction": "On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the named party has answered.",
       "messaging": null
     },
     "assignment.queued": {
