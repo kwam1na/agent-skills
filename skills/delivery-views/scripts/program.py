@@ -23,6 +23,7 @@ repository, by running this release's own `run_delivery.py program-members` ther
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import posixpath
 import re
@@ -380,6 +381,24 @@ def card_for(cards: Iterable[dict], key: str, link: str | None) -> dict | None:
 
 CARD_SPEC = "member-card/1"
 CARD_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+# A member's slug as the operator desk pins its identity: a review slug that starts with a letter, at most 63 long.
+MEMBER_SLUG = re.compile(r"[a-z][a-z0-9-]{0,62}")
+MEMBER_SLUG_DIGITS = 20
+
+
+def digest(text: str) -> str:
+    """The sha256 of `text`'s UTF-8 bytes, as 64 lowercase hex digits."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def member_slug(plan: str, review: str | None = None) -> str:
+    """A member's slug, the one rule every producer of a member's identity follows: its plan's `reviewSlug`, `review`,
+    when that is one MEMBER_SLUG holds; else `plan-` and the first MEMBER_SLUG_DIGITS hex digits of the digest of its
+    plan's repository path, as `plan` gives it with forward slashes. Never a key: a delivery and the plan it was
+    previewed from keep one identity."""
+    if isinstance(review, str) and MEMBER_SLUG.fullmatch(review):
+        return review
+    return "plan-" + digest(plan)[:MEMBER_SLUG_DIGITS]
 
 
 def validate_card(value: object) -> dict:
@@ -491,8 +510,9 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     source, path} with a card's phase and page, matched to a row by key, else by plan: one no row names is a line after
     the table's, `listed: false`, marked `unlisted` and read from its claim's source; a keyed row that links no plan is
     a Proposed member, `unfound`, naming the claim that matches it. A claim flagged `foreign`, naming another
-    `program` while its `row` names its key, leaves that row as it reads and is a warning. `problems` are the reads that
-    failed, each {key?, plan?, cause}. `program.membership` counts what reconciling found: it is `complete` only with
+    `program` while its `row` names its key or links its plan, leaves that row as it reads and is a warning and a
+    problem, naming the plan it claims and, flagged `gone` too, that no program plan is there any more. `problems` are
+    the reads that failed, each {key?, plan?, cause}. `program.membership` counts what reconciling found: it is `complete` only with
     no unfound, stale or unlisted line and no problem."""
     if not epics_rows(text):
         raise ProgramError(f"{plan} has no Epics table, so it is no program plan")
@@ -502,8 +522,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         said = "; ".join(f"{key} is also a member of {' and '.join(paths)}" for key, paths in sorted(clash.items()))
         raise ProgramError(f"{said}: a delivery two program plans name belongs to neither; keep it in one of {plan} "
                            f"and {', '.join(sorted({p for paths in clash.values() for p in paths}))}")
-    lines, warnings = [], []
-    claimed, unlisted = match_claims(rows, claims, plan, warnings)
+    lines, warnings, problems = [], [], list(problems)
+    claimed, unlisted = match_claims(rows, claims, plan, warnings, problems)
     # A keyed row whose plan sits outside the folder and that names no repository is no member; one that links no plan
     # at all is a member not seen yet.
     undrawn = {row["row"]: row["key"] for row in rows
@@ -632,18 +652,25 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     return doc
 
 
-def match_claims(rows: list[dict], claims: Iterable[dict], plan: str,
-                 warnings: list[str]) -> tuple[dict[int, dict], list[dict]]:
+def match_claims(rows: list[dict], claims: Iterable[dict], plan: str, warnings: list[str],
+                 problems: list[dict]) -> tuple[dict[int, dict], list[dict]]:
     """Each claim matched to the row that names its key, else to the row that links its plan: {row: its claim}, and the
-    claims no row names, in the order given. A foreign claim, for another program, is a warning naming both plans and
-    is matched to nothing."""
+    claims no row names, in the order given. A foreign claim, for another program, is matched to nothing, and is a
+    warning and a membership problem naming both plans, or, flagged `gone`, the program plan that is no longer there:
+    the row's delivery says it belongs elsewhere, so this program's membership isn't settled."""
     by_key = {row["key"]: row["row"] for row in rows if row["key"]}
     by_plan = {row["plan"]: row["row"] for row in rows if row["plan"]}
     claimed, unlisted = {}, []
     for claim in claims:
         if claim.get("foreign"):
-            warnings.append(f"row {claim['row']} names {claim['key']}, but {claim_place(claim)} claims it for "
-                            f"{claim['program']}, not {plan}")
+            named = claim["key"] or claim["plan"]
+            said = (f"row {claim['row']} names {named}, but {claim_place(claim)} claims {claim['program']}, a program "
+                    "plan that is no longer there") if claim.get("gone") else (
+                f"row {claim['row']} names {named}, but {claim_place(claim)} claims it for {claim['program']}, not "
+                f"{plan}")
+            warnings.append(said)
+            problems.append({**({"key": claim["key"]} if claim.get("key") else {}), "plan": claim["plan"],
+                             "cause": said})
             continue
         number = by_key.get(claim.get("key")) or by_plan.get(claim.get("plan"))
         if number is None:

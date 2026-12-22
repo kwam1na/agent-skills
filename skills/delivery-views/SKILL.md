@@ -646,7 +646,10 @@ The program holds `membership`: how its build reconciled the Epics table with
 the deliveries that claim it, as counts of its listed, unlisted, unfound and
 stale member lines, the reads that failed (`problems`), and the earliest time
 its running lines' evidence was heard (`oldest`). It is `complete` only with no
-unlisted, unfound or stale line and no problem.
+unlisted, unfound or stale line and no problem. A delivery whose record claims
+another program, or a program plan no longer there, while a row names its key
+or links its plan, is a problem: the row reads as it did, and the membership
+isn't settled until one of them changes.
 
 The program also holds `closed`, `[closed lines, lines]`, and its attention
 list, `attention`: `needs`, every operator item of a running line in line order

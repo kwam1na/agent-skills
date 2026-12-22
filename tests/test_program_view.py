@@ -159,7 +159,8 @@ MEMBERS = table("| 1 | [PH-1](PH-1-lists.md): One | a | none |", "| 2 | [PH-2](P
 MEMBER_RECORDS = {"PH-1": "/w/deliveries/PH-1/.orchestration/state", "PH-2": "/w/deliveries/PH-2/.orchestration/state"}
 MEMBER_HEARD = {"PH-1": "2026-12-03T11:50:00Z", "PH-2": "2026-12-03T11:40:00Z"}
 OTHER_PROGRAM = "docs/plans/other/plan.md"
-MEMBERSHIP_CASES = ("linked", "unlinked", "removed", "stale", "archive", "card", "keyless", "foreign", "unfetched")
+MEMBERSHIP_CASES = ("linked", "unlinked", "removed", "stale", "archive", "card", "keyless", "foreign", "gone",
+                    "unfetched")
 
 
 def membership(case: str = "linked") -> dict:
@@ -167,7 +168,7 @@ def membership(case: str = "linked") -> dict:
     stands; `unlinked`, row 2 naming PH-2 but linking its tracker page; `removed`, row 2 gone; `stale`, PH-2's record
     last heard two hours ago; `archive` and `card`, a further member claiming the program from an archive or a card with
     no row naming it; `keyless`, a claim with no key whose plan row 1 links; `foreign`, PH-2's record claiming another
-    program; `unfetched`, a member repository whose cards couldn't be fetched."""
+    program; `gone`, PH-2's record claiming a program plan that is no longer there; `unfetched`, a member repository whose cards couldn't be fetched."""
     if case not in MEMBERSHIP_CASES:
         raise ValueError(f"no membership case {case}")
     text = MEMBERS
@@ -196,6 +197,8 @@ def membership(case: str = "linked") -> dict:
                        "path": "/w/plan-preview/ph-1-lists"})
     elif case == "foreign":
         claims[1] = {**claims[1], "foreign": True, "row": 2, "program": OTHER_PROGRAM}
+    elif case == "gone":
+        claims[1] = {**claims[1], "foreign": True, "gone": True, "row": 2, "program": OTHER_PROGRAM}
     elif case == "unfetched":
         problems.append({"plan": PLAN, "cause": "acme/billing's cards couldn't be fetched"})
     return repo.build(text, remote="origin", claims=claims, problems=problems)
@@ -273,6 +276,16 @@ class MembershipTests(unittest.TestCase):
         held = doc["program"]["membership"]
         return {name: held[name] for name in ("complete", "listed", "unlisted", "unfound", "stale")}
 
+    def test_a_member_slug_is_its_review_slug_the_desk_can_pin_else_one_from_its_plan_path(self) -> None:
+        fallback = "plan-4c85233984c3a9d4fade"  # the first 20 hex digits of sha256("docs/hub/fx-1.md")
+        for review, slug in ((None, fallback), ("hub-one", "hub-one"), ("a" + "-" * 62, "a" + "-" * 62),
+                             ("a" * 64, fallback), ("1-fix", fallback), ("Hub", fallback), ("", fallback),
+                             ("hub one", fallback), ("hub-one\n", fallback)):
+            with self.subTest(review=review):
+                self.assertEqual(program.member_slug("docs/hub/fx-1.md", review), slug)
+        self.assertEqual(program.digest("docs/hub/fx-1.md")[:20], fallback[len("plan-"):])
+        self.assertEqual(len(program.digest("")), 64)
+
     def test_both_rows_linked_and_claimed_make_a_complete_membership(self) -> None:
         doc = membership("linked")
         program.validate(copy.deepcopy(doc))
@@ -332,12 +345,23 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(len(doc["lines"]), 2)
         self.assertEqual(self.counts(doc), {"complete": True, "listed": 2, "unlisted": 0, "unfound": 0, "stale": 0})
 
-    def test_a_claim_for_another_program_leaves_its_row_as_it_reads_and_warns_naming_both(self) -> None:
+    def test_a_claim_for_another_program_leaves_its_row_as_it_reads_and_is_a_problem_naming_both(self) -> None:
         doc, plain = membership("foreign"), membership("linked")
+        program.validate(copy.deepcopy(doc))
+        said = f"row 2 names PH-2, but PH-2's record claims it for {OTHER_PROGRAM}, not {PLAN}"
         self.assertEqual(doc["lines"], plain["lines"])
-        self.assertEqual(doc["program"]["membership"], plain["program"]["membership"])
-        self.assertEqual(doc["warnings"], [
-            f"row 2 names PH-2, but PH-2's record claims it for {OTHER_PROGRAM}, not {PLAN}"])
+        self.assertEqual(doc["warnings"], [said])
+        self.assertEqual(doc["program"]["membership"], {
+            **plain["program"]["membership"], "complete": False,
+            "problems": [{"key": "PH-2", "plan": f"{FOLDER}/PH-2-rest.md", "cause": said}]})
+
+    def test_a_claim_on_a_program_plan_that_is_gone_is_a_problem_naming_that_plan(self) -> None:
+        doc = membership("gone")
+        program.validate(copy.deepcopy(doc))
+        said = f"row 2 names PH-2, but PH-2's record claims {OTHER_PROGRAM}, a program plan that is no longer there"
+        self.assertEqual((doc["warnings"], doc["program"]["membership"]["complete"],
+                          doc["program"]["membership"]["problems"]),
+                         ([said], False, [{"key": "PH-2", "plan": f"{FOLDER}/PH-2-rest.md", "cause": said}]))
 
     def test_a_read_that_failed_leaves_the_membership_incomplete_with_its_problem(self) -> None:
         doc = membership("unfetched")

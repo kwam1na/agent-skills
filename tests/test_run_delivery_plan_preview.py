@@ -1428,6 +1428,26 @@ class ProgramViewTests(unittest.TestCase):
                 self.assertEqual((failed["complete"], failed["members"], len(failed["problems"])), (False, [], 1))
                 self.assertTrue(failed["problems"][0]["cause"])
 
+    def test_a_claim_on_a_program_plan_no_longer_there_is_a_problem_and_each_slug_follows_one_rule(self) -> None:
+        """PH-1's record claims a program plan moved away since, as a renamed program's deliveries do until they claim
+        again; PH-4's plan has a review slug the operator desk can't pin, so its member slug is its plan path's."""
+        state, ready = self.record / "state.json", self.fx.main / "docs/plans/hub/PH-4-ready.md"
+        kept_state, kept_ready = state.read_bytes(), ready.read_bytes()
+        self.addCleanup(state.write_bytes, kept_state)
+        self.addCleanup(ready.write_bytes, kept_ready)
+        gone = "docs/plans/hub/gone.md"
+        state.write_text(json.dumps({**json.loads(kept_state),
+                                     "meta": {"program": gone, "planFile": "docs/plans/hub/PH-1-live.md"}}))
+        ready.write_text(MEMBER.format(slug="4-ready", title="Ready"))
+        read = self.model.current_members(self.fx.main, self.PLAN)
+        said = f"row 1 names PH-1, but PH-1's record claims {gone}, a program plan that is no longer there"
+        self.assertEqual((read["complete"], [problem for problem in read["problems"] if problem.get("key") == "PH-1"]),
+                         (False, [{"key": "PH-1", "plan": "docs/plans/hub/PH-1-live.md", "cause": said}]))
+        slugs = {member["key"]: member["slug"] for member in read["members"]}
+        digest = hashlib.sha256(b"docs/plans/hub/PH-4-ready.md").hexdigest()[:20]
+        self.assertEqual((slugs["PH-1"], slugs["PH-3"], slugs["PH-4"]), ("hub-live", "hub-previewed", f"plan-{digest}"))
+        self.assertEqual(slugs["PH-4"], self.model.member_slug("docs/plans/hub/PH-4-ready.md", "4-ready"))
+
     def test_the_hubs_cut_links_only_the_members_this_publisher_holds_and_no_local_path(self) -> None:
         """`program-cut`, the hub's watcher's collect: the program as its members are now, projected for the hosted
         viewer. PH-1's live record holds this publisher's hosted identity, so its line opens PH-1's hosted page; PH-2's

@@ -297,8 +297,11 @@ Membership:
 - A delivery that claims the program while no row names its key or links its
   plan is drawn after the table's rows, marked `unlisted`, "not in the Epics
   table", read from its record, archive or card. It is counted, never dropped:
-  add its row. A delivery claiming another program for a key a row names leaves
-  the row as it reads, and the hub warns, naming both plans.
+  add its row. A delivery claiming another program for a key a row names, or a
+  plan one links, leaves the row as it reads; the hub warns, naming both plans,
+  and its membership is incomplete until one of them changes. A program plan
+  moved or renamed leaves its deliveries claiming the old path: that is the same
+  problem, naming the plan no longer there.
 - A member with no record, archive or card is Proposed while its plan file is
   missing, Planning while it has one, and Ready once its review record,
   `<plan>.review.json`, says every lens aligned. Its preview, found by its plan

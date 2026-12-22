@@ -10129,17 +10129,13 @@ def member_card(c) -> dict:
     folder = record or archive or c.state
     model = program_model(c)
     facts = model.program_state.folder_facts(Path(folder), live=record is not None) or {}
-    try:
-        slug = review_slug(c.plan, (c.root / c.plan).read_text(encoding="utf-8"))
-    except (Stop, OSError, ValueError):
-        slug = None
     # The record's own claim names its program, where a card claims one at all.
     program = card_program(c, c.plan)
     claimed = ((load_json_quietly(Path(folder) / "state.json") or {}).get("meta") or {}).get("program")
     if program is not None and isinstance(claimed, str):
         program = claimed
     card = {"spec": "member-card/1", "key": key, "plan": c.plan.as_posix(), "program": program,
-            "slug": slug or key.lower(), "phase": "running", "page": record_page(Path(folder)), "at": now(),
+            "slug": member_slug(c, c.plan.as_posix()), "phase": "running", "page": record_page(Path(folder)), "at": now(),
             "stops": list(facts.get("stops") or [0, 0]), "integration": facts.get("integration")}
     if facts.get("closed"):
         closed_at = next((entry.get("at") for entry in reversed(read_journal_quietly(Path(folder)))
@@ -10369,9 +10365,19 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
     page, read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
     checkout the binding's lane pattern names, each delivery file's stateDirectory (an absolute state directory being
     one folder); then each archive under the binding's `cleanup.archive`; then each card on the refs the hub fetched.
-    A key's record outranks its archive, and either its card. `rows` maps this plan's row keys to their rows: a record,
-    archive or card claiming another program for a key a row names is returned flagged `foreign`, with that row and
-    its `program`. A card claiming nothing, as one under `program.cards` does, is no claim."""
+    A key's record outranks its archive, and either its card. `rows` maps this plan's row keys, and the plans its rows
+    link, to their rows: a record, archive or card claiming another program for a key a row names, or a plan one links,
+    is returned flagged `foreign`, with that row and its `program`, and flagged `gone` too when no program plan is at
+    that path any more. A card claiming nothing, as one under `program.cards` does, is no claim."""
+    model = program_model(c)
+
+    def elsewhere(found: dict, program: str) -> None:
+        row = rows.get(found["key"]) if found["key"] is not None else None
+        row = row if row is not None else rows.get(found["plan"])
+        if row is not None:
+            gone = not model.is_program(program_read(c.root, program) or "")
+            claims.append({**found, "foreign": True, **({"gone": True} if gone else {}), "row": row,
+                           "program": program})
     places: list[tuple[str | None, Path]] = []
     if Path(c.state_rel).is_absolute():
         places.append((None, Path(c.state_rel)))
@@ -10394,10 +10400,9 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         planned = meta.get("planFile") or (c.shelf.json(f"{c.deliveries_rel}/{key}.json") or {}).get("plan")
         if not isinstance(planned, str):
             return
-        found = {"key": key, "plan": planned, "slug": key.lower(), "source": source, "path": str(folder)}
+        found = {"key": key, "plan": planned, "slug": member_slug(c, planned), "source": source, "path": str(folder)}
         if program != plan:
-            if key in rows:
-                claims.append({**found, "foreign": True, "row": rows[key], "program": program})
+            elsewhere(found, program)
             keys.add(key)
             return
         claims.append(found)
@@ -10419,7 +10424,6 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
             if folder.is_dir() else None
         if copy_folder is not None:
             claim(key, copy_folder, "archive")
-    model = program_model(c)
     for card in cards_at(c.root, f"{CARD_REFS}/") + cards_at(c.root, f"{PEER_CARD_REFS}/"):
         try:
             model.validate_card(card)
@@ -10430,8 +10434,7 @@ def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool
         found = {"key": card["key"], "plan": card["plan"], "slug": card["slug"], "source": "card",
                  "phase": card["phase"], "page": card["page"]}
         if card["program"] != plan:
-            if card["key"] in rows:
-                claims.append({**found, "foreign": True, "row": rows[card["key"]], "program": card["program"]})
+            elsewhere(found, card["program"])
             continue
         folder = hub / HOSTED_MEMBERS / (card["key"] or card["slug"])
         folder.mkdir(parents=True, exist_ok=True)
@@ -10555,7 +10558,8 @@ def _build_program_view(c, plan: str, releases: dict[str, dict] | None, fetch: b
             problems.append({"key": key, "cause": warning})
         return found
     try:
-        rows = {row["key"]: row["row"] for row in model.program_rows(plan, text) if row["key"]}
+        rows = {name: row["row"] for row in reversed(model.program_rows(plan, text))
+                for name in (row["plan"], row["key"]) if name}
         claims = program_claims(c, hub, plan, rows, fetch=fetch)
         doc = model.build(plan, text, others=others, updated=now(),
                           find=lambda key, member: program_found(c, root, key, member,
@@ -10732,6 +10736,16 @@ def program_members_command(args) -> None:
     print(json.dumps(said, indent=2))
 
 
+def member_slug(c, plan: str) -> str:
+    """The member slug of the plan at `plan`, by program.py's one rule: its review slug where it has one the operator
+    desk can pin, else one from its path."""
+    try:
+        review = review_slug(Path(plan), (c.root / plan).read_text(encoding="utf-8"))
+    except (Stop, OSError, ValueError):
+        review = None
+    return program_model(c).member_slug(plan, review)
+
+
 def program_member(c, line: dict) -> dict:
     """A member line as `program-members/1` gives it: its key, plan, slug, stage, the revision of the source it was
     read from, that source, and its unfound, stale and unlisted marks, each with why; a stale mark's says how old its
@@ -10741,10 +10755,6 @@ def program_member(c, line: dict) -> dict:
     stage = MEMBER_STAGES.get(line["state"]) or (
         "running" if line["state"] in sheet.RUNNING_STATES + sheet.LEGACY_STATES else "planning")
     plan = line.get("plan")
-    try:
-        slug = review_slug(Path(plan), (c.root / plan).read_text(encoding="utf-8")) if plan else None
-    except (Stop, OSError, ValueError):
-        slug = None
     marks = []
     for mark in line.get("marks") or []:
         if mark.get("kind") == "stale":
@@ -10752,7 +10762,7 @@ def program_member(c, line: dict) -> dict:
                           else "evidence that can't be read"})
         elif mark.get("kind") in ("unfound", "unlisted"):
             marks.append({"kind": mark["kind"], "why": mark["why"]})
-    return {"key": line["key"], "plan": plan, "slug": slug or (line["key"] or "").lower() or None, "stage": stage,
+    return {"key": line["key"], "plan": plan, "slug": member_slug(c, plan) if plan else None, "stage": stage,
             "revision": member_revision(c, line), "source": found["source"], "marks": marks}
 
 
