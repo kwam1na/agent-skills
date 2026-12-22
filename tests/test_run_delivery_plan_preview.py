@@ -775,6 +775,32 @@ class HostedMemberTests(unittest.TestCase):
             self.assertEqual(asked, [])
 
 
+class HubFolderResolutionTests(unittest.TestCase):
+    """`hub_folder` and delivery-views' `programs_folder` are one resolution: the hub of a program plan sits under the
+    binding's work directory's `program/`, whatever the delivery file says, and under the configured one only outside
+    git."""
+
+    def test_hub_folder_agrees_with_programs_folder_for_each_binding(self) -> None:
+        flow = HostedMemberTests.load()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        main = Path(temporary.name).resolve() / "main"
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        quieten(main)
+        views = flow.plan_validator(types.SimpleNamespace(release=ROOT))
+        for binding, work in (({"workRoot": ".worktrees/x"}, ".worktrees"), ({}, ".orchestration")):
+            with self.subTest(binding=binding):
+                c = types.SimpleNamespace(main=main, root=main, work=".elsewhere", binding=binding, release=ROOT)
+                folder = flow.hub_folder(c, "docs/plans/hub/plan.md")
+                self.assertEqual(folder, views.programs_folder(main, binding) / "hub")
+                self.assertEqual(folder, main / work / "program" / "hub")
+        # Outside git there is no main checkout to ask: the configured work directory, as before.
+        apart = Path(temporary.name).resolve() / "apart"
+        apart.mkdir()
+        c = types.SimpleNamespace(main=apart, root=apart, work=".elsewhere", binding={}, release=ROOT)
+        self.assertEqual(flow.hub_folder(c, "docs/plans/hub/plan.md"), apart / ".elsewhere" / "program" / "hub")
+
+
 class HostedReadTests(unittest.TestCase):
     """`hosted_read` against a real server on this machine: it follows no redirect, takes a 200 alone, and reads no more
     than its bound; `program_hosted` says each as a page it couldn't read."""
@@ -828,6 +854,53 @@ class HostedReadTests(unittest.TestCase):
                 found, warning = self.flow.program_hosted(Path(temporary), "PH-9", page)
                 self.assertIsNone(found)
                 self.assertEqual(warning, f"PH-9's hosted page couldn't be read ({said}), so its line stays plan-side")
+
+
+class ProgramForgeTimeoutTests(unittest.TestCase):
+    """The program's forge snapshot runs within its binding's `timeoutSeconds`, or 60, and one that runs out keeps the
+    last forge.json: in process, with the binding and `run` stood in for."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.flow = HostedMemberTests.load()
+
+    def snapshot(self, spec: dict, answer) -> tuple[list[dict], dict | None, str | None, Path]:
+        """Take the snapshot of a program beside a forge.json holding `{"kept": true}`, with `answer` standing in for
+        `run`; what `run` was asked, what it returned and the forge.json."""
+        argv = [sys.executable, "-B", "tools/fake_snapshot.py", "--kind", "bitbucket", "--state-dir", "s"]
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        program = Path(temporary.name) / "program.json"
+        forge = program.with_name(self.flow.PROGRAM_FORGE_FILE)
+        forge.write_text('{"kept": true}\n')
+        asked: list[dict] = []
+
+        def run(command, **kw):
+            asked.append({"argv": command, **kw})
+            return answer(command, **kw)
+        c = types.SimpleNamespace(root=Path(temporary.name), release=ROOT)
+        with unittest.mock.patch.object(self.flow, "binding_state", return_value={"forgeSnapshot": {"argv": argv, **spec}}), \
+                unittest.mock.patch.object(self.flow, "run", run):
+            found, warning = self.flow.program_forge_snapshot(c, program)
+        return asked, found, warning, forge
+
+    def test_the_snapshot_runs_within_the_bindings_timeout_or_sixty_seconds(self) -> None:
+        answered = lambda command, **kw: subprocess.CompletedProcess(command, 0, '{"items": []}\n', "")
+        for spec, seconds in (({"timeoutSeconds": 7}, 7), ({"timeoutSeconds": 120}, 120), ({}, 60)):
+            with self.subTest(spec=spec):
+                asked, found, warning, forge = self.snapshot(spec, answered)
+                self.assertEqual([call["timeout"] for call in asked], [seconds])
+                self.assertEqual((found, warning), ({"items": []}, None))
+                self.assertEqual(json.loads(forge.read_text()), {"items": []})
+
+    def test_a_snapshot_that_times_out_keeps_the_last_forge_json(self) -> None:
+        def slow(command, **kw):
+            raise subprocess.TimeoutExpired(command, kw["timeout"])
+        asked, found, warning, forge = self.snapshot({"timeoutSeconds": 7}, slow)
+        self.assertEqual([call["timeout"] for call in asked], [7])
+        self.assertEqual(warning, "the program's forge snapshot timed out after 7s; kept the last forge.json")
+        self.assertEqual(found, {"kept": True})
+        self.assertEqual(forge.read_text(), '{"kept": true}\n')
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
