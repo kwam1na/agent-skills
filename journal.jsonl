@@ -260,3 +260,5 @@
 {"answers":[{"seat":"s-8858c5832b25","seq":245}],"at":"2026-12-22T08:49:44.648765Z","data":{"head":"cf3269855fa7d2a84f2c9c1997300d2eb3572000"},"kind":"handoff.requeued","lane":null,"origin":{"seat":"s-8858c5832b25","seen":{},"seq":260},"subject":"V26-3947"}
 {"at":"2026-12-22T08:49:45.112607Z","data":{"joined":["V26-3947"],"members":["V26-4240","V26-3944","V26-3947"]},"kind":"turn.joined","lane":null,"origin":{"seat":"s-8858c5832b25","seen":{},"seq":261},"subject":null}
 {"at":"2026-12-22T08:57:47.863875Z","data":{"detail":"dropped from the batch: the batch built so far conflicts outside the regenerable paths","reason":"source_conflict"},"kind":"candidate.stopped","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":262},"subject":"V26-3947"}
+{"at":"2026-12-22T08:58:01.995972Z","data":{"batch":["V26-4240","V26-3944"]},"kind":"check.started","lane":"lane-2","origin":{"seat":"s-8858c5832b25","seen":{},"seq":263},"subject":"V26-4240"}
+{"at":"2026-12-22T08:58:05.763609Z","data":{"batch":["V26-4240","V26-3944"]},"kind":"check.started","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":264},"subject":"V26-3944"}
