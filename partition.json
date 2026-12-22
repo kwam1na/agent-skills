@@ -2160,10 +2160,11 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
-        "seq": 1
+        "seen": {},
+        "seq": 74
       },
       "path": "meta/baseHead",
-      "value": null
+      "value": "8384fea991a8d74989983648d49f15239276d7aa"
     },
     {
       "origin": {
@@ -4262,16 +4263,16 @@
         "seq": 74
       },
       "path": "queue[subject=V26-4179]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 69
+        "seq": 74
       },
       "path": "queue[subject=V26-4179]/syncedHead",
-      "value": null
+      "value": "cc39b30532d709b154bc5967d9171d26553b10f9"
     },
     {
       "origin": {
