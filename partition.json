@@ -2708,7 +2708,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 430
+        "seq": 452
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2716,10 +2716,10 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              12,
               10,
               17,
               11,
+              10,
               10
             ]
           },
@@ -2749,17 +2749,18 @@
             "flakes": 0,
             "seconds": [
               2,
-              2,
               4,
               6,
-              3
+              3,
+              2
             ]
           },
           "tests.test_delivery_key_collision": {
             "flakes": 0,
             "seconds": [
               24,
-              34
+              34,
+              27
             ]
           },
           "tests.test_delivery_views_hosted_projection": {
@@ -2801,7 +2802,8 @@
               7,
               6,
               8,
-              6
+              6,
+              7
             ]
           },
           "tests.test_lane_changes": {
@@ -2816,16 +2818,23 @@
             "seconds": [
               1,
               1,
-              1,
               2,
+              1,
               1
+            ]
+          },
+          "tests.test_lead_add_lane": {
+            "flakes": 0,
+            "seconds": [
+              29
             ]
           },
           "tests.test_lead_plan_changes": {
             "flakes": 0,
             "seconds": [
               64,
-              68
+              68,
+              66
             ]
           },
           "tests.test_lead_wait": {
@@ -2837,11 +2846,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              57,
               105,
               130,
               83,
-              108
+              108,
+              107
             ]
           },
           "tests.test_live_address_corpus": {
@@ -2849,16 +2858,17 @@
             "seconds": [
               0,
               0,
-              0,
               1,
-              0
+              0,
+              1
             ]
           },
           "tests.test_merge_check": {
             "flakes": 0,
             "seconds": [
               54,
-              27
+              27,
+              35
             ]
           },
           "tests.test_needs_kinds_docs": {
@@ -2866,7 +2876,7 @@
             "seconds": [
               0,
               0,
-              0,
+              1,
               1,
               1
             ]
@@ -2874,23 +2884,25 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              55,
               47,
               64,
               50,
-              56
+              56,
+              52
             ]
           },
           "tests.test_planning_record": {
             "flakes": 0,
             "seconds": [
-              48
+              48,
+              39
             ]
           },
           "tests.test_program_state": {
             "flakes": 0,
             "seconds": [
               7,
+              3,
               3
             ]
           },
@@ -2905,7 +2917,8 @@
             "flakes": 0,
             "seconds": [
               219,
-              144
+              144,
+              140
             ]
           },
           "tests.test_region_grants": {
@@ -2918,11 +2931,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              42,
               63,
               45,
               47,
-              76
+              76,
+              48
             ]
           },
           "tests.test_review_bound_corpus": {
@@ -2930,29 +2943,29 @@
             "seconds": [
               0,
               0,
-              0,
               1,
+              0,
               0
             ]
           },
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
-              3,
               2,
               3,
               4,
-              2
+              2,
+              4
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              897,
               888,
               1364,
               1486,
-              1465
+              1465,
+              1232
             ]
           },
           "tests.test_run_delivery_compounding": {
@@ -2962,11 +2975,18 @@
               126
             ]
           },
+          "tests.test_run_delivery_gaps": {
+            "flakes": 0,
+            "seconds": [
+              35
+            ]
+          },
           "tests.test_run_delivery_hooks": {
             "flakes": 0,
             "seconds": [
               135,
-              117
+              117,
+              98
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -2980,7 +3000,8 @@
             "seconds": [
               17,
               23,
-              26
+              26,
+              21
             ]
           },
           "tests.test_run_delivery_plan_preview": {
@@ -2989,21 +3010,24 @@
               100,
               112,
               238,
-              177
+              177,
+              149
             ]
           },
           "tests.test_run_delivery_plan_review": {
             "flakes": 0,
             "seconds": [
               101,
-              93
+              93,
+              79
             ]
           },
           "tests.test_run_delivery_pr_review": {
             "flakes": 0,
             "seconds": [
               344,
-              251
+              251,
+              255
             ]
           },
           "tests.test_run_delivery_pr_review_gates": {
@@ -3016,30 +3040,39 @@
             "flakes": 0,
             "seconds": [
               58,
-              37
+              37,
+              34
+            ]
+          },
+          "tests.test_run_delivery_review_wait": {
+            "flakes": 0,
+            "seconds": [
+              24
             ]
           },
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
               1722,
-              1446
+              1446,
+              1423
             ]
           },
           "tests.test_run_delivery_tracker": {
             "flakes": 0,
             "seconds": [
               453,
-              296
+              296,
+              307
             ]
           },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
               4,
-              4,
               8,
               11,
+              5,
               5
             ]
           },
@@ -3057,23 +3090,29 @@
               11
             ]
           },
+          "tests.test_waits_review": {
+            "flakes": 0,
+            "seconds": [
+              36
+            ]
+          },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
               0,
               0,
-              0,
               2,
+              1,
               1
             ]
           }
         },
         "runs": [
-          446,
           1639,
           545,
           6675,
-          5721
+          5721,
+          4838
         ]
       }
     },
@@ -23605,10 +23644,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 432
+        "seq": 452
       },
       "path": "queue[subject=V26-4164]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
