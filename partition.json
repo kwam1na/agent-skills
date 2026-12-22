@@ -12151,10 +12151,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 263
+        "seq": 282
       },
       "path": "queue[subject=V26-3834]/syncedHead",
-      "value": null
+      "value": "2d0175ca1d17a42cbb078b459033165489081e00"
     },
     {
       "origin": {
