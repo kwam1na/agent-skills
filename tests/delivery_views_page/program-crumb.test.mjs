@@ -164,6 +164,8 @@ test("choosing a held member in Go to opens that member's own page, locally its 
   const hosted = { ...PROGRAM, href: hub, previous: { name: "SHFT-7683: Read models", href: held },
     members: [{ name: "SHFT-7683: Read models", href: held, current: false }, ...PROGRAM.members.slice(1)] };
   expect(await choose(hosted, "SHFT-7683: Read models")).toEqual([held]);
-  // The row of the delivery the reader is on leaves for nowhere.
+  // The row of the delivery the reader is on leaves for nowhere, even when its member entry links its own page.
   expect(await choose(PROGRAM, "SHFT-7691: Write path")).toEqual([]);
+  const own = { ...hosted, members: hosted.members.map((member) => member.current ? { ...member, href: origin + "/d/" + "e".repeat(64) } : member) };
+  expect(await choose(own, "SHFT-7691: Write path")).toEqual([]);
 });
