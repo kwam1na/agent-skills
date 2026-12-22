@@ -2931,6 +2931,168 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4030-outcome-correctness-r3-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4030-outcome-correctness-r3-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4030-outcome-correctness-r3-1]/title",
+      "value": "The hosted cut's `bounded` protects configured secrets only when they contain no whitespace. A multi-line or space-containing configured secret (for example a PEM key) that straddles character 65,000 "
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4381-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4381-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4381-outcome-correctness-r1-1]/title",
+      "value": "A `secret_unbounded` refusal at hosted `start` must reach the operator through the workflow commands: `start` writes status `failed`/`secret_unbounded` before raising, and run_delivery's `hosted_call`"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4233-outcome-correctness-r1-3]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4233-outcome-correctness-r1-3]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4233-outcome-correctness-r1-3]/title",
+      "value": "Keep a pending final's live watcher when the close's remaining budget can't also start the archive's watcher, so the final is never left with no watcher."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4233-adversarial-testing-r4-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4233-adversarial-testing-r4-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4233-adversarial-testing-r4-1]/title",
+      "value": "Pin that the secret-intake refusal statuses (the `watch` startup halt on `secret_unbounded` and `start`'s refusal write) carry `since` like every other away state."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-3711-outcome-correctness-r1-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-3711-outcome-correctness-r1-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-3711-outcome-correctness-r1-1]/title",
+      "value": "Treat an empty exported hosted publishing token as unset: `remember_hosted` in skills/run-delivery/scripts/run_delivery.py stores '' from the docs/own-deliveries.md recipe (whose 2>/dev/null export yi"
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4262-adversarial-testing-r2-1]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4262-adversarial-testing-r2-1]/reference",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
+        "seq": 1112
+      },
+      "path": "followups[id=V26-4262-adversarial-testing-r2-1]/title",
+      "value": "Pin the token carried by a mark's wake item (listener or page) equal to its key in attention_tokens."
+    },
+    {
+      "origin": {
+        "seat": "s-5771b023a7ae",
+        "seen": {},
         "seq": 1061
       },
       "path": "knownFailures",
