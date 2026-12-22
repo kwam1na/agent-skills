@@ -4652,7 +4652,8 @@
             {
               "expectedSeconds": 24,
               "label": "tests.test_program_view",
-              "state": "pending"
+              "startedAt": "2026-12-22T20:12:37.038102Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 6,
@@ -22293,7 +22294,8 @@
         },
         {
           "id": "tests.test_program_view",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_journal_shape",
