@@ -1843,7 +1843,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 112
+        "seq": 114
       },
       "path": "laneRegions",
       "value": [
@@ -1941,6 +1941,22 @@
           "lane": "lane-1",
           "path": "profiles/core.json",
           "start": 79,
+          "story": "V26-4178"
+        },
+        {
+          "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
+          "end": 128,
+          "lane": "lane-1",
+          "path": "profiles/delivery-views.json",
+          "start": 127,
+          "story": "V26-4178"
+        },
+        {
+          "baseHead": "c92f8bae534bd3e391f567dc1624084bfde65e9f",
+          "end": 159,
+          "lane": "lane-1",
+          "path": "profiles/jira.json",
+          "start": 158,
           "story": "V26-4178"
         }
       ]
@@ -6527,5 +6543,5 @@
       "removed": true
     }
   ],
-  "through": 113
+  "through": 115
 }
