@@ -3769,46 +3769,46 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 684
+        "seq": 685
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4403: started"
+      "value": "assigned V26-4403"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 684
+        "seq": 685
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-22T18:21:58.664262Z"
+      "value": "2026-12-22T18:22:46.068127Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 684
+        "seq": 685
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-22T18:21:58.663899Z"
+      "value": "2026-12-22T18:22:42.306048Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 684
+        "seq": 685
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "working"
+      "value": "assigned"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 599
+        "seq": 685
       },
       "path": "lanes[id=lane-3]/title",
-      "value": "Reconcile a program hub's members with the deliveries that claim its program, and report what it can't place"
+      "value": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
     },
     {
       "origin": {
