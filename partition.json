@@ -3075,7 +3075,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 711
+        "seq": 714
       },
       "path": "laneRegions",
       "value": [
@@ -3469,6 +3469,22 @@
           "lane": "lane-2",
           "path": "tests/delivery_views_page/line-map-plan.test.mjs",
           "start": 1661,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 1809,
+          "lane": "lane-2",
+          "path": "tests/fixtures/journal-kinds/vectors.json",
+          "start": 1808,
+          "story": "V26-4247"
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "end": 2734,
+          "lane": "lane-2",
+          "path": "tests/fixtures/journal-kinds/vectors.json",
+          "start": 2733,
           "story": "V26-4247"
         }
       ]
@@ -32438,5 +32454,5 @@
       "removed": true
     }
   ],
-  "through": 713
+  "through": 715
 }
