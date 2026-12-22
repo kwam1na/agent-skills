@@ -155,3 +155,15 @@ test("choosing a member with no page to open in Go to opens the program's hub", 
 test("with a hub link the crumb may not follow, choosing that member goes nowhere", async () => {
   expect(await choose({ ...PROGRAM, href: "javascript:alert(1)" }, "SHFT-7750: Reports")).toEqual([]);
 });
+
+test("choosing a held member in Go to opens that member's own page, locally its live view and hosted its /d/ page", async () => {
+  expect(await choose(PROGRAM, "SHFT-7683: Read models")).toEqual(["http://127.0.0.1:8411/"]);
+  expect(await choose(PROGRAM, "SHFT-7807: Exports")).toEqual(["http://127.0.0.1:8412/"]);
+  const origin = "https://deliveries.example.com";
+  const held = origin + "/d/" + "d".repeat(64), hub = origin + "/p/" + "c".repeat(64);
+  const hosted = { ...PROGRAM, href: hub, previous: { name: "SHFT-7683: Read models", href: held },
+    members: [{ name: "SHFT-7683: Read models", href: held, current: false }, ...PROGRAM.members.slice(1)] };
+  expect(await choose(hosted, "SHFT-7683: Read models")).toEqual([held]);
+  // The row of the delivery the reader is on leaves for nowhere.
+  expect(await choose(PROGRAM, "SHFT-7691: Write path")).toEqual([]);
+});
