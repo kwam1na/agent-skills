@@ -1,7 +1,9 @@
 {
   "carried": {
     "inputs": {
-      "checkoutsLeft": [],
+      "checkoutsLeft": [
+        "V26-4165"
+      ],
       "closedEntry": null,
       "logs": {
         "acceptance": {
@@ -76,6 +78,13 @@
               "by": "s-e92c04690492",
               "lane": "lane-1",
               "subject": "V26-4178",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-22T06:08:38.349728Z",
+              "by": "s-e92c04690492",
+              "lane": "lane-3",
+              "subject": "V26-3838",
               "tenure": null
             }
           ]
@@ -2347,12 +2356,22 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 138
+        "seq": 140
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T06:10:22.689988Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-3821",
+          "title": "Move a plan preview's record to the applied release when plan-view rebuilds it"
+        }
       }
     },
     {
