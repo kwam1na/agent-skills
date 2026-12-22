@@ -4191,17 +4191,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T15:03:54.738274Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4172",
-          "title": "Let a lead share a running delivery so another machine can join it"
-        }
+        "now": null
       }
     },
     {
