@@ -2,7 +2,8 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3821"
+        "V26-3821",
+        "V26-4178"
       ],
       "closedEntry": null,
       "logs": {
@@ -1838,7 +1839,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 161
+        "seq": 186
       },
       "path": "laneOwnership",
       "value": {
@@ -1858,8 +1859,7 @@
           "tests/test_core_boundary.py",
           "tests/test_registry.py",
           "tests/test_declared_mechanics_corpus.py",
-          "tests/test_run_event_emission_corpus.py",
-          "provenance.lock.json"
+          "tests/test_run_event_emission_corpus.py"
         ],
         "lane-2": [
           "skills/run-delivery/templates/lane-brief.md",
@@ -10426,5 +10426,5 @@
       "removed": true
     }
   ],
-  "through": 186
+  "through": 187
 }
