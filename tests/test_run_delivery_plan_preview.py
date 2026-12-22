@@ -1444,7 +1444,7 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual((read["complete"], [problem for problem in read["problems"] if problem.get("key") == "PH-1"]),
                          (False, [{"key": "PH-1", "plan": "docs/plans/hub/PH-1-live.md", "cause": said}]))
         slugs = {member["key"]: member["slug"] for member in read["members"]}
-        digest = hashlib.sha256(b"docs/plans/hub/PH-4-ready.md").hexdigest()[:20]
+        digest = hashlib.sha256(b'"docs/plans/hub/PH-4-ready.md"').hexdigest()[:20]
         self.assertEqual((slugs["PH-1"], slugs["PH-3"], slugs["PH-4"]), ("hub-live", "hub-previewed", f"plan-{digest}"))
         self.assertEqual(slugs["PH-4"], self.model.member_slug("docs/plans/hub/PH-4-ready.md", "4-ready"))
 

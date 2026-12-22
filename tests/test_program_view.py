@@ -277,12 +277,17 @@ class MembershipTests(unittest.TestCase):
         return {name: held[name] for name in ("complete", "listed", "unlisted", "unfound", "stale")}
 
     def test_a_member_slug_is_its_review_slug_the_desk_can_pin_else_one_from_its_plan_path(self) -> None:
-        fallback = "plan-4c85233984c3a9d4fade"  # the first 20 hex digits of sha256("docs/hub/fx-1.md")
+        fallback = "plan-1e4bdcc5acb15b30931c"  # the first 20 hex digits of sha256 of the JSON '"docs/hub/fx-1.md"'
         for review, slug in ((None, fallback), ("hub-one", "hub-one"), ("a" + "-" * 62, "a" + "-" * 62),
                              ("a" * 64, fallback), ("1-fix", fallback), ("Hub", fallback), ("", fallback),
                              ("hub one", fallback), ("hub-one\n", fallback)):
             with self.subTest(review=review):
                 self.assertEqual(program.member_slug("docs/hub/fx-1.md", review), slug)
+        # The released model_policy's digest of the path: JSON, quotes and ASCII escapes hashed with it.
+        for plan, slug in (("docs/hub/fx-1.md", fallback), ("docs/plan.md", "plan-9a9695a3df4d8a19984d"),
+                           ("docs/cr\u00e9dit.md", "plan-90c4e01912d1c2e1e049")):
+            with self.subTest(plan=plan):
+                self.assertEqual(program.member_slug(plan), slug)
         self.assertEqual(program.digest("docs/hub/fx-1.md")[:20], fallback[len("plan-"):])
         self.assertEqual(len(program.digest("")), 64)
 

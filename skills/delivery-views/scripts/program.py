@@ -386,15 +386,17 @@ MEMBER_SLUG = re.compile(r"[a-z][a-z0-9-]{0,62}")
 MEMBER_SLUG_DIGITS = 20
 
 
-def digest(text: str) -> str:
-    """The sha256 of `text`'s UTF-8 bytes, as 64 lowercase hex digits."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def digest(data: object) -> str:
+    """The sha256 of `data` as compact, key-sorted, ASCII-escaped JSON, as 64 lowercase hex digits: the released
+    model_policy's digest, so an identity either one makes stays the same."""
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def member_slug(plan: str, review: str | None = None) -> str:
     """A member's slug, the one rule every producer of a member's identity follows: its plan's `reviewSlug`, `review`,
-    when that is one MEMBER_SLUG holds; else `plan-` and the first MEMBER_SLUG_DIGITS hex digits of the digest of its
-    plan's repository path, as `plan` gives it with forward slashes. Never a key: a delivery and the plan it was
+    when that is one MEMBER_SLUG holds; else `plan-` and the first MEMBER_SLUG_DIGITS hex digits of `digest` of its
+    plan's repository path, the JSON string `plan` with forward slashes, so a path's quotes and escapes are hashed
+    too. Never a key: a delivery and the plan it was
     previewed from keep one identity."""
     if isinstance(review, str) and MEMBER_SLUG.fullmatch(review):
         return review
