@@ -3459,7 +3459,8 @@
             },
             {
               "label": "tests.test_delivery_posture_vectors",
-              "state": "pending"
+              "startedAt": "2026-12-22T20:06:32.656814Z",
+              "state": "running"
             },
             {
               "label": "tests.test_plan_sync",
@@ -25211,7 +25212,8 @@
         },
         {
           "id": "tests.test_delivery_posture_vectors",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_plan_sync",
