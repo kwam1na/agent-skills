@@ -3326,7 +3326,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 147
+        "seq": 148
       },
       "path": "meta/checking",
       "value": {
@@ -3418,7 +3418,8 @@
             },
             {
               "label": "tests.test_run_delivery_supervisor",
-              "state": "pending"
+              "startedAt": "2026-12-22T07:10:37.952462Z",
+              "state": "running"
             },
             {
               "label": "tests.test_orchestration_state",
@@ -5981,7 +5982,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 147
+        "seq": 148
       },
       "path": "queue[subject=V26-4095]/checks",
       "value": [
@@ -6491,7 +6492,8 @@
         },
         {
           "id": "tests.test_run_delivery_supervisor",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_orchestration_state",
