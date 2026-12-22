@@ -206,13 +206,16 @@ async function opened(page, count) {
 
 test("a fix's file reference opens the address the record's links.files gives at the fix's own commit", async () => {
   const filed = { ...config, forges: [{ ...config.forges[0], fileUrl: "https://github.com/{repository}/blob/{sha}/{path}#L{line}" }] };
-  const page = pageWithRuns(settledAtB([closure("F1", "closed", "The total reads the last attempt (src/app/main.py:3, gone.py:1).")]),
-    {}, { config: filed });
+  // The fix's commit is neither round's candidate: A raised the note and B settled it.
+  const C = "c".repeat(40);
+  const page = pageWithRuns(settledAtB([closure("F1", "closed", "The total reads the last attempt (src/app/main.py:3, gone.py:1).",
+    { fixCommit: C })]), {}, { config: filed });
   // The renderer resolves a reference against a repository's commits, which this page has none of: its links.files is
-  // what it would give, a reference keyed by the commit its words were written about, so the round's candidate gives a decoy.
+  // what it would give, a reference keyed by the commit its words were written about, so each round's candidate gives a decoy.
   const links = block(page, "delivery-links");
-  const atFix = "https://github.com/acme/shop/blob/" + B + "/src/app/main.py#L3";
-  links.files = { [B + " src/app/main.py:3"]: atFix, [A + " src/app/main.py:3"]: "https://github.com/acme/shop/blob/" + A + "/src/app/main.py#L3" };
+  const at = (sha) => "https://github.com/acme/shop/blob/" + sha + "/src/app/main.py#L3";
+  const atFix = at(C);
+  links.files = Object.fromEntries([C, A, B].map((sha) => [sha + " src/app/main.py:3", at(sha)]));
   const linked = page.replace(/(<script type="application\/json" id="delivery-links">)[^<]*(<\/script>)/, (_, open, close) => open + embedded(links) + close);
   const [fix] = await opened(linked, 1);
   const refs = [...fix.querySelectorAll(".run-closure-resolution .prose-ref")];
