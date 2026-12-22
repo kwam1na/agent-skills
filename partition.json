@@ -2257,10 +2257,10 @@
       "origin": {
         "seat": "s-5771b023a7ae",
         "seen": {},
-        "seq": 10
+        "seq": 1084
       },
       "path": "finish[id=finish-2]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -49415,5 +49415,5 @@
       "removed": true
     }
   ],
-  "through": 1083
+  "through": 1084
 }
