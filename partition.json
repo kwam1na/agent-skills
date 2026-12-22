@@ -10933,10 +10933,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 247
+        "seq": 268
       },
       "path": "queue[subject=V26-3838]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
