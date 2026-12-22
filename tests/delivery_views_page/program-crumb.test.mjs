@@ -124,3 +124,34 @@ test("a link the crumb may not follow is drawn as a name alone", async () => {
   expect(goTo.find((row) => row.title === "Elsewhere")).toEqual({ title: "Elsewhere", here: false, detail: "No page to open here" });
   expect(goTo.some((row) => row.title === "Admin data layer")).toBe(false);
 });
+
+/** Where the page asks to go when the reader chooses the Go to row titled `title`: Go to opened, the row reached with
+ * the arrow keys, Enter pressed; the addresses the page set its location to. */
+async function choose(program, title) {
+  const result = await openPage(page(program), { now: NOW, store: false, locations: true, steps: [{ run(window) {
+    const { document } = window;
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    const input = document.querySelector(".launcher input");
+    const titles = [...document.querySelectorAll(".launcher-item .launcher-title")].map((node) => node.textContent);
+    expect(titles).toContain(title);
+    const key = (name) => input.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true }));
+    for (let turns = 0; turns < titles.length; turns += 1) {
+      const selected = document.querySelector(".launcher-item[aria-selected='true'] .launcher-title");
+      if (selected && selected.textContent === title) break;
+      key("ArrowDown");
+    }
+    expect(document.querySelector(".launcher-item[aria-selected='true'] .launcher-title").textContent).toBe(title);
+    key("Enter");
+  } }] });
+  return result.locations;
+}
+
+test("choosing a member with no page to open in Go to opens the program's hub", async () => {
+  expect(await choose(PROGRAM, "SHFT-7750: Reports")).toEqual([HUB]);
+  const hub = "https://deliveries.example.com/p/" + "c".repeat(64);
+  expect(await choose({ ...PROGRAM, href: hub }, "SHFT-7750: Reports")).toEqual([hub]);
+});
+
+test("with a hub link the crumb may not follow, choosing that member goes nowhere", async () => {
+  expect(await choose({ ...PROGRAM, href: "javascript:alert(1)" }, "SHFT-7750: Reports")).toEqual([]);
+});

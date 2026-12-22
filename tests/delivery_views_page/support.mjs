@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM, VirtualConsole } from "jsdom";
+import jsdomUtils from "jsdom/lib/jsdom/living/generated/utils.js";
 
 import { ROOT, RENDER, runSync } from "./render-tools.mjs";
 export { ROOT, RENDER, runSync };
@@ -194,6 +195,9 @@ export function planEnd(app) {
  * { target, keyframes, options }, in the result's `animations`. `CSS.highlights` is a registry of sets of ranges, and
  * each snapshot's `held` lists the text of every range its `flip-hold` highlight holds.
  *
+ * `locations: true` records, in the result's `locations`, each address the page sets its location's `href` to, as the
+ * page gives it, and goes nowhere: jsdom can't navigate, and a page with no address can't resolve a relative one.
+ *
  * A `{ run }` step's function is given the page's window.
  */
 export async function openPage(page, scenario = {}) {
@@ -208,6 +212,7 @@ export async function openPage(page, scenario = {}) {
   const fetchOptions = [];
   // jsdom can't navigate: a page that reloads itself reports it, and the result's `navigations` counts each.
   const navigations = [];
+  const locations = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.sendTo(console, { omitJSDOMErrors: true });
   virtualConsole.on("jsdomError", (error) => {
@@ -222,6 +227,11 @@ export async function openPage(page, scenario = {}) {
     runScripts: "dangerously",
     beforeParse(window) {
       if (scenario.now) window.Date.now = () => Date.parse(scenario.now);
+      if (scenario.locations) {
+        const location = jsdomUtils.implForWrapper(window.location);
+        const href = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(location), "href");
+        Object.defineProperty(location, "href", { configurable: true, get: href.get, set: (value) => { locations.push(value); } });
+      }
       if (scenario.frames) {
         window.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
         Object.defineProperty(window, "performance", { configurable: true, value: { now: () => clock } });
@@ -453,7 +463,7 @@ export async function openPage(page, scenario = {}) {
   const scrollY = dom.window.scrollY;
   const storedTheme = (() => { try { return { ...dom.window.localStorage }; } catch { return null; } })();
   dom.window.close();
-  return Object.assign(snapshots, { storage: storedTheme, animations, fetched, fetchOptions, scrollY, navigations });
+  return Object.assign(snapshots, { storage: storedTheme, animations, fetched, fetchOptions, scrollY, navigations, locations });
 }
 
 const TOOLS = path.join(ROOT, "tests", "delivery_views_page", "page_tools.py");
