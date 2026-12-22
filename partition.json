@@ -18059,10 +18059,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 444
+        "seq": 479
       },
       "path": "queue[subject=V26-4085]/stage",
-      "value": "checking"
+      "value": "merging"
     },
     {
       "origin": {
