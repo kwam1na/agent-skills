@@ -348,6 +348,16 @@ def forge_plan_path(link: str | None) -> str | None:
     return found.group("path").rstrip("/") or None if found else None
 
 
+def forge_repository(link: str | None) -> str | None:
+    """The `owner/name` a forge link names, as a member repository's remote is derived from it; None for a link that
+    is no forge's."""
+    found = FORGE.match(link) if link else None
+    if found is None:
+        return None
+    owner = link.split("://", 1)[1].split("/")[1]
+    return f"{owner}/{found.group('name')}"
+
+
 def card_for(cards: Iterable[dict], key: str, link: str | None) -> dict | None:
     """A cross-repository member's card among `cards` (each `member-card/1`): the one with its key, else the planning
     card the row's forge `link` names, whose `plan` is a suffix of the link's path text on a path segment boundary: the
@@ -502,6 +512,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         if row["plan"] is None:  # a member from another repository: its card, its hosted page, else its row
             linked = row["planLink"]
             found = card(row["key"], row["link"], row["repository"])
+            if found is not None and not delivered(found) and row["hosted"]:
+                found = None  # a planning card never outranks the delivery page its row links
             if found is not None:
                 if found.get("source") != "card" or found.get("phase") not in CARD_PHASES:
                     raise ProgramError(f"row {row['row']}: card returned something other than a card")

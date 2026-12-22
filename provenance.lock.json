@@ -334,7 +334,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
-          "sha256": "cf7ce2e5e7b25cf86ad7c459ae0e9af8aaa071df2fa7639f84de95f6aaeb6ecc"
+          "sha256": "1363a7ef7472e475186aa2a09443e8ecdbdf913a8c4a9959c6f98d2085bd6339"
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",
@@ -1319,7 +1319,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "e9e28835a1cab0568eb6d82bf2a65d645f6ad5f027ab04350e7f8bac28ac3e65"
+          "sha256": "629e4d4f58a40b72a6b311f332c5f891adee6b3b3ef9a76daeea7d4be38cfca7"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

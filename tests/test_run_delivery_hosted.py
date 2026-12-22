@@ -1364,6 +1364,9 @@ class CardStepTests(unittest.TestCase):
     def test_a_delivery_no_program_reads_pushes_no_card(self):
         with mock.patch.object(flow,'cards_wanted',lambda c,plan:False):
             self.assertEqual(self.step('running',self.PAGE),"no program reads this delivery's card")
+        # A configuration naming no plan, as a supervisor pass may hold, pushes none and never fails the pass.
+        del self.c.plan
+        self.assertEqual(self.step('running',self.PAGE),"no program reads this delivery's card")
         self.assertEqual(self.pushed,[])
 
 

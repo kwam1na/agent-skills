@@ -10203,7 +10203,8 @@ def publish_card(c, card: dict, kept: Path) -> str | None:
 
 def card_step(c) -> str:
     """The supervisor's card step: push the delivery's card when its page or phase moved since the last one written."""
-    if not cards_wanted(c, c.plan):
+    plan = getattr(c, "plan", None)
+    if plan is None or not cards_wanted(c, plan):
         return "no program reads this delivery's card"
     card = member_card(c)
     kept = c.flow_log / f"{c.delivery}.card.json"
@@ -10241,7 +10242,9 @@ def program_card(c, hub: Path, key: str, plan: str | None, repository: str | Non
         warning = None
     else:
         shown = run(["git", "remote", "get-url", c.remote], cwd=c.root, check=False)
-        remote = card_remote(shown.stdout.strip(), repository) if shown.returncode == 0 else None
+        # A row that names its repository by a forge link alone names its owner there too.
+        named = repository if "/" in repository else model.forge_repository(link) or repository
+        remote = card_remote(shown.stdout.strip(), named) if shown.returncode == 0 else None
         if remote is None:
             return None, f"{key}'s cards can't be read: the hub's remote names no owner and name"
         url, owner, name = remote

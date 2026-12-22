@@ -853,6 +853,25 @@ class MemberCardTests(unittest.TestCase):
         self.assertEqual(doc["warnings"], [f"row 3 links {HOSTED}, but PH-12's card names a newer page, {self.PAGE}, "
                                            "so its line is drawn from the card"])
 
+    def test_a_planning_card_never_outranks_the_delivery_page_its_row_links(self) -> None:
+        repo = self.repository()
+        repo.copies = {"PH-12": {"source": "hosted", "path": "/hub/members/PH-12"}}
+        repo.cards = [self.card(None, "docs/plans/payroll.md", "planning", self.PREVIEW)]
+        text = table(f"| 1 | [PH-12](https://github.com/acme/payroll/blob/main/docs/plans/payroll.md): Payroll "
+                     f"([payroll]({HOSTED})) | s | none |")
+        doc = repo.build(text, repository="admin")
+        self.assertEqual((by_row(doc)[1]["found"], by_row(doc)[1]["state"]),
+                         ({"source": "hosted", "path": "/hub/members/PH-12"}, "Building"))
+        self.assertIn(("PH-12", HOSTED), repo.asked)
+        self.assertEqual(doc["warnings"], [])
+
+    def test_a_forge_link_names_the_owner_and_name_its_cards_are_read_from(self) -> None:
+        for link, named in (("https://github.com/partner/billing/blob/main/docs/plans/x.md", "partner/billing"),
+                            ("https://gitlab.example/acme/pay.git/-/blob/main/x.md", "acme/pay"),
+                            ("https://acme.atlassian.net/browse/PH-1", None), (None, None)):
+            with self.subTest(link=link):
+                self.assertEqual(program.forge_repository(link), named)
+
     def test_a_row_whose_key_links_a_tracker_page_matches_no_planning_card_and_is_unfound(self) -> None:
         repo = self.repository()
         repo.cards = [self.card(None, "docs/plans/tracked.md", "planning", self.PREVIEW)]

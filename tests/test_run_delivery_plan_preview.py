@@ -1508,19 +1508,24 @@ class ProgramViewTests(unittest.TestCase):
         folder.mkdir()
         hub = fx.main.resolve() / ".orchestration/program/cards"
         preview = fx.main / ".orchestration/plan-preview/cards-local"
-        billing = fx.tmp / "billing.git"
+        # The member repository's owner is the one its row's forge link names, not the hub's: its remote is the hub's
+        # with that owner and name, in the same scheme.
+        partner = f"partner-{fx.tmp.name}"
+        billing = fx.tmp.parent / partner / "billing.git"
         self.addCleanup(shutil.rmtree, folder, True)
         self.addCleanup(shutil.rmtree, hub, True)
         self.addCleanup(shutil.rmtree, preview, True)
-        self.addCleanup(shutil.rmtree, billing, True)
+        self.addCleanup(shutil.rmtree, billing.parent, True)
         (folder / "plan.md").write_text(
             "# Cards\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
             "| 1 | [PH-21](PH-21-local.md): Planned in a lead's worktree | a | none |\n"
             "| 2 | [PH-22](PH-22-carded.md): Running on another machine | b | none |\n"
-            "| 3 | [PH-23](https://github.com/acme/billing/blob/main/docs/plans/billing.md): Billing | c | none |\n"
+            f"| 3 | [PH-23](https://github.com/{partner}/billing/blob/main/docs/plans/billing.md): Billing | c | "
+            "none |\n"
             "| 4 | [PH-24](PH-24-same.md): Planned here under the same slug | d | none |\n")
         preview.mkdir(parents=True)
         (preview / "preview.json").write_text(json.dumps({"slug": "cards-local", "plan": "docs/plans/cards/PH-21-local.md"}))
+        billing.parent.mkdir()
         sh("git", "init", "-q", "--bare", billing)
         quieten(billing)
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -1547,7 +1552,7 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual((lines[1]["found"]["path"], lines[2]["stops"]), (str(preview.resolve()), [1, 3]))
         self.assertEqual(json.loads((hub / "members/PH-22/card.json").read_text())["key"], "PH-22")
         # The member repository's cards were fetched beside the hub's own, never over them.
-        owner = fx.tmp.name
+        owner = partner
         self.assertEqual(sh("git", "-C", fx.main, "rev-parse", "refs/agent-skills/cards/plan/same-slug").stdout.strip(), own)
         self.assertTrue(sh("git", "-C", fx.main, "rev-parse",
                            f"refs/agent-skills-peers/cards/{owner}/billing/plan/same-slug").stdout.strip())
