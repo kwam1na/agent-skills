@@ -74,7 +74,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import review_projection  # noqa: E402
 import views_common  # noqa: E402
-from views_common import ConfigError, RunUnavailable  # noqa: E402
+from views_common import ConfigError, RunUnavailable, programs_folder  # noqa: E402
 
 # Delivery views ship over core, which owns the native observation grammar.
 _state_spec = importlib.util.spec_from_file_location(
@@ -2249,26 +2249,6 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
         read.append(drawn)
     program = {**doc["program"], **sheet.program_state(read), **model.attention(read)}
     return model.validate({**doc, "program": program, "lines": lines})
-
-
-def _git_common(root: Path) -> Path | None:
-    try:
-        found = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
-                               capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return Path(found.stdout.strip()) if found.returncode == 0 and found.stdout.strip() else None
-
-
-def programs_folder(root: Path, binding: object) -> Path | None:
-    """Where program-view keeps the hubs, `<main checkout>/<work directory>/program`: the work directory is the
-    binding's workRoot's folder, `.orchestration` without one. None outside a git repository."""
-    common = _git_common(root)
-    if common is None:
-        return None
-    work_root = binding.get("workRoot") if _is_object(binding) else None
-    work = str(PurePosixPath(work_root).parent) if isinstance(work_root, str) and work_root.strip() else ".orchestration"
-    return common.parent / work / "program"
 
 
 PROGRAM_MEMBER_FILES = ("state.json", "journal.jsonl", "needs-you.json")

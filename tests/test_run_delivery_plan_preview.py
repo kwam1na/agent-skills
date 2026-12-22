@@ -775,6 +775,32 @@ class HostedMemberTests(unittest.TestCase):
             self.assertEqual(asked, [])
 
 
+class HubFolderResolutionTests(unittest.TestCase):
+    """`hub_folder` and delivery-views' `programs_folder` are one resolution: the hub of a program plan sits under the
+    binding's work directory's `program/`, whatever the delivery file says, and under the configured one only outside
+    git."""
+
+    def test_hub_folder_agrees_with_programs_folder_for_each_binding(self) -> None:
+        flow = HostedMemberTests.load()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        main = Path(temporary.name).resolve() / "main"
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        quieten(main)
+        views = flow.plan_validator(types.SimpleNamespace(release=ROOT))
+        for binding, work in (({"workRoot": ".worktrees/x"}, ".worktrees"), ({}, ".orchestration")):
+            with self.subTest(binding=binding):
+                c = types.SimpleNamespace(main=main, root=main, work=".elsewhere", binding=binding, release=ROOT)
+                folder = flow.hub_folder(c, "docs/plans/hub/plan.md")
+                self.assertEqual(folder, views.programs_folder(main, binding) / "hub")
+                self.assertEqual(folder, main / work / "program" / "hub")
+        # Outside git there is no main checkout to ask: the configured work directory, as before.
+        apart = Path(temporary.name).resolve() / "apart"
+        apart.mkdir()
+        c = types.SimpleNamespace(main=apart, root=apart, work=".elsewhere", binding={}, release=ROOT)
+        self.assertEqual(flow.hub_folder(c, "docs/plans/hub/plan.md"), apart / ".elsewhere" / "program" / "hub")
+
+
 class HostedReadTests(unittest.TestCase):
     """`hosted_read` against a real server on this machine: it follows no redirect, takes a 200 alone, and reads no more
     than its bound; `program_hosted` says each as a page it couldn't read."""

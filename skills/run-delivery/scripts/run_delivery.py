@@ -10459,7 +10459,12 @@ def hub_key(folder: str) -> str:
 
 
 def hub_folder(c, plan: str) -> Path:
-    return c.main / c.work / PROGRAM_FOLDER / (posixpath.basename(posixpath.dirname(plan)) or ".")
+    """A program plan's hub: under the binding's work directory's program folder, as delivery-views' render.py and the
+    live server resolve it, so every reader finds the one hub program-view builds. Outside git, under the configured
+    work directory."""
+    name = posixpath.basename(posixpath.dirname(plan)) or "."
+    programs = plan_validator(c).programs_folder(c.main, getattr(c, "binding", None))
+    return (programs if programs is not None else c.main / c.work / PROGRAM_FOLDER) / name
 
 
 def member_hosted_page(found: dict, member: dict) -> str | None:

@@ -25,7 +25,7 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest import mock
 
 import agent_skills
@@ -2054,8 +2054,9 @@ class LiveProgramHubTests(unittest.TestCase):
     """The live server serves a program's hub at /program/<folder>, drawn on request by delivery-views' render.py from
     the program.json program-view keeps in the main checkout, each member's state read from its record as it is."""
 
-    def serve(self) -> tuple[str, Path, Path]:
-        # A server with no record of its own serves the hub all the same.
+    def serve(self, binding: dict | None = None) -> tuple[str, Path, Path]:
+        # A server with no record of its own serves the hub all the same. Started with a binding, it reads the hubs
+        # under that binding's work directory.
         root = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         main = root / "main"
@@ -2063,7 +2064,11 @@ class LiveProgramHubTests(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(main)], check=True)
         quieten(main)
         (root / "state").mkdir()
-        view = render_state.LiveView(root / "state", None, common=main / ".git")
+        path = None
+        if binding is not None:
+            path = root / "binding.json"
+            path.write_text(json.dumps(binding), encoding="utf-8")
+        self.view = view = render_state.LiveView(root / "state", None, common=main / ".git", binding=path)
         view.refresh()
         server = render_state._LiveServer(("127.0.0.1", 0), render_state._live_handler(view, lambda header: True))
         serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
@@ -2071,7 +2076,8 @@ class LiveProgramHubTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.addCleanup(view.stop)
-        return f"http://127.0.0.1:{server.server_address[1]}", main / ".orchestration" / "program", root
+        work = PurePosixPath(binding["workRoot"]).parent if binding and binding.get("workRoot") else ".orchestration"
+        return f"http://127.0.0.1:{server.server_address[1]}", main / work / "program", root
 
     def get(self, address: str, headers: dict | None = None) -> tuple[int, dict, bytes]:
         request = urllib.request.Request(address, headers=headers or {})
@@ -2141,6 +2147,30 @@ class LiveProgramHubTests(unittest.TestCase):
                          ("Closed", [1, 1], "Releasing"))
         # program.json is program-view's: the server only read it.
         self.assertEqual(sorted(path.name for path in (programs / "admin").iterdir()), ["program.json"])
+
+    def test_a_server_started_with_a_binding_serves_the_hubs_under_its_work_directory(self) -> None:
+        address, programs, root = self.serve({"workRoot": ".worktrees/x"})
+        self.assertEqual(programs, root / "main" / ".worktrees" / "program")
+        member = root / "member"
+        member.mkdir()
+        (member / "state.json").write_text("{}", encoding="utf-8")
+        self.hub(programs, member)
+        # The same hub where a server with no binding would look is not this server's.
+        self.hub(root / "main" / ".orchestration" / "program", member)
+        (root / "main" / ".orchestration" / "program" / "admin").rename(root / "main" / ".orchestration" / "program" / "aside")
+        status, _, body = self.get(f"{address}/program/admin")
+        self.assertEqual(status, 200, body)
+        self.assertIn("Admin data layer", body.decode("utf-8"))
+        status, _, body = self.get(f"{address}/program/aside")
+        self.assertEqual(status, 503)
+        self.assertIn(b"program-view builds it", body)
+        # The views redraw when this folder's hub moves, and not for a hub outside it.
+        key = self.view.program_key()
+        self.assertIn(str(programs / "admin" / "program.json"), {entry[0] for entry in key})
+        (root / "main" / ".orchestration" / "program" / "aside" / "program.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.view.program_key(), key)
+        (programs / "admin" / "program.json").write_text("{}", encoding="utf-8")
+        self.assertNotEqual(self.view.program_key(), key)
 
     def test_a_server_outside_any_repository_serves_no_hub(self) -> None:
         root = Path(tempfile.mkdtemp()).resolve()

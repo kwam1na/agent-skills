@@ -585,6 +585,27 @@ def runs_cache_path(state_directory: Path) -> Path:
     return state_directory / ".cache" / "delivery-views" / "runs.json"
 
 
+def _git_common(root: Path) -> Path | None:
+    try:
+        found = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
+                               capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return Path(found.stdout.strip()) if found.returncode == 0 and found.stdout.strip() else None
+
+
+def programs_folder(root: Path, binding: object) -> Path | None:
+    """Where program-view keeps the hubs, `<main checkout>/<work directory>/program`: the work directory is the
+    binding's workRoot's folder, `.orchestration` without one. None outside a git repository. The one resolution:
+    render.py, run-delivery's hub folder and the live server's program route all read it."""
+    common = _git_common(root)
+    if common is None:
+        return None
+    work_root = binding.get("workRoot") if isinstance(binding, dict) else None
+    work = str(PurePosixPath(work_root).parent) if isinstance(work_root, str) and work_root.strip() else ".orchestration"
+    return common.parent / work / "program"
+
+
 def theme_key(state_directory: Path) -> str:
     digest = hashlib.sha256(str(Path(state_directory).resolve()).encode("utf-8")).hexdigest()[:16]
     return f"delivery-views:{digest}:theme"
