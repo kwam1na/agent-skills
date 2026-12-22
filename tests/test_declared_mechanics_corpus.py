@@ -194,6 +194,12 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "Nothing here reads a `.env`, this repository's or another's.",
     ),
     "AGENTS.md": (
+        "A plan's lane row for a story that adds a `tests/test_*.py` module also owns `.agents/orchestration.json` and"
+        " `tests/test_own_deliveries.py`, because the story catalogues the module in both, as `docs/own-deliveries.md`"
+        " says under \"Checks\".",
+        "An output of a `core` profile skill, such as `render_state.py` or a plan-work page, holds no `https` or"
+        " non-loopback `http` literal: `core.leakage` refuses one when the registry is validated, and `python3"
+        " scripts/check-core-leakage.py` lists each it finds.",
         "carrying its verified product archives, release files and records, and the hosted delivery service bundle"
         " with its `.sha256`",
         "`docs/solutions/` holds what past deliveries learned, one note per learning at"

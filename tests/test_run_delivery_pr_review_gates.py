@@ -187,6 +187,20 @@ class RefusalTextTests(unittest.TestCase):
 
 
 
+class CommandReferenceTests(unittest.TestCase):
+    def test_the_review_gate_row_says_exit_4_covers_a_pending_pipeline_too(self) -> None:
+        skill = " ".join((PRODUCT_ROOT / "skills/run-delivery/SKILL.md").read_text(encoding="utf-8").split())
+        # As ReportEndToEndTests' gate exits 4 when its wait ends with a check still pending.
+        self.assertIn("4 when the wait ended before every required review arrived or with the pipeline still pending, "
+                      "75 when its last forge call failed transiently", skill)
+
+    def test_the_forge_retry_reference_says_exit_4_covers_a_pending_pipeline_too(self) -> None:
+        config = " ".join((PRODUCT_ROOT / "skills/run-delivery/references/config.md").read_text(encoding="utf-8").split())
+        self.assertIn("and 4 when its wait ended before every required review arrived or with the pipeline still pending, "
+                      "so the merge queue can tell either from a refusal, which exits 2.", config)
+
+
+
 class BriefTextTests(unittest.TestCase):
     def test_the_brief_names_each_gated_reviewer_and_says_nothing_without_one(self) -> None:
         text = gates.brief_text([{"id": "primary", "gate": "verdict"}, {"id": "codex", "gate": "approval"},

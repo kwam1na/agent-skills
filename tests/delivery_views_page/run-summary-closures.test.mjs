@@ -187,3 +187,51 @@ test("a round's findings may shrink inside its card, and a finding's code and fi
   expect(css).toContain(".run-findings > li, .run-closures, .run-closures > summary .run-finding-text { min-width: 0; }");
   expect(css).toContain(".run-findings .prose-code, .run-findings .prose-ref { overflow-wrap: anywhere; white-space: normal; }");
 });
+
+/** WORK-1 with round 1 raising one Testing finding per closure at A, and round 2 settling each at B. */
+function settledAtB(closures) {
+  const raised = closures.map((note) => finding(note.id, "P2", "Found " + note.id + "."));
+  const one = { round: 1, outcome: "unresolved", entries: [entry(TESTING, 1, A, raised, [])] };
+  const two = { round: 2, outcome: "aligned", entries: [entry(TESTING, 2, B, [], closures)] };
+  return { state: { lanes: [], queue: [{ subject: "WORK-1", title: "Work", stage: "merged", head: B, runId: null }] }, journal: [],
+    reviewEvidence: { "WORK-1": { candidateRef: B, digest: "d".repeat(64), outcomes: [one, two] } } };
+}
+/** Each settled note of the only lens, opened: its fix's sheet. */
+async function opened(page, count) {
+  const steps = [{ click: ".run-closure-lens > summary", index: 0 }];
+  for (let index = 0; index < count; index += 1) steps.push({ click: ".run-closures > summary", index });
+  const snapshots = await openPage(page, { steps });
+  return [...snapshots[snapshots.length - 1].app.querySelectorAll(".run-closures .run-closure-fix")];
+}
+
+test("a fix's file reference opens the address the record's links.files gives at the fix's own commit", async () => {
+  const filed = { ...config, forges: [{ ...config.forges[0], fileUrl: "https://github.com/{repository}/blob/{sha}/{path}#L{line}" }] };
+  // The fix's commit is neither round's candidate: A raised the note and B settled it.
+  const C = "c".repeat(40);
+  const page = pageWithRuns(settledAtB([closure("F1", "closed", "The total reads the last attempt (src/app/main.py:3, gone.py:1).",
+    { fixCommit: C })]), {}, { config: filed });
+  // The renderer resolves a reference against a repository's commits, which this page has none of: its links.files is
+  // what it would give, a reference keyed by the commit its words were written about, so each round's candidate gives a decoy.
+  const links = block(page, "delivery-links");
+  const at = (sha) => "https://github.com/acme/shop/blob/" + sha + "/src/app/main.py#L3";
+  const atFix = at(C);
+  links.files = Object.fromEntries([C, A, B].map((sha) => [sha + " src/app/main.py:3", at(sha)]));
+  const linked = page.replace(/(<script type="application\/json" id="delivery-links">)[^<]*(<\/script>)/, (_, open, close) => open + embedded(links) + close);
+  const [fix] = await opened(linked, 1);
+  const refs = [...fix.querySelectorAll(".run-closure-resolution .prose-ref")];
+  expect(refs.map((ref) => [ref.tagName, ref.textContent, ref.getAttribute("href")])).toEqual([
+    ["A", "src/app/main.py:3", atFix], ["SPAN", "gone.py:1", null]]);
+  // Without the record's files the reference stays words.
+  const [plain] = await opened(page, 1);
+  expect([...plain.querySelectorAll(".run-closure-resolution .prose-ref")].map((ref) => ref.tagName)).toEqual(["SPAN", "SPAN"]);
+});
+
+test("an opening sentence of 40 characters lifts as the fix's verdict, and one of 41 stays in the resolution", async () => {
+  const forty = "Adopted " + "x".repeat(32), fortyOne = "Adopted " + "x".repeat(33);
+  expect([forty.length, fortyOne.length]).toEqual([40, 41]);
+  const sheets = await opened(pageWithRuns(settledAtB([closure("V1", "closed", forty + ". The case now passes."),
+    closure("V2", "closed", fortyOne + ". The case now passes.")]), {}, { config }), 2);
+  expect(sheets.map((fix) => [fix.querySelector(".run-closure-verdict")?.textContent ?? null,
+    fix.querySelector(".run-closure-resolution").textContent])).toEqual([
+    [forty, "The case now passes."], [null, fortyOne + ". The case now passes."]]);
+});
