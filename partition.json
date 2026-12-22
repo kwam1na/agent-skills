@@ -276,6 +276,13 @@
               "lane": "lane-1",
               "subject": "V26-4255",
               "tenure": null
+            },
+            {
+              "at": "2026-12-22T21:53:44.771747Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-3",
+              "subject": "V26-4409",
+              "tenure": null
             }
           ]
         }
@@ -1023,6 +1030,18 @@
               "V26-4408"
             ],
             "why": "V26-4408's second criterion, from #743 op-037"
+          },
+          {
+            "at": "2026-12-22T21:50:45.769697Z",
+            "by": "lead",
+            "id": "c7",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4409"
+            ],
+            "title": "Repair the program-lifecycle base: list the member card's files in the skill-text test",
+            "why": "The base at 300c0682 fails SkillTextTests for the two card file names V26-4234 added to the skill page's Input table; the queue named it broken (entry 843). A one-line test repair on idle lane 3."
           }
         ],
         "evidence": {},
@@ -2292,6 +2311,21 @@
             "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
           },
           {
+            "criteria": [
+              {
+                "id": "v26-4409-1",
+                "text": "tests.test_orchestration_state passes, with card.json and {key}.card.json in ADOPTER_FILES"
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4409",
+            "title": "Repair the program-lifecycle base: list the member card's files in the skill-text test"
+          },
+          {
             "criteria": [],
             "proofs": [
               "review",
@@ -2303,7 +2337,7 @@
             "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
           }
         ],
-        "updated": "2026-12-22T21:47:29.498657Z"
+        "updated": "2026-12-22T21:50:47.949338Z"
       }
     }
   },
