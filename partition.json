@@ -5496,7 +5496,8 @@
             {
               "expectedSeconds": 68,
               "label": "tests.test_orchestration_state",
-              "state": "pending"
+              "startedAt": "2026-12-22T23:59:11.097742Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 3,
@@ -23158,7 +23159,8 @@
         },
         {
           "id": "tests.test_orchestration_state",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "hosted.install",
