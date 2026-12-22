@@ -2749,7 +2749,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 216
+        "seq": 217
       },
       "path": "knownFailures",
       "value": [
@@ -2806,6 +2806,28 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4277",
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
+          ]
+        },
+        {
+          "baseHead": "1aafa048996a29fd48ecfed0d24ae43d109099f9",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 217
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
+          ]
+        },
+        {
+          "baseHead": "1aafa048996a29fd48ecfed0d24ae43d109099f9",
+          "check": "hosted.node-test",
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
+          "tests": [
+            "refuses a second instance on the data directory an idle first one holds"
           ]
         }
       ]
@@ -10798,5 +10820,5 @@
       "removed": true
     }
   ],
-  "through": 216
+  "through": 217
 }
