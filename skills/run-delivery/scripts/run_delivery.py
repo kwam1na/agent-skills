@@ -354,8 +354,23 @@ def hosted_info(c,*,archive=None):
         if info.get('state')=='final-publication-pending' and 'receipt' not in info:
             identity=module.read_json(c.state/module.IDENTITY,optional=True)
             if identity and identity.get('receipt') is not None:info['receipt']=module.receipt(identity['receipt'])
+        # A status its watcher wrote while it ran is never current once that watcher is gone.
+        if info.get('state') in ('current','pending','retrying'):
+            if not module.process_matches(module.read_json(c.state/module.OWNER,optional=True)):
+                info={**info,'state':'stopped','code':'owner_gone','since':owner_gone_since(module,c.state,info)}
         return info
     except (ValueError,OSError,RuntimeError,Stop):return {'state':'failed','code':'hosted_status_unavailable'}
+
+
+def owner_gone_since(module,folder,info):
+    """When a publisher whose watcher is gone last showed life, in epoch milliseconds: the newest of its owner, status
+    and identity files' modification times, or the viewer's last confirmation when that is later. The owner file alone
+    won't do: the watcher writes it once, when it starts."""
+    times=[int((folder/name).stat().st_mtime*1000) for name in (module.OWNER,module.STATUS,module.IDENTITY)
+           if (folder/name).exists()]
+    confirmed=[value for value in (info.get('sourceConfirmedAt'),(info.get('receipt') or {}).get('sourceConfirmedAt'))
+               if type(value) is int]
+    return max(times+confirmed) if times or confirmed else None
 
 
 def hosted_line(c,*,archive=None):
@@ -363,7 +378,27 @@ def hosted_line(c,*,archive=None):
     if info.get('state')=='configured-no-delivery':return 'hosted: configured; no delivery selected'
     if info.get('state') in ('disabled','unpublished') and not info.get('url'):return None
     # Called only by explicit status/view/doctor output, never supervisor logs.
-    return 'hosted: '+str(info.get('state','unavailable'))+(' '+info['url'] if info.get('url') else '')
+    state=str(info.get('state','unavailable'))
+    said='hosted: '+state
+    if state not in ('current','final-published','final-publication-pending'):
+        why=' '.join(part for part in (info.get('code'),
+                                       f"since {utc_stamp(info['since']/1000)}" if type(info.get('since')) is int else None) if part)
+        if why:said+=f' ({why})'
+    said+=(' '+info['url'] if info.get('url') else '')
+    if (fix:=hosted_fix(c,info)):said+=f'; fix: {fix}'
+    return said
+
+
+def hosted_fix(c,info):
+    """The command that sets a publisher that stopped going again, or None: hosted-retry --resume, or lead-run --resume
+    when the publishing token is unset, since only a restart takes a later export. None for an archive, which has no
+    seat, and on a shared record's seat that doesn't publish it."""
+    if info.get('state') not in ('failed','stopped') and info.get('code')!='owner_gone':return None
+    if c is None or not delivery_publishes(c):return None
+    settings=hosted_settings(c)
+    member=settings[1] if settings else None
+    token=member and HOSTED_TOKENS.get((member['tokenEnv'],member['origin'],member['repositoryId']))
+    return f"{flow_command()} {'hosted-retry --resume' if token else 'lead-run --resume'}"
 
 
 def copy_hosted(c,target):
@@ -19254,6 +19289,7 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                       "who": "lead", "fields": {"detail": said["text"], "head": listening_said(c, "unreadHead"),
                                                 "until": said["clears"]}})
     items += attention_needs(c, doc)
+    items += hosted_needs(c)
     for name in flapping:
         items.append({"holding": True, "source": f"the supervisor's {name}", "clears": f"the {name} staying up",
                       "text": f"The supervisor's {name} won't stay up; its log is "
@@ -19552,6 +19588,33 @@ def mark_overdue(items: list[dict], now: float, limits: dict[str, int]) -> list[
     return marked
 
 
+def hosted_needs(c) -> list[dict]:
+    """The `hostedStopped` item, holding nothing, when this seat publishes the delivery and its hosted publisher has
+    stopped: `failed` or `stopped`, or `retrying` for longer than `attention.leadSeconds`. Its `since` is when the
+    stretch began, and its text names the code and the command that starts it again."""
+    try:
+        # A config with no shelf, as some views build, publishes nothing to ask after.
+        if (getattr(c, "delivery", None) is None or getattr(c, "shelf", None) is None or hosted_settings(c) is None
+                or not delivery_publishes(c)):
+            return []
+    except (Stop, ValueError, OSError):
+        return []
+    info = hosted_info(c)
+    state, since = info.get("state"), info.get("since")
+    if state not in ("failed", "stopped", "retrying"):
+        return []
+    if state == "retrying" and (type(since) is not int or time.time() - since / 1000 <= attention_seconds(c, "leadSeconds")):
+        return []
+    at = utc_stamp(since / 1000) if type(since) is int else None
+    code = info.get("code") or state
+    command = hosted_fix(c, info) or f"{flow_command()} hosted-retry"
+    detail = f"The hosted publisher is {state} ({code})" + (f" since {at}" if at else "")
+    item = {"holding": False, "source": "hosted-status.json in the record", "text": f"{detail}: run {command}",
+            "clears": "the hosted publisher reads current again", "kind": "hostedStopped", "who": "lead",
+            "fields": {"state": state, "code": code, "command": command, "detail": detail}}
+    return [{**item, "since": at}] if at else [item]
+
+
 def quiet_lane_needs(c, doc: dict, now: float) -> list[dict]:
     """A `laneQuiet` item, holding nothing, for each lane at work whose row hasn't moved for `laneQuietSeconds`; its
     `since` is when it turned quiet, so it ages from there."""
@@ -19750,7 +19813,7 @@ NEED_SCOPES = {
     "baseBroken": "queue", "baseFocused": "queue", "runnerHold": "queue", "drafts": "queue", "report": "queue",
     "stale": "queue", "suiteRunning": "queue", "parked": "delivery",
     "unaccepted": "lane:<lane>", "stopped": "lane:<lane>", "laneBlocked": "lane:<lane>", "laneAsks": "lane:<lane>",
-    "laneQuiet": "lane:<lane>",
+    "laneQuiet": "lane:<lane>", "hostedStopped": "delivery",
     "feedback": "plan:<anchor>", "feedbackOpen": "plan:<anchor>",
     "flapping": "seat:<writer>", "listener": "seat:<writer>", "listenerDeaf": "seat:<writer>",
     "laneUnreadable": "seat:<writer>",
@@ -25370,6 +25433,8 @@ class Doctor:
                        if getattr(self.c,'root',None) and (Path(self.c.root)/OWN_DELIVERIES_GUIDE).is_file()
                        else 'export it to start or retry publishing')
                 return 'warn',said+'; '+member['tokenEnv']+' is unset; '+where
+            # A publisher that stopped is said with its code, since and fix, never as current.
+            if hosted_info(self.c).get('state') in ('failed','stopped') and delivery_publishes(self.c):return 'warn',said
             hubs=hub_troubles(self.c)
             if hubs:return 'warn','; '.join([said,*hubs])
             return 'ok',said

@@ -345,7 +345,10 @@ an expired writer lease. It uses the checkout's trusted configuration and refuse
 an archive while its original watcher remains alive. `hosted-retry --pending`
 retries every archive whose final cut is still pending with no watcher, as a
 close that ends pending already does for its own archive. A plain `hosted-retry`
-retries the current delivery. Publishing failures leave local delivery execution
+retries the current delivery. The `hosted:` line never says `current` for a
+publisher whose watcher has gone: it reads `stopped` (`owner_gone`), with the
+code and since when for any state but `current` and the finals, and the fix for
+a `failed` or `stopped` one on the seat that publishes it, and "Needs you" lists a `hostedStopped` item for one that stopped. Publishing failures leave local delivery execution
 and tracker publishing independent.
 
 ## Integration bases

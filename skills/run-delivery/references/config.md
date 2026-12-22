@@ -24,7 +24,18 @@ leaves the watcher up to 10 minutes to finish. A close that ends
 the archive's own, resumed, so the retry outlives `lead-retire`.
 `hosted-retry --pending` retries, resumed, every archive under the archive
 location whose final cut is pending with no watcher running, one line each, and
-a program hub's pass does the same for its own archived members. `final-publication-pending` survives archive and retry. Only the matching
+a program hub's pass does the same for its own archived members. The `hosted:`
+line that `doctor`, `status` and `lead-init` print reads the publisher's own
+state and whether its watcher still runs: a status its watcher left as
+`current`, `pending` or `retrying` reads `stopped` (`owner_gone`) once that
+watcher is gone, dated from the newest of its files or its last confirmation.
+Any state but `current` and the finals shows its code and since when, and a
+`failed` or `stopped` one its fix, `hosted-retry --resume`, or `lead-run
+--resume` while the token is unset; `doctor` warns on it. Neither the fix nor the
+warning shows on a shared record's seat that doesn't publish it, or for an archive. Needs you lists a
+`hostedStopped` item, holding nothing, for a publisher this seat runs that is
+`failed` or `stopped`, or `retrying` longer than `attention.leadSeconds`.
+`final-publication-pending` survives archive and retry. Only the matching
 terminal receipt changes it to `final-published`. `hosted-retry --archive PATH`
 uses the current checkout's trusted settings and the archive's existing public
 identity, with `--resume` for an expired writer lease. While the archive's
