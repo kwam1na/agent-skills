@@ -638,6 +638,50 @@ class LinkTests(unittest.TestCase):
             f"{head} phase-1.md:3": f"{base}/docs/plans/phase-1.md#lines-3",
             f"{head} src/a/index.ts:7": f"{base}/src/a/index.ts#lines-7"})
 
+    def commit_in(self, repository: Path, files: dict[str, str]) -> str:
+        """A second commit in ``repository`` holding ``files`` as well; returns it."""
+        for name, body in files.items():
+            (repository / name).parent.mkdir(parents=True, exist_ok=True)
+            (repository / name).write_text(body)
+        subprocess.run(["git", "-C", str(repository), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(repository), "-c", "user.name=Lens", "-c", "user.email=lens@example.invalid",
+                        "commit", "-q", "-m", "fix"], check=True)
+        return subprocess.run(["git", "-C", str(repository), "rev-parse", "HEAD"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def test_a_settled_notes_reference_opens_at_its_own_fix_commit_not_the_rounds_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repository, candidate = self.repository_with(Path(temporary), {"src/app/main.py": "a\n"})
+            # The fix adds a file the candidate lacks: a reference read at the candidate would name no file.
+            fix = self.commit_in(repository, {"src/app/fixed.py": "b\n"})
+            runs = {"run-1": {"roundDetail": [{"candidateRef": candidate, "settled": [
+                {"fixCommit": fix, "resolution": "Fixed (src/app/fixed.py:2) and (src/app/main.py:1)."}]}]}}
+            links = render.page_links({}, runs, self.FILES, repository=repository)
+        base = f"https://bitbucket.org/example/app/src/{fix}"
+        self.assertNotEqual(fix, candidate)
+        self.assertEqual(links.get("files"), {f"{fix} src/app/fixed.py:2": f"{base}/src/app/fixed.py#lines-2",
+                                          f"{fix} src/app/main.py:1": f"{base}/src/app/main.py#lines-1"})
+        # Its commit is linked as a commit too, beside the round's candidate.
+        self.assertTrue({fix, candidate} <= set(render.page_links({}, runs, self.FILES)["commits"]))
+
+    def test_a_reference_from_the_current_folder_is_keyed_as_written_and_resolved_from_the_root(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repository, head = self.repository_with(Path(temporary), {"src/app/main.py": "a\n"})
+            runs = {"run-1": {"roundDetail": [{"candidateRef": head, "raised": [{"summary": "Read (./src/app/main.py:3)."}]}]}}
+            links = render.page_links({}, runs, self.FILES, repository=repository)
+        # Without its leading "./" it names the file from the root; kept, it would name no file and stay words.
+        self.assertEqual(links.get("files"), {
+            f"{head} ./src/app/main.py:3": f"https://bitbucket.org/example/app/src/{head}/src/app/main.py#lines-3"})
+
+    def test_file_links_stop_at_their_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repository, head = self.repository_with(Path(temporary), {"a.md": "a\n", "b.md": "b\n", "c.md": "c\n"})
+            runs = {"run-1": {"roundDetail": [{"candidateRef": head, "raised": [{"summary": "(a.md:1, b.md:1, c.md:1)"}]}]}}
+            with mock.patch.object(render, "FILE_LINKS_MAX", 2):
+                links = render.page_links({}, runs, self.FILES, repository=repository)
+            self.assertEqual(set(links["files"]), {f"{head} a.md:1", f"{head} b.md:1"})
+            self.assertEqual(len(render.page_links({}, runs, self.FILES, repository=repository)["files"]), 3)
+
     def test_no_file_links_without_a_file_url_or_a_repository_and_the_hosted_cut_carries_none(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             repository, head = self.repository_with(Path(temporary), {"plan.md": "plan\n"})
