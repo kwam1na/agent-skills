@@ -67,6 +67,13 @@
               "lane": "lane-1",
               "subject": "V26-4091",
               "tenure": null
+            },
+            {
+              "at": "2026-12-22T06:56:25.351031Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-3",
+              "subject": "V26-3947",
+              "tenure": null
             }
           ]
         }
