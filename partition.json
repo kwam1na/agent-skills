@@ -4161,17 +4161,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-22T12:22:43.284375Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4084",
-          "title": "Pin one republish per hub link, whatever a neighbour later becomes"
-        }
+        "now": null
       }
     },
     {
