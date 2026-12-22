@@ -4143,12 +4143,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 480
+        "seq": 519
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T11:54:05.982252Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4084",
+          "title": "Pin one republish per hub link, whatever a neighbour later becomes"
+        }
       }
     },
     {
