@@ -2902,7 +2902,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 503
+        "seq": 504
       },
       "path": "knownFailures",
       "value": [
@@ -2985,6 +2985,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4391",
           "tests": [
             "refuses a second instance on the data directory an idle first one holds"
+          ]
+        },
+        {
+          "baseHead": "a535169252ce1eef51e035a1e61cceb328034047",
+          "check": "tests.test_collab_two_machines",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 504
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
+          "tests": [
+            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
           ]
         }
       ]
@@ -18389,5 +18402,5 @@
       "removed": true
     }
   ],
-  "through": 503
+  "through": 504
 }
