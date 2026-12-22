@@ -1938,19 +1938,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 161
+        "seq": 170
       },
       "path": "lanes[id=lane-1]/focus",
-      "value": "V26-4178: hand-off needs the provenance.lock.json grant for the template's new output"
+      "value": "V26-3834: started"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 161
+        "seq": 170
       },
       "path": "lanes[id=lane-1]/focusAt",
-      "value": "2026-12-22T06:29:54.210915Z"
+      "value": "2026-12-22T06:32:10.009652Z"
     },
     {
       "origin": {
@@ -1959,7 +1959,7 @@
         "seq": 170
       },
       "path": "lanes[id=lane-1]/since",
-      "value": "2026-12-22T06:31:48.112057Z"
+      "value": "2026-12-22T06:32:10.009129Z"
     },
     {
       "origin": {
@@ -1968,7 +1968,7 @@
         "seq": 170
       },
       "path": "lanes[id=lane-1]/state",
-      "value": "idle"
+      "value": "working"
     },
     {
       "origin": {
@@ -1983,19 +1983,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 161
-      },
-      "path": "lanes[id=lane-1]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
         "seq": 170
       },
       "path": "lanes[id=lane-1]/waitingOn",
-      "value": "V26-4178"
+      "value": null
     },
     {
       "origin": {
@@ -2464,10 +2455,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 25
+        "seq": 170
       },
       "path": "planned[subject=V26-3834]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
@@ -9755,6 +9746,15 @@
         "seq": 110
       },
       "path": "lanes[id=lane-1]/restedFrom",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 170
+      },
+      "path": "lanes[id=lane-1]/waitingBy",
       "removed": true
     },
     {
