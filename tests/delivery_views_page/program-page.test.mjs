@@ -834,10 +834,60 @@ test("a cut an older watcher sent, with no attention list or closed count, draws
     .replace("<body>", "<body>\n<script>window.deliveryProgramHosted = { subscribe: function (fn) { window.__push = fn; } };</script>");
   const [, pushed] = await open(page, { steps: [{ run: (window) => window.__push(older, {}) }] });
   expect(pushed.app.querySelector(".program-attention")).toBeNull();
+  expect(pushed.app.querySelector(".program-coverage").textContent).toContain("Coverage unverified");
   expect(rows(pushed.app).map((row) => row[2])).toEqual(["Closed", "Needs you", "Waiting on Finance", "Not planned"]);
   expect(eyebrow(pushed.app)).toBe("1 of 4 closed");
   expect(marks(pushed.app).slice(1, 3)).toEqual([[2, "live", "held"], [3, "live", "wait"]]);
   expect(pushed.app.querySelector('.program-line[data-row="3"] .line-mark').getAttribute("data-shape")).toBe("wait");
+});
+
+test("membership coverage distinguishes listed rows, gaps and failed reads, and only clears a current consistent report", async () => {
+  const page = renderProgram(BOARDS.drafting()).replace("<body>",
+    "<body><script>window.deliveryProgramHosted = { subscribe: function (fn) { window.__push = fn; } };</script>");
+  const doc = embedded(page);
+  const running = line(1, "Building", { listed: true, stops: [1, 2] });
+  const ready = line(2, "Ready", { listed: true });
+  const complete = { complete: true, listed: 2, unlisted: 0, unfound: 0, stale: 0, problems: [], oldest: "2026-12-03T11:53:00Z" };
+  await open(page, { steps: [{ run(window) {
+    const coverage = () => window.document.querySelector(".program-coverage").textContent;
+    function push(membership, lines = [running, ready], updated = NOW, folder = "current") {
+      window.__push({ ...doc, updated, lines, program: { ...doc.program, folder, membership, closed: null } }, {});
+      return coverage();
+    }
+    expect(coverage()).toContain("Coverage unverified");
+    const old = "2026-12-03T09:00:00Z";
+    const inactive = { ...complete, listed: 1, oldest: null };
+    expect(push(inactive, [ready], old, "old")).toContain("Coverage unverified");
+    expect(push({ ...inactive, listed: 0 }, [])).toContain("Coverage unverified");
+    expect(push(inactive, [ready])).toContain("All accounted for");
+    expect(push({ ...inactive, oldest: NOW }, [ready])).toContain("Coverage unverified");
+    expect(push({ ...complete, complete: false })).toContain("Coverage unverified");
+    expect(push({ ...inactive, problems: [{ cause: "Unavailable" }] }, [line(1, "Closed")])).toContain("Coverage unverified");
+    expect(eyebrow(window.document)).toBe("Partial report");
+    const stale = { ...running, marks: [{ kind: "stale", why: "Old record" }] };
+    const missing = line(2, "Proposed", { listed: true, plan: null, marks: [{ kind: "unfound", why: "No link" }] });
+    const extra = line(3, "Building", { listed: false, marks: [{ kind: "unlisted", why: "No row" }] });
+    const partial = push({ complete: false, listed: 2, unlisted: 1, unfound: 1, stale: 1,
+      problems: [{ cause: "/private/member" }], oldest: old }, [stale, missing, extra]);
+    for (const phrase of ["2 listed", "1 outside the plan", "1 not found", "1 stale", "1 failed read"]) {
+      expect(partial).toContain(phrase);
+    }
+    expect(window.document.querySelector(".program-attention").textContent).not.toContain("/private/member");
+    const current = push(complete);
+    expect(eyebrow(window.document)).toBe("0 of 2 closed");
+    for (const phrase of ["2 listed", "All accounted for", "7 min ago", "Report just now"]) expect(current).toContain(phrase);
+    for (const report of [partial, push({ ...complete, problems: null }), push({ ...complete, listed: 3 }),
+      push(complete, [stale, ready]), push(complete, undefined, "2026-12-03T11:59:00Z")]) {
+      expect(report).not.toContain("All accounted for");
+    }
+    expect(push(complete)).toContain("All accounted for");
+    window.Date.now = () => Date.parse("2026-12-03T12:55:00Z");
+  } }, { tick: true }, { run(window) {
+    const coverage = window.document.querySelector(".program-coverage").textContent;
+    expect(coverage).toContain("Report 55 min ago");
+    expect(eyebrow(window.document)).toBe("Partial report");
+    expect(coverage).not.toContain("All accounted for");
+  } }] });
 });
 
 test("decision identity, member route and keyboard return survive refresh and removal", async () => {
