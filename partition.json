@@ -3288,19 +3288,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 232
+        "seq": 237
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-22T08:27:04.784520Z"
+      "value": "2026-12-22T08:28:33.519226Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 232
+        "seq": 237
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -3315,10 +3315,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 237
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "V26-4240"
     },
     {
       "origin": {
@@ -11064,6 +11064,32 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 237
+      },
+      "path": "queue[subject=V26-4240]/acceptedRegionPaths",
+      "value": [
+        "skills/orchestrate-work/references/journal-kinds.json",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/references/wait-words.json",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/delivery_views_page/line-map-needs-you.test.mjs",
+        "tests/delivery_views_page/line-map-story-state.test.mjs",
+        "tests/fixtures/journal-kinds/vectors.json",
+        "tests/test_journal_kinds.py",
+        "tests/test_journal_shape.py",
+        "tests/test_lead_wait.py",
+        "tests/test_needs_kinds_docs.py",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_supervisor.py",
+        "tests/test_waits.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 232
       },
       "path": "queue[subject=V26-4240]/changeRequest",
@@ -13238,15 +13264,6 @@
         "seen": {},
         "seq": 232
       },
-      "path": "queue[subject=V26-4240]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 232
-      },
       "path": "queue[subject=V26-4240]/reportedRounds",
       "value": 3
     },
@@ -13512,7 +13529,16 @@
       },
       "path": "queue[subject=V26-4208]/pending",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 237
+      },
+      "path": "queue[subject=V26-4240]/pending",
+      "removed": true
     }
   ],
-  "through": 235
+  "through": 237
 }
