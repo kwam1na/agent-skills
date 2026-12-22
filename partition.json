@@ -2502,6 +2502,87 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4332]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4332]/reference",
+      "value": "V26-4332"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4332]/title",
+      "value": "Design: keep a program hub true to the deliveries actually running, not only to its plan's table syntax"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4330]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4330]/reference",
+      "value": "V26-4330"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4330]/title",
+      "value": "Warn when a program plan's Epics row names a delivery key but links no plan, so the hub doesn't silently show no members"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4270]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4270]/reference",
+      "value": "V26-4270"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "followups[id=V26-4270]/title",
+      "value": "Show the machine's load: a machine panel on the live view and hub, and a waiting-for-the-machine chip on each piece"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 25
       },
       "path": "laneOwnership",
@@ -2827,6 +2908,24 @@
       },
       "path": "meta/releasedHead",
       "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "meta/sources",
+      "value": {
+        "forge": {
+          "since": "2026-12-22T03:50:53.718878Z",
+          "status": "observed"
+        },
+        "tracker": {
+          "since": "2026-12-22T03:50:53.718847Z",
+          "status": "observed"
+        }
+      }
     },
     {
       "origin": {
@@ -4250,6 +4349,104 @@
       },
       "path": "regionsSettled",
       "value": 0
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 29
+      },
+      "path": "tickets",
+      "value": {
+        "V26-3944": {
+          "summary": "Two-machine class: assert that the fake hosted origin receives a snapshot published by b after b takes a's identity, not only that the identity file was copied. Epic 7's plan, story V26-3944.",
+          "title": "Two-machine class: assert that the fake hosted origin receives a snapshot published by b after b takes a's identity, not only that the identity file was copied."
+        },
+        "V26-3945": {
+          "summary": "Two-machine class: assert that b, holding the queue when FX-2 merged, ran full health for that head. Epic 7's plan, story V26-3945.",
+          "title": "Two-machine class: assert that b, holding the queue when FX-2 merged, ran full health for that head."
+        },
+        "V26-3947": {
+          "summary": "In tests/test_collab_two_machines.py, read the hosted snapshot count after a's collab give --scope delivery returns, not before, so taken()'s wait for a new snapshot is met only by b's publication. Epic 7's plan, story V26-3947.",
+          "title": "In tests/test_collab_two_machines.py, read the hosted snapshot count after a's `collab give --scope delivery` returns, not before, so taken()'s wait for a new snapshot is met only by b's publication u"
+        },
+        "V26-4084": {
+          "summary": "Decide (operator ruling, since decision 5 limits an archived member to one republish) whether an archived member's hosted crumb and Go to are refreshed when a neighbour later comes to be held. Ruled in epic 7's plan (decision 9): they are not. This story pins that ruling.",
+          "title": "Decide (operator ruling, since decision 5 limits an archived member to one republish) whether an archived member's hosted crumb and Go to are refreshed when a neighbour later comes to be held. Until t"
+        },
+        "V26-4085": {
+          "summary": "Pin that a Go to row for a member with no page navigates (to the hub) when the program has a followable hub and does nothing when it has none, by choosing the row in program-crumb.test.mjs and asserting the navigation the page asks for. Epic 7's plan, story V26-4085.",
+          "title": "Pin that a Go to row for a member with no page navigates (to the hub) when the program has a followable hub and does nothing when it has none, by choosing the row in `program-crumb.test.mjs` and asser"
+        },
+        "V26-4086": {
+          "summary": "Pin that a held member's Go to row opens that member's own page (its live view locally, its /d/ page hosted) and not the hub, with a row in program-crumb.test.mjs that observes the row's destination. Epic 7's plan, story V26-4086.",
+          "title": "Pin that a held member's Go to row opens that member's own page (its live view locally, its `/d/` page hosted) and not the hub, with a row in `program-crumb.test.mjs` that observes the row's destinati"
+        },
+        "V26-4091": {
+          "summary": "The binding's timeoutSeconds for the program forge snapshot is untested. Narrowed by epic 7's plan to this first gap, with V26-4087's timeout branch added: a binding's state.forgeSnapshot.timeoutSeconds reaches the snapshot's run, and a run that times out keeps the last forge.json with a warning. The ticket's other two gaps (the validator rejecting an In QA release with a null or empty branch, and the schema parity test reaching the release sub-object) are pinned by ReleaseContractTests (V26-4089, #681).",
+          "title": "Pin the program forge snapshot's timeout from the binding"
+        },
+        "V26-4095": {
+          "summary": "render_state.py serves /program/ by running render.py without --binding, so a repository whose binding sets a non-default workRoot looks for hubs under .orchestration and finds none. Epic 7's plan (story V26-4095) gives the hub folder one resolution from the binding, used by program-view, render.py and the live server; it carries V26-4096's first item.",
+          "title": "render_state.py serves /program/<folder> by running render.py without --binding, so a repository whose binding sets a non-default workRoot looks for hubs under .orchestration and finds none"
+        },
+        "V26-4096": {
+          "summary": "Integration review follow-ups for the program hub (deferred in V26-4066, finding gap-402, V26-4066 delivery record, journal entry 428). Its four items: One hub-folder resolution shared by program-view, render.py and render_state (adversarial r1-2, with gap 376). Rides with V26-4095.; Which checkout owns a hub when two trees hold different plan revisions (outcome r1-2); program-view prints no local hub link (outcome r1-3); Pin that a member watcher's child_transport request child never holds the forge token.",
+          "title": "Read a hub's plans from their home, print the local hub's address, and keep forge credentials from the hub's request child"
+        },
+        "V26-4172": {
+          "summary": "A delivery's record becomes shared only when its plan is opened with plan-open before setup; lead-setup and lead-init then take that record over in place. A delivery set up the ordinary way stays unshared for its whole life. collab join --key KEY on another machine refuses it with collab.not_shared, and no command shares a running record. The state tool's seat command has only admit, and collab-push needs a shared record already.",
+          "title": "Let a lead share a running delivery so another machine can join it"
+        },
+        "V26-4208": {
+          "summary": "lead-close on a shared record writes the close's finished mark into the archived copy. The copy sits outside any checkout, so it has no seat. The V26-4173 integration (f5014fdc, PR kwam1na/agent-skills#669) added delivery_state.py close-finished --archived and made finish_close in skills/run-delivery/scripts/run_delivery.py pass it. The state tool's side has a test, but nothing tests the call site. Both lenses of the integration review deferred this on 2026-12-11: a mutant that drops --archived from finish_close survives every collab module, including the two-machine close in tests/test_collab_two_machines.py. A second gap: the reset of COLLAB.archived after the mark is never observed, because each test call is a fresh process.",
+          "title": "Pin lead-close's seatless mark on a shared record's archived copy"
+        },
+        "V26-4213": {
+          "summary": "lead-setup KEY --base B on an existing served base makes a lead/ checkout at its remote tip, and every lead command reads that checkout's own delivery file, so no joining lead checks out the base. A base that lacks the delivery's plan gets the default branch's copy with the join. retire_lead keeps an unmerged local base branch. Epic 7's plan, story V26-4213.",
+          "title": "run-delivery: document (or remove the need for) taking turns when several deliveries join one integration base"
+        },
+        "V26-4215": {
+          "summary": "An approval may gate merge, for named stories or all. While it waits, the merge queue leaves those stories queued and serves the rest; recording it done releases them on the next turn. Built on V26-4240's named waits. Epic 7's plan, story V26-4215.",
+          "title": "Let an open approval hold a story's merge in the merge queue"
+        },
+        "V26-4234": {
+          "summary": "The program hub shows a member from its first plan preview, and moves the member's link from preview to delivery page by itself. A same-repository member's preview is found by its plan path; a member's progress reaches any clone through a small member card on its repository's remote; from lead-init the card names the delivery's page and the hub follows it; a keyed member with nothing found reads Proposed with an unfound mark saying why. Epic 7's plan (docs/plans/workflow-hardening/program-lifecycle.md), story V26-4234.",
+          "title": "Program hub: show members while they're being planned, and move a member's link from plan preview to delivery page by itself"
+        },
+        "V26-4240": {
+          "summary": "lead-wait-on records a named wait on a started story, holding its merge, or on the delivery, holding its release. The live view lists them; lead-close warns while a release wait stands. The hub's reading of them is V26-4263's (filed as PL-1). Epic 7's plan, story V26-4240.",
+          "title": "Named waits for a started story and for the epic itself, so the program hub shows sign-offs owed before release"
+        },
+        "V26-4245": {
+          "summary": "followup takes existing pull requests of this repository, waits on each head's pipeline and required reviews, re-arms on a push, merges them in order, and journals each step in a follow-up record the hub links to the closed member. Epic 7's plan, story V26-4245.",
+          "title": "Follow-up work after an epic closes has no delivery path: gate-wait and merge into a served base are hand-rolled"
+        },
+        "V26-4246": {
+          "summary": "program-ready checks an integration base against the default branch: how far behind, a dry-run merge's conflicts, each declared build and the full suite at the merge. The hub shows the result as a \"Ready for release\" line, stale once either branch moves. Epic 7's plan, story V26-4246.",
+          "title": "Program finish: check release readiness of the integration base (current with the default branch, every build config passes)"
+        },
+        "V26-4247": {
+          "summary": "A program's plans have one home. The configuration names where plans live; a plan edit on the other branch is refused at lead-push and at hand-off; a default-to-integration sync resolves plan conflicts to the home's side and lists them; lead-decide --supersedes marks the plan passages a decision replaces, in the plan chapter. Epic 7's plan, story V26-4247.",
+          "title": "Program plans land on both the default branch and the integration base, then diverge and conflict"
+        },
+        "V26-4255": {
+          "summary": "A member closed on another machine reads Closed or Ended on the program hub from its member card (epic 7's decision 1), through its hosted page when the card names one. One whose card can't be read keeps its last built line and says where its archive lives. Epic 7's plan, story V26-4255.",
+          "title": "Program hub: read a member closed on another machine"
+        },
+        "V26-4263": {
+          "summary": "The program hub reads what a delivery waits on and its follow-ups. Running lines list lead-wait-on waits as waits on their party, not as the operator's own needs; a closed line keeps its release waits until it reads On main; a closed member's line names its follow-up's progress. Filed before setup from epic 7's plan (docs/plans/workflow-hardening/program-lifecycle.md, story PL-1); it carries V26-4240's hub criteria.",
+          "title": "Show a delivery's named waits and follow-ups on the hub"
+        },
+        "V26-4270": {
+          "summary": "The operator couldn't see why two merge queues sat still. Every slot on the machine was held, six of them by one load run that gave no expected end. The machine ledger (machine.py status) knew all of this, but no view showed it.",
+          "title": "Show the machine's load: a machine panel on the live view and hub, and a waiting-for-the-machine chip on each piece"
+        },
+        "V26-4403": {
+          "summary": "This is V26-4332's implementation, and it folds in V26-4330's warning. Each delivery claims its program, and the program hub reconciles its Epics table with those claims. Where they disagree, the hub marks the line and someone hears about it. Epic plan: docs/plans/workflow-hardening/program-lifecycle.md, story PL-1 (decisions 24 to 30, finish lines 13 and 14).",
+          "title": "Reconcile a program hub's members with the deliveries that claim its program, and report what it can't place"
+        }
+      }
     }
   ],
   "through": 29
