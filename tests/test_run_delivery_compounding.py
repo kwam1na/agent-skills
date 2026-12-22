@@ -139,6 +139,10 @@ class CompoundingCloseTests(unittest.TestCase):
         self.assertIn("The catalogue order is manual", kept)
         self.assertIn("## What the close-out left to you", kept)
         self.assertIn(f"archived the friction note {archived}", "\n".join(last["closeOut"]))
+        # An unshared record's archived copy takes the close's finished mark as the record does, its own seat or none.
+        self.assertIn("marked the close finished in the record and its archive", last["closeOut"])
+        copy = json.loads((Path(closed["archive"]) / "record" / "state.json").read_text())
+        self.assertEqual(copy["meta"]["closing"]["finished"]["entry"], closed["entry"])
         # The stop message names the archived copy, and asks for no write-up after the close.
         said = status_line(self.flow(fx, "lead-brief"))
         self.assertIn(f"supervisor: stopped; the delivery is closed. Archive {closed['archive']}; its friction note "

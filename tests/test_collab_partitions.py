@@ -7,13 +7,16 @@ remote and clones through ``tests/collab_remotes.py`` and observe a peer only by
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -68,6 +71,22 @@ def _load(name: str):
     try:
         spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
         module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.dont_write_bytecode = previous
+
+
+def loaded_run_delivery(case: unittest.TestCase) -> types.ModuleType:
+    """run_delivery.py, loaded in this process under its own name, and unloaded when the case ends."""
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec = importlib.util.spec_from_file_location("run_delivery_archived_mark",
+                                                      PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        case.addCleanup(sys.modules.pop, spec.name, None)
         spec.loader.exec_module(module)
         return module
     finally:
@@ -956,6 +975,72 @@ class RefusalTests(SharedFixture):
             code, said = self.cli(copy, dict(os.environ), "journal", "--kind", "decision.recorded", "--text", "Late.",
                                   "--why", "A fixture.")
             self.assertEqual((code, said["code"]), (1, "collab.seat_missing"))
+
+    def test_the_archived_mark_lasts_for_that_one_mark_in_the_process_that_made_it(self) -> None:
+        self.open()
+        closed = state_tool.append_journal(self.a.directory, kind="delivery.closed", data={})
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "record"
+            shutil.copytree(self.a.directory, copy)
+
+            def marked(entry: int) -> tuple[int, dict]:
+                out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+                with contextlib.redirect_stdout(out):
+                    code = state_tool.main(["--dir", str(copy), "close-finished", "--entry", str(entry), "--archived"])
+                return code, json.loads(out.buffer.getvalue())
+
+            def seatless_patch() -> None:
+                version = json.loads((copy / state_tool.STATE_FILE).read_text(encoding="utf-8"))["version"]
+                with self.assertRaises(state_tool.StateError) as refused:
+                    state_tool.patch(copy, writer="lead", version=version, changes={"meta": {"headline": "Late."}})
+                self.assertEqual(refused.exception.code, "collab.seat_missing")
+
+            # A refused mark resets the flag too: that is why the reset sits in a `finally`.
+            before = files(copy)
+            code, said = marked(closed["id"] + 1000)
+            self.assertEqual((code, said["code"]), (1, "close_unknown"))
+            seatless_patch()
+            self.assertEqual(files(copy), before)
+            code, said = marked(closed["id"])
+            self.assertEqual(code, 0, said)
+            self.assertEqual(said["state"]["meta"]["closing"]["finished"]["entry"], closed["id"])
+            # On the same thread, the next seatless write to a shared record is refused: the flag was reset. A
+            # journal write is refused anyway, since its entry needs a seat to originate from; a patch is held only by
+            # the seat check the flag lifts.
+            before = files(copy)
+            with self.assertRaises(state_tool.StateError) as refused:
+                state_tool.append_journal(copy, kind="decision.recorded", data={"text": "Late.", "why": "A fixture."})
+            self.assertEqual(refused.exception.code, "collab.seat_missing")
+            seatless_patch()
+            self.assertEqual(files(copy), before)
+
+    def test_finish_close_marks_a_shared_records_archived_copy_outside_any_checkout(self) -> None:
+        """The real finish_close, from run_delivery loaded here, on a shared record whose archive is a temporary folder
+        no checkout holds, so the copy has no seat: only its --archived lets the copy take the finished mark."""
+        self.open()
+        closed = state_tool.append_journal(self.a.directory, kind="delivery.closed", data={})
+        rd = loaded_run_delivery(self)
+        rd.CFG = types.SimpleNamespace(release=PRODUCT_ROOT, state=self.a.directory,
+                                       shelf=types.SimpleNamespace(json=lambda path: None))
+        real = rd.run
+        with tempfile.TemporaryDirectory() as folder:
+            dropped, archive = Path(folder) / "dropped", Path(folder) / "archive"
+            for each in (dropped, archive):
+                shutil.copytree(self.a.directory, each / self.a.directory.name)
+            # With the flag dropped from its call, the copy's mark is refused for want of a seat, and the copy is as
+            # it was.
+            before = files(dropped / self.a.directory.name)
+            with mock.patch.object(rd, "run", lambda argv, *rest, **kw: real(
+                    [part for part in argv if part != "--archived"], *rest, **kw)):
+                with self.assertRaises(rd.Stop) as refused:
+                    rd.finish_close(rd.CFG, closed, dropped)
+            self.assertIn("collab.seat_missing", str(refused.exception))
+            self.assertEqual(files(dropped / self.a.directory.name), before)
+            self.assertEqual(rd.finish_close(rd.CFG, closed, archive),
+                             ["marked the close finished in the record and its archive"])
+            copy = json.loads((archive / self.a.directory.name / state_tool.STATE_FILE).read_text(encoding="utf-8"))
+            self.assertEqual(copy["meta"]["closing"]["finished"]["entry"], closed["id"])
+        self.assertEqual(self.a.state()["meta"]["closing"]["finished"]["entry"], closed["id"])
 
     def cli(self, directory: Path, environment: dict, *arguments: str) -> tuple[int, dict]:
         ran = subprocess.run([sys.executable, "-B", str(TOOL), "--dir", str(directory), *arguments],
