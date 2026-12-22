@@ -2,7 +2,8 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3834"
+        "V26-3834",
+        "V26-4329"
       ],
       "closedEntry": null,
       "logs": {
@@ -1914,7 +1915,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 351
+        "seq": 352
       },
       "path": "knownFailures",
       "value": [
@@ -1929,20 +1930,6 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
             ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
-        {
-          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
-          "check": "tests.test_run_delivery_hosted",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 346
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
-          "tests": [
-            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
-            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*"
           ]
         },
         {
@@ -2010,6 +1997,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4404",
           "tests": [
             ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
+          ]
+        },
+        {
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "check": "tests.test_run_delivery_hosted",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 352
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4405",
+          "tests": [
+            ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
           ]
         }
       ]
@@ -14618,5 +14618,5 @@
       "removed": true
     }
   ],
-  "through": 351
+  "through": 352
 }
