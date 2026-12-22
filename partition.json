@@ -5367,7 +5367,8 @@
             {
               "expectedSeconds": 81,
               "label": "tests.test_lane_rows",
-              "state": "pending"
+              "startedAt": "2026-12-22T23:57:21.899902Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 48,
@@ -22833,7 +22834,8 @@
         },
         {
           "id": "tests.test_lane_rows",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_own_deliveries",
