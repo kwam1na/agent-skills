@@ -4849,10 +4849,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 25
+        "seq": 296
       },
       "path": "planned[subject=V26-4172]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
@@ -15177,6 +15177,137 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 295
+      },
+      "path": "queue[subject=V26-3945]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_two_machines.json",
+              "-p",
+              "test_collab_two_machines.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_two_machines",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_two_machines.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_two_machines.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_collab_two_machines.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_linear_qualification.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_own_deliveries.json"
+            },
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "d9f5d2f97c4fd6d765cfe944a9bffa7900233996",
+        "reason": "aligned review; test-only, on the integration base alone; every check passed at the handed head",
+        "recordedAt": "2026-12-22T10:03:00.937162Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 294
       },
       "path": "queue[subject=V26-3945]/namedChecks",
@@ -15532,5 +15663,5 @@
       "removed": true
     }
   ],
-  "through": 295
+  "through": 296
 }
