@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Private delivery history</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/preview.css">
+  <link rel="stylesheet" href="/retrospective.css">
+  <script src="/page.js" defer></script>
+  <script src="/retrospective.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div class="identity">
+        <svg width="28" height="24" aria-hidden="true" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M1 6h8c7 0 7 12 14 12h4M1 18h8c7 0 7-12 14-12h4"/>
+          <circle cx="4" cy="6" r="2.6"/><circle cx="24" cy="6" r="2.6" fill="currentColor"/>
+        </svg>
+        Private history
+      </div>
+      <button id="refresh" class="link" hidden>Refresh history</button>
+      <button id="theme" aria-label="Switch theme" title="Switch theme">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.7"/><path d="M10 2.4a7.6 7.6 0 1 1 0 15.2Z" fill="currentColor"/>
+        </svg>
+      </button>
+    </header>
+    <section id="gate" aria-labelledby="gate-title">
+      <p class="eyebrow">Read only · On this device</p>
+      <h1 id="gate-title">Review a delivery</h1>
+      <p class="lead" id="instruction">Pair this tab in the terminal where you opened history. Keep the code private. If you don’t have that terminal, ask the lead for the outcome.</p>
+      <button id="pair" class="primary">Pair this tab</button>
+      <output id="code" hidden></output>
+      <p class="note">Access lasts five minutes. Reloading needs a new pairing.</p>
+      <noscript>Use the terminal to read your history without JavaScript.</noscript>
+    </section>
+    <main id="app" hidden></main>
+    <div class="sr" id="spoken" role="status" aria-live="polite"></div>
+  </div>
+</body>
+</html>

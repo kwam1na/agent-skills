@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Private decision</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/preview.css">
+  <link rel="stylesheet" href="/decisions.css">
+  <script src="/page.js" defer></script>
+  <script src="/decisions.js" defer></script>
+  <script src="/preview.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div class="identity">
+        <svg width="26" height="24" aria-hidden="true" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M1 6h4c8 0 8 12 16 12h4M1 18h4c8 0 8-12 16-12h4"/>
+          <circle cx="4" cy="6" r="2.6"/><circle cx="22" cy="6" r="2.6" fill="currentColor"/>
+        </svg>
+        <span id="identity">Private decision</span>
+      </div>
+      <button id="back" aria-expanded="false" aria-controls="conversation">Return to the lead</button>
+      <button id="theme" aria-label="Switch theme" title="Switch theme">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.7"/><path d="M10 2.4a7.6 7.6 0 1 1 0 15.2Z" fill="currentColor"/>
+        </svg>
+      </button>
+    </header>
+    <aside id="conversation" hidden>
+      <h2>Continue in your conversation</h2>
+      <p>Return to the chat where the lead asked for your decision. The lead can check the record even after this tab closes.</p>
+      <p id="request"></p>
+      <button class="link" id="copy">Copy request</button>
+    </aside>
+    <section id="gate" aria-labelledby="gate-title">
+      <p class="eyebrow">One decision · Five minutes</p>
+      <h1 id="gate-title">Review a question from the lead</h1>
+      <p class="lead" id="instruction">Pair this tab, then confirm the access you want in the terminal that showed this address. Keep your code private.</p>
+      <button id="pair" class="primary">Pair this tab</button>
+      <output id="code" hidden></output>
+      <p class="note" id="help">Pair again if you reload or open another tab. You can always continue with the lead.</p>
+      <noscript>This page needs JavaScript. Continue in your conversation with the lead.</noscript>
+    </section>
+    <main id="app" hidden></main>
+    <div id="spoken" class="sr" role="status" aria-live="polite"></div>
+  </div>
+</body>
+</html>
