@@ -2971,6 +2971,33 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 852
+      },
+      "path": "followups[id=V26-4408]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 852
+      },
+      "path": "followups[id=V26-4408]/reference",
+      "value": "V26-4408"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 852
+      },
+      "path": "followups[id=V26-4408]/title",
+      "value": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 725
       },
       "path": "knownFailures",
@@ -3129,7 +3156,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 850
+        "seq": 851
       },
       "path": "laneRegions",
       "value": [
@@ -4119,7 +4146,7 @@
         },
         {
           "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
-          "end": 585,
+          "end": 587,
           "lane": "lane-3",
           "path": "tests/test_program_view.py",
           "start": 584,
@@ -35301,7 +35328,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 29
+        "seq": 852
       },
       "path": "tickets",
       "value": {
@@ -35392,6 +35419,10 @@
         "V26-4403": {
           "summary": "This is V26-4332's implementation, and it folds in V26-4330's warning. Each delivery claims its program, and the program hub reconciles its Epics table with those claims. Where they disagree, the hub marks the line and someone hears about it. Epic plan: docs/plans/workflow-hardening/program-lifecycle.md, story PL-1 (decisions 24 to 30, finish lines 13 and 14).",
           "title": "Reconcile a program hub's members with the deliveries that claim its program, and report what it can't place"
+        },
+        "V26-4408": {
+          "summary": "The operator-experience lead's consumer trial of epic 7's approvals reader (#743, op-037) found three cases where approvals_current(journal, directory) answers True when it should answer False: A mismatched hold. Start the ApprovalWaitTests.gated fixture with a waiting merge approval on FX-2. Change only its matching wait.named data.holds from merge to release. read_journal accepts it, approvals_current is True, merge_held is empty, and the installed controls allow FX-2; A missing plan shape. With no outstanding waits, replace plan.json by {}. The reader says True; Approvals turned off. Set approvals to false on a current plan. The reader says True.",
+          "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
         }
       }
     },
@@ -35693,5 +35724,5 @@
       "removed": true
     }
   ],
-  "through": 851
+  "through": 852
 }
