@@ -2313,12 +2313,22 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 154
+        "seq": 172
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-22T06:34:36.177963Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4178",
+          "title": "Give plan-work a plan template that says which sections are required, read by run-delivery, or optional"
+        }
       }
     },
     {
@@ -9645,10 +9655,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 162
+        "seq": 172
       },
       "path": "queue[subject=V26-4178]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
