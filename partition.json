@@ -4200,7 +4200,8 @@
           "steps": [
             {
               "label": "tests.test_collab_partitions",
-              "state": "pending"
+              "startedAt": "2026-12-22T16:05:39.268845Z",
+              "state": "running"
             },
             {
               "label": "tests.test_collab_colead_runtime",
@@ -18547,7 +18548,8 @@
       "value": [
         {
           "id": "tests.test_collab_partitions",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_collab_colead_runtime",
