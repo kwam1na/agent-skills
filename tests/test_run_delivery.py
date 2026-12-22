@@ -11706,6 +11706,10 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn(f"  {flow} --delivery FX-1 lane-start FX-2 --base feature/FX-1\n"
                       f"  {flow} --delivery FX-5 lane-start FX-2 --base feature/FX-1", out)
+        # A value with spaces is quoted as it must be typed.
+        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"  {flow} --delivery FX-1 lead-assign FX-2 --lane lane-1 --title 'Lane 1'\n", out)
         # Past five, the rest are counted; a delivery closed here is never offered.
         m = fx.main
         second = json.loads((m / ".agents/deliveries/FX-5.json").read_text())
@@ -11856,6 +11860,7 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         code, out, _ = self.picked(fx)
         self.assertEqual(code, 2, out)
         self.assertIn("deliveries FX-1, FX-5, none of them open", out)
+        self.assertNotIn("run it again", out)  # with no delivery left, there is no command to offer
 
     def test_a_snapshot_command_that_fails_leaves_its_delivery_not_known_to_be_closed(self) -> None:
         fx = self.fixture({"FX-1": "fail", "FX-5": "started"})
