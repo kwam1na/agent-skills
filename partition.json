@@ -3675,7 +3675,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 244
+        "seq": 318
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3683,12 +3683,14 @@
           "hosted.browser": {
             "flakes": 0,
             "seconds": [
-              401
+              401,
+              430
             ]
           },
           "hosted.browser-install": {
             "flakes": 0,
             "seconds": [
+              1,
               1,
               1
             ]
@@ -3697,44 +3699,51 @@
             "flakes": 0,
             "seconds": [
               4,
+              3,
               3
             ]
           },
           "hosted.conformance": {
             "flakes": 0,
             "seconds": [
-              23
+              23,
+              20
             ]
           },
           "hosted.conformance-node": {
             "flakes": 0,
             "seconds": [
-              6
+              6,
+              9
             ]
           },
           "hosted.install": {
             "flakes": 0,
             "seconds": [
               4,
-              2
+              2,
+              3
             ]
           },
           "hosted.node-test": {
             "flakes": 0,
             "seconds": [
+              9,
               9
             ]
           },
           "hosted.test": {
             "flakes": 0,
             "seconds": [
-              36
+              36,
+              32
             ]
           },
           "hosted.typecheck": {
             "flakes": 0,
             "seconds": [
-              4
+              4,
+              3
             ]
           },
           "plan-record-fixtures": {
@@ -3743,13 +3752,26 @@
               10,
               11,
               11,
-              10
+              10,
+              13
+            ]
+          },
+          "tests.test_collab_two_machines": {
+            "flakes": 0,
+            "seconds": [
+              170
             ]
           },
           "tests.test_core_boundary": {
             "flakes": 0,
             "seconds": [
               10
+            ]
+          },
+          "tests.test_declared_mechanics_corpus": {
+            "flakes": 0,
+            "seconds": [
+              3
             ]
           },
           "tests.test_delivery_views_hosted": {
@@ -3762,6 +3784,12 @@
             "flakes": 0,
             "seconds": [
               5
+            ]
+          },
+          "tests.test_delivery_views_page": {
+            "flakes": 0,
+            "seconds": [
+              232
             ]
           },
           "tests.test_delivery_views_plan": {
@@ -3782,10 +3810,23 @@
               4
             ]
           },
+          "tests.test_journal_kinds": {
+            "flakes": 0,
+            "seconds": [
+              2
+            ]
+          },
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              7
+              7,
+              6
+            ]
+          },
+          "tests.test_lane_ruling_corpus": {
+            "flakes": 0,
+            "seconds": [
+              1
             ]
           },
           "tests.test_linear_qualification": {
@@ -3793,18 +3834,27 @@
             "seconds": [
               48,
               74,
-              107
+              107,
+              91
+            ]
+          },
+          "tests.test_live_address_corpus": {
+            "flakes": 0,
+            "seconds": [
+              0
             ]
           },
           "tests.test_merge_queue": {
             "flakes": 0,
             "seconds": [
-              762
+              762,
+              1086
             ]
           },
           "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           },
@@ -3823,7 +3873,8 @@
           "tests.test_orchestration_state": {
             "flakes": 0,
             "seconds": [
-              72
+              72,
+              62
             ]
           },
           "tests.test_own_deliveries": {
@@ -3831,7 +3882,8 @@
             "seconds": [
               42,
               64,
-              50
+              50,
+              47
             ]
           },
           "tests.test_program_view": {
@@ -3845,7 +3897,8 @@
             "seconds": [
               39,
               61,
-              73
+              73,
+              55
             ]
           },
           "tests.test_release_integration": {
@@ -3854,10 +3907,23 @@
               19
             ]
           },
+          "tests.test_review_bound_corpus": {
+            "flakes": 0,
+            "seconds": [
+              0
+            ]
+          },
+          "tests.test_round_brief_template_corpus": {
+            "flakes": 0,
+            "seconds": [
+              2
+            ]
+          },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1053
+              1053,
+              1331
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -3883,7 +3949,14 @@
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1264
+              1264,
+              1430
+            ]
+          },
+          "tests.test_run_event_emission_corpus": {
+            "flakes": 0,
+            "seconds": [
+              5
             ]
           },
           "tests.test_siblings": {
@@ -3892,19 +3965,27 @@
               34
             ]
           },
+          "tests.test_waits": {
+            "flakes": 0,
+            "seconds": [
+              12
+            ]
+          },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
               0,
               1,
               1,
-              0
+              0,
+              1
             ]
           }
         },
         "runs": [
           4629,
-          623
+          623,
+          5364
         ]
       }
     },
@@ -17633,5 +17714,5 @@
       "removed": true
     }
   ],
-  "through": 318
+  "through": 320
 }
