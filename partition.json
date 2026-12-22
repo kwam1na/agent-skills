@@ -3308,7 +3308,8 @@
             {
               "expectedSeconds": 50,
               "label": "tests.test_own_deliveries",
-              "state": "pending"
+              "startedAt": "2026-12-22T14:46:56.462446Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 7,
@@ -15223,7 +15224,8 @@
         },
         {
           "id": "tests.test_own_deliveries",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_program_state",
