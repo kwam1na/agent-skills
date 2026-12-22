@@ -2938,23 +2938,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 650
+        "seq": 651
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 585
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
         {
           "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
           "check": "tests.test_run_delivery_peers",
@@ -3023,6 +3010,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4389",
           "tests": [
             ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
+          ]
+        },
+        {
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
+          "check": "hosted.node-test",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 651
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
+          "tests": [
+            "refuses a second instance on the data directory an idle first one holds"
           ]
         }
       ]
@@ -28850,5 +28850,5 @@
       "removed": true
     }
   ],
-  "through": 650
+  "through": 651
 }
