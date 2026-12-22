@@ -679,17 +679,19 @@ class SupervisorRoleTests(PassFixture):
         self.assertEqual(started, ["collab", "serve"])
         self.assertEqual(supervisor.flapping(), ())
 
-    def test_the_run_loop_starts_the_queue_on_the_pass_after_the_seat_ingests_the_queue(self) -> None:
-        c = self.config(self.b)
+    def run_loop(self, machine, during) -> tuple[list[int], list[tuple[int, str]], list[int]]:
+        """``machine``'s supervisor run loop for three passes, ``during(number)`` called in each: the passes, each child
+        started with the number of passes run before it, and the passes after which its children were stopped."""
+        c = self.config(machine)
         c.flow_log.mkdir(parents=True, exist_ok=True)
         supervisor = rd.Supervisor(c, once=False)
         started: list[tuple[int, str]] = []
         passes: list[int] = []
+        stopped: list[int] = []
 
         def one_pass(this, number: int) -> bool:
             passes.append(number)
-            if number == 1:
-                self.give("queue", self.b)
+            during(number)
             if number == 3:
                 rd.lead_file(c, "supervisor.stop").write_text("{}")
             return False
@@ -700,7 +702,8 @@ class SupervisorRoleTests(PassFixture):
         noop = lambda *args, **kwargs: None
         patches = [mock.patch.object(rd.Supervisor, name, value) for name, value in (
             ("one_pass", one_pass), ("start", start), ("write_lock", noop), ("keep_awake", noop),
-            ("start_live", noop), ("stop_children", noop), ("lose", lambda this: False))]
+            ("start_live", noop), ("stop_children", lambda this: stopped.append(len(passes))),
+            ("lose", lambda this: False))]
         patches += [mock.patch.object(rd, name, value) for name, value in (
             ("supervisor_lock_path", lambda c: c.flow_log / "supervisor.lock"), ("require_no_base_move", noop),
             ("register_delivery", noop), ("start_hosted", noop), ("write_supervisor_status", noop),
@@ -712,9 +715,22 @@ class SupervisorRoleTests(PassFixture):
             for patch in patches:
                 stack.enter_context(patch)
             supervisor.run()
+        return passes, started, stopped
+
+    def test_the_run_loop_starts_the_queue_on_the_pass_after_the_seat_ingests_the_queue(self) -> None:
+        passes, started, _ = self.run_loop(self.b, lambda number: number == 1 and self.give("queue", self.b))
         # The sync loop starts with the supervisor; the queue, given during pass 1, on the loop's turn before pass 2.
         self.assertEqual(passes, [1, 2, 3])
         self.assertEqual(started, [(0, "collab"), (1, "serve")])
+
+    def test_the_run_loop_restarts_every_child_once_on_the_turn_after_lead_share_asks(self) -> None:
+        request = rd.lead_file(self.config(self.a), rd.SUPERVISOR_RESTART)
+        passes, started, stopped = self.run_loop(self.a, lambda number: number == 1 and request.write_text("{}\n"))
+        self.assertEqual(passes, [1, 2, 3])
+        # Stopped once before pass 2, and stopped again only as the supervisor ends.
+        self.assertEqual(stopped, [1, 3])
+        self.assertEqual(started, [(0, "collab"), (0, "serve"), (1, "collab"), (1, "serve")])
+        self.assertFalse(request.exists())
 
     def test_each_pass_step_runs_on_the_machine_the_table_names(self) -> None:
         everywhere = ["inputs", "cleanup", "lenses", "deferrals", "peerWaits", "laneChanges", "blockers", "needs",
