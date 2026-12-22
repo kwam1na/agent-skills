@@ -3420,7 +3420,8 @@
             },
             {
               "label": "tests.test_run_delivery",
-              "state": "pending"
+              "startedAt": "2026-12-22T06:50:42.269295Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_peers",
@@ -6404,7 +6405,8 @@
         },
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "limitSeconds": 5400,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_peers",
