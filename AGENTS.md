@@ -98,6 +98,14 @@ profile, and the corresponding provenance output digest in the same change.
 `scripts/cut-release.py` earns a release's qualification records against that
 release's exact archives, so no record is restamped or checked in. Retained
 historical qualification records keep their original bytes.
+
+A plan's lane row for a story that adds a `tests/test_*.py` module also owns
+`.agents/orchestration.json` and `tests/test_own_deliveries.py`, because the story
+catalogues the module in both, as `docs/own-deliveries.md` says under "Checks". An
+output of a `core` profile skill, such as `render_state.py` or a plan-work page,
+holds no `https` or non-loopback `http` literal: `core.leakage` refuses one when the
+registry is validated, and `python3 scripts/check-core-leakage.py` lists each it finds.
+
 This repository runs its own deliveries through the `linear` generation it has
 installed at `.agent-skills/current`, with a standing `.agents/orchestration.json`.
 `docs/own-deliveries.md` says how to set a machine up, supply credentials and update
