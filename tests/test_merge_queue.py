@@ -7611,6 +7611,52 @@ class BaseRepairTests(MergeQueueTestCase):
         self.assertEqual(len(self.journal(adopter, "candidate.stopped", "own")), 1)
 
 
+class NamedWaitQueueTests(MergeQueueTestCase):
+    """A standing merge wait leaves the subjects it holds queued, and serve takes the rest; its clear lets the next
+    turn take them. A release wait holds no merge."""
+
+    def serve(self, adopter: Adopter) -> list:
+        return queue.serve(adopter.operator, adopter.state, remote="origin", base="main", until_idle=True, poll=0)
+
+    def wait(self, adopter: Adopter, subject: str | None, **data: object) -> dict:
+        return state_tool.append_journal(adopter.state, kind="wait.named", subject=subject,
+                                         data={"on": "Finance", "text": "the budget", **data})
+
+    def clear(self, adopter: Adopter, wait: dict) -> None:
+        state_tool.append_journal(adopter.state, kind="wait.cleared", subject=wait["subject"],
+                                  data={"on": wait["data"]["on"]}, answers=[wait["id"]])
+
+    def test_a_story_wait_holds_its_merge_while_the_other_lands_and_a_release_wait_holds_none(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter, {"src/held.txt": "held\n"}, name="held")
+        self.candidate(adopter, {"src/other.txt": "other\n"}, name="other")
+        story = self.wait(adopter, "held", holds="merge")
+        self.wait(adopter, None, on="Legal", holds="release")
+        served = self.serve(adopter)
+        self.assertEqual([result.candidate for result in served if result.outcome == "merged"], ["other"])
+        self.assertEqual((adopter.item("held")["stage"], adopter.item("other")["stage"]), ("queued", "merged"))
+        self.assertEqual(journaled(adopter, "check.started", "held"), [])
+        # Nothing is left to take while the wait stands: serve takes nothing and changes nothing.
+        through = len(state_tool.read_journal(adopter.state))
+        self.assertEqual(self.serve(adopter), [])
+        self.assertEqual(len(state_tool.read_journal(adopter.state)), through)
+        # Its clear lets the next turn take it, though the release wait still stands.
+        self.clear(adopter, story)
+        self.serve(adopter)
+        self.assertEqual(adopter.item("held")["stage"], "merged")
+
+    def test_an_approval_wait_naming_no_story_holds_every_merge_until_its_clear(self) -> None:
+        adopter = self.adopter()
+        self.candidate(adopter, {"src/one.txt": "one\n"}, name="one")
+        self.candidate(adopter, {"src/two.txt": "two\n"}, name="two")
+        approval = self.wait(adopter, None, on="Legal", holds="merge", approval="a1")
+        self.assertEqual(self.serve(adopter), [])
+        self.assertEqual([adopter.item(name)["stage"] for name in ("one", "two")], ["queued", "queued"])
+        self.clear(adopter, approval)
+        self.serve(adopter)
+        self.assertEqual([adopter.item(name)["stage"] for name in ("one", "two")], ["merged", "merged"])
+
+
 class CarriedBaseMoveTests(MergeQueueTestCase):
     """A base that moved only in files a selected check doesn't read carries that check's run to the new base."""
 
@@ -12607,6 +12653,33 @@ class MachineClaimQueueTests(MergeQueueTestCase):
         self.assertEqual(adopter.item("fix")["stage"], "merged", [result.document()["stop"] for result in results])
         self.assertEqual(journaled(adopter, "turn.joined"), [])
         self.assertNotIn("joined", said)
+
+    def test_a_candidate_a_merge_wait_holds_does_not_join_the_waiting_turn(self) -> None:
+        self.capacity(4)
+        adopter = self.adopter()
+        self.candidate(adopter)
+        looked: list[int] = []
+        takeable = queue.takeable
+
+        def counted(*args, **options):
+            looked.append(1)
+            return takeable(*args, **options)
+
+        def accepted() -> None:
+            state_tool.append_journal(adopter.state, kind="wait.named", subject="held",
+                                      data={"on": "Finance", "text": "the budget", "holds": "merge"})
+            self.candidate(adopter, {"src/lib.txt": "lib two\n"}, name="held")
+            seen = len(looked)
+            # Serve reads the queue twice more while the turn waits, and takes nothing into it.
+            self.until(lambda: len(looked) >= seen + 2)
+            self.assertEqual([claim["label"] for claim in self.turns()], ["queue turn: feature"])
+
+        with mock.patch.object(queue, "takeable", side_effect=counted):
+            results, said, turns = self.served_behind_a_full_machine(adopter, accepted)
+        self.assertEqual(turns, [("run", ["feature"])])
+        self.assertEqual((adopter.item("feature")["stage"], adopter.item("held")["stage"]), ("merged", "queued"),
+                         [result.document()["stop"] for result in results])
+        self.assertEqual(journaled(adopter, "turn.joined"), [])
 
     def test_a_candidate_accepted_as_the_waiting_turn_is_admitted_waits_for_the_next_turn(self) -> None:
         self.capacity(4)

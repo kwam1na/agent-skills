@@ -32,6 +32,11 @@ _spec=importlib.util.spec_from_file_location('run_delivery_hosted_flow',ROOT/'sk
 flow=importlib.util.module_from_spec(_spec);sys.modules[_spec.name]=flow;_spec.loader.exec_module(flow)
 
 OWNED=set()
+REAL_POPEN=subprocess.Popen
+def starts_into(started):
+    """A stand-in for Popen that records each background start in `started`, while git still runs: the hub's folder is
+    resolved by asking git for the main checkout."""
+    return lambda argv,**kw:REAL_POPEN(argv,**kw) if argv[:1]==['git'] else started.append((argv,kw))
 def stop_owned():
     for directory in tuple(OWNED):
         with contextlib.suppress(OSError,hosted.PublishError):hosted.stop(directory)
@@ -1360,7 +1365,7 @@ class HubTriggerTests(unittest.TestCase):
         flow.HOSTED_TOKENS[('FIXTURE_PUBLISH_TOKEN',self.MEMBER['origin'],'repo_A')]=TOKEN
         self.addCleanup(flow.HOSTED_TOKENS.pop,('FIXTURE_PUBLISH_TOKEN',self.MEMBER['origin'],'repo_A'),None)
         with mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)), \
-                mock.patch.object(flow.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))):
+                mock.patch.object(flow.subprocess,'Popen',side_effect=starts_into(started)):
             said=flow.kick_hub(self.c,'docs/plans/admin/epic-1.md')
             self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/loose.md'))
         log=flow.hub_folder(self.c,'docs/plans/admin/plan.md')/flow.HUB_LOG
@@ -1434,7 +1439,7 @@ class HubTriggerTests(unittest.TestCase):
         started=[]
         with mock.patch.object(flow,'registry_folder',return_value=self.root/'.git/agent-skills/deliveries'), \
                 mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)),mock.patch.object(flow,'hub_alive',return_value=False), \
-                mock.patch.object(flow.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))):
+                mock.patch.object(flow.subprocess,'Popen',side_effect=starts_into(started)):
             said=flow.restart_hubs(self.c)
             # The registered checkout gone, this one's copy is read all the same.
             shutil.rmtree(other)
@@ -1451,7 +1456,7 @@ class HubTriggerTests(unittest.TestCase):
         (self.root/'docs/plans/admin/plan.md').unlink();started.clear()
         with mock.patch.object(flow,'registry_folder',return_value=self.root/'.git/agent-skills/deliveries'), \
                 mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)),mock.patch.object(flow,'hub_alive',return_value=False), \
-                mock.patch.object(flow.subprocess,'Popen',side_effect=lambda argv,**kw:started.append((argv,kw))):
+                mock.patch.object(flow.subprocess,'Popen',side_effect=starts_into(started)):
             self.assertEqual(len(flow.restart_hubs(self.c)),1)
         self.assertEqual([(argv[-1],kw['cwd']) for argv,kw in started],[(str(other/'docs/plans/admin/plan.md'),other)])
         # A main checkout holding the plan and the generation is where the hub publishes from.
@@ -1622,6 +1627,8 @@ class HubTriggerTests(unittest.TestCase):
                 with contextlib.suppress(SystemExit):flow.main(command)
                 self.assertEqual(restart.called,expected)
     def test_the_watchers_collect_fetches_and_takes_the_forge_snapshot_only_when_one_is_due(self):
+        # The snapshot sits beside the hub, where the binding puts it, whatever work directory the delivery file names.
+        self.c.work='.work'
         forge=self.root/'.orchestration/program/admin/forge.json';forge.parent.mkdir(parents=True);forge.write_text('{}')
         with mock.patch.object(flow,'program_keys',return_value=[]),mock.patch.object(flow,'program_releases',return_value={}), \
                 mock.patch.object(flow,'build_program_view',return_value=({},forge.with_name('program.json'),False)) as build, \

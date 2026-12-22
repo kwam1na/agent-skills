@@ -2313,7 +2313,7 @@ class LiveView:
     """The latest valid document, re-read and re-rendered when the record or the run store changes."""
 
     def __init__(self, directory: Path, config: object, status_file: Path | None = None,
-                 repository: Path | None = None, common: Path | None = None) -> None:
+                 repository: Path | None = None, common: Path | None = None, binding: Path | None = None) -> None:
         self.directory = Path(directory)
         self.config = config
         # The supervisor's status file, re-read on every page served; None leaves the pages as they were.
@@ -2337,6 +2337,9 @@ class LiveView:
         self.previews_seen: list | None = None
         # What a program member's crumb was last drawn from (`program_key`).
         self.program_seen: object = None
+        # The binding the server was started with, which the program route passes on; None reads the main checkout's.
+        self.binding = Path(binding).resolve() if binding is not None else None
+        self._programs: Path | None = None
         # Whether the views were last drawn with no record, so a record that goes is drawn once as absent.
         self.absent_drawn = False
         self.refreshed = False
@@ -2436,16 +2439,31 @@ class LiveView:
         """Whether the state directory holds no record at all, as against one caught half-written."""
         return not (self.directory / STATE_FILE).exists()
 
+    def programs(self) -> Path | None:
+        """The folder of the hubs program-view keeps, as delivery-views resolves it from the binding the program route
+        passes: this server's, or the main checkout's own. Resolved once; None without a git common directory."""
+        if self.common is None:
+            return None
+        if self._programs is None:
+            binding = self.binding or self.common.parent / ".agents/orchestration.json"
+            try:
+                read = json.loads(binding.read_bytes().decode("utf-8-sig"))
+            except (OSError, UnicodeError, ValueError, RecursionError):
+                read = {}
+            self._programs = _views_common().programs_folder(self.common.parent, read)
+        return self._programs
+
     def program_key(self) -> object:
         """What a program member's crumb is drawn from, as sizes and times, never opened: the hubs program-view keeps
-        beside the repository's main checkout, and the live servers' entries, which name its neighbours' addresses.
-        None without a git common directory."""
+        in the one programs folder, and the live servers' entries, which name its neighbours' addresses. None without
+        a git common directory."""
         if self.common is None:
             return None
         keys = []
         folder = _entries_folder(self.common)
+        programs = self.programs()
         try:
-            paths = sorted(self.common.parent.glob("*/program/*/program.json")) + sorted(folder.glob("*.json"))
+            paths = (sorted(programs.glob("*/program.json")) if programs is not None else []) + sorted(folder.glob("*.json"))
         except OSError:
             return None
         for path in paths:
@@ -2619,7 +2637,8 @@ def _live_handler(view: LiveView, accepts: Callable[[str], bool], flags: tuple[s
                     return
                 servers = json.dumps([{"stateDirectory": entry["stateDirectory"], "live": _address(entry["host"], entry["port"])}
                                       for entry in verified_entries(view.common) if isinstance(entry.get("stateDirectory"), str)])
-                ask = [sys.executable, "-B", str(drawer), "program", "--folder", name]
+                ask = [sys.executable, "-B", str(drawer), "program", "--folder", name,
+                       *(["--binding", str(view.binding)] if view.binding is not None else [])]
                 env = {**os.environ, "DELIVERY_LIVE_SERVERS": servers}
                 try:
                     tagged = subprocess.run([*ask, "--stamp"], cwd=view.common.parent, env=env, capture_output=True,
@@ -2851,6 +2870,19 @@ HEALTH_TIMEOUT_SECONDS = 2.0
 STOP_WAIT_SECONDS = 10.0
 
 
+def _views_common():
+    """delivery-views' shared module, from the release this script sits in, loaded once."""
+    name = "render_state_views_common"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[2]
+                                                     / "delivery-views/scripts/views_common.py")
+        module = importlib.util.module_from_spec(spec)
+        # Registered before it runs: its dataclasses look their module up by name.
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
 def _entries_folder(common: Path | None) -> Path | None:
     return None if common is None else common / LIVE_ENTRIES
 
@@ -2953,14 +2985,14 @@ def plan_previews(common: Path | None) -> list[dict]:
 
 def serve_live(directory: Path, config: object, *, host: str, port: int, announce: Callable[[str], None],
                flags: tuple[str, ...] = (), status_file: Path | None = None, repository: Path | None = None,
-               common: Path | None = None, preview: bool = False) -> None:
+               common: Path | None = None, preview: bool = False, binding: Path | None = None) -> None:
     """Serve the live view until interrupted. Renders on every record change, and with liveRuns on every change of
     the run store; never writes the record. With a status file, every page carries the supervisor's banner, read
     from it as the page is served. With a repository, the built-in page lists the other deliveries registered on
     this record's base and who holds its merge slot. With a git common directory, the server writes its own entry
     under it while it serves, and removes only that entry when it stops. With ``preview``, the entry and /health
     say it serves a plan preview: never the standing server, and listed on the standing server's runs page."""
-    view = LiveView(directory, config, status_file, repository, common)
+    view = LiveView(directory, config, status_file, repository, common, binding)
     view.watch_runs()
     view.refresh()
     health = {"server": LIVE_SERVER, "pid": os.getpid(), "repository": str(common) if common else None,
@@ -3087,7 +3119,8 @@ def _live_from_args(argv: list[str]) -> tuple[int, dict]:
 
     try:
         serve_live(args.dir, config, host=args.host, port=args.port, announce=announce, flags=flags,
-                   status_file=args.status_file, repository=args.repo, common=common, preview=args.preview)
+                   status_file=args.status_file, repository=args.repo, common=common, preview=args.preview,
+                   binding=args.binding)
     except OSError as error:
         return 2, {"ok": False, "code": "live_unavailable",
                    "error": f"cannot listen on {args.host}:{args.port}: {error.strerror or error}"}
