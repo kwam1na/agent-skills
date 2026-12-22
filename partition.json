@@ -2927,12 +2927,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 586
+        "seq": 606
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
           "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2945,7 +2945,7 @@
           ]
         },
         {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2960,7 +2960,7 @@
           ]
         },
         {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2975,7 +2975,7 @@
           ]
         },
         {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
           "check": "hosted.browser",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -2988,20 +2988,7 @@
           ]
         },
         {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 584
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
-          ]
-        },
-        {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
+          "baseHead": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e",
           "check": "hosted.node-test",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3011,19 +2998,6 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4391",
           "tests": [
             "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
-        {
-          "baseHead": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8",
-          "check": "tests.test_collab_two_machines",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 586
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
-          "tests": [
-            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
           ]
         }
       ]
@@ -3817,10 +3791,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 577
+        "seq": 606
       },
       "path": "meta/baseHead",
-      "value": "cb40e1ac64014139cff0c82a08ca2b8b8c791ea8"
+      "value": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e"
     },
     {
       "origin": {
@@ -20351,6 +20325,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 606
+      },
+      "path": "queue[subject=V26-4172]/landedSha",
+      "value": "282eaf5a99c0dbbf676ab459aa1dcc280e33280e"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 595
       },
       "path": "queue[subject=V26-4172]/lane",
@@ -21208,7 +21191,7 @@
         "seq": 606
       },
       "path": "queue[subject=V26-4172]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
