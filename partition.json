@@ -2,9 +2,7 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3947",
-        "V26-4172",
-        "V26-4234"
+        "V26-3947"
       ],
       "closedEntry": null,
       "logs": {
