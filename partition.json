@@ -3544,7 +3544,8 @@
             },
             {
               "label": "tests.test_lane_rows",
-              "state": "pending"
+              "startedAt": "2026-12-22T20:15:11.760524Z",
+              "state": "running"
             },
             {
               "label": "tests.test_lead_assign_owns",
@@ -25704,7 +25705,8 @@
         },
         {
           "id": "tests.test_lane_rows",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_lead_assign_owns",
