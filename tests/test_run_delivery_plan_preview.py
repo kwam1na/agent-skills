@@ -860,7 +860,7 @@ class ProgramForgeTimeoutTests(unittest.TestCase):
 
     def test_the_snapshot_runs_within_the_bindings_timeout_or_sixty_seconds(self) -> None:
         answered = lambda command, **kw: subprocess.CompletedProcess(command, 0, '{"items": []}\n', "")
-        for spec, seconds in (({"timeoutSeconds": 7}, 7), ({}, 60)):
+        for spec, seconds in (({"timeoutSeconds": 7}, 7), ({"timeoutSeconds": 120}, 120), ({}, 60)):
             with self.subTest(spec=spec):
                 asked, found, warning, forge = self.snapshot(spec, answered)
                 self.assertEqual([call["timeout"] for call in asked], [seconds])
