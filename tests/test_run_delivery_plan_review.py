@@ -603,6 +603,13 @@ class PlanReviewCommandTests(PlanReviewCase):
             brief = (store(fx) / f"brief-r1-{SHORT[lens]}.md").read_text()
             self.assertIn(f"Note: {flag}. {asked}", brief)
             self.assertNotIn(judged, brief)
+        # Only a level-2 section of that exact name counts.
+        for heading in ("### Docs response", "## Docs"):
+            with self.subTest(heading=heading):
+                revise(fx, f"{heading}\n\n`not-required`: a near miss.")
+                code, out = self.flow(fx, "prepare", "--restart")
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"note: {flag}", out)
         # With the section, the round is prepared with neither the flag nor the request.
         revise(fx, "## Docs response\n\n`not-required`: nothing a reader relies on changes.")
         code, out = self.flow(fx, "prepare", "--restart")

@@ -241,6 +241,29 @@ class CompoundingCloseTests(unittest.TestCase):
         self.assertEqual(len(kinds(fx, "delivery.closed")), 1)
         self.assertEqual(kinds(fx, "docs.recorded"), [])
 
+    def test_the_docs_response_counts_since_the_last_reopening_and_a_plan_or_a_finished_close_owes_none(self) -> None:
+        tool = loaded_run_delivery(self, "run_delivery_for_docs_reads")
+        journal = lambda *kinds: [{"id": n, "kind": kind, "data": {}} for n, kind in enumerate(kinds, 1)]
+        decided = lambda *kinds: tool.docs_decision(journal(*kinds))
+        self.assertIsNone(decided())
+        self.assertEqual(decided("docs.recorded")["id"], 1)
+        # A response, then a close, then new work: it no longer counts, until a later one.
+        once = ("docs.recorded", "delivery.closed", "lane.assigned")
+        self.assertIsNone(decided(*once))
+        self.assertEqual(decided(*once, "docs.recorded")["id"], 4)
+        c = types.SimpleNamespace()
+        closed = {"id": 1, "kind": "delivery.closed", "data": {}}
+        for progress, kept, owed in (("finished", None, False), ("partway", {"entry": 1}, False),
+                                     ("partway", None, True), (None, None, True)):
+            with self.subTest(progress=progress, kept=kept):
+                with mock.patch.object(tool, "close_progress", lambda doc, p=progress: p), \
+                        mock.patch.object(tool, "kept_close", lambda c, entry, k=kept: k):
+                    self.assertIs(tool.docs_owed(c, {"journal": [closed], "state": {}}), owed)
+        self.assertTrue(tool.docs_owed(c, {"journal": [], "state": {}}))
+        self.assertFalse(tool.docs_owed(c, {"journal": journal("docs.recorded"), "state": {}}))
+        # A planning record owes none.
+        self.assertFalse(tool.docs_owed(c, {"journal": [], "state": {"meta": {"phase": "planning"}}}))
+
     def test_a_recorded_docs_response_clears_its_item(self) -> None:
         fx = self.fixture()
         self.assertEqual(len(self.docs_needed(self.once(fx))), 1)
