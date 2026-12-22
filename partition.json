@@ -18362,6 +18362,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 602
+      },
+      "path": "queue[subject=V26-4172]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "8d1c9f7789e4b2c6a0b46c71f11c0830eff734dc",
+        "reason": "Rounds aligned (round 2 at 051d89a5), carried across the authorized base merge to 8d1c9f77; claims clean; 22 reader modules. Peers failed in the lane's run: its module is unchanged here and it's the declared V26-4273 flake."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 595
       },
       "path": "queue[subject=V26-4172]/checks",
