@@ -3641,7 +3641,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 203
+        "seq": 209
       },
       "path": "meta/checking",
       "value": {
@@ -3753,9 +3753,9 @@
               "state": "reused"
             },
             {
-              "expectedSeconds": 0,
               "label": "tests.test_needs_kinds_docs",
-              "state": "pending"
+              "reusedFrom": "78bbe3288b0d30d248347c573fc44fa994373504",
+              "state": "reused"
             },
             {
               "expectedSeconds": 4,
@@ -3789,9 +3789,9 @@
               "state": "passed"
             },
             {
-              "expectedSeconds": 401,
               "label": "hosted.browser",
-              "state": "pending"
+              "reusedFrom": "78bbe3288b0d30d248347c573fc44fa994373504",
+              "state": "reused"
             },
             {
               "label": "hosted.conformance",
@@ -6183,7 +6183,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 203
+        "seq": 209
       },
       "path": "queue[subject=V26-4095]/checks",
       "value": [
@@ -6876,8 +6876,40 @@
           "state": "reused"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "tests.test_needs_kinds_docs",
-          "state": "pending"
+          "reusedFrom": "78bbe3288b0d30d248347c573fc44fa994373504",
+          "state": "reused"
         },
         {
           "environment": {
@@ -7059,8 +7091,39 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "hosted.browser",
-          "state": "pending"
+          "reusedFrom": "78bbe3288b0d30d248347c573fc44fa994373504",
+          "state": "reused"
         },
         {
           "environment": {
@@ -10432,6 +10495,137 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 205
+      },
+      "path": "queue[subject=V26-3947]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_two_machines.json",
+              "-p",
+              "test_collab_two_machines.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_two_machines",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_two_machines.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_two_machines.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_collab_two_machines.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_linear_qualification.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_own_deliveries.json"
+            },
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "cf3269855fa7d2a84f2c9c1997300d2eb3572000",
+        "reason": "aligned review; test-only; every check passed at the handed head",
+        "recordedAt": "2026-12-22T07:57:51.614930Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 200
       },
       "path": "queue[subject=V26-3947]/namedChecks",
@@ -10450,15 +10644,6 @@
       },
       "path": "queue[subject=V26-3947]/order",
       "value": 4
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 200
-      },
-      "path": "queue[subject=V26-3947]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -10682,6 +10867,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 208
+      },
+      "path": "queue[subject=V26-3947]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 173
       },
       "path": "queue[subject=V26-4091]/pending",
@@ -10715,5 +10909,5 @@
       "removed": true
     }
   ],
-  "through": 204
+  "through": 210
 }
