@@ -628,13 +628,17 @@
   function healthOf(line) {
     var marks = list(line.marks).filter(isObject);
     if (!running(line)) {
-      // A closed line carries only its page mark; a plan-side one only unfound, a member not seen yet.
+      // A closed line carries only its page mark; a plan-side one only unfound, a member not seen yet. A line no Epics
+      // row names says so whatever its state.
       var kept = CLOSED_STATES.indexOf(line.state) >= 0 ? "page" : "unfound";
-      marks = marks.filter(function (mark) { return mark.kind === kept; });
+      marks = marks.filter(function (mark) { return mark.kind === kept || mark.kind === "unlisted"; });
     }
     return marks.map(function (mark) {
       if (mark.kind === "page") { var out = clockOf(mark.since); return out ? "page out of date since " + out : "page out of date"; }
       if (mark.kind === "unfound") { return typeof mark.why === "string" && mark.why ? "Not found: " + mark.why : "Not found"; }
+      if (mark.kind === "unlisted") {
+        return typeof mark.why === "string" && mark.why ? "Not in the Epics table: " + mark.why : "Not in the Epics table";
+      }
       if (mark.kind === "listener") { return "lead not listening"; }
       if (mark.kind === "stale") { var at = clockOf(mark.since); return at ? "stale since " + at : "stale"; }
       if (mark.kind === "quiet") {
@@ -745,6 +749,7 @@
     row.setAttribute("data-row", String(line.row));
     row.setAttribute("data-state", line.state);
     row.style.setProperty("--line", lineColour(line));
+    if (line.listed === false) { row.classList.add("mark-unlisted"); }
     var pick = el("button", "line-pick");
     pick.type = "button";
     pick.setAttribute("data-key", page.key("pick", line.key || "row-" + line.row));

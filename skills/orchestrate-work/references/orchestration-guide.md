@@ -493,6 +493,13 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   story, it gives every subject the journal names, and
   `merge_holds_every(journal)` says every queued row is held, journal entry
   or not.
+- A delivery that belongs to a program claims it in its record, journalled as
+  `program.claimed`. Each supervisor pass's card step rebuilds the program's
+  hub when it is over a minute old and behind the delivery's last entry, and
+  when the hub reads this delivery's own line as `unlisted` or `unfound`, or
+  draws no line for its claim, "Needs you" has a `programMembership` item for
+  the lead, naming the program plan and why. It holds nothing, and clears when
+  the line reads with neither mark.
 - A wait reaches "Needs you" only when someone must act: what it waits on is
   stopped, blocked on the lead, or in "Needs you" itself, whose item then says
   how many pieces wait on it; or nothing holds a planned story any more and its

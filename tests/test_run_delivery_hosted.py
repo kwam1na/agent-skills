@@ -1462,16 +1462,24 @@ class HubTriggerTests(unittest.TestCase):
             popen.assert_not_called()
         with mock.patch.object(flow,'program_plan_of',side_effect=PermissionError('plans unreadable')):
             self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),'hosted hub: not published: PermissionError: plans unreadable')
-        with mock.patch.object(flow,'hosted_settings',return_value=None),mock.patch.object(flow.subprocess,'Popen') as popen:
-            self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'))
-        popen.assert_not_called()
-        # Without the publishing credential, held or in the environment, nothing can publish: nothing starts.
+        # With no hosted view, or without the publishing credential, held or in the environment, nothing can publish:
+        # the hub is rebuilt here alone, by one program-view with no publishing token, and a plan in no program has
+        # none to rebuild.
+        local=f"program hub: rebuilding docs/plans/admin/plan.md's hub here; its output goes to {log}"
+        started.clear()
+        with mock.patch.object(flow,'hosted_settings',return_value=None), \
+                mock.patch.object(flow.subprocess,'Popen',side_effect=starts_into(started)):
+            self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),local)
+            self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/loose.md'))
         flow.HOSTED_TOKENS.pop(('FIXTURE_PUBLISH_TOKEN',self.MEMBER['origin'],'repo_A'),None)
-        with mock.patch.dict(os.environ,{},clear=False),mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)), \
-                mock.patch.object(flow.subprocess,'Popen') as popen:
-            os.environ.pop('FIXTURE_PUBLISH_TOKEN',None)
-            self.assertIsNone(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'))
-        popen.assert_not_called()
+        with mock.patch.dict(os.environ,{'FIXTURE_PUBLISH_TOKEN':''},clear=False), \
+                mock.patch.object(flow,'hosted_settings',return_value=({},self.MEMBER)), \
+                mock.patch.object(flow.subprocess,'Popen',side_effect=starts_into(started)):
+            self.assertEqual(flow.kick_hub(self.c,'docs/plans/admin/epic-1.md'),local)
+        self.assertEqual(len(started),2)
+        for argv,kw in started:
+            self.assertEqual(argv[-3:],['program-view','--plan',str(self.root/'docs/plans/admin/plan.md')])
+            self.assertNotIn('FIXTURE_PUBLISH_TOKEN',kw['env'])
     def registered(self,state,status=None,alive=False):
         registry=self.root/'.git/agent-skills/programs';registry.mkdir(parents=True,exist_ok=True)
         hub=self.root/'.orchestration/program/admin';hub.mkdir(parents=True,exist_ok=True)

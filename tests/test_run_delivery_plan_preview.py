@@ -987,6 +987,75 @@ class MemberCardTests(unittest.TestCase):
             with self.subTest(plan=plan):
                 self.assertEqual(self.flow.program_claim(c, plan), expected)
 
+    def member(self) -> tuple[types.SimpleNamespace, Path]:
+        """A member delivery PH-1 in process: its record, started by the state tool, its flow log, and its program's
+        hub folder; (its config, the hub folder)."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        state, hub = root / "state", root / "hub"
+        hub.mkdir()
+        subprocess.run([sys.executable, "-B", str(ROOT / "skills/orchestrate-work/scripts/delivery_state.py"), "--dir",
+                        str(state), "init", "--headline", "One"], check=True, capture_output=True)
+        c = types.SimpleNamespace(main=root, root=root, release=ROOT, state=state, flow_log=root / "flow-log",
+                                  delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"))
+        self.patch("hub_folder", lambda c, program: hub)
+        return c, hub
+
+    def patch(self, name: str, value) -> None:
+        patcher = unittest.mock.patch.object(self.flow, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_card_step_rebuilds_a_hub_behind_its_member_and_none_that_is_fresh_or_ahead(self) -> None:
+        program = "docs/plans/hub/plan.md"
+        started = self.flow.time.time()
+        stamp = lambda seconds: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started - seconds))
+        for case, written, rebuilds in (
+                ("older than 60s and than the last entry", {"updated": stamp(120)}, True),
+                ("fresh", {"updated": stamp(10)}, False),
+                ("older than 60s, later than the last entry", {"updated": stamp(61)}, False),
+                ("absent", None, True), ("not JSON", "{not json", True)):
+            with self.subTest(case):
+                c, hub = self.member()
+                built = []
+                self.patch("hub_build_local", lambda c, program: built.append(program) or "rebuilt")
+                # The member's last entry is 90 seconds old.
+                (c.state / "journal.jsonl").write_text(json.dumps({"kind": "note", "at": stamp(90)}) + "\n")
+                if written is not None:
+                    (hub / "program.json").write_text(written if isinstance(written, str) else json.dumps(written))
+                self.assertEqual(self.flow.hub_rebuild(c, program), "rebuilt" if rebuilds else None)
+                self.assertEqual(built, [program] if rebuilds else [])
+
+    def test_the_card_step_claims_for_a_record_set_up_before_claims_and_keeps_the_membership_item(self) -> None:
+        program = "docs/plans/hub/plan.md"
+        c, hub = self.member()
+        self.patch("program_claim", lambda c, plan: program)
+        self.assertEqual(self.flow.record_claim(c), f"claimed {program} as this delivery's program")
+        self.assertIsNone(self.flow.record_claim(c))
+        claimed = [json.loads(line) for line in (c.state / "journal.jsonl").read_text().splitlines()
+                   if json.loads(line)["kind"] == "program.claimed"]
+        self.assertEqual([entry["data"] for entry in claimed], [{"program": program}])
+        self.assertEqual(json.loads((c.state / "state.json").read_text())["meta"]["program"], program)
+        item = c.flow_log / "PH-1.program-membership.json"
+        def hub_with(*lines: dict) -> None:
+            (hub / "program.json").write_text(json.dumps({"lines": list(lines)}))
+        unlisted = {"kind": "unlisted", "why": f"PH-1's record claims {program} but no Epics row names PH-1"}
+        hub_with({"row": 3, "key": "PH-1", "marks": [unlisted]})
+        self.flow.membership_item(c, program)
+        self.assertEqual(json.loads(item.read_text()), {"program": program, "why": unlisted["why"]})
+        hub_with({"row": 1, "key": "PH-1", "marks": []})
+        self.flow.membership_item(c, program)
+        self.assertFalse(item.exists())
+        hub_with({"row": 1, "key": "PH-1", "marks": []},
+                 {"row": 2, "key": "PH-2", "marks": [{"kind": "unfound", "why": "row 2 names PH-2 but links no plan"}]})
+        self.flow.membership_item(c, program)
+        self.assertFalse(item.exists())
+        hub_with({"row": 2, "key": "PH-2", "marks": []})
+        self.flow.membership_item(c, program)
+        self.assertEqual(json.loads(item.read_text())["why"],
+                         f"the hub has no line for PH-1, though this delivery claims {program}")
+
     def repositories(self) -> tuple[Path, Path, Path]:
         """A bare remote and a clone of it, in a temporary folder: (folder, remote, clone)."""
         temporary = tempfile.TemporaryDirectory()
@@ -1266,6 +1335,98 @@ class ProgramViewTests(unittest.TestCase):
                 finally:
                     shutil.rmtree(folder if delivery else main / "lanes" / key, ignore_errors=True)
                     path.unlink(missing_ok=True)
+
+    def test_members_whose_rows_link_no_plan_claim_their_program_and_one_pass_draws_and_tells_it(self) -> None:
+        """A program whose Epics rows name two keys and link no plan, as the hub of 2026-12-17 did: the record plan-open
+        opens and the one lead-setup and lead-init keep in the lead checkout each claim the program before any
+        supervisor pass, and one card step of the set-up member, its rebuild run to completion, draws both as members
+        not seen yet, naming their records, puts each on the lead's attention, and gives the set-up member a
+        programMembership item."""
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        credit = fx.main / "docs/plans/credit"
+        credit.mkdir(parents=True)
+        program = "docs/plans/credit/plan.md"
+        (fx.main / program).write_text(
+            "# Credit\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+            "| 1 | [SHOP-1](https://tracker.example/browse/SHOP-1): Opened | a | none |\n"
+            "| 2 | [SHOP-10](https://tracker.example/browse/SHOP-10): Set up | b | none |\n")
+        (credit / "open.md").write_text(MEMBER.format(slug="credit-open", title="Opened"))
+        (credit / "setup.md").write_text(REHEARSAL_PLAN)
+        commit(fx.main, "credit: a program whose rows link no plan")
+        fx.env.update(RUN_DELIVERY_LOCAL="1", RUN_DELIVERY_SUPERVISOR="off")
+        code, out = fx.flow("plan-open", "--plan", "docs/plans/credit/open.md", "--key", "SHOP-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        opened = Path(re.search(r"planning record of SHOP-1 at (\S+):", out).group(1))
+        code, out = fx.flow("lead-setup", "SHOP-10", "--plan", "docs/plans/credit/setup.md", "--base", "feature/FX-1",
+                            "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        commit(fx.main, "credit setup")
+        code, out = fx.flow("--delivery", "SHOP-10", "lead-init", "--no-supervisor", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        lead = fx.main / "lanes/SHOP-10/.orchestration/state"
+        for folder in (opened, lead):
+            with self.subTest(record=str(folder)):
+                self.assertEqual(json.loads((folder / "state.json").read_text())["meta"]["program"], program)
+                claims = [entry for entry in map(json.loads, (folder / "journal.jsonl").read_text().splitlines())
+                          if entry["kind"] == "program.claimed"]
+                self.assertEqual([entry["data"] for entry in claims], [{"program": program}])
+        # One supervisor pass of the set-up member: its card step in process, the hub's rebuild run to completion.
+        probe = ("import json, subprocess, sys, types; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                 "import run_delivery as f; "
+                 "f.subprocess = types.SimpleNamespace(**{n: getattr(subprocess, n) for n in dir(subprocess)}); "
+                 "f.subprocess.Popen = lambda argv, **kw: subprocess.run(argv, **{k: v for k, v in kw.items() "
+                 "if k != 'start_new_session'}); "
+                 "f.CFG = c = f.Config(Path.cwd(), 'SHOP-10'); f.card_step(c); "
+                 "print(json.dumps(f.needs_you(c, f.record_of(c))))")
+        done = sh(sys.executable, "-B", "-c", probe, fx.tool.parent, cwd=fx.main, env=fx.env)
+        needs = json.loads(done.stdout.splitlines()[-1])
+        doc = json.loads((fx.main.resolve() / ".orchestration/program/credit/program.json").read_text())
+        unfound = {line["key"]: line["marks"] for line in doc["lines"]}
+        self.assertEqual(unfound, {key: [{"kind": "unfound", "why": f"row {row} names {key} but links no plan; "
+                                                                    f"{key}'s record claims it for this program"}]
+                                   for row, key in ((1, "SHOP-1"), (2, "SHOP-10"))})
+        self.assertFalse(doc["program"]["membership"]["complete"])
+        tokens = HostedMemberTests.load().attention_tokens(doc)
+        self.assertEqual(sorted(token for token in tokens if "@unfound@" in token), ["1@unfound@@mark", "2@unfound@@mark"])
+        [item] = [item for item in needs if item["kind"] == "programMembership"]
+        self.assertEqual((item["text"], item["who"]),
+                         (f"{program}'s hub can't place this delivery: {unfound['SHOP-10'][0]['why']}", "lead"))
+
+    def test_current_members_reads_the_program_afresh_and_leaves_the_hub_as_it_is(self) -> None:
+        self.program_view()
+        hub = self.fx.main.resolve() / ".orchestration/program/hub"
+        before = {path: path.read_bytes() for path in sorted(hub.rglob("*")) if path.is_file()}
+        state = self.record / "state.json"
+        kept_state, journal = state.read_bytes(), self.record / "journal.jsonl"
+        kept_journal = journal.read_bytes()
+        self.addCleanup(state.write_bytes, kept_state)
+        self.addCleanup(journal.write_bytes, kept_journal)
+        head = sh("git", "rev-parse", "HEAD", cwd=self.fx.main).stdout.strip()
+        state.write_text(json.dumps({**json.loads(kept_state), "meta": {"baseHead": head}}))
+        first = self.model.current_members(self.fx.main, self.PLAN)
+        members = {member["key"]: member for member in first["members"]}
+        self.assertEqual({key: (members[key]["source"], members[key]["stage"]) for key in ("PH-1", "PH-2", "PH-3", "PH-4")},
+                         {"PH-1": ("record", "running"), "PH-2": ("archive", "closed"),
+                          "PH-3": ("preview", "planning"), "PH-4": ("plan", "planning")})
+        self.assertEqual(members["PH-1"]["revision"], f"{head}/entry:1")
+        self.assertEqual((members["PH-4"]["plan"], members["PH-4"]["slug"], members["PH-4"]["marks"]),
+                         ("docs/plans/hub/PH-4-ready.md", "hub-ready", []))
+        self.assertEqual(members["PH-7"]["marks"], [{"kind": "stale", "why": "evidence that can't be read"}])
+        self.assertTrue(all(member["revision"] for member in first["members"]))
+        self.assertEqual((first["complete"], first["problems"]), (False, []))
+        # One journal entry later, the base head unchanged, the record's revision moves.
+        journal.write_text(kept_journal.decode() + json.dumps({"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"})
+                           + "\n")
+        again = {member["key"]: member for member in self.model.current_members(self.fx.main, self.PLAN)["members"]}
+        self.assertEqual(again["PH-1"]["revision"], f"{head}/entry:2")
+        self.assertEqual({path: path.read_bytes() for path in sorted(hub.rglob("*")) if path.is_file()}, before)
+        # A read that can't be made says why, with no member, and raises nothing.
+        for root, plan in ((self.fx.tmp / "nowhere", self.PLAN), (self.fx.main, "docs/plans/hub/missing.md")):
+            with self.subTest(root=root.name, plan=plan):
+                failed = self.model.current_members(root, plan)
+                self.assertEqual((failed["complete"], failed["members"], len(failed["problems"])), (False, [], 1))
+                self.assertTrue(failed["problems"][0]["cause"])
 
     def test_the_hubs_cut_links_only_the_members_this_publisher_holds_and_no_local_path(self) -> None:
         """`program-cut`, the hub's watcher's collect: the program as its members are now, projected for the hosted

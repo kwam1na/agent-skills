@@ -227,9 +227,10 @@ Lane 2, tier 2, after EX-2 and EX-3. Test-first. Files: `src/api/visitor.py`.
 ## Plan Format for a Program
 
 A program is one plan delivered as several epics, each its own delivery. The
-program plan is the only place a program is recorded: no delivery records its
-program, and run-delivery's `program-view` builds the program hub from the plan
-alone, with each member's record or archive.
+program plan records the program, and each delivery claims the program it
+belongs to in its own record. run-delivery's `program-view` builds the program
+hub from the plan, with each member's record, archive or card, and reconciles
+the plan's Epics table with the deliveries that claim it.
 
 - A plan is a program plan when it has a `## Epics` section holding a table with
   the columns `#`, `Epic`, `Scope` and `Depends on`, and optionally `Cut from`
@@ -283,6 +284,21 @@ Membership:
   members of another repository's program does.
 - A keyed row whose plan sits elsewhere and that names no repository is no
   member: the hub leaves it out and says so in a warning.
+- A row naming a key must link its plan. A row whose key links no plan, such as
+  a tracker's page, is still a member: a Proposed line marked `unfound`, "row N
+  names KEY but links no plan", naming the record that claims it. The fix is the
+  one link.
+- A delivery claims its program: `plan-open`, `lead-setup` and `lead-init`
+  write it into its record (`meta.program`, journalled as `program.claimed`), as
+  the program plan whose table links its plan, else the one program plan in its
+  plan's own folder, and its supervisor claims it for a record set up before.
+  The claim is evidence, never an edit: the table keeps each line's place,
+  title, dependencies and link.
+- A delivery that claims the program while no row names its key or links its
+  plan is drawn after the table's rows, marked `unlisted`, "not in the Epics
+  table", read from its record, archive or card. It is counted, never dropped:
+  add its row. A delivery claiming another program for a key a row names leaves
+  the row as it reads, and the hub warns, naming both plans.
 - A member with no record, archive or card is Proposed while its plan file is
   missing, Planning while it has one, and Ready once its review record,
   `<plan>.review.json`, says every lens aligned. Its preview, found by its plan

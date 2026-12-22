@@ -346,6 +346,19 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual((doc["program"]["membership"]["complete"], doc["program"]["membership"]["problems"]),
                          (False, [{"plan": PLAN, "cause": "acme/billing's cards couldn't be fetched"}]))
 
+    def test_a_document_read_again_keeps_its_unlisted_marks_and_counts_its_membership_again(self) -> None:
+        stale = membership("stale")
+        lines = copy.deepcopy(stale["lines"])
+        lines[1]["marks"] = []  # PH-2's record heard from again
+        program_again = program.recounted(stale["program"], lines)
+        self.assertEqual(program_again["membership"], {**stale["program"]["membership"], "stale": 0, "complete": True})
+        program.validate({**stale, "program": program_again, "lines": lines})
+        removed = by_row(membership("removed"))[2]
+        self.assertEqual(program.keep_unlisted(removed, [{"kind": "stale", "since": AT}]),
+                         [{"kind": "stale", "since": AT}, *removed["marks"]])
+        self.assertEqual(program.keep_unlisted(by_row(membership("linked"))[2], []), [])
+        self.assertEqual(program.recounted({"name": "no membership"}, lines), {"name": "no membership"})
+
     def test_every_membership_case_builds_a_document_the_contract_accepts(self) -> None:
         for case in MEMBERSHIP_CASES:
             with self.subTest(case=case):
@@ -1323,6 +1336,9 @@ class InstalledProgramWriterTests(unittest.TestCase):
         shop.terminal(*command, "enroll")
         self.assertEqual(permit["epoch"], json.loads(grant.read_bytes())["epoch"])
         self.assertIn("0 of 3 reports available", shop.terminal(*command, "inspect"))
+        # The installed reader verifies membership now: one member's plan file gone leaves that member not seen yet,
+        # so coverage is incomplete.
+        (root / members["PH-3"]).unlink()
         preview = shop.terminal(*command, "pause")
         self.assertIn("0 selected of 3 listed", preview)
         self.assertIn("Membership unverified", preview)
@@ -1678,6 +1694,18 @@ class ProgramWaitTests(unittest.TestCase):
                          {"row": 3, "key": "PH-3", "what": self.ESCALATED["text"], "since": "2026-12-03T08:00:00Z",
                           "waitingOn": "lead", "token": "3@stopped@2026-12-03T08:00:00Z@lead"})
         self.assertEqual(tokens[f"1@page@{AT}@mark"]["waitingOn"], "lead")
+
+    def test_a_member_not_seen_yet_and_a_line_no_row_names_are_mark_items_on_the_lead_with_their_why(self) -> None:
+        unlinked, removed = flow().attention_tokens(membership("unlinked")), flow().attention_tokens(membership("removed"))
+        self.assertEqual(unlinked["2@unfound@@mark"], {
+            "row": 2, "key": "PH-2", "waitingOn": "lead", "since": None, "token": "2@unfound@@mark",
+            "what": "Not seen yet (row 2 names PH-2 but links no plan; PH-2's record claims it for this program)"})
+        self.assertEqual(removed["2@unlisted@@mark"]["what"],
+                         f"Not in the program's Epics table (PH-2's record claims {PLAN} but no Epics row names PH-2)")
+        self.assertEqual(flow().MARK_WORDS, {
+            "listener": "The lead isn't listening", "page": "Its hosted page is out of date",
+            "unfound": "Not seen yet", "unlisted": "Not in the program's Epics table"})
+        self.assertFalse([token for token in flow().attention_tokens(membership("linked")) if "@mark" in token])
 
     def test_a_new_item_wakes_once_logged_and_printed_under_follow(self) -> None:
         quiet, asking = self.doc(), self.doc(**{"PH-2": {"needs": [self.QUESTION]}})

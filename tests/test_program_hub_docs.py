@@ -89,8 +89,10 @@ class ProgramHubDocsTests(unittest.TestCase):
             # The program session's wait, its wakes and its notifier.
             "| Any | `program-wait --plan P [--follow] [--poll S] [--timeout S]` |",
             "It wakes once for each item of the hub's attention it hasn't seen, by token `row@kind@since@level`: an "
-            "operator's item, a lead's item overdue at the operator's level, and each line's `listener` and `page` "
-            "marks.",
+            "operator's item, a lead's item overdue at the operator's level, and each line's `listener`, `page`, "
+            "`unfound` and `unlisted` marks.",
+            "| Any | `program-members --plan P` |",
+            "writes nothing in the hub's folder and publishes nothing.",
             "It holds no lease and no delivery's stop. A host that can't keep a background command running runs it "
             "without `--follow`, as it does `lead-wait`.",
             "| Any | `program-wake --plan P` |",

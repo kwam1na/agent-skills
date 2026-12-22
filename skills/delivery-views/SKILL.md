@@ -628,13 +628,25 @@ the attention list:
 - **unfound:** a keyed member the hub looked for and hasn't seen yet, on a
   Proposed line, with `why`: what it looked for and where, worded "Not found:
   not seen yet: no record, archive or preview here, no card on origin, and no
-  plan at …". It never means the row is no member.
+  plan at …". A row that names its key but links no plan is one too, "row N
+  names KEY but links no plan", with the delivery that claims it. It never
+  means the row is no member.
+- **unlisted:** a line no Epics row names, drawn after the table's lines from a
+  delivery that claims the program (`listed: false`), with `why`, worded "Not
+  in the Epics table: KEY's record claims … but no Epics row names KEY". It
+  sits beside the line's other marks, whatever its state.
 
 The program's state is the first that holds: Needs you (a line needs you),
 Underway (a line is running), Releasing (a line is Closed or In QA), Drafting
 (no lines, or a line not started), then Complete. A line is running while its
 record hasn't closed. The program's headline, and the note a stale line adds
 under it, stay in the document for older readers.
+
+The program holds `membership`: how its build reconciled the Epics table with
+the deliveries that claim it, as counts of its listed, unlisted, unfound and
+stale member lines, the reads that failed (`problems`), and the earliest time
+its running lines' evidence was heard (`oldest`). It is `complete` only with no
+unlisted, unfound or stale line and no problem.
 
 The program also holds `closed`, `[closed lines, lines]`, and its attention
 list, `attention`: `needs`, every operator item of a running line in line order

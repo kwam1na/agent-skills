@@ -15,7 +15,8 @@ plan-side otherwise. A keyed row whose plan sits elsewhere and that names no rep
 so. A delivery two program plans name belongs to neither, and a build of either is refused, naming both.
 
 Standard library only, and pure: what the repository holds (records, archives, previews, review records) reaches it
-through the caller's `find` and `read`, so the model is tested without a repository. ``python3 -B program.py check
+through the caller's `find` and `read`, so the model is tested without a repository. `current_members` alone reads a
+repository, by running this release's own `run_delivery.py program-members` there. ``python3 -B program.py check
 <path>`` validates a `delivery-program/1` file.
 """
 
@@ -25,6 +26,7 @@ import argparse
 import json
 import posixpath
 import re
+import subprocess
 import sys
 import datetime
 from collections.abc import Callable, Iterable
@@ -689,6 +691,23 @@ def membership(lines: list[dict], problems: Iterable[dict], heard: list[object])
             "problems": failed, "oldest": min(times)[1] if times else None}
 
 
+def keep_unlisted(line: dict, marks: list[dict]) -> list[dict]:
+    """`marks` read again for a line, with its `unlisted` mark kept last: no reading of its record names it, only the
+    build's reconciling does."""
+    return [mark for mark in marks if mark.get("kind") != "unlisted"] + [
+        dict(mark) for mark in line.get("marks") or [] if mark.get("kind") == "unlisted"]
+
+
+def recounted(program: dict, lines: list[dict]) -> dict:
+    """The program with its membership counted again from `lines`, read again since the build: its problems and
+    oldest evidence as the build found them. A program with no membership is as it was."""
+    if not isinstance(program.get("membership"), dict):
+        return program
+    held = program["membership"]
+    oldest = held.get("oldest")
+    return {**program, "membership": membership(lines, held.get("problems") or [], [oldest] if oldest else [])}
+
+
 def unfound_why(line: dict, remote: str | None, claim: dict | None = None) -> str:
     """Why a member reads `unfound`: what the hub looked for and where, as not seen yet, never as no member; for a row
     that links no plan, that, and the claim that names its key."""
@@ -1060,6 +1079,31 @@ def _attention(value: object, rows: set) -> None:
         parties.add(row["party"])
         _rows_named(row["rows"], f"{where}.rows", rows)
         _since(row["since"], f"{where}.since")
+
+
+MEMBERS_SPEC = "program-members/1"
+MEMBERS_SECONDS = 600
+
+
+def current_members(root: str | Path, plan: str | Path) -> dict:
+    """The program's members as its hub reads them now: {complete, members, problems}, each member {key, plan, slug,
+    stage, revision, source, marks}. A fresh read on every call, with no cache: this release's `run_delivery.py
+    program-members --plan PLAN` run in `root`, which builds the hub's document as program-view does, fetching cards,
+    without writing the hub's folder or publishing. A read that fails gives {complete: false, members: [], problems:
+    [{cause}]} and never raises."""
+    script = Path(__file__).resolve().parents[2] / "run-delivery/scripts/run_delivery.py"
+    try:
+        done = subprocess.run([sys.executable, "-B", str(script), "program-members", "--plan", str(plan)], cwd=str(root),
+                              capture_output=True, text=True, timeout=MEMBERS_SECONDS, stdin=subprocess.DEVNULL)
+        said = json.loads(done.stdout[done.stdout.index("{"):])
+        if not isinstance(said, dict) or said.get("spec") != MEMBERS_SPEC or not isinstance(said.get("members"), list) \
+                or not isinstance(said.get("problems"), list) or not isinstance(said.get("complete"), bool):
+            raise ValueError(f"program-members answered no {MEMBERS_SPEC} document (exit {done.returncode})")
+    except (OSError, ValueError, subprocess.SubprocessError, RecursionError) as error:
+        return {"complete": False, "members": [],
+                "problems": [{"cause": f"{type(error).__name__}: {' '.join(str(error).split())[:400]}"}]}
+    return {"complete": said["complete"] and not said["problems"], "members": said["members"],
+            "problems": said["problems"]}
 
 
 def main(argv: list[str] | None = None) -> int:
