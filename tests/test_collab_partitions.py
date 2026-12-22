@@ -982,11 +982,26 @@ class RefusalTests(SharedFixture):
         with tempfile.TemporaryDirectory() as folder:
             copy = Path(folder) / "record"
             shutil.copytree(self.a.directory, copy)
-            out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
-            with contextlib.redirect_stdout(out):
-                code = state_tool.main(["--dir", str(copy), "close-finished", "--entry", str(closed["id"]),
-                                        "--archived"])
-            said = json.loads(out.buffer.getvalue())
+
+            def marked(entry: int) -> tuple[int, dict]:
+                out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+                with contextlib.redirect_stdout(out):
+                    code = state_tool.main(["--dir", str(copy), "close-finished", "--entry", str(entry), "--archived"])
+                return code, json.loads(out.buffer.getvalue())
+
+            def seatless_patch() -> None:
+                version = json.loads((copy / state_tool.STATE_FILE).read_text(encoding="utf-8"))["version"]
+                with self.assertRaises(state_tool.StateError) as refused:
+                    state_tool.patch(copy, writer="lead", version=version, changes={"meta": {"headline": "Late."}})
+                self.assertEqual(refused.exception.code, "collab.seat_missing")
+
+            # A refused mark resets the flag too: that is why the reset sits in a `finally`.
+            before = files(copy)
+            code, said = marked(closed["id"] + 1000)
+            self.assertEqual((code, said["code"]), (1, "close_unknown"))
+            seatless_patch()
+            self.assertEqual(files(copy), before)
+            code, said = marked(closed["id"])
             self.assertEqual(code, 0, said)
             self.assertEqual(said["state"]["meta"]["closing"]["finished"]["entry"], closed["id"])
             # On the same thread, the next seatless write to a shared record is refused: the flag was reset. A
@@ -996,10 +1011,7 @@ class RefusalTests(SharedFixture):
             with self.assertRaises(state_tool.StateError) as refused:
                 state_tool.append_journal(copy, kind="decision.recorded", data={"text": "Late.", "why": "A fixture."})
             self.assertEqual(refused.exception.code, "collab.seat_missing")
-            with self.assertRaises(state_tool.StateError) as refused:
-                state_tool.patch(copy, writer="lead", version=said["state"]["version"],
-                                 changes={"meta": {"headline": "Late."}})
-            self.assertEqual(refused.exception.code, "collab.seat_missing")
+            seatless_patch()
             self.assertEqual(files(copy), before)
 
     def test_finish_close_marks_a_shared_records_archived_copy_outside_any_checkout(self) -> None:
