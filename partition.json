@@ -3392,25 +3392,215 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 116
+        "seq": 162
       },
       "path": "meta/checkHistory",
       "value": {
         "checks": {
+          "hosted.browser": {
+            "flakes": 0,
+            "seconds": [
+              401
+            ]
+          },
+          "hosted.browser-install": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          },
+          "hosted.build": {
+            "flakes": 0,
+            "seconds": [
+              4
+            ]
+          },
+          "hosted.conformance": {
+            "flakes": 0,
+            "seconds": [
+              23
+            ]
+          },
+          "hosted.conformance-node": {
+            "flakes": 0,
+            "seconds": [
+              6
+            ]
+          },
+          "hosted.install": {
+            "flakes": 0,
+            "seconds": [
+              4
+            ]
+          },
+          "hosted.node-test": {
+            "flakes": 0,
+            "seconds": [
+              9
+            ]
+          },
+          "hosted.test": {
+            "flakes": 0,
+            "seconds": [
+              36
+            ]
+          },
+          "hosted.typecheck": {
+            "flakes": 0,
+            "seconds": [
+              4
+            ]
+          },
           "plan-record-fixtures": {
+            "flakes": 0,
+            "seconds": [
+              10,
+              11
+            ]
+          },
+          "tests.test_core_boundary": {
             "flakes": 0,
             "seconds": [
               10
             ]
           },
-          "validate-registry": {
+          "tests.test_delivery_views_hosted": {
+            "flakes": 0,
+            "seconds": [
+              11
+            ]
+          },
+          "tests.test_delivery_views_hosted_projection": {
+            "flakes": 0,
+            "seconds": [
+              5
+            ]
+          },
+          "tests.test_delivery_views_plan": {
+            "flakes": 0,
+            "seconds": [
+              19
+            ]
+          },
+          "tests.test_delivery_views_render": {
+            "flakes": 0,
+            "seconds": [
+              30
+            ]
+          },
+          "tests.test_delivery_views_snapshots": {
+            "flakes": 0,
+            "seconds": [
+              4
+            ]
+          },
+          "tests.test_journal_shape": {
+            "flakes": 0,
+            "seconds": [
+              7
+            ]
+          },
+          "tests.test_linear_qualification": {
+            "flakes": 0,
+            "seconds": [
+              48
+            ]
+          },
+          "tests.test_merge_queue": {
+            "flakes": 0,
+            "seconds": [
+              762
+            ]
+          },
+          "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
               0
             ]
+          },
+          "tests.test_orchestration_adopter": {
+            "flakes": 0,
+            "seconds": [
+              75
+            ]
+          },
+          "tests.test_orchestration_render": {
+            "flakes": 0,
+            "seconds": [
+              46
+            ]
+          },
+          "tests.test_orchestration_state": {
+            "flakes": 0,
+            "seconds": [
+              72
+            ]
+          },
+          "tests.test_own_deliveries": {
+            "flakes": 0,
+            "seconds": [
+              42
+            ]
+          },
+          "tests.test_program_view": {
+            "flakes": 0,
+            "seconds": [
+              33
+            ]
+          },
+          "tests.test_registry": {
+            "flakes": 0,
+            "seconds": [
+              39
+            ]
+          },
+          "tests.test_release_integration": {
+            "flakes": 0,
+            "seconds": [
+              19
+            ]
+          },
+          "tests.test_run_delivery": {
+            "flakes": 0,
+            "seconds": [
+              1053
+            ]
+          },
+          "tests.test_run_delivery_hosted": {
+            "flakes": 0,
+            "seconds": [
+              62
+            ]
+          },
+          "tests.test_run_delivery_plan_preview": {
+            "flakes": 0,
+            "seconds": [
+              115
+            ]
+          },
+          "tests.test_run_delivery_supervisor": {
+            "flakes": 0,
+            "seconds": [
+              1264
+            ]
+          },
+          "tests.test_siblings": {
+            "flakes": 0,
+            "seconds": [
+              34
+            ]
+          },
+          "validate-registry": {
+            "flakes": 0,
+            "seconds": [
+              0,
+              1
+            ]
           }
         },
-        "runs": []
+        "runs": [
+          4629
+        ]
       }
     },
     {
@@ -3604,9 +3794,10 @@
               "state": "passed"
             },
             {
+              "finishedAt": "2026-12-22T07:45:39.536830Z",
               "label": "hosted.conformance-node",
               "startedAt": "2026-12-22T07:45:30.759696Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "finishedAt": "2026-12-22T06:29:24.688181Z",
@@ -7199,9 +7390,40 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "hosted.conformance-node",
           "limitSeconds": 1200,
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
