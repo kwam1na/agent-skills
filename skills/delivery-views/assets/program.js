@@ -527,7 +527,7 @@
       var absent = members.filter(function (line) { return !line.stops; }).length;
       if (absent) { parts.push(absent + " without a record"); }
     }
-    return { title: listed + " listed · " + (verified ? "All accounted for" : "Coverage unverified"),
+    return { verified: verified, title: listed + " listed · " + (verified ? "All accounted for" : "Coverage unverified"),
       detail: parts.join(" · "), ages: times.join(" · ") };
   }
 
@@ -538,10 +538,10 @@
    * brings its lines forward and fades the rest; clicking it again clears that.
    */
   var lastAttention, refreshCoverage;
-  function drawAttention(doc) {
+  function drawAttention(doc, progress) {
     refreshCoverage = null;
     var said = attentionOf(doc);
-    if (!said) { return null; }
+    if (!said) { return el("p", "program-coverage", "Coverage unverified · Counts cover this report only."); }
     var box = el("section", "program-attention");
     var shared = Boolean(globalThis.deliveryProgramHosted);
     box.setAttribute("aria-label", "Decisions and outside waits");
@@ -550,9 +550,14 @@
     var published = Date.parse(doc.updated);
     var older = lastAttention && lastAttention.identity === identity && published < lastAttention.published;
     var coverage = el("p", "program-coverage program-membership");
+    var total = progress.textContent;
     refreshCoverage = function () {
       var text = coverageOf(doc, doc.program.plan && !older);
-      coverage.replaceChildren(el("strong", "", text.title), el("span", "", text.ages));
+      // Older viewers supplied only the counts in their report. Never present a partial roster as a total.
+      var legacy = doc.program.membership === undefined;
+      progress.textContent = text.verified || legacy ? total : "Partial report";
+      if (legacy) { text.detail = [text.detail, "Counts cover this report only"].filter(Boolean).join(" · "); }
+      coverage.replaceChildren(el("strong", "", text.title), " ", el("span", "", text.ages));
       if (text.detail) { coverage.appendChild(el("span", "membership-gaps", text.detail)); }
     };
     refreshCoverage();
@@ -848,11 +853,12 @@
     // stay in the document for older readers, and the page draws neither.
     var closed = closedOf(doc);
     var titled = titleParts(doc.program.name);
+    var progress = el("p", "program-eyebrow", closed[0] + " of " + closed[1] + " closed");
     var inner = add(el("div", "inner"),
-      el("p", "program-eyebrow", closed[0] + " of " + closed[1] + " closed"),
+      progress,
       el("h1", "title program-name", titled.name),
       titled.tagline ? el("p", "program-tagline", titled.tagline) : null,
-      drawAttention(doc));
+      drawAttention(doc, progress));
     var held = add(el("div", "program-map-holder"), drawMap(doc), tip);
     add(inner, held);
     add(top, inner);
