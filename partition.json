@@ -1736,11 +1736,20 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 7
+      },
+      "path": "planned[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
         "seq": 1
       },
       "path": "queue[]",
       "value": true
     }
   ],
-  "through": 7
+  "through": 8
 }
