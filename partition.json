@@ -5263,7 +5263,8 @@
             {
               "expectedSeconds": 87,
               "label": "tests.test_collab_colead_runtime",
-              "state": "pending"
+              "startedAt": "2026-12-22T23:53:13.620799Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 22,
@@ -22574,7 +22575,8 @@
         },
         {
           "id": "tests.test_collab_colead_runtime",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_key_collision",
