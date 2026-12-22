@@ -2835,19 +2835,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 34
+        "seq": 37
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4240: started"
+      "value": "V26-4240: candidate c02eeded; running focused checks; asked the lead for claims"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 34
+        "seq": 37
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T03:53:06.904160Z"
+      "value": "2026-12-22T04:09:21.442948Z"
     },
     {
       "origin": {
