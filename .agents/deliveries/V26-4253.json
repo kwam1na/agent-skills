@@ -216,6 +216,10 @@
         {
           "id": "v26-4403-2",
           "text": "The shared membership test in tests/test_program_view.py: with two active deliveries, one plan link disappearing leaves both listed, one unfound; a removed row leaves that line unlisted and membership incomplete."
+        },
+        {
+          "id": "v26-4403-3",
+          "text": "program.current_members(root, plan) returns {complete, members: [{key, plan, slug, stage, revision, source, marks}], problems} and writes nothing; a record's revision moves with its journal."
         }
       ]
     },
