@@ -3822,7 +3822,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 478
+        "seq": 527
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3896,11 +3896,11 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              10,
               14,
               11,
               17,
-              10
+              10,
+              17
             ]
           },
           "tests.test_collab_two_machines": {
@@ -3983,11 +3983,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              92,
               91,
               87,
               104,
-              122
+              122,
+              116
             ]
           },
           "tests.test_live_address_corpus": {
@@ -4032,11 +4032,11 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              47,
               56,
               96,
               72,
-              88
+              88,
+              57
             ]
           },
           "tests.test_program_view": {
@@ -4048,11 +4048,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              44,
               57,
               66,
               75,
-              53
+              53,
+              74
             ]
           },
           "tests.test_release_integration": {
@@ -4131,17 +4131,17 @@
               1,
               1,
               1,
-              1,
-              0
+              0,
+              1
             ]
           }
         },
         "runs": [
-          623,
           5364,
           600,
           512,
-          776
+          776,
+          447
         ]
       }
     },
@@ -4149,7 +4149,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 526
+        "seq": 527
       },
       "path": "meta/checking",
       "value": {
@@ -4158,6 +4158,12 @@
           "base": {
             "head": "a535169252ce1eef51e035a1e61cceb328034047",
             "ref": "integrate/program-lifecycle"
+          },
+          "baseRerun": {
+            "checks": [
+              "tests.test_run_delivery_hosted"
+            ],
+            "startedAt": "2026-12-22T12:03:49.984315Z"
           },
           "startedAt": "2026-12-22T11:55:27.762527Z",
           "steps": [
