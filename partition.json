@@ -2084,7 +2084,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 374
+        "seq": 376
       },
       "path": "laneRegions",
       "value": [
@@ -2414,6 +2414,14 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 7040,
+          "story": "V26-4239"
+        },
+        {
+          "baseHead": "143729fe409fa76dfc2b07329885b1a0e5cefd47",
+          "end": 13994,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 13993,
           "story": "V26-4239"
         }
       ]
@@ -21509,5 +21517,5 @@
       "removed": true
     }
   ],
-  "through": 376
+  "through": 377
 }
