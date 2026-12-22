@@ -2313,7 +2313,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 173
+        "seq": 174
       },
       "path": "meta/checking",
       "value": {
@@ -2326,8 +2326,60 @@
           "startedAt": "2026-12-22T06:35:25.885632Z",
           "steps": [
             {
-              "label": "selecting checks",
-              "state": "running"
+              "label": "tests.test_core_boundary",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_declared_mechanics_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_delivery",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_linear_qualification",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_lane_ruling_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_live_address_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_review_bound_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_round_brief_template_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_run_event_emission_corpus",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_needs_kinds_docs",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-4178",
@@ -8627,10 +8679,80 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 162
+        "seq": 174
+      },
+      "path": "queue[subject=V26-4178]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "2529374e1491ed1116bb0e857cc1255a9763d287",
+        "reason": "two aligned rounds; every check passed at the handed head; plan-work's plan template and its registration"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 174
       },
       "path": "queue[subject=V26-4178]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_core_boundary",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -9870,5 +9992,5 @@
       "removed": true
     }
   ],
-  "through": 173
+  "through": 174
 }
