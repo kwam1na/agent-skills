@@ -1,0 +1,1667 @@
+{
+  "carried": {
+    "inputs": {
+      "checkoutsLeft": [],
+      "closedEntry": null,
+      "logs": {},
+      "plan": {
+        "approvals": [
+          {
+            "state": "waiting",
+            "text": "The lead approves this plan under the operator's standing grant after its review aligns. Decisions 1 to 30 are the lead's rulings, recorded, not pending; 29 and 30 are also agreed with the operator-experience program on #743."
+          },
+          {
+            "state": "waiting",
+            "text": "The tracker edits above, V26-4263's and PL-1's filing and V26-4332's close among them, are made before `lead-setup`. Epics 3 and 6 are merged before setup; epic 8 runs beside it."
+          },
+          {
+            "state": "waiting",
+            "text": "The operator approves cutting the candidate that carries wave 4, deploying its hosted service bundle, and applying it here."
+          },
+          {
+            "state": "waiting",
+            "text": "After the candidate is applied here, a follow-up outside this epic's stories sets `plans: {folder: \"docs/plans\", home: \"default\"}` in `.agents/run-delivery.json`, and nothing for `program.cards` (every member of this repository's programs is in this repository, so `program_plan_of` already writes their cards), per `best-practices/set-new-binding-keys-after-their-release-is-applied-2026-11-20.md`."
+          },
+          {
+            "state": "waiting",
+            "text": "The operator approves promoting the final on the same commit."
+          }
+        ],
+        "approved": {
+          "at": "2026-12-22T03:34:06Z",
+          "snapshot": {
+            "finish": [
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-1",
+                "label": "A same-repository member whose plan exists only in a lead worktree",
+                "text": "A same-repository member whose plan exists only in a lead worktree, with a published preview in the main checkout, reads Planning on the hub and its line opens the preview."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-2",
+                "label": "A cross-repository member whose Epics row's key links its plan's file on…",
+                "text": "A cross-repository member whose Epics row's key links its plan's file on the forge, with a published preview and no hosted link in the row, reads Planning and links the preview, read from its card on its repository's remote, matched by that plan path."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-3",
+                "label": "That member runs `lead-init`",
+                "text": "That member runs `lead-init`: within one hub pass its line links the delivery's page, with no edit to the program plan; a row still linking the old preview is drawn from the card, with a warning that its link is out of date."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-4",
+                "label": "A keyed member with nothing findable reads Proposed with an `unfound` mark…",
+                "text": "A keyed member with nothing findable reads Proposed with an `unfound` mark naming why, including a cross-repository row whose key links a tracker page and no plan."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-5",
+                "label": "A member closed in another clone",
+                "text": "A member closed in another clone, with its own work folder and archive, reads Closed on the hub built in the first clone, from its card. With its card unreadable afterwards, its line keeps what it last read and the warning names the card's archive machine and path."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-6",
+                "label": "A started story carries a merge wait without leaving its lane's state",
+                "text": "A started story carries a merge wait without leaving its lane's state; the queue leaves it queued while the rest merge; clearing the wait merges it with no restart. A release wait shows on the live view, `lead-close` warns naming its party, and the closed line keeps it until it reads On main."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-7",
+                "label": "An accepted story under a waiting merge-gating approval doesn't merge while…",
+                "text": "An accepted story under a waiting merge-gating approval doesn't merge while the supervisor and queue keep running; `lead-plan approval ID --state done` merges it on the next turn; the live view shows \"held for\" with the party; doctor reports an approval naming a story the delivery lacks."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-8",
+                "label": "A second delivery joins an existing integration base with `lead-setup KEY…",
+                "text": "A second delivery joins an existing integration base with `lead-setup KEY --base B`, `lead-push`, `lead-init` and `lead-brief` while another checkout holds `B`, and no checkout of `B` is made. With `plans.home: default` and `B` lacking the delivery's plan, the join succeeds and `lead-push` publishes the plan byte-equal to the default branch's."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-9",
+                "label": "A running unshared delivery with stories in flight is shared with `lead-share`",
+                "text": "A running unshared delivery with stories in flight is shared with `lead-share`; a second clone joins, is admitted and is given a lane; the journal's entries are byte-equal but for `origin`, and the hosted identity is unchanged."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-10",
+                "label": "With `plans.home: default`, a plan edit pushed or handed off onto…",
+                "text": "With `plans.home: default`, a plan edit pushed or handed off onto an integration base is refused naming the home; a default-to-integration sync conflicting in a plan file resolves it to the default branch's side and lists it; `lead-plan change --amendment` on an integration delivery still pushes; a decision with `--supersedes` shows its passage marked in the plan chapter."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-11",
+                "label": "`program-ready` on a base behind the default branch with a conflict shows both…",
+                "text": "`program-ready` on a base behind the default branch with a conflict shows both on the hub, with the conflicting files; a build failing at the merged tree is named with its error; a clean pass reads `ready` and goes `stale` when either branch moves."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-12",
+                "label": "Two follow-up pull requests in order each wait for their pipeline and required…",
+                "text": "Two follow-up pull requests in order each wait for their pipeline and required review and merge in order; a push re-arms the wait; a blocking verdict stops that one and leaves the next waiting; the record and the hub show each."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-13",
+                "label": "The 2026-12-17 hub",
+                "text": "The 2026-12-17 hub, rebuilt: a program plan whose Epics rows name two keys and link no plan, while two deliveries for those keys run on this machine, one plan-opened and one set up, and nobody runs `program-view`. Within one supervisor pass of the set-up delivery's next journal entry the hub is rebuilt; it lists both keys as member lines, each `unfound` naming \"links no plan\" and the record that claims it; `program.membership.complete` is false; `program-wait` wakes with a mark item for each; and the set-up delivery's \"Needs you\" holds a `programMembership` item. Against the base, the same fi…"
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-14",
+                "label": "The shared membership test in `tests/test_program_view.py`",
+                "text": "The shared membership test in `tests/test_program_view.py`: with two running deliveries, removing one row's plan link lists both, one marked `unfound`; removing the other's whole Epics row lists one listed member and one `unlisted` line; each reads `complete: false`; and `program.current_members` returns the same members with `key`, `plan`, `slug`, `stage`, `revision`, `source` and `marks`, in a fresh read after each change."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-15",
+                "label": "`delivery_state.approvals_current(journal, directory)` and doctor's `approvals`…",
+                "text": "`delivery_state.approvals_current(journal, directory)` and doctor's `approvals` row agree on every case of their shared test, including a delivery-file commit that adds a waiting merge-gating approval followed by a failed `wait.named` append, which both report as a mismatch; `merge_held` returns a `set`."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-16",
+                "label": "A `program-digest/1` item from a journal entry carries that entry's id as…",
+                "text": "A `program-digest/1` item from a journal entry carries that entry's id as `entry`: two questions with the same row, kind, `since` and level reach one digest as two items with one `token` and different `entry`s; a mark item's `token` in the digest is pinned."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-17",
+                "label": "The hub page draws readiness as \"Ready for release\" in full",
+                "text": "The hub page draws readiness as \"Ready for release\" in full, words `unfound` and `unlisted` on a plan-side line, and leaves the bodies of `phraseOf`, `attentionOf` and `drawAttention` unchanged against the base; `draw` changes by one call line."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-18",
+                "label": "Every pin item is pinned by a test that fails when its behaviour is removed",
+                "text": "Every pin item is pinned by a test that fails when its behaviour is removed, or closed as obsolete with its reason."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-19",
+                "label": "The journal-kinds registry",
+                "text": "The journal-kinds registry, the schemas, the hub's schemas and the guides list every new kind, field and key, and their pins pass."
+              },
+              {
+                "at": "2026-12-22T03:34:06Z",
+                "covers": {
+                  "criteria": [],
+                  "proofs": []
+                },
+                "id": "finish-20",
+                "label": "The full suite passes inside `tests/suite-budget.json`",
+                "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+              }
+            ],
+            "units": [
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4095",
+                "title": "Serve a program's hub from the folder the binding names, through one resolution"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4091",
+                "title": "Pin the program forge snapshot's timeout from the binding"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4084",
+                "title": "Pin one republish per hub link, whatever a neighbour later becomes"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4085",
+                "title": "Pin that an unlinked member's Go to row opens the hub, or nothing without one"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4086",
+                "title": "Pin that a held member's Go to row opens that member's own page"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4234",
+                "title": "Show members while they're being planned, and move a member's link from preview to delivery by itself"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4255",
+                "title": "Read a member closed on another machine"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "PL-1",
+                "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4096",
+                "title": "Read a hub's plans from their home, print the local hub's address, and keep forge credentials from the hub's request child"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4246",
+                "title": "Check an integration base's release readiness and show it on the hub"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4263",
+                "title": "Show a delivery's named waits and follow-ups on the hub"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4240",
+                "title": "Named waits for a started story and for the delivery itself"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4215",
+                "title": "Let an open approval hold a story's merge in the merge queue"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4247",
+                "title": "Give a program's plans one home, resolve plan conflicts to it, and mark superseded passages"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4208",
+                "title": "Pin lead-close's seatless mark on a shared record's archived copy"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3947",
+                "title": "Read the hosted snapshot count after the delivery handover returns"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3944",
+                "title": "Assert the snapshot after the handover came from b under a's identity"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-3945",
+                "title": "Assert b ran full health for the head FX-2's merge produced"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4172",
+                "title": "Let a lead share a running delivery so another machine can join it"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4213",
+                "title": "Join an existing integration base by command, with no checkout of the base"
+              },
+              {
+                "criteria": [],
+                "proofs": [
+                  "review",
+                  "handed",
+                  "merged"
+                ],
+                "subject": "V26-4245",
+                "title": "Give follow-up pull requests after an epic closes a delivery path"
+              }
+            ]
+          }
+        },
+        "changes": [],
+        "evidence": {},
+        "finish": [
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-1",
+            "label": "A same-repository member whose plan exists only in a lead worktree",
+            "text": "A same-repository member whose plan exists only in a lead worktree, with a published preview in the main checkout, reads Planning on the hub and its line opens the preview."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-2",
+            "label": "A cross-repository member whose Epics row's key links its plan's file on…",
+            "text": "A cross-repository member whose Epics row's key links its plan's file on the forge, with a published preview and no hosted link in the row, reads Planning and links the preview, read from its card on its repository's remote, matched by that plan path."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-3",
+            "label": "That member runs `lead-init`",
+            "text": "That member runs `lead-init`: within one hub pass its line links the delivery's page, with no edit to the program plan; a row still linking the old preview is drawn from the card, with a warning that its link is out of date."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-4",
+            "label": "A keyed member with nothing findable reads Proposed with an `unfound` mark…",
+            "text": "A keyed member with nothing findable reads Proposed with an `unfound` mark naming why, including a cross-repository row whose key links a tracker page and no plan."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-5",
+            "label": "A member closed in another clone",
+            "text": "A member closed in another clone, with its own work folder and archive, reads Closed on the hub built in the first clone, from its card. With its card unreadable afterwards, its line keeps what it last read and the warning names the card's archive machine and path."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-6",
+            "label": "A started story carries a merge wait without leaving its lane's state",
+            "text": "A started story carries a merge wait without leaving its lane's state; the queue leaves it queued while the rest merge; clearing the wait merges it with no restart. A release wait shows on the live view, `lead-close` warns naming its party, and the closed line keeps it until it reads On main."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-7",
+            "label": "An accepted story under a waiting merge-gating approval doesn't merge while…",
+            "text": "An accepted story under a waiting merge-gating approval doesn't merge while the supervisor and queue keep running; `lead-plan approval ID --state done` merges it on the next turn; the live view shows \"held for\" with the party; doctor reports an approval naming a story the delivery lacks."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-8",
+            "label": "A second delivery joins an existing integration base with `lead-setup KEY…",
+            "text": "A second delivery joins an existing integration base with `lead-setup KEY --base B`, `lead-push`, `lead-init` and `lead-brief` while another checkout holds `B`, and no checkout of `B` is made. With `plans.home: default` and `B` lacking the delivery's plan, the join succeeds and `lead-push` publishes the plan byte-equal to the default branch's."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-9",
+            "label": "A running unshared delivery with stories in flight is shared with `lead-share`",
+            "text": "A running unshared delivery with stories in flight is shared with `lead-share`; a second clone joins, is admitted and is given a lane; the journal's entries are byte-equal but for `origin`, and the hosted identity is unchanged."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-10",
+            "label": "With `plans.home: default`, a plan edit pushed or handed off onto…",
+            "text": "With `plans.home: default`, a plan edit pushed or handed off onto an integration base is refused naming the home; a default-to-integration sync conflicting in a plan file resolves it to the default branch's side and lists it; `lead-plan change --amendment` on an integration delivery still pushes; a decision with `--supersedes` shows its passage marked in the plan chapter."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-11",
+            "label": "`program-ready` on a base behind the default branch with a conflict shows both…",
+            "text": "`program-ready` on a base behind the default branch with a conflict shows both on the hub, with the conflicting files; a build failing at the merged tree is named with its error; a clean pass reads `ready` and goes `stale` when either branch moves."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-12",
+            "label": "Two follow-up pull requests in order each wait for their pipeline and required…",
+            "text": "Two follow-up pull requests in order each wait for their pipeline and required review and merge in order; a push re-arms the wait; a blocking verdict stops that one and leaves the next waiting; the record and the hub show each."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-13",
+            "label": "The 2026-12-17 hub",
+            "text": "The 2026-12-17 hub, rebuilt: a program plan whose Epics rows name two keys and link no plan, while two deliveries for those keys run on this machine, one plan-opened and one set up, and nobody runs `program-view`. Within one supervisor pass of the set-up delivery's next journal entry the hub is rebuilt; it lists both keys as member lines, each `unfound` naming \"links no plan\" and the record that claims it; `program.membership.complete` is false; `program-wait` wakes with a mark item for each; and the set-up delivery's \"Needs you\" holds a `programMembership` item. Against the base, the same fi…"
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-14",
+            "label": "The shared membership test in `tests/test_program_view.py`",
+            "text": "The shared membership test in `tests/test_program_view.py`: with two running deliveries, removing one row's plan link lists both, one marked `unfound`; removing the other's whole Epics row lists one listed member and one `unlisted` line; each reads `complete: false`; and `program.current_members` returns the same members with `key`, `plan`, `slug`, `stage`, `revision`, `source` and `marks`, in a fresh read after each change."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-15",
+            "label": "`delivery_state.approvals_current(journal, directory)` and doctor's `approvals`…",
+            "text": "`delivery_state.approvals_current(journal, directory)` and doctor's `approvals` row agree on every case of their shared test, including a delivery-file commit that adds a waiting merge-gating approval followed by a failed `wait.named` append, which both report as a mismatch; `merge_held` returns a `set`."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-16",
+            "label": "A `program-digest/1` item from a journal entry carries that entry's id as…",
+            "text": "A `program-digest/1` item from a journal entry carries that entry's id as `entry`: two questions with the same row, kind, `since` and level reach one digest as two items with one `token` and different `entry`s; a mark item's `token` in the digest is pinned."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-17",
+            "label": "The hub page draws readiness as \"Ready for release\" in full",
+            "text": "The hub page draws readiness as \"Ready for release\" in full, words `unfound` and `unlisted` on a plan-side line, and leaves the bodies of `phraseOf`, `attentionOf` and `drawAttention` unchanged against the base; `draw` changes by one call line."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-18",
+            "label": "Every pin item is pinned by a test that fails when its behaviour is removed",
+            "text": "Every pin item is pinned by a test that fails when its behaviour is removed, or closed as obsolete with its reason."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-19",
+            "label": "The journal-kinds registry",
+            "text": "The journal-kinds registry, the schemas, the hub's schemas and the guides list every new kind, field and key, and their pins pass."
+          },
+          {
+            "at": "2026-12-22T03:34:06Z",
+            "covers": {
+              "criteria": [],
+              "proofs": []
+            },
+            "id": "finish-20",
+            "label": "The full suite passes inside `tests/suite-budget.json`",
+            "text": "The full suite passes inside `tests/suite-budget.json`, with no number in it raised."
+          }
+        ],
+        "outOfScope": [
+          "Clearing a wait inside an archive, or editing a closed delivery's archived record.",
+          "A follow-up that merges another repository's pull request, re-syncs a pull request onto its base, or pushes to a branch.",
+          "A hosted-viewer registry of members; cards live on git remotes.",
+          "Running `program-ready` by itself when the last member closes, or from CI.",
+          "Setting `plans`, `program.builds` or `program.cards` in this repository's own `.agents/run-delivery.json`; that follows the release's application here (approval handoff 4).",
+          "Program-level waits that belong to no delivery.",
+          "Changing how plan-time collaboration (`plan-open`) works.",
+          "Changing how a program's attention reaches its session (epic 3's `program-wait`, `program.notify`); this epic adds the `unfound` and `unlisted` marks to what it already reads (decision 27) and `entry` to its digest (decision 29), and no wake for a card or a readiness result.",
+          "The operator-experience program's private controls, previews, roster and coverage line, and its use of `current_members`, `merge_held` and `approvals_current`; this epic provides those interfaces and nothing behind them.",
+          "Reconciling against an authorized roster; the hub's evidence is what records and remotes hold (decision 28)."
+        ],
+        "outcome": {
+          "summary": "Plan preview (agent review only): Deliver a program as one thing, from plan to follow-up - Plan",
+          "text": "A program is planned, followed, finished, released and followed up through the workflow's own commands, on one machine or several, without the lead or the operator patching the hub, the Epics table or the forge by hand:"
+        },
+        "planReview": {
+          "lenses": [
+            "lens.outcome-correctness",
+            "lens.adversarial-testing"
+          ],
+          "rounds": [
+            {
+              "at": "2026-12-17T04:43:55.730561Z",
+              "candidateRef": "d2b0507325bc9a54a354dda0739d00b7b1f1118b",
+              "findings": {
+                "P0": 0,
+                "P1": 13,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Finish line 1 cannot be met by the V26-4234 design: when the member's plan is absent from the hub's tree, `build` passes no plan path to `find`, and `plan_state`/`validate` force such a line to `Proposed`, so a preview found by plan path never reads Planning."
+                },
+                {
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Finish line 2 (a cross-repository member with a published preview and no link reads Planning from its card) has no working path: the planning card has `key: null` and the row names no plan path to match it by; `card_facts` maps only closed and running cards; the preview page is …"
+                },
+                {
+                  "id": "outcome-correctness-r1-3",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "`plans.home: default` refuses the workflow's own plan edits on an integration delivery: `lead-plan change --amendment` and `lead-lane add` commit the delivery's plan file in the lead checkout, and `lead-push` to the integration base would now refuse them, while a default-to-inte…"
+                },
+                {
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Two of `merge_held`'s three branches, and the slot-wait read of the queue, have no planned row. Only a story wait on one queued candidate is exercised."
+                },
+                {
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Three approval-wait branches that decision 8 records have no row: `lead-wait-on --clear` refusing an approval's wait, `--state waiting` journalling a new wait, and `lead-init` refusing an unknown story."
+                },
+                {
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "No scenario covers decision 10's edit to epic 6's `parked_by`, under which a queued row `merge_held` holds is not in flight."
+                },
+                {
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "No row covers the supervisor `card` step's write. Only its presence in the step table is pinned, so the link moving from preview to delivery page by itself is unproven."
+                },
+                {
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Decision 2's read order and cross-repository addressing are proven only through stubs or one direction. Mutants that reorder sources, rewrite the remote address wrongly, or drop the plan-path match all survive."
+                },
+                {
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The V26-4096 item-4 row configures `scrubEnv` to name `GITHUB_TOKEN`, then asserts it is scrubbed. That fixture agrees with itself, and the claim 'a hub watcher's request child holds no forge credential' is false today for any forge credential `scrubEnv` doesn't name."
+                },
+                {
+                  "id": "adversarial-testing-r1-7",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "`lead-share`'s refusals of a base move, a close in progress or a missing remote, its supervisor restart, and its field-origin stamping have no row. Only 'sharing again refused' and byte-equal journal lines are pinned."
+                },
+                {
+                  "id": "adversarial-testing-r1-8",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Only `plans.home: default` with the default `folder` is exercised. `home: integration` (refusal direction and sync side) and a non-default `folder` could be ignored by the code and every row stays green."
+                },
+                {
+                  "id": "adversarial-testing-r1-9",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "In `program-ready`, a failing full suite and the base branch moving have no row, so a readiness that ignores the suite, or watches only the default head, reads `ready`."
+                },
+                {
+                  "id": "adversarial-testing-r1-10",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "No row proves `followup`'s cross-repository `--after` (the narrowed V26-4245 criterion) or its refusal of another repository's `--pr`."
+                }
+              ],
+              "round": 1,
+              "settled": [],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-17T04:49:11.810621Z",
+              "candidateRef": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+              "findings": {
+                "P0": 0,
+                "P1": 4,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "outcome-correctness-r2-1",
+                  "lens": "lens.outcome-correctness",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "Under `plans.home: default`, which approval handoff 4 sets here, a delivery cannot join an existing integration base whose tip lacks its plan: `lead-setup KEY --base B` drafts from the `lead/<KEY>` checkout at `B`'s tip, and the only way to put the plan there, a commit adding it…"
+                },
+                {
+                  "id": "adversarial-testing-r2-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The new exemption for the workflow's own plan writes is pinned only on its allow side and against a hand commit with an ordinary subject. Its path condition, its this-delivery condition, the allow side of the sync exception, and `program-ready`'s handling of that exception have …"
+                },
+                {
+                  "id": "adversarial-testing-r2-2",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The peer namespace `refs/agent-skills-peers/cards/<owner>/<name>/*` exists so a same-slug card from another repository never overwrites or shadows this repository's card, but no row puts two same-slug cards side by side."
+                },
+                {
+                  "id": "adversarial-testing-r2-3",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "`forge_plan_path` is pinned only for `blob/<ref>/<path>`, while the plan says it handles 'the forge's equivalent route', and `FORGE` accepts `tree`, `src`, `raw`, `browse` and `-/blob`. A GitLab or Bitbucket planning member is then never found."
+                }
+              ],
+              "round": 2,
+              "settled": [
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "outcome-correctness-r1-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted as written: V26-4234's design now has `build` pass the row's plan path to `find` whatever `read` returns, `plan_state` reads `Planning` for a `preview` source or a planning card, and `validate`'s plan-side state rule accepts it (docs/plans/workflow-hardening/program-lifecycle.md:571-575); the `validate` rules join the extension pins (docs/plans/workflow-hardening/program-lifecycle.md:608-611) and the in-process scenario now asserts the document passes `validate`.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "outcome-correctness-r1-2",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted with the forge-link option: decision 2 says a `planning` card is never read through its `page` as a cut and draws a plan-side `Planning` line, and a keyless planning card is matched by the plan path its row's forge link names (`forge_plan_path`); a tracker-linked row reads `Proposed` with `unfound`. V26-4234 adds `delivered(found)`, the `card` source in `validate`'s cross-repository rule and `plan_state`'s `Planning` (docs/plans/workflow-hardening/program-lifecycle.md:586-594); finish lines 2 and 4 are restated to match, with scenarios for each.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "outcome-correctness-r1-3",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted with the exemption option: decision 14 exempts a `lead-plan`/`lead-add-lane` commit whose paths are in `check_lead_plan_commits`' `own` set or the plan's review record, and a default-to-integration sync stops rather than dropping an exempt amendment (docs/plans/workflow-hardening/program-lifecycle.md:341-353); V26-4247 adds the `lead-plan change --amendment` and `lead-add-lane` push scenarios and the sync-stop scenario. The subjects match the code's commit messages (`lead_plan` run_delivery.py:9740, `lead_add_lane` run_delivery.py:14398). The join case it leaves open is filed as outco…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. Decision 7 now says a release wait holds no queue subject (docs/plans/workflow-hardening/program-lifecycle.md:290-296). V26-4240's queue rows add a merge-gating approval wait with no `stories` (neither merges, then both merge after the clear), a standing release wait (both merge), and a `MergeSlotQueueTests` row where a held candidate stays `queued` through epic 2's join (docs/plans/workflow-hardening/program-lifecycle.md:806-811). Mutants (a), (b) and (c) are each killed.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-2",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written, and widened. `tests/test_lead_plan_changes.py` now has `--state waiting` journalling a fresh `wait.named` with `merge_held` holding FX-2 again, and `lead-wait-on --clear` of the approval's wait refused, naming `lead-plan approval ID --state done`, with nothing written (docs/plans/workflow-hardening/program-lifecycle.md:848-851). The `lead-init` row refuses a missing story and a missing `id` (docs/plans/workflow-hardening/program-lifecycle.md:858-859). All three mutants are killed.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-3",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The supervisor needs class gains a `parked_by` row: a delivery whose only queued row is merge-held is parked, and the same row with no wait is in flight and not parked (docs/plans/workflow-hardening/program-lifecycle.md:813-814). The unedited-`parked_by` mutant is killed, and the allow side is pinned.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-4",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. An in-process `card_step` row (docs/plans/workflow-hardening/program-lifecycle.md:647-649) covers three cases: a preview page in `<KEY>.card.json` with a delivery page now held pushes one card naming the delivery page; a rerun with nothing changed pushes nothing; a move from `running` to `closed` pushes. A no-op mutant and a wrong-field mutant are both killed.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-5",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. (a) The `program_found` row now checks that a running record plus a running card read from the record, with no `stale` (docs/plans/workflow-hardening/program-lifecycle.md:641-642). (b) The pure `card_remote` gets `subTest`s over `owner/name` and bare `name` with `https://` and `file://` remotes (docs/plans/workflow-hardening/program-lifecycle.md:643-645), plus one real fetch from a second bare origin in `ProgramViewTests` (docs/plans/workflow-hardening/program-lifecycle.md:634-638). (c) A keyless planning card is matched by the row's forge plan path, and a tracker-page row…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-6",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The row is now driven from the forge spec: `--token-env GH_TOKEN`, with `scrubEnv` not listing it, and the request child lacks `GH_TOKEN` and keeps `tokenEnv` (docs/plans/workflow-hardening/program-lifecycle.md:698-702). The plan records that the row fails at the base and is proved red first, and it adds the one-line `hosted.py` change to V26-4096's design, files, lane ownership and shared resources (docs/plans/workflow-hardening/program-lifecycle.md:689-691, 676-677, 1136-1137).",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-7",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written, with the refusal moved under the lock into `share_record`. Rows cover a base move and a close in progress, each refused with `journal.jsonl` and `state.json` byte-equal, and each current value's field origin naming the first seat's last entry (docs/plans/workflow-hardening/program-lifecycle.md:973-977). In-process `lead_share` rows cover no remote (refused, nothing shared) and the supervisor restart request being sent once after the push (docs/plans/workflow-hardening/program-lifecycle.md:980-981). All three mutants are killed.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-8",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The push row gains `subTest`s for `home: integration` (a program-plan edit is refused) and `folder: plans` (an edit under `docs/plans` is pushed, one under `plans/` is refused). The sync row gains a `home: integration` `subTest` that resolves to the integration side, and a doctor row makes `plans.home: elsewhere` `wrong` (docs/plans/workflow-hardening/program-lifecycle.md:894-905). The new exemption's own gaps are raised separately as adversarial-testing-r2-1.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-9",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. New rows: a clean merge whose `fullHealth` exits 1 reads `failing`, naming the suite; and from a clean pass, a commit on `--base` reads `stale` (docs/plans/workflow-hardening/program-lifecycle.md:734-737). Both mutants are killed.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "1d59e57496dcb92ecf77ecdc797cfba9fb1a6792",
+                  "id": "adversarial-testing-r1-10",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. A row uses `--after` naming a second repository's pull request, answered only through `get --url`, with no `find`. Another row refuses `followup start` with another repository's `--pr`, naming `--after`, with no record opened (docs/plans/workflow-hardening/program-lifecycle.md:1036-1038). Both mutants are killed.",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "changes"
+              }
+            },
+            {
+              "at": "2026-12-17T04:51:30.636502Z",
+              "candidateRef": "b01aec472fc0add28b746ac4f8baacb1f8b71318",
+              "findings": {
+                "P0": 0,
+                "P1": 2,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "changes",
+              "raised": [
+                {
+                  "id": "adversarial-testing-r3-1",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The new suffix match for keyless planning cards has rows only on its allow side. Nothing pins the path segment boundary, and nothing settles which card wins when a shorter `plan` is also a suffix of the link."
+                },
+                {
+                  "id": "adversarial-testing-r3-2",
+                  "lens": "lens.adversarial-testing",
+                  "severity": "P1",
+                  "state": "resolved",
+                  "summary": "The brought-copy exemption is pinned only for a commit that brings the delivery's own plan and nothing else. Its 'only change under `folder`' condition, and the sync's 'a brought copy is no amendment', have no row."
+                }
+              ],
+              "round": 3,
+              "settled": [
+                {
+                  "fixCommit": "b01aec472fc0add28b746ac4f8baacb1f8b71318",
+                  "id": "outcome-correctness-r2-1",
+                  "lens": "lens.outcome-correctness",
+                  "resolution": "Adopted with the first option: decision 14 now exempts a commit whose only change under `folder` brings the delivery's own plan and review record to the blob at `<remote>/<default>`, refusing a copy that differs (docs/plans/workflow-hardening/program-lifecycle.md:353-357); decision 12's join commits that blob on `lead/<KEY>` before it drafts (docs/plans/workflow-hardening/program-lifecycle.md:326-332), so `draft_delivery`'s read of `c.root / args.plan` finds it; finish line 8, V26-4213's design and scenario (`lead-setup FX-22 --base integrate/x` under `home: default`), V26-4247's byte-equal a…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "b01aec472fc0add28b746ac4f8baacb1f8b71318",
+                  "id": "adversarial-testing-r2-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The decision now requires this delivery's key and refuses any other path under `folder`, naming it (docs/plans/workflow-hardening/program-lifecycle.md:350-351). The push row gains `subTest`s for subject `FX-1: plan change` with `docs/plans/other.md` refused, naming it, and for `FX-9: plan change` on FX-1's plan refused (docs/plans/workflow-hardening/program-lifecycle.md:929-933). The sync row gains the allow side, where an own-plan conflict with no exempt commit resolves to the default side and is listed (docs/plans/workflow-hardening/program-lifecycle.md:939-940). `progra…",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "b01aec472fc0add28b746ac4f8baacb1f8b71318",
+                  "id": "adversarial-testing-r2-2",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. On the one real cross-repository `program-view` row, the hub's own repository also has a same-slug member whose card has a different `page`. The row asserts that the own ref's commit is unchanged, that each line links its own card's `page`, and that a following `publish_card` builds on the own ref's tip (docs/plans/workflow-hardening/program-lifecycle.md:658-663). Both mutants are killed.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "b01aec472fc0add28b746ac4f8baacb1f8b71318",
+                  "id": "adversarial-testing-r2-3",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written, and widened. The `forge_plan_path` row takes one `subTest` per file route `FORGE` admits (`blob`, `-/blob`, `src`, `raw`, `browse`), adds a ref holding a slash, and has `tree/` and a tracker page give none (docs/plans/workflow-hardening/program-lifecycle.md:646-648). The blob-only mutant is killed. The new suffix rule's deny side is raised separately as adversarial-testing-r3-1.",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "changes",
+                "lens.outcome-correctness": "approve"
+              }
+            },
+            {
+              "at": "2026-12-17T04:53:07.597034Z",
+              "candidateRef": "4019f562187231c942fbb686a40d1c6e7d49924e",
+              "findings": {
+                "P0": 0,
+                "P1": 0,
+                "P2": 0,
+                "P3": 0
+              },
+              "outcome": "approve",
+              "raised": [],
+              "round": 4,
+              "settled": [
+                {
+                  "fixCommit": "4019f562187231c942fbb686a40d1c6e7d49924e",
+                  "id": "adversarial-testing-r3-1",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. Decision 2 now states the tie rule: when several cards match, the longest matching `plan` wins (docs/plans/workflow-hardening/program-lifecycle.md:267-269). The `forge_plan_path` row adds the segment-boundary deny case (`plans/x.md` against `blob/main/docs/myplans/x.md`, no match) and the tie case (`x.md` and `docs/plans/x.md` against `blob/main/docs/plans/x.md`, where the `docs/plans/x.md` card is the one read) (docs/plans/workflow-hardening/program-lifecycle.md:649-651). The no-boundary mutant and the first-match mutant are both killed.",
+                  "state": "fixed"
+                },
+                {
+                  "fixCommit": "4019f562187231c942fbb686a40d1c6e7d49924e",
+                  "id": "adversarial-testing-r3-2",
+                  "lens": "lens.adversarial-testing",
+                  "resolution": "Adopted as written. The V26-4247 push row adds a commit that brings FX-1's plan byte-equal and also edits `docs/plans/plan.md`: refused, naming `docs/plans/plan.md` (docs/plans/workflow-hardening/program-lifecycle.md:936-938). The sync row adds an own-plan conflict whose only integration-side plan commit is a brought copy: it resolves to the default side and is listed, with no stop (docs/plans/workflow-hardening/program-lifecycle.md:945-947). The whole-commit-exemption mutant and the shared-exemption-check mutant are both killed.",
+                  "state": "fixed"
+                }
+              ],
+              "verdicts": {
+                "lens.adversarial-testing": "approve",
+                "lens.outcome-correctness": "approve"
+              }
+            }
+          ],
+          "state": "aligned"
+        },
+        "preview": {
+          "approval": "agents-only",
+          "commit": "afb2ba0ec5f4148885163b7269eb651ea60d1d2a",
+          "decisions": [
+            {
+              "body": [
+                "The hub can read git remotes it can fetch; it can't read another machine's archive or discover an unlinked hosted page.",
+                {
+                  "items": [
+                    "A card is `member-card/1`: `key` (null while planning), `plan` (repository-relative path), `program` (the program plan it claims, repository-relative, decision 24; null for a card written under `program.cards`, whose program plan is in another repository), `slug`, `phase` (`planning`, `running`, `closed` or `ended`), `page` (the hosted page: the preview's while planning, the delivery's from its first accepted cut; null without hosted publishing), `at`, and once closed `closedAt`, `finishMet`, `stops`, `integration` and `archive` (`{machine, path}`, the hostname and archive folder where it clo…",
+                    "It is one JSON file in a commit on its own ref, `refs/agent-skills/cards/key/<KEY>` for a delivery and `refs/agent-skills/cards/plan/<slug>` for a preview, pushed fast-forward. Delivery keys can't collide with `cards`, so collab's `refs/agent-skills/<KEY>/<seat>` refs are untouched. A rejected push fetches the ref, builds on its tip and tries once more, then says so; it never fails the command.",
+                    "Written by `plan-view` when its hosted preview publishes and its content changes; by `lead-init` and `lead-close` through `hub_after`; and by a new supervisor step, `card`, when the delivery's page or phase changes. A copy of the last card written is kept beside the flow log (`<KEY>.card.json`), so an unchanged card pushes nothing.",
+                    "Written only where it can be read: when the plan claims a program plan in this repository (`program_claim`, decision 24), or when `.agents/run-delivery.json`'s new `program.cards` is `true`, which a repository sets when its deliveries are members of another repository's program."
+                  ]
+                }
+              ],
+              "head": "A member card on the member's own remote carries its progress across machines and repositories."
+            },
+            {
+              "body": [
+                "the live record, the local archive, the card (through its `page` when the page reads, else the card's own facts), the preview by plan path, the plan.",
+                {
+                  "items": [
+                    "A card that says `closed` or `ended` outranks a local record that doesn't: a close is final, and the local record of a seat that handed delivery on can lag.",
+                    "A card-only `running` member with no readable page reads `Idle` with the `stale` mark since the card's `at`: the hub says it can't see it live rather than guessing.",
+                    "A `planning` card is never read through its `page` as a delivery cut: it draws a plan-side `Planning` line that links its `page`. Only a `running`, `closed` or `ended` card's page is read through `program_hosted`.",
+                    "The hub fetches its own remote's cards in the fetch `build_program_view` already makes. For a member from another repository it fetches `refs/agent-skills/cards/*` from that repository's remote into `refs/agent-skills-peers/cards/<owner>/<name>/*` and reads them there, so another repository's `plan/<slug>` never overwrites this repository's card of the same slug, and `publish_card` never builds on a foreign tip. That remote's address is the hub remote's with the path's owner and name replaced by the row's (`owner/name`, or `name` under the hub's own owner), in the same scheme. A fetch that fa…",
+                    "A cross-repository member's card is matched by key, else by plan path. A planning card has `key: null`, so it is matched by the plan path its row's forge link names: a card matches when its `plan` is a suffix, on a path segment boundary, of everything after the link's file route (`blob/`, `-/blob/`, `src/`, `raw/` or `browse/`, the file routes `FORGE` admits). The ref is not split off, so a ref holding a slash (`blob/integrate/x/<path>`) still matches. When several cards match, the longest matching `plan` wins, as the most specific. A folder route (`tree/`) names no plan. So a cross-repositor…"
+                  ]
+                }
+              ],
+              "head": "What the hub reads, first match wins:"
+            },
+            {
+              "body": [
+                "From the first card naming a delivery page, the hub follows that page. An Epics row whose own link differs from a newer card's page is drawn from the card, with a warning naming the row and the newer page; the table is never edited."
+              ],
+              "head": "The link moves by itself."
+            },
+            {
+              "body": [
+                "As epic 3's `page` mark carries `why` (epic 3 decision 17). A keyed member with no record, archive, card, preview or plan file reads `Proposed` with `{kind: \"unfound\", why}`; the validator allows `unfound` on a plan-side line, beside `stale`. The reason names what was looked for and where, and says \"not seen yet\", never \"not a member\" (decision 28)."
+              ],
+              "head": "\"Not found\" is a mark with a reason."
+            },
+            {
+              "body": [
+                "The hub keeps the last card it read in `members/<KEY>/card.json`, and a line built from a card is kept by `previous_lines`/`kept_line` as a record's or archive's is. When nothing can be read, the kept line's warning names the card's `archive.machine` and `archive.path`. This covers cross-repository lines too: `build`'s kept-line lookup drops its `entry[\"plan\"] is not None` guard, and `previous_lines` takes `card` beside `record` and `archive`. A cross-repository line can't be built from a record or an archive (`validate` refuses both), so the only cross-repository lines this keeps are card-bu…"
+              ],
+              "head": "A member card read once is kept."
+            },
+            {
+              "body": [
+                "(V26-4240, V26-4215).",
+                {
+                  "items": [
+                    "Two journal kinds: `wait.named` (`subject` a story key or none; data `on`, `text`, `holds`: `merge` or `release`, and for an approval's wait `approval` and optional `stories`) and `wait.cleared`, which answers it.",
+                    "`lead-wait-on KEY --on PARTY --text TEXT` waits on a started story's merge. `lead-wait-on --on PARTY --text TEXT` waits on the delivery's release. `lead-wait-on --clear ENTRY` clears either. A party is one line of 1 to `HOLD_PARTY` characters, as `lead-hold`'s.",
+                    "`lead-hold` keeps its refusal of a started story, which V26-4222 pins; its message gains one clause naming `lead-wait-on`.",
+                    "A wait holds nothing but what `holds` says. It never pauses or reassigns a lane."
+                  ]
+                }
+              ],
+              "head": "One wait mechanism for named parties and merge-gating approvals"
+            },
+            {
+              "body": [
+                "`delivery_state.merge_held(journal)` returns the `set` of subjects standing merge waits hold (an empty set when none do): a story wait's subject, an approval wait's `stories`, or every subject when an approval wait names none. A release wait holds no queue subject. `merge_queue.serve` leaves held subjects out of the subjects it takes, in every place it reads the queue, including epic 2's join during a slot wait (its decision 29, \"with the filters it already applies\"). A held row stays `queued` with no new state field; the line map derives \"held for\" from the journal."
+              ],
+              "head": "A merge wait is the queue's to honour."
+            },
+            {
+              "body": [
+                "Approvals gain `gates` (`start`, the default, today's meaning, or `merge`) and `stories` (keys). `blocking` keeps its display meaning. `lead-init` journals a `wait.named` for each waiting merge-gating approval; `lead-plan approval ID --state done` journals `wait.cleared` for its standing wait, and `--state waiting` on a merge-gating approval journals a new one; `lead-plan approval ID --gates merge [--stories KEY...]` sets both and journals the wait. An approval's wait has `on` set to the approval's `who`, else `approval <id>`; a merge-gating approval needs an `id`, since `lead-plan approval` …"
+              ],
+              "head": "An approval says what it gates."
+            },
+            {
+              "body": [
+                "The archive keeps its one republish per hub link. Its unlinked neighbour step and Go to row open the hub, which is current (V26-4085 pins that). Republishing archives on every neighbour change would multiply hosted writes for a crumb the hub already covers."
+              ],
+              "head": "V26-4084: an archived member's crumb is not refreshed when a neighbour later gains a page."
+            },
+            {
+              "body": [
+                "Each standing wait is a \"Needs you\" item of kind `namedWait`, `who: operator` (only the operator can chase an outside party). A merge wait's item holds the close; a release wait's doesn't. So epic 6's parking (its decision 11) parks a delivery that waits only on named parties, once its in-flight test leaves out a queued row a merge wait holds; that one condition in epic 6's `parked_by` is edited here. The hub reads `namedWait` items as waits, not as the operator's own needs, so a line waiting on Finance reads Waiting on Finance, not Needs you (V26-4263)."
+              ],
+              "head": "Named waits on the views."
+            },
+            {
+              "body": [
+                "`lead-close` warns naming each standing release wait and its party, journals nothing more, and lists them in `closed.json`'s leftovers. The hub's closed line keeps them as `waitingOn` while it reads Closed, Ended or In QA, and drops them once it reads On main. The validator allows `waitingOn` on a closed line other than On main. No command clears a wait in an archive."
+              ],
+              "head": "A release wait outlives the close on the hub, and ends with the release."
+            },
+            {
+              "body": [
+                "(V26-4213's \"remove the need\"). `lead-setup KEY --base B`, where `B` is a served base other than the binding's own that exists on the remote, makes the lead checkout at `lane_checkout(KEY)` on a new branch `lead/<KEY>` at `<remote>/B`'s tip, and drafts there. `shelf_for` reads the working tree for a checkout on `lead/<KEY>` whose own `<deliveries>/<KEY>.json` names a base the binding serves. `lead-push` from it publishes fast-forward under the merge slot, as today. A setup that finds `B` checked out in another worktree goes on, and says which. When `B`'s tip lacks the delivery's plan and the …"
+              ],
+              "head": "Joining a base needs no base checkout"
+            },
+            {
+              "body": [
+                "`lead-share` runs from the lead checkout while the record is unshared. Under the state lock, the state tool's new `share` writes `meta.collab` (the key, this checkout's seat as the first, admitted approver, holding every scope), gives each existing journal entry `origin: {seat, seq: id}` in one atomic rewrite of `journal.jsonl`, writes every current value's field origin as that seat's last entry, and journals `record.shared` and `seat.admitted`. Ids, kinds, data, times and links are byte-equal; only `origin` is added. Then it pushes the partition. Sharing a shared record is refused, naming it…"
+              ],
+              "head": "Sharing in place stamps origins, and changes nothing else."
+            },
+            {
+              "body": [
+                "`.agents/run-delivery.json` gains `plans: {folder, home}`: `folder` defaults to `docs/plans`; `home` is `default` or `integration`, and absent means no rule, as today.",
+                {
+                  "items": [
+                    "`default`: a plan is edited only on the default branch. `lead-push` to another base and a lane's `handoff` onto another base refuse a change under `folder`, naming the home and saying to land it through the default branch.",
+                    "`integration`: a delivery's plan is edited on its integration base, and the default branch gets it with the integration's landing. The program plan, which spans several bases, lives on the default branch either way.",
+                    "The workflow's own plan writes are exempt under either home. A commit the delivery's `lead-plan` or `lead-add-lane` made (subject `<KEY>: plan change ...` or `<KEY>: add lane ...`) whose every changed path is in the `own` set `check_lead_plan_commits` uses (the delivery's own file and its plan) or is that plan's review record is not refused by `plan_home_refusal`. So `lead-plan change --amendment` and `lead-add-lane` on an integration delivery under `default` still push, and the record and the base agree. The subject's key must be this delivery's, and a commit with any other path under `folde…",
+                    "Bringing the home's copy is not editing it, so it is exempt too. A commit whose only change under `folder` adds or updates the delivery's own plan, and its review record, to the default branch's blob of the same path (read at `<remote>/<default>` when the guard runs) is not refused by `plan_home_refusal`, whatever its subject. This is how a delivery joins a base that lacks its plan (decision 12). A copy whose bytes differ from the default branch's is an edit, and is refused.",
+                    "A default-to-integration `lead-sync` resolves every conflicted file under `folder` to the home's side (the default branch's for `default`, the integration base's for `integration`) and lists them, beside `resolve_move_provenance`; any other conflict stops for the lead as today, with the plan files already resolved. This is wider than the ticket's \"only conflicts\" and meets it.",
+                    "One exception keeps the workflow's amendments: under `default`, a conflict in the delivery's own plan where the integration side has an exempt commit since the merge base is not resolved. The sync stops for the lead, naming the plan file and that commit, rather than taking the default branch's side and dropping the amendment markers the plan chapter reads. Only a `lead-plan` or `lead-add-lane` commit counts here: a brought copy of the default branch's plan is no amendment, and a conflict over it resolves to the default branch's side."
+                  ]
+                }
+              ],
+              "head": "Plans' home is configuration."
+            },
+            {
+              "body": [
+                "`lead-decide --supersedes HEADING` (repeatable) names a `## ` or `### ` heading of the delivery's plan, refused when the plan has none such; `decision.recorded` gains `supersedes`. The plan chapter marks a superseded story or the Finish line block \"Superseded by decision <id>\", and lists other superseded headings at its top."
+              ],
+              "head": "Supersession is a decision's field."
+            },
+            {
+              "body": [
+                "With `plans.home` set, `build_program_view` reads the program plan, and each same-repository member's plan and review record, from `<remote>/<default>` (and a member's plan from its integration base's tip under `integration`), wherever the hub is built. Without it, the working tree, as today. That settles which tree owns a hub: the home's tip."
+              ],
+              "head": "The hub reads plans from their home."
+            },
+            {
+              "body": [
+                "`views_common.programs_folder(root, binding)` is the one resolution: `render.py` and `run_delivery.hub_folder` both call it (render.py's own moves there), `render_state.py`'s route passes `--binding` with the binding the live server was started with, and `program_key` reads that one folder."
+              ],
+              "head": "One hub folder."
+            },
+            {
+              "body": [
+                "Not a close step: it runs a full suite.",
+                {
+                  "items": [
+                    "`program-ready --plan PATH [--base BRANCH]`. `--base` defaults to the one integration branch every member line that names one shares, and is refused naming them when they differ.",
+                    "It fetches, counts the commits `--base` lacks from the default branch, and merges the default branch into a temporary detached checkout of `--base` under the work folder. Plan files resolve as decision 14 says. Any other conflict lists its files and ends the run there: no build or suite runs on a conflicted tree.",
+                    "On a clean merge it commits the merge in that checkout with a tool identity, runs each build `.agents/run-delivery.json`'s `program.builds` declares (`{id, argv, cwd?, timeoutSeconds}`), then the binding's `fullHealth` with its budget, under the same machine claim `lead-suite` takes. Each failure keeps its whole log beside the result and its last lines in it.",
+                    "It writes `ready.json` (`program-ready/1`) in the hub's folder: `base`, `default`, `baseHead`, `defaultHead`, `behind`, `conflicts`, `builds`, `suite`, `at`; removes its checkout; and rebuilds the hub.",
+                    "The hub's `program.ready` reads it: `ready` when nothing failed, `failing` naming each failing item, `stale` once either remote head differs from the one recorded, `unchecked` with none.",
+                    "plan-work's \"Plan Format for a Program\" says a program plan's Finish line names the base as release-ready, met only by a `ready` reading that isn't stale. Nothing else reads a program's finish line."
+                  ]
+                }
+              ],
+              "head": "`program-ready` is a command the program lead runs."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "`followup start KEY --of EPIC --base BRANCH --pr URL... [--after URL...]` opens a record at `record_apart(KEY)` with the state tool's `init`. `KEY` is the follow-up's own tracker item, and `meta.followUp` is `{of, base, prs: [{url, order, after?, head?, state, why?}]}`.",
+                    "The `--pr` URLs merge in the order given, each after the one before. `--after` names pull requests, in this repository or another, that must read merged before the first is merged.",
+                    "`followup run KEY` runs in the foreground until every pull request merged or one stopped, and resumes from the record when run again.",
+                    "The record is not under `<work>/deliveries/EPIC/`, so the hub never reads it as the member's own record."
+                  ]
+                }
+              ],
+              "head": "A follow-up is its own small delivery record."
+            },
+            {
+              "body": [
+                "For each pull request in turn, `followup run` reads its head and calls `review_gate` (as epic 2 and epic 6 leave it) through a `--url` form that `pr-review-current` gains beside `--branch`, waiting until the pipeline and every required review are current. A push re-arms the wait at the new head, journalled. It merges through the forge adapter's `merge --url --head`, so a head that moved is never merged.",
+                {
+                  "items": [
+                    "A blocking verdict, a failed pipeline, or a merge the forge refuses (behind its base, say) stops that pull request with the forge's words; the ones after it keep waiting.",
+                    "It never pushes to a pull request's branch.",
+                    "Journal kinds: `followup.opened`, `followup.reviewed` (`url`, `head`, `verdict`), `followup.merged` and `followup.stopped`.",
+                    "It merges only pull requests of this repository: another repository's is named only by `--after`, read through the forge's `get --url`. V26-4245's two-repository case is two follow-ups, the second naming the first's pull request with `--after`. Its forge calls go through epic 6's shared budget, as every adapter call does."
+                  ]
+                }
+              ],
+              "head": "A follow-up's gates are a story's."
+            },
+            {
+              "body": [
+                "(see Units and order and Shared resources). Lane 1 owns the hub: `program.py`, `program_state.py`, `program.js`, the `program_*` and `hub_*` functions, cards, `program-ready` and one line of `hosted.child_transport`. Lane 2 owns waits, approvals and plan homes: `needs_you`, `lead_close`, `lead_init`, `plan_approval`, `merge_queue.serve`, `push_guards`, `handoff`, `lead_sync`, `lead_decide`, the line map. Lane 3 owns sharing, bases and follow-ups: `collab.py`, `lead_share`, `shelf_for`, `lead_setup`'s join, `retire_lead`, `followup`, `review_gate`. V26-4263 is lane 1's because it edits the pro…"
+              ],
+              "head": "Three lanes, split by function"
+            },
+            {
+              "body": [
+                "This epic runs on Olorin, as decision 5 says. Once its release is applied, a lead can share a running delivery with a second machine (V26-4172) and the hub reads every member wherever it closed (V26-4255), which is the condition decision 5 named. Wave 4 is the program's last, so no later wave of this program moves machines; the program's last finish-line condition, \"the hub showing every epic Closed, on the machine the hub is read from\", is then met from the members' cards on any machine."
+              ],
+              "head": "Decision 5 (machines) after this epic."
+            },
+            {
+              "body": [
+                "Epic 8 owns \"Bound the Plan\", \"Plan Format for a Delivery\" and the template; this epic owns \"Handoff\" (V26-4247: where a plan is saved and edited, its home) and \"Plan Format for a Program\" (V26-4234, V26-4255, V26-4246: cards, the `unfound` mark, release waits, readiness), as epic 8's decision 6 says. Confirmed. Epic 8's template names no plans folder, so a home of `default` or `integration` needs nothing from it."
+              ],
+              "head": "The plan-work seam with epic 8."
+            },
+            {
+              "body": [
+                "A delivery record names the program it belongs to in a new optional `meta.program` (the program plan's repository-relative path), and its card carries the same as `program` (decision 1).",
+                {
+                  "items": [
+                    "`program_claim(c, plan)` decides it: `program_plan_of(c, plan)`, else the one program plan in the plan's own folder, else none. The second clause is what the 2026-12-17 hub lacked: its rows named keys but linked no plan, so `program_plan_of` found nothing.",
+                    "Written through the state tool by `plan-open` (on the record it opens), `lead-setup` (on the record it drafts) and `lead-init`, each when `program_claim` finds one, as one `program.claimed` journal entry and the `meta` field. A record set up before the release gains it at its next `lead-init` or supervisor `card` step.",
+                    "When the table and a claim disagree, the table keeps a line's place, title, dependencies and plan link; the claim is evidence, never an edit. A claim with no row is an `unlisted` line; a row with no evidence, or naming a key but linking no plan, is `unfound` (decision 25); a claim naming a different program plan for a row's key leaves the row as it reads and warns, naming both plans.",
+                    "Rejected: keeping the table as the only source (it is what read \"0 members\" for three days, and a removed row leaves no trace); making the claim the only source (a member being planned has no record, and the table carries order, dependencies and other repositories); writing `programRow` beside the plan (a row number moves whenever the table is edited, so it would go stale where the key and plan don't)."
+                  ]
+                }
+              ],
+              "head": "Membership is read two ways: the table, and the delivery's own claim."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "`build` takes a new `claims` input, the claims `build_program_view` gathers: each local record and archive under the work folder whose `meta.program` is this plan, and each card on the fetched remotes whose `program` is it, each `{key, plan, slug, source, path}`. Every rebuild runs it: `program-view`, `kick_hub`, the hub watcher's pass, each `program-wait` poll and the supervisor's rebuild (decision 26).",
+                    "A claim whose key and plan no row names is drawn as a line after the table's rows, marked `{kind: \"unlisted\", why}` (\"claims <plan> but no Epics row names <KEY>\"), read from its claim's source as any member is, with `listed: false` on the line. It is counted, never dropped.",
+                    "A keyed row that links no plan is no longer left out: it is a member line reading `Proposed`, marked `unfound` with why \"row N names <KEY> but links no plan\" and, when a local record or card claims it, \"; <where> claims it for this program\". This is V26-4330's warning, kept as the first line of the why and in `warnings`. The line is not drawn from the claim: the table's link is what binds a key to its plan, and the fix is one link.",
+                    "`program.membership` is `{complete, listed, unlisted, unfound, stale, problems, oldest}`: counts of each, the failed reads (`{key?, plan?, cause}`, such as a member repository whose cards couldn't be fetched), and `oldest`, the earliest time among the evidence the running lines were read from. `complete` is true only with no `unfound`, `stale` or `unlisted` line and no problem.",
+                    "Rejected: running the check in `doctor` (it runs only when someone asks, and the hub went unread for three days); in each member supervisor (no member owns the program, and many writers would race on one hub); making a mismatch a hub error (the hub would stop drawing exactly when it's needed)."
+                  ]
+                }
+              ],
+              "head": "Reconciliation runs in `program.build`, on every build, and produces marks and a membership summary."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "The supervisor's `card` step (decision 1) also reads its program's `program.json`: when the member's last journal entry is later than the hub's `updated` and the hub is older than `HUB_REBUILD_SECONDS` (60), it starts a local rebuild in the background. `kick_hub` gains that local path: where no hosted view or credential is held it still rebuilds `program.json`, as `program-view` does, rather than doing nothing.",
+                    "The hub shows when it was last rebuilt (`updated`, already shown as the coverage line's report age) and how far behind its members its evidence is (`program.membership.oldest`, and a `stale` mark on each running line read from evidence older than `STALE_SECONDS`, as today). The coverage line is the operator-experience program's (`drawAttention`); this epic gives it `membership` to read and doesn't edit it.",
+                    "Rejected: a rebuild on every journal entry (every append of every member would start a build); relying on someone running `program-view` (the 2026-12-17 failure); a per-hub timer process (another watcher to keep alive, where the members' supervisors already run)."
+                  ]
+                }
+              ],
+              "head": "A member's progress rebuilds its hub within one supervisor pass; a journal entry alone does not."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "`unfound` and `unlisted` join `MARK_WORDS` (\"Not seen yet\" and \"Not in the program's Epics table\", each followed by its why, as `page`'s is), so they reach `attention_tokens` as mark items waiting on the lead: `program-wait` wakes the program session on each, and `program.notify` sends them in the digest. The program lead, who runs `program-wait`, owns the hub's health; the operator hears through `program.notify`.",
+                    "With no program session running, the member's own lead still hears: the `card` step, after its rebuild, finds its own key's line `unlisted` or `unfound`, or its claim answered by no line, and `needs_you` gains a lead item of the new kind `programMembership` naming the program plan and the mark's why. It clears when the line reads with neither mark.",
+                    "Rejected: a \"Needs you\" item on every member for any mismatch in the program (a member can't fix another's row); a doctor-only report (nobody runs it unprompted)."
+                  ]
+                }
+              ],
+              "head": "A hub that can't place a member pushes it through epic 3's route, to the program session and to the member's lead."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "A row is never dropped for lack of evidence: with nothing found it reads `Proposed` with `unfound`, whose why names each place looked (\"not seen yet: no record or archive on <host>, no card on <remote>\").",
+                    "An `unlisted` line is drawn only from positive evidence, a claim on this machine or a card on a remote fetched. A card written under `program.cards` has `program: null`, claims nothing, and is read only through its row, so a member in another repository is never unlisted; with no row it is unseen.",
+                    "A member led from another machine is read from its card (decisions 2 and 5); one whose repository's cards can't be fetched keeps its last line, and the fetch is a `problems` entry, so `complete` is false.",
+                    "Rejected: treating no evidence as non-membership (one missed fetch would drop a member); a hosted registry of members (out of scope; cards are the cross-machine evidence)."
+                  ]
+                }
+              ],
+              "head": "A member the hub can't see from here is \"not seen yet\", never \"not a member\"."
+            },
+            {
+              "body": [
+                {
+                  "items": [
+                    "`delivery_state.merge_held(journal) -> set` (op-021, op-025), V26-4240.",
+                    "`delivery_state.approvals_current(journal, directory) -> bool` (op-025, op-030), V26-4215. `directory` is the record's state folder and is required; there is no journal-only form. It reads the delivery file's approvals as the record holds them, `directory/plan.json`'s `approvals`, and compares them with the journal's standing approval waits through `approval_mismatches(journal, approvals, stories)`, the same function doctor's `approvals` row calls on the same two inputs. It returns `True` only when nothing mismatches; a missing or unreadable `plan.json`, or anything unverified, is `False`, ne…",
+                    "`program.current_members(root, plan) -> {complete, members, problems}` (op-026, op-029), PL-1. A fresh read on every call with no cache: it runs the same release's `run_delivery.py program-members --plan PLAN` in `root`, which builds the hub's document as `program-view` does, fetching cards, without writing the hub's folder or publishing, and prints `program-members/1`. Each member is `{key, plan, slug, stage, revision, source, marks}`: `stage` is `planning`, `running`, `closed` or `ended`; `source` the line's found source; `revision` the source's commit (a record's `meta.baseHead`, else its …",
+                    "`program-digest/1` items gain `entry` (op-031), V26-4263: the source journal entry's id, beside `token`, on an item that comes from one (a need whose \"Needs you\" item names `fields.entry`); absent otherwise. `token` stays the wake key only.",
+                    "The shared membership test (op-026) lives in `tests/test_program_view.py`'s `MembershipTests`, PL-1.",
+                    "Each one's first reviewed commit on `integrate/program-lifecycle` is posted on #743 before any release (op-032)."
+                  ]
+                }
+              ],
+              "head": "The interfaces agreed on issue #743 are public, pinned and tested as such."
+            },
+            {
+              "body": [
+                "(op-027, op-028).",
+                {
+                  "items": [
+                    "That program owns `phraseOf`, where bare \"Ready\" means a reviewed plan, and reserves presentation near `attentionOf` and `draw`; its coverage line is in `drawAttention`. This epic edits none of those bodies.",
+                    "The readiness line reads \"Ready for release\" in full, never bare \"Ready\", drawn by its own function (`drawReadiness(doc)`, V26-4246) that `draw` calls from one line; that line's position is posted on #743 with the reviewed commit.",
+                    "The `unfound` and `unlisted` words go in the mark-words function, `healthOf`, beside `page`; it shows those two on a plan-side line too, where today it shows nothing.",
+                    "New CSS classes are prefixed `program-ready` and `mark-`."
+                  ]
+                }
+              ],
+              "head": "The hub page keeps to the regions agreed with the operator-experience program"
+            }
+          ],
+          "endorsements": [],
+          "layout": "delivery",
+          "plan": "docs/plans/workflow-hardening/program-lifecycle.md"
+        },
+        "proofKinds": [
+          {
+            "id": "review",
+            "label": "Review",
+            "source": "record"
+          },
+          {
+            "id": "handed",
+            "label": "Handed off",
+            "source": "record"
+          },
+          {
+            "id": "merged",
+            "label": "Merged",
+            "source": "record"
+          }
+        ],
+        "requiredLenses": [],
+        "schemaVersion": "delivery-plan/1",
+        "units": [
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4095",
+            "title": "Serve a program's hub from the folder the binding names, through one resolution"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4091",
+            "title": "Pin the program forge snapshot's timeout from the binding"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4084",
+            "title": "Pin one republish per hub link, whatever a neighbour later becomes"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4085",
+            "title": "Pin that an unlinked member's Go to row opens the hub, or nothing without one"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4086",
+            "title": "Pin that a held member's Go to row opens that member's own page"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4234",
+            "title": "Show members while they're being planned, and move a member's link from preview to delivery by itself"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4255",
+            "title": "Read a member closed on another machine"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "PL-1",
+            "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4096",
+            "title": "Read a hub's plans from their home, print the local hub's address, and keep forge credentials from the hub's request child"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4246",
+            "title": "Check an integration base's release readiness and show it on the hub"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4263",
+            "title": "Show a delivery's named waits and follow-ups on the hub"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4240",
+            "title": "Named waits for a started story and for the delivery itself"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4215",
+            "title": "Let an open approval hold a story's merge in the merge queue"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4247",
+            "title": "Give a program's plans one home, resolve plan conflicts to it, and mark superseded passages"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4208",
+            "title": "Pin lead-close's seatless mark on a shared record's archived copy"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3947",
+            "title": "Read the hosted snapshot count after the delivery handover returns"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3944",
+            "title": "Assert the snapshot after the handover came from b under a's identity"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-3945",
+            "title": "Assert b ran full health for the head FX-2's merge produced"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4172",
+            "title": "Let a lead share a running delivery so another machine can join it"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4213",
+            "title": "Join an existing integration base by command, with no checkout of the base"
+          },
+          {
+            "criteria": [],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4245",
+            "title": "Give follow-up pull requests after an epic closes a delivery path"
+          }
+        ],
+        "updated": "2026-12-22T03:36:49.291686Z"
+      }
+    }
+  },
+  "generation": {
+    "archiveSha256": "a519990d4caf5efe62248b65e2a8325ef1c94e9e0807fe17cecc570f990a0a75",
+    "releaseId": "linear-v4.15.0"
+  },
+  "schemaVersion": "delivery-partition/1",
+  "seat": "s-8858c5832b25",
+  "slice": [
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "extensions",
+      "value": {}
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "finish[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "followups[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "lanes[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "leases[]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "meta/baseHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "meta/checking",
+      "value": {
+        "next": [],
+        "now": null
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "meta/headline",
+      "value": "Deliver a program as one thing, from plan to follow-up"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "meta/phase",
+      "value": "planning"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 2
+      },
+      "path": "meta/planFile",
+      "value": "docs/plans/workflow-hardening/program-lifecycle.md"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "meta/releasedHead",
+      "value": null
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seq": 1
+      },
+      "path": "queue[]",
+      "value": true
+    }
+  ],
+  "through": 3
+}
