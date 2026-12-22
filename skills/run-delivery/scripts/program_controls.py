@@ -19,7 +19,7 @@ from controls import writer, decisions, digest, require
 UNKNOWN = "Membership unverified. Ask the lead to check the roster and refresh every member."
 DENIED = "Check the registered program, account, writer and unexpired permissions in the original checkout."
 ACTIONS = ("pause", "resume", "limit", "default")
-MEMBER_ACTIONS = (*ACTIONS[:3], "inspect")
+MEMBER_ACTIONS = (*ACTIONS[:3], "inspect", "budget")
 
 
 def private_root():
@@ -58,11 +58,16 @@ def registered(name):
     commit = writer.model.registered_commit()
     programs = writer.model.registered_document(commit, ".agents/program-controls.json", "programs", {})
     grant = programs.get(name)
-    require(commit and grant and set(grant) == {"plan", "members", "actions", "writerId"}
+    if grant and "budget" in grant:
+        validate_budget(grant["budget"])
+        require({"budget", "inspect"} <= set(grant["actions"]), LIMIT_HOLD)
+    else:
+        require(not grant or "budget" not in grant["actions"], LIMIT_HOLD)
+    require(commit and grant and set(grant) - {"budget"} == {"plan", "members", "actions", "writerId"}
             and grant["writerId"] == writer_id(name)
             and isinstance(grant["plan"], str) and grant["plan"]
             and isinstance(grant["members"], dict) and grant["members"]
-            and isinstance(grant["actions"], list) and grant["actions"] and set(grant["actions"]) <= {*ACTIONS, "inspect"}
+            and isinstance(grant["actions"], list) and grant["actions"] and set(grant["actions"]) <= {*ACTIONS, *MEMBER_ACTIONS}
             and all(re.fullmatch("[A-Za-z0-9_.-]+", key) and isinstance(plan, str) and plan
                     for key, plan in grant["members"].items()), DENIED)
     return dict(grant, registration=commit)
@@ -86,7 +91,7 @@ def enroll(name, withdraw):
                        + writer.label(scope))
     else:
         writer.confirm("Withdraw this writer for " + name)
-    with locked(name) as (path, state):
+    with locked(name) as (path, state), launch_lock(name):
         grant = path.with_suffix(".grant")
         if withdraw:
             grant.unlink(missing_ok=True)
@@ -513,6 +518,237 @@ class Change:
         decisions.persist(path, state)
 
 
+LIMIT_HOLD = "Shared launches held. Verify the writer, every participant and their current permissions."
+MONITOR = "Tokens and money · Monitoring only · Remaining credit unknown"
+
+
+def validate_budget(limits):
+    require(isinstance(limits, dict) and set(limits) == {"launches", "concurrent"}
+            and all(type(value) is int and value > 0 for value in limits.values()),
+            "Set positive launch and concurrent counts only. " + MONITOR)
+
+
+def selected_budget(delivery, source):
+    """Pin the common writer requirement before this delivery can have any operations."""
+    programs = writer.model.registered_document(source["policyCommit"], ".agents/program-controls.json", "programs", {})
+    selected = None
+    for name, settings in programs.items():
+        if "budget" not in settings or delivery not in settings["members"]:
+            continue
+        grant = registered(name)
+        require(not selected and grant["registration"] == source["policyCommit"]
+                and grant["members"][delivery] == source["plan"], LIMIT_HOLD)
+        selected = dict(name=name, limits=grant["budget"])
+    return selected
+
+
+@contextlib.contextmanager
+def launch_lock(name):
+    # Member locks precede this lock. Never acquire another member lock inside it.
+    # Changes to the program itself take the program lock before member locks.
+    directory = private_root()
+    decisions.private_path(directory, directory=True)
+    path = directory / (digest(name) + ".launch-lock")
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+ROUTES = ["executor", "review", "retry", "consultation", "recovery", "message"]
+
+
+def driver_path(name):
+    return private_root() / (digest(name) + ".launches")
+
+
+def driver_proof(receiver, identity):
+    check = getattr(receiver, "coverage", None)
+    require(callable(check), LIMIT_HOLD)
+    expected = dict(identity=identity, exclusive=True, routes=ROUTES)
+    try:
+        import copy
+        proof = check(copy.deepcopy(identity))
+    except Exception as error:
+        raise writer.Held(LIMIT_HOLD) from error
+    require(isinstance(proof, dict) and isinstance(proof.get("driver"), str) and proof["driver"].strip()
+            and digest(proof) == digest(dict(expected, driver=proof["driver"])), LIMIT_HOLD)
+    return proof["driver"]
+
+
+def enroll_driver(name, receiver):
+    """Trusted host adapter only. A second enrollment must prove the original agreement."""
+    with launch_lock(name):
+        grant = authority_for_reader(name)
+        path = driver_path(name)
+        if writer.present(path):
+            launch_usage(name, grant, receiver=receiver, repair=True)
+            return
+        usage = launch_usage(name, grant, receiver=receiver, initial=True)
+        decisions.persist(path, usage["record"])
+
+
+def installation(pin):
+    import rehearse
+    return digest(rehearse.dashboard_installation(Path(pin["root"])))
+
+
+def reservation_digest(item):
+    return digest([item["envelope"], item["action"], item["slot"], item["reviewSlots"]])
+
+
+def launch_usage(name, grant, *, receiver=None, initial=False, repair=False):
+    """Read atomic approval records under the shared reservation lock.
+
+    Only reserve can increase the amount held. An acknowledgement converts a
+    reservation to spend, while a fence or completion can only free capacity.
+    """
+    limits = grant["budget"]
+    validate_budget(limits)
+    rows, gaps = coverage(grant)
+    require(not gaps and "budget" in grant["actions"], LIMIT_HOLD)
+    spent = unknown = messages = 0
+    running = set()
+    pins, reservations, fenced = {}, {}, set()
+    deadline = grant["expires"]
+    for key in grant["members"]:
+        data = writer.approved_record(key)
+        pin, row = data["pin"], rows[key]
+        original_member(pin, row)
+        permission = data.get("programGrants", {}).get(name, {})
+        require(data["initialized"] and pin.get("budget") == dict(name=name, limits=limits)
+                and row["stage"] in ("running", "closed", "ended")
+                and pin["installation"] == installation(pin)
+                and "budget" in permission.get("actions", [])
+                and permission.get("scope") == registration_scope(grant), LIMIT_HOLD)
+        pins[key] = digest(pin)
+        deadline = min(deadline, permission["expires"])
+        # A missing session is never completion. A live session must refer
+        # back to the last receipt for this slot, including after a message.
+        for slot, session in data["sessions"].items():
+            latest = data["operations"][session["operation"]]
+            require(latest["slot"] == slot and latest["status"] == "received" and "ended" not in latest
+                    and latest["receipt"]["session"] == session["session"], LIMIT_HOLD)
+            running.add((key, slot))
+        for operation, item in data["operations"].items():
+            token = digest([key, operation])
+            reservations[token] = reservation_digest(item)
+            status = item["status"]
+            require(status in ("pending", "absent", "received", "ended")
+                    and item["action"] in ("start", "message"), LIMIT_HOLD)
+            if status == "absent":
+                require(item["ended"]["evidence"], LIMIT_HOLD)
+                if not item.get("sending"):
+                    fenced.add(token)
+                continue
+            if status == "ended" or "ended" in item:
+                require(item["ended"]["evidence"] and status in ("received", "ended"), LIMIT_HOLD)
+            elif status == "received":
+                session = data["sessions"].get(item["slot"])
+                require(session and session["session"] == item["receipt"]["session"], LIMIT_HOLD)
+            if item["action"] == "message":
+                messages += int("receipt" in item)
+            elif "receipt" in item:
+                spent += 1
+            else:
+                unknown += 1
+            slot = item["slot"]
+            if status == "pending" or data["sessions"].get(slot, {}).get("operation") == operation:
+                running.add((key, slot))
+                running.update((key, other) for other in item["reviewSlots"])
+    require(len(running) <= limits["concurrent"] and spent + unknown <= limits["launches"], LIMIT_HOLD)
+    identity = dict(writer=grant["writerId"], program=name, pins=pins, budget=limits)
+    if initial:
+        require(not reservations and receiver is not None, LIMIT_HOLD)
+        record = dict(identity=identity, driver=driver_proof(receiver, identity), reservations={})
+    else:
+        record = decisions.saved(driver_path(name))
+        require(record["identity"] == identity, LIMIT_HOLD)
+        if record["reservations"] != reservations:
+            # Only an interrupted second write can leave an unsent reservation
+            # outside the manifest. Reattach after a trusted host fence. Never
+            # remove or overwrite an existing entry, even on re-enrollment.
+            missing = reservations.keys() - record["reservations"].keys()
+            require(repair and receiver is not None and missing and missing <= fenced
+                    and record["reservations"].items() <= reservations.items(), LIMIT_HOLD)
+            record = dict(record, reservations=reservations)
+        if receiver is not None:
+            require(driver_proof(receiver, identity) == record["driver"], LIMIT_HOLD)
+    require(authority_for_reader(name) == grant and deadline > time.time(), LIMIT_HOLD)
+    if repair and record != decisions.saved(driver_path(name)):
+        decisions.persist(driver_path(name), record)
+    allowance = limits["launches"]
+    return dict(active={key for key, row in rows.items() if row["stage"] == "running"},
+                deadline=deadline, record=record, spent=spent, unknown=unknown, messages=messages, running=running,
+                remaining=max(0, allowance - spent - unknown),
+                warnings=[n for n in (75, 90, 100) if spent * 100 >= n * allowance])
+
+
+def launch_summary(name, grant):
+    try:
+        with launch_lock(name):
+            usage = launch_usage(name, grant)
+        limits = grant["budget"]
+        slots = limits["concurrent"] - len(usage["running"])
+        warning = max(usage["warnings"], default=None)
+        hold = ""
+        if usage["spent"] >= limits["launches"]:
+            hold = "Launch allowance exhausted · Continue existing sessions only"
+        elif not usage["remaining"]:
+            hold = "New launches held · Reconcile unconfirmed starts"
+        elif slots <= 0:
+            hold = "All slots reserved · Confirm completion or reconcile pending starts"
+        return dict(hold=hold, warning=warning, spent=usage["spent"], allowance=limits["launches"],
+                    unconfirmed=usage["unknown"], remaining=usage["remaining"], free=slots,
+                    slots=limits["concurrent"], messages=usage["messages"], monitor=MONITOR,
+                    guidance="Driver verification required at dispatch")
+    except (ValueError, OSError, KeyError, TypeError):
+        return dict(hold=LIMIT_HOLD, monitor=MONITOR)
+
+
+def launch_text(usage):
+    lines = [usage["hold"]]
+    if "spent" in usage:
+        if usage["warning"]:
+            lines.append(f'{usage["warning"]}% reached')
+        lines.extend([f'{usage["spent"]} of {usage["allowance"]} launches spent',
+                      f'{usage["unconfirmed"]} unconfirmed', f'{usage["remaining"]} launches left',
+                      f'{usage["free"]} of {usage["slots"]} slots free', f'{usage["messages"]} messages',
+                      usage["guidance"]])
+    return " · ".join(filter(None, [*lines, usage["monitor"]]))
+
+
+@contextlib.contextmanager
+def admitting(data, slot, group, operation, receiver, *, message=False, sending=False):
+    budget = data["pin"].get("budget")
+    if not budget:
+        yield
+        return
+    name = budget["name"]
+    with launch_lock(name):
+        grant = authority_for_reader(name)
+        require(callable(receiver), LIMIT_HOLD)
+        usage = launch_usage(name, grant, receiver=receiver)
+        key = data["pin"]["delivery"]
+        require(key in usage["active"] and usage["record"]["identity"]["pins"].get(key) == digest(data["pin"]), LIMIT_HOLD)
+        if not sending and not message:
+            needed = {(key, other) for other in [slot, *group]}
+            require(usage["remaining"], "Shared launch allowance exhausted. Continue existing sessions only."
+                    if not usage["unknown"] else "All remaining launches reserved. Reconcile unconfirmed starts.")
+            require(len(usage["running"] | needed) <= budget["limits"]["concurrent"], writer.CAPACITY)
+        yield
+        if sending:
+            record = usage["record"]
+            require(driver_proof(receiver, record["identity"]) == record["driver"]
+                    and authority_for_reader(name) == grant and usage["deadline"] > time.time(), LIMIT_HOLD)
+        else:
+            # No effect can be sent until both durable copies agree. A partial
+            # write holds the program instead of silently restoring credit.
+            record = usage["record"]
+            item = data["operations"][operation]
+            record["reservations"][digest([key, operation])] = reservation_digest(item)
+            decisions.persist(driver_path(name), record)
+
+
 def member_permission(name, delivery, actions):
     """A program registration grants no delivery authority. Confirm at the registered member separately."""
     require(re.fullmatch("[a-zA-Z0-9_-]{1,64}", name) and set(actions) <= set(MEMBER_ACTIONS))
@@ -521,11 +757,14 @@ def member_permission(name, delivery, actions):
         revision = digest(data)
         if actions:
             program = authority_for_reader(name)
+            if "budget" in actions:
+                require(data["pin"].get("budget") == dict(name=name, limits=program["budget"])
+                        and "inspect" in actions, LIMIT_HOLD)
             require(program["members"].get(delivery) == data["pin"]["source"]["plan"]
                     and set(actions) <= set(program["actions"]), DENIED)
     writer.confirm(f"{writer.label(delivery)} · {writer.label(name)} · "
                    + ("Permit for five minutes · " + ", ".join(actions) if actions else "Withdraw member permission"))
-    with writer.locked(delivery) as data:
+    with writer.locked(delivery) as data, launch_lock(name):
         require(digest(data) == revision)
         grants = data.get("programGrants", {})
         if actions:
@@ -535,7 +774,17 @@ def member_permission(name, delivery, actions):
             epoch = previous.get("epoch") if (previous.get("scope") == scope
                                               and previous.get("actions") == actions) else None
             grant = dict(actions=actions, expires=time.time() + 300, scope=scope, epoch=epoch or secrets.token_hex(16))
-        if set(actions) == {"inspect"}:
+        accounting = False
+        if set(actions) == {"inspect", "budget"}:
+            import rehearse
+            directory = Path(data["pin"]["directory"])
+            with decisions.state.file_lock(directory / decisions.state.STATE_LOCK, shared=True):
+                accounting = bool(rehearse.flow.latest_close(decisions.state.read_journal(directory)))
+            if accounting:
+                rows, gaps = coverage(program)
+                require(not gaps and rows[delivery]["stage"] in ("closed", "ended"), LIMIT_HOLD)
+                original_member(data["pin"], rows[delivery])
+        if set(actions) == {"inspect"} or accounting:
             # A closed delivery has no more starts to approve. Read-only consent
             # still requires the originating lead and the original record.
             source = decisions.source(delivery)
@@ -625,6 +874,8 @@ def main():
                 view = desk.read()
                 print(view["current"])
                 print(view["effect"])
+                if "launches" in view:
+                    print(launch_text(view["launches"]))
                 for item in view["attention"]:
                     print(writer.label(item["key"]), writer.label(item.get("subject") or ""),
                           "Blocking" if item["holding"] else "Open", "· Since", item["since"] or "unknown",

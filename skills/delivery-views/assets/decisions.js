@@ -16,6 +16,30 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
     return control;
   }
 
+  function launchSummary(usage) {
+    const section = element("section", "launch-summary");
+    section.setAttribute("aria-labelledby", "launch-heading");
+    const heading = element("h2", "", "Shared launches");
+    heading.id = "launch-heading";
+    if (usage.warning) heading.append(element("span", "notice", usage.warning + "% reached"));
+    section.append(heading);
+    if (usage.hold) section.append(element("p", "notice", usage.hold));
+    if (usage.spent !== undefined) {
+      const counts = element("dl", "");
+      for (const [name, value] of [
+        ["Spent", usage.spent + " of " + usage.allowance], ["Unconfirmed", usage.unconfirmed],
+        ["Launches left", usage.remaining], ["Slots free", usage.free + " of " + usage.slots]
+      ]) {
+        const item = element("div", "");
+        item.append(element("dt", "", name), element("dd", "", String(value)));
+        counts.append(item);
+      }
+      section.append(counts, paragraph("Session messages · " + usage.messages + ". " + usage.guidance + "."));
+    }
+    section.append(paragraph(usage.monitor));
+    return section;
+  }
+
   function controlCard(view, serial) {
     const applied = view.status === "recorded", receipt = view.receipt;
     const panel = element("section", "decision" + (applied ? " resolved" : ""));
@@ -46,6 +70,7 @@ window.privateDecision = function ({app, element, paragraph, button, details, sa
         ]);
         panel.append(destination);
       }
+      if (view.launches) panel.append(launchSummary(view.launches));
       if (Object.keys(view.parties).length) panel.append(element("h2", "", "Waiting on"));
       for (const [name, keys] of Object.entries(view.parties)) {
         const since = view.waitSince?.[name];

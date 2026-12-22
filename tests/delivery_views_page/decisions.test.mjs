@@ -327,6 +327,22 @@ test("Private inspection starts with coverage and never offers a member action o
     [result, missing("B")], "Refresh the missing report.");
   await show("1 of 1 report available · 1 open question", [result], "Open the member’s terminal.");
   assert.equal(get("app").querySelectorAll("a").length, 1);
+  assert.equal(get("launch-heading"), null);
+  const monitor = "Tokens and money · Monitoring only · Remaining credit unknown";
+  view.launches = {spent: 18, allowance: 20, unconfirmed: 2, remaining: 0, free: 1, slots: 3,
+    messages: 3, guidance: "Driver verification required at dispatch", warning: 90, monitor,
+    hold: "New launches held · Reconcile unconfirmed starts"};
+  await show("1 of 1 report available", [result], "Open the member’s terminal.");
+  const usage = () => get("decision").querySelector('[aria-labelledby="launch-heading"]');
+  assert.deepEqual([...usage().querySelectorAll("dd")].map(d => d.textContent), ["18 of 20", "2", "0", "1 of 3"]);
+  assert.match(get("launch-heading").textContent, /90% reached/);
+  assert.match(usage().textContent, /Reconcile unconfirmed starts/);
+  assert.match(usage().textContent, /Session messages · 3/);
+  view.launches = {hold: "Shared launches held", monitor};
+  await show("1 of 1 report available", [result], "Check the writer.");
+  assert.match(usage().textContent, /Remaining credit unknown/);
+  assert.equal(usage().querySelector("dl"), null);
+  assert.doesNotMatch(usage().textContent, /Launches left|90%/);
   await show("1 unlisted row · 1 of 1 report available · 1 open question in available reports · Program total unknown",
     [result], "Check the registered roster.", true);
   assert.equal(get("app").querySelectorAll("a").length, 0);

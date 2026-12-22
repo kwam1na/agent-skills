@@ -1778,9 +1778,15 @@ def unlocked(request):
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 def receive(request):
     unlocked(request)
+    if mode == "budget-fence":
+        Path(sys.argv[2] + ".fenced").write_text(json.dumps(request))
+        raise TimeoutError
+    if mode == "budget-race":
+        usage = pc.launch_summary("shop", pc.authority_for_reader("shop"))
+        assert usage["spent"] == 19 and usage["unconfirmed"] == 1, usage
     with open(sys.argv[2], 'a') as log:
         print(json.dumps(request), file=log)
-    if sys.argv[3] == 'lose':
+    if sys.argv[3] in ('lose', 'budget-loss'):
         raise OSError('acknowledgement lost')
     session = request.get('session') or request.get('lens') or (
         'lane-session' if request.get('lane') == 'lane-1' else 'other-session')
@@ -1793,10 +1799,41 @@ def receive(request):
         receipt['confirmed'] = request['arguments']
     return receipt
 try:
+    if mode in ("budget", "bypass", "budget-loss", "budget-fence", "budget-fill", "budget-race", "budget-read"):
+        import program_controls as pc
+        import program_desk
+        import program
+        rows = []
+        for key in pc.registered("shop")["members"]:
+            record = admission.approved_record(key)
+            source = record["pin"]["source"]
+            rows.append(dict(key=key, plan=source["plan"], slug=source["delivery"], stage="running",
+                             source="record", revision=source["head"], marks=[]))
+        program.current_members = lambda root, plan: dict(complete=True, problems=[], members=rows)
+        receive.coverage = lambda identity: dict(identity=identity, exclusive=mode != "bypass", driver="local",
+            routes=["executor", "review", "retry", "consultation", "recovery", "message"])
+        pc.enroll_driver("shop", receive)
+        if mode == "budget-read":
+            print(json.dumps(pc.launch_summary("shop", pc.authority_for_reader("shop"))))
+            sys.exit(0)
+        if mode == "budget-fill":
+            for n in range(params["count"]):
+                key, token = params["delivery"], "warm-" + str(n)
+                with admission.locked(key) as record:
+                    decision = dict(selected=dict(host="local", surface="local", bindingDigest="warm"),
+                                    expected={}, arguments={})
+                    request = admission.reserve(record, "warm", [], token, decision, receiver=receive)
+                admission.deliver(request, receive)
+                admission.release_idle(key, token, lambda query: dict(query, status="ended", evidence="host"))
+            print(json.dumps(pc.launch_summary("shop", pc.authority_for_reader("shop"))))
+            sys.exit(0)
     if sys.argv[4] == "settle_dispatch":
         import controls
         def inspect(query):
-            action = json.loads(Path(sys.argv[2]).read_text().splitlines()[-1])
+            if mode == "fenced":
+                assert json.loads(Path(sys.argv[2] + ".fenced").read_text())["operation"] == query["operation"]
+            else:
+                action = json.loads(Path(sys.argv[2]).read_text().splitlines()[-1])
             if mode == "received":
                 return dict(identity=query, evidence="receipt", status="received", operation=query["operation"],
                             session="observed", request=action)
@@ -1848,7 +1885,7 @@ except admission.Held as error:
         done = sh(sys.executable, "-I", "-B", "-c", driver, self.scripts, self.calls, "lose" if lose else reply, action,
                   self.observed,
                   cwd=cwd or self.root, env=self.fx.env, input=json.dumps(params), check=False)
-        self.case.assertEqual(done.returncode, 0 if ok else 1, done)
+        self.case.assertEqual(done.returncode, 0 if ok else 1, (done.stdout, done.stderr))
         self.case.assertEqual(done.stderr, "")
         return json.loads(done.stdout) if ok else done.stdout
 
