@@ -4948,6 +4948,26 @@
     return box;
   }
 
+  /** What decisions supersede in the plan: each `## ` or `### ` heading a decision.recorded names, to that decision's
+   * journal id, a later decision taking a heading over from an earlier one. */
+  function supersededHeadings(doc) {
+    var said = Object.create(null);
+    list(doc && doc.journal).filter(function (entry) { return isObject(entry) && entry.kind === "decision.recorded" && isObject(entry.data); })
+      .forEach(function (entry) { list(entry.data.supersedes).forEach(function (heading) { if (text(heading)) { said[text(heading)] = entry.id; } }); });
+    return said;
+  }
+
+  function supersededWords(id) { return "Superseded by decision " + id; }
+
+  /** The superseded heading that is a unit's story section: its key alone, the key and its title, or a heading that
+   * names the key in parentheses, as "S1 (KEY). Title" does. */
+  function unitHeading(said, subject) {
+    return Object.keys(said).filter(function (heading) {
+      return heading === subject || heading.indexOf(subject + ".") === 0 || heading.indexOf(subject + " ") === 0
+        || heading.indexOf("(" + subject + ")") >= 0;
+    })[0];
+  }
+
   /** Show the plan in order, then unmatched record lines. The tally is the record's, even during a plan edit. */
   function planMeters(doc) {
     var counts = planCounts(doc);
@@ -4959,6 +4979,8 @@
     var met = record.filter(function (line) { return line.met === true; }).length;
     var count = record.length ? met + " of " + record.length + (record.length === 1 ? " outcome" : " outcomes") + " complete" : "No recorded outcomes";
     row.appendChild(add(el("div", "pm-title"), el("h2", null, "The finish line"), el("span", "pm-total", count)));
+    var finishSuperseded = supersededHeadings(doc)["Finish line"];
+    if (finishSuperseded !== undefined) { row.appendChild(el("p", "say pm-superseded", supersededWords(finishSuperseded))); }
     lines.forEach(function (line) { row.appendChild(meter(doc, counts, line, record.find(function (entry) { return entry.id === line.id; }), closed)); });
     record.filter(function (entry) { return !lines.some(function (line) { return line.id === entry.id; }); })
       .forEach(function (entry) { row.appendChild(meter(doc, counts, null, entry, closed)); });
@@ -5652,6 +5674,16 @@
     }
     var flagged = flagList(planFlags(doc, counts), Boolean(closedEntry(doc)));
     if (flagged) { nodes.push(flagged); }
+    // A decision that supersedes plan text: a story's row and the finish line say so where they stand; every other
+    // heading it names is listed here.
+    var superseded = supersededHeadings(doc);
+    var unitHeadings = planUnits(plan.units).map(function (unit) { return unitHeading(superseded, text(unit.subject)); });
+    var otherHeadings = Object.keys(superseded).filter(function (heading) { return heading !== "Finish line" && unitHeadings.indexOf(heading) < 0; });
+    if (otherHeadings.length) {
+      var supersededList = el("ul", "plan-superseded");
+      otherHeadings.forEach(function (heading) { supersededList.appendChild(add(el("li"), el("b", null, heading), " · " + supersededWords(superseded[heading]))); });
+      nodes.push(supersededList);
+    }
     var open = counts.units.filter(function (unit) { return !counts.proofs[text(unit.subject)].proven; });
     if (open.length) {
       var ul = el("ul", "plan-open");
@@ -5695,6 +5727,9 @@
     var allProofs = planProofs(doc, shownUnits);
     shownUnits.forEach(function (unit) {
       var row = unitRow(allProofs[text(unit.subject)], kinds, planAsApproved);
+      var heading = unitHeading(superseded, text(unit.subject));
+      var nameCell = heading === undefined ? null : row.querySelector(".pu-name");
+      if (nameCell) { nameCell.appendChild(el("span", "pu-removed pu-superseded", supersededWords(superseded[heading]))); }
       row.setAttribute("tabindex", "-1");
       withKey(row, "plan-unit-row", text(unit.subject));
       planRows["all:" + text(unit.subject)] = row;
