@@ -4761,6 +4761,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 109
+      },
+      "path": "queue[subject=V26-4208]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "c7e06eefeb42556e0b5d50e8f51ed8b5d09f51bc",
+        "reason": "aligned review; every check passed at the handed head; a pin on lead-close's seatless mark for a shared record's archived copy"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 103
       },
       "path": "queue[subject=V26-4208]/checks",
@@ -5560,5 +5573,5 @@
       "removed": true
     }
   ],
-  "through": 108
+  "through": 109
 }
