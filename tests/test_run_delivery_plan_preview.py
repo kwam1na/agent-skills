@@ -1686,6 +1686,14 @@ class ProgramViewTests(unittest.TestCase):
                                      "at": stamp}, fx.tmp / "kept-card.json")
         self.assertEqual(said, "member card: refs/agent-skills/cards/plan/same-slug is planning")
         self.assertEqual(sh("git", "-C", fx.origin, "rev-parse", "refs/agent-skills/cards/plan/same-slug^").stdout.strip(), own)
+        # A card deleted on the member repository's remote goes from the hub's peers refs too: it reads no longer.
+        sh("git", "-C", billing, "update-ref", "-d", "refs/agent-skills/cards/plan/same-slug")
+        self.program_view("docs/plans/cards/plan.md")
+        self.assertNotEqual(subprocess.run(["git", "-C", fx.main, "rev-parse", "--verify", "--quiet",
+                                            f"refs/agent-skills-peers/cards/{owner}/billing/plan/same-slug"],
+                                           capture_output=True).returncode, 0)
+        row = {line["row"]: line for line in json.loads((hub / "program.json").read_text())["lines"]}[3]
+        self.assertEqual((row["state"], row["found"]["source"]), ("Planning", "plan"))
 
     def test_a_member_closed_on_another_machine_reads_closed_from_its_card_and_stays_once_its_card_goes(self):
         """A program of two, closed on another machine: a second clone of the origin, with its own work folder, archive
