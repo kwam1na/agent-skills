@@ -10105,10 +10105,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 169
+        "seq": 224
       },
       "path": "queue[subject=V26-4091]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
@@ -10569,10 +10569,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 200
+        "seq": 224
       },
       "path": "queue[subject=V26-3947]/stage",
-      "value": "queued"
+      "value": "checking"
     },
     {
       "origin": {
