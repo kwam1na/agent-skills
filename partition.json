@@ -2726,7 +2726,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 341
+        "seq": 342
       },
       "path": "meta/checking",
       "value": {
@@ -2739,8 +2739,69 @@
           "startedAt": "2026-12-22T10:31:01.454542Z",
           "steps": [
             {
-              "label": "selecting checks",
+              "label": "tests.test_run_delivery_pr_review_gates",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 2,
+              "label": "tests.test_declared_mechanics_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 1,
+              "label": "tests.test_lane_ruling_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_live_address_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_review_bound_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 3,
+              "label": "tests.test_round_brief_template_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 4,
+              "label": "tests.test_run_event_emission_corpus",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "tests.test_needs_kinds_docs",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 47,
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 57,
+              "label": "tests.test_linear_qualification",
+              "startedAt": "2026-12-22T10:31:24.250897Z",
               "state": "running"
+            },
+            {
+              "expectedSeconds": 42,
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 9,
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-4329",
@@ -12828,10 +12889,77 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 325
+        "seq": 342
+      },
+      "path": "queue[subject=V26-4329]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "46d1e1b5de480ac8c14e17feba46ca9bb06d7570",
+        "reason": "Round 2 aligned at 46d1e1b5 with the config.md forge-retry paragraph and its pin; claims clean; the hand-off's readers of the changed paths."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 342
       },
       "path": "queue[subject=V26-4329]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_pr_review_gates",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_declared_mechanics_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_lane_ruling_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_live_address_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_review_bound_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_round_brief_template_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_run_event_emission_corpus",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_needs_kinds_docs",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "limitSeconds": 3600,
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
