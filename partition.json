@@ -11358,10 +11358,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 247
+        "seq": 278
       },
       "path": "queue[subject=V26-3838]/syncedHead",
-      "value": null
+      "value": "27fcd0cda62ed236d6dc5607adeb25f3294b836d"
     },
     {
       "origin": {
