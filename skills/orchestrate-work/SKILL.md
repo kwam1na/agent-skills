@@ -1107,7 +1107,7 @@ an unshared record every step runs, as before. run-delivery's
 
 | Step | Runs on |
 | --- | --- |
-| `reconcile`, `assignments`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `starts`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried` | the machine whose seat holds `delivery` |
+| `reconcile`, `assignments`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `starts`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried`, `card` | the machine whose seat holds `delivery` |
 | `fullHealth` | the machine whose seat holds `queue` |
 | `lenses`, `cleanup`, `deferrals` | every machine, for the stories of the lanes its seat holds, whose checkouts and review rounds are there |
 | `blockers` | every machine, journalling only blockers about its own supervisor's children |
@@ -1168,6 +1168,7 @@ replaced, by the journal.
 | flow log `peers` | local to `delivery`'s holder, how far it has read each peer; the record's `peer.merged` entries, whatever their origin, stop a merge being journalled twice |
 | flow log `plan-changes`, `plan.json` | carried by `delivery`'s holder, whose built `plan.json` other seats use |
 | `hosted-identity.json`, `hosted-status.json`, `hosted-owner.json`, `hosted-retry.json`, `hosted-terminal.json` | carried by `delivery`'s holder: the identity; the owner, status, retry and terminal files are rebuilt by the publisher of the seat taking delivery |
+| `card.json` | local: the last member card this machine pushed (`{key}.card.json` beside the flow logs, a preview's in its folder), kept so an unchanged card pushes nothing; the card itself is on the member's remote, where every machine reads it |
 
 No reader orders entries written on different machines by their `at`: a
 tracker position is carried by origin, never by time.
