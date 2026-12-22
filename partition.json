@@ -2472,37 +2472,58 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 331
+        "seq": 332
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4329 review round 2"
+      "value": "V26-4329 stopped: candidate_moved"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 331
+        "seq": 332
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-22T10:01:54.741942Z"
+      "value": "2026-12-22T10:15:32.932007Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 331
+        "seq": 332
+      },
+      "path": "lanes[id=lane-3]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 332
+      },
+      "path": "lanes[id=lane-3]/restedFrom",
+      "value": {
+        "at": "2026-12-22T10:01:54.741942Z",
+        "state": "reviewing"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 332
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-22T10:01:54.738167Z"
+      "value": "2026-12-22T10:15:32.843877Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 331
+        "seq": 332
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "reviewing"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2517,10 +2538,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 329
+        "seq": 332
+      },
+      "path": "lanes[id=lane-3]/waitingBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 332
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4329"
+      "value": "lead"
     },
     {
       "origin": {
@@ -13748,10 +13778,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 325
+        "seq": 332
       },
       "path": "queue[subject=V26-4329]/stage",
-      "value": "queued"
+      "value": "stopped"
     },
     {
       "origin": {
@@ -14049,5 +14079,5 @@
       "removed": true
     }
   ],
-  "through": 332
+  "through": 333
 }
