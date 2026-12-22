@@ -3354,7 +3354,8 @@
           "steps": [
             {
               "label": "tests.test_program_view",
-              "state": "pending"
+              "startedAt": "2026-12-22T06:30:42.851281Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_plan_preview",
@@ -5975,7 +5976,8 @@
       "value": [
         {
           "id": "tests.test_program_view",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_plan_preview",
