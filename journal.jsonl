@@ -8,3 +8,4 @@
 {"at":"2026-12-22T03:38:51.486940Z","data":{"commit":"afb2ba0ec5f4148885163b7269eb651ea60d1d2a"},"kind":"plan.endorsed","lane":null,"origin":{"seat":"s-8858c5832b25","seen":{},"seq":8},"subject":null}
 {"at":"2026-12-22T03:38:51.753598Z","data":{"changed":["preview"],"updated":"2026-12-22T03:38:51.568118Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-8858c5832b25","seen":{},"seq":9},"subject":null}
 {"at":"2026-12-22T03:43:04.579620Z","data":{"changed":["approvals","approved","finish","outOfScope","outcome","planReview","preview","units"],"updated":"2026-12-22T03:43:04.405097Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-8858c5832b25","seen":{},"seq":10},"subject":null}
+{"at":"2026-12-22T03:43:11.313348Z","data":{"changed":["approvals","approved","finish","outOfScope","outcome","preview","units"],"updated":"2026-12-22T03:43:11.128849Z"},"kind":"plan.updated","lane":null,"origin":{"seat":"s-8858c5832b25","seen":{},"seq":11},"subject":null}
