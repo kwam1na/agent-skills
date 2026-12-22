@@ -23275,6 +23275,22 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 490
+      },
+      "path": "queue[subject=V26-4239]/acceptedRegionPaths",
+      "value": [
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_lead_assign_owns.py",
+        "tests/test_run_delivery.py",
+        "tests/test_run_delivery_pr_review.py",
+        "tests/test_run_delivery_review_wait.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 486
       },
       "path": "queue[subject=V26-4239]/after",
@@ -25847,6 +25863,2007 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 487
+      },
+      "path": "queue[subject=V26-4239]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery.json",
+              "-p",
+              "test_run_delivery.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery.json"
+            },
+            "timeoutSeconds": 5400
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_hosted.json",
+              "-p",
+              "test_run_delivery_hosted.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_hosted",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_hosted.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_hosted.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_hosted.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_colead_runtime.json",
+              "-p",
+              "test_collab_colead_runtime.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_colead_runtime",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_colead_runtime.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_colead_runtime.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_collab_colead_runtime.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_delivery_key_collision.json",
+              "-p",
+              "test_delivery_key_collision.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_key_collision",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_delivery_key_collision.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_key_collision.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_delivery_key_collision.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lead_plan_changes.json",
+              "-p",
+              "test_lead_plan_changes.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lead_plan_changes",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lead_plan_changes.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lead_plan_changes.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_lead_plan_changes.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lead_wait.json",
+              "-p",
+              "test_lead_wait.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lead_wait",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lead_wait.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lead_wait.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_lead_wait.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_messaging.json",
+              "-p",
+              "test_run_delivery_messaging.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_messaging",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_messaging.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_messaging.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_messaging.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_peers.json",
+              "-p",
+              "test_run_delivery_peers.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_peers",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_peers.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_peers.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_peers.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_plan_preview.json",
+              "-p",
+              "test_run_delivery_plan_preview.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_plan_preview",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_plan_preview.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_plan_preview.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_plan_preview.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_questions.json",
+              "-p",
+              "test_run_delivery_questions.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_questions",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_questions.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_questions.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_questions.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_supervisor.json",
+              "-p",
+              "test_run_delivery_supervisor.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_supervisor",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_supervisor.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_supervisor.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_supervisor.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_scopes.json",
+              "-p",
+              "test_collab_scopes.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_scopes",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_scopes.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_scopes.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_collab_scopes.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_delivery_views_hosted_projection.json",
+              "-p",
+              "test_delivery_views_hosted_projection.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_hosted_projection",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_delivery_views_hosted_projection.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_hosted_projection.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_delivery_views_hosted_projection.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_program_state.json",
+              "-p",
+              "test_program_state.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_program_state",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_program_state.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_program_state.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_program_state.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_round_brief_template_corpus.json",
+              "-p",
+              "test_round_brief_template_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_round_brief_template_corpus",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_round_brief_template_corpus.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_round_brief_template_corpus.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_round_brief_template_corpus.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_siblings.json",
+              "-p",
+              "test_siblings.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_siblings",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_siblings.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_siblings.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_siblings.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_journal_shape.json",
+              "-p",
+              "test_journal_shape.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_journal_shape",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_journal_shape.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_journal_shape.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_journal_shape.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lead_add_lane.json",
+              "-p",
+              "test_lead_add_lane.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lead_add_lane",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lead_add_lane.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lead_add_lane.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_lead_add_lane.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_program_view.json",
+              "-p",
+              "test_program_view.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_program_view",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_program_view.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_program_view.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_program_view.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_region_claims.json",
+              "-p",
+              "test_region_claims.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_region_claims",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_region_claims.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_region_claims.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_region_claims.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_region_grants.json",
+              "-p",
+              "test_region_grants.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_region_grants",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_region_grants.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_region_grants.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_region_grants.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_plan_review.json",
+              "-p",
+              "test_run_delivery_plan_review.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_plan_review",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_plan_review.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_plan_review.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_plan_review.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_tracker.json",
+              "-p",
+              "test_run_delivery_tracker.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_tracker",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_tracker.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_tracker.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_tracker.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_waits.json",
+              "-p",
+              "test_waits.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_waits",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_waits.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_waits.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_waits.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_planning_record.json",
+              "-p",
+              "test_planning_record.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_planning_record",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_planning_record.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_planning_record.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_planning_record.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_delivery_views_snapshots.json",
+              "-p",
+              "test_delivery_views_snapshots.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_views_snapshots",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_delivery_views_snapshots.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_views_snapshots.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_delivery_views_snapshots.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_own_deliveries.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_hooks.json",
+              "-p",
+              "test_run_delivery_hooks.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_hooks",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_hooks.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_hooks.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_hooks.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_pr_review.json",
+              "-p",
+              "test_run_delivery_pr_review.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_pr_review",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_pr_review.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_pr_review.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_pr_review.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_review_wait.json",
+              "-p",
+              "test_run_delivery_review_wait.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_review_wait",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_review_wait.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_review_wait.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_review_wait.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_merge_check.json",
+              "-p",
+              "test_merge_check.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_merge_check",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_merge_check.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_merge_check.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_merge_check.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_colead.json",
+              "-p",
+              "test_collab_colead.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_colead",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_colead.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_colead.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_collab_colead.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_join.json",
+              "-p",
+              "test_collab_join.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_join",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_join.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_join.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_collab_join.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_delivery_posture_vectors.json",
+              "-p",
+              "test_delivery_posture_vectors.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_delivery_posture_vectors",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_delivery_posture_vectors.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_delivery_posture_vectors.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_delivery_posture_vectors.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_plan_sync.json",
+              "-p",
+              "test_plan_sync.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_plan_sync",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_plan_sync.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_plan_sync.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_plan_sync.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_tool_commits.json",
+              "-p",
+              "test_run_delivery_tool_commits.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_tool_commits",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_tool_commits.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_tool_commits.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_tool_commits.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_profile.json",
+              "-p",
+              "test_linear_profile.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_profile",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_profile.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_linear_profile.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_linear_profile.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_linear_qualification.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_declared_mechanics_corpus.json",
+              "-p",
+              "test_declared_mechanics_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_declared_mechanics_corpus",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_declared_mechanics_corpus.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_declared_mechanics_corpus.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_declared_mechanics_corpus.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lane_ruling_corpus.json",
+              "-p",
+              "test_lane_ruling_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lane_ruling_corpus",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lane_ruling_corpus.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lane_ruling_corpus.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_lane_ruling_corpus.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_live_address_corpus.json",
+              "-p",
+              "test_live_address_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_live_address_corpus",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_live_address_corpus.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_live_address_corpus.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_live_address_corpus.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_review_bound_corpus.json",
+              "-p",
+              "test_review_bound_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_review_bound_corpus",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_review_bound_corpus.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_review_bound_corpus.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_review_bound_corpus.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_event_emission_corpus.json",
+              "-p",
+              "test_run_event_emission_corpus.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_event_emission_corpus",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_event_emission_corpus.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_event_emission_corpus.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_event_emission_corpus.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_needs_kinds_docs.json",
+              "-p",
+              "test_needs_kinds_docs.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_needs_kinds_docs",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_needs_kinds_docs.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_needs_kinds_docs.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_needs_kinds_docs.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_two_machines.json",
+              "-p",
+              "test_collab_two_machines.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_collab_two_machines",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_collab_two_machines.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_collab_two_machines.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_collab_two_machines.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_handoff_listing.json",
+              "-p",
+              "test_handoff_listing.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_handoff_listing",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_handoff_listing.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_handoff_listing.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_handoff_listing.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lane_rows.json",
+              "-p",
+              "test_lane_rows.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lane_rows",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lane_rows.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lane_rows.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_lane_rows.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lead_assign_owns.json",
+              "-p",
+              "test_lead_assign_owns.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_lead_assign_owns",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_lead_assign_owns.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_lead_assign_owns.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_lead_assign_owns.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_orchestration_state.json",
+              "-p",
+              "test_orchestration_state.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_orchestration_state",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_orchestration_state.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_orchestration_state.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_orchestration_state.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_release_integration.json",
+              "-p",
+              "test_release_integration.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_release_integration",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_release_integration.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_release_integration.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_release_integration.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_review_and_compounding.json",
+              "-p",
+              "test_review_and_compounding.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_review_and_compounding",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_review_and_compounding.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_review_and_compounding.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_review_and_compounding.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_review_orchestration.json",
+              "-p",
+              "test_review_orchestration.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_review_orchestration",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_review_orchestration.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_review_orchestration.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_review_orchestration.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_compounding.json",
+              "-p",
+              "test_run_delivery_compounding.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_compounding",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_compounding.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_compounding.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_compounding.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_format.json",
+              "-p",
+              "test_run_delivery_format.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_format",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_format.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_format.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_format.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_gaps.json",
+              "-p",
+              "test_run_delivery_gaps.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_gaps",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_gaps.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_gaps.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_gaps.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_lens_request.json",
+              "-p",
+              "test_run_delivery_lens_request.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_lens_request",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_lens_request.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_lens_request.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_lens_request.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_pr_review_gates.json",
+              "-p",
+              "test_run_delivery_pr_review_gates.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_pr_review_gates",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_pr_review_gates.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_pr_review_gates.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_pr_review_gates.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_shared_outputs.json",
+              "-p",
+              "test_shared_outputs.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_shared_outputs",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_shared_outputs.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_shared_outputs.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_shared_outputs.json"
+            },
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "b39c9c6d0c815c546d27004985424e5874929a79",
+        "reason": "Round 3 aligned at b39c9c6d (six deferrable findings adopted, two pin fixes); claims clean; 59 reader modules. lead_wait, hosted, peers and supervisor are declared load rows in modules this story doesn't change.",
+        "recordedAt": "2026-12-22T18:26:50.792570Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 486
       },
       "path": "queue[subject=V26-4239]/namedChecks",
@@ -25920,15 +27937,6 @@
       },
       "path": "queue[subject=V26-4239]/order",
       "value": 11
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 486
-      },
-      "path": "queue[subject=V26-4239]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -26283,11 +28291,20 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 490
+      },
+      "path": "queue[subject=V26-4239]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 341
       },
       "path": "queue[subject=V26-4329]/pending",
       "removed": true
     }
   ],
-  "through": 487
+  "through": 490
 }
