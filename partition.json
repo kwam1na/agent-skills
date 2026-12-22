@@ -2721,7 +2721,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 314
+        "seq": 315
       },
       "path": "meta/checking",
       "value": {
@@ -2734,8 +2734,35 @@
           "startedAt": "2026-12-22T09:14:32.605932Z",
           "steps": [
             {
-              "label": "selecting checks",
+              "expectedSeconds": 892,
+              "label": "tests.test_run_delivery",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 49,
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 54,
+              "label": "tests.test_linear_qualification",
+              "startedAt": "2026-12-22T09:15:08.226662Z",
               "state": "running"
+            },
+            {
+              "expectedSeconds": 41,
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 0,
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "expectedSeconds": 9,
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-3510",
@@ -12164,10 +12191,36 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 305
+        "seq": 315
       },
       "path": "queue[subject=V26-3510]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "limitSeconds": 3600,
+          "state": "running"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
