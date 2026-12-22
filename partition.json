@@ -2804,7 +2804,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 452
+        "seq": 530
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2812,25 +2812,45 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              10,
               17,
               11,
               10,
-              10
+              10,
+              11
             ]
           },
           "tests.test_collab_colead": {
             "flakes": 0,
             "seconds": [
               97,
-              56
+              56,
+              40
             ]
           },
           "tests.test_collab_colead_runtime": {
             "flakes": 0,
             "seconds": [
               113,
-              114
+              114,
+              118
+            ]
+          },
+          "tests.test_collab_join": {
+            "flakes": 0,
+            "seconds": [
+              41
+            ]
+          },
+          "tests.test_collab_scopes": {
+            "flakes": 0,
+            "seconds": [
+              52
+            ]
+          },
+          "tests.test_collab_two_machines": {
+            "flakes": 0,
+            "seconds": [
+              183
             ]
           },
           "tests.test_core_boundary": {
@@ -2844,10 +2864,10 @@
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
-              2,
               4,
               6,
               3,
+              2,
               2
             ]
           },
@@ -2856,13 +2876,21 @@
             "seconds": [
               24,
               34,
-              27
+              27,
+              29
+            ]
+          },
+          "tests.test_delivery_posture_vectors": {
+            "flakes": 0,
+            "seconds": [
+              54
             ]
           },
           "tests.test_delivery_views_hosted_projection": {
             "flakes": 0,
             "seconds": [
               7,
+              6,
               6
             ]
           },
@@ -2882,7 +2910,14 @@
             "flakes": 0,
             "seconds": [
               7,
-              6
+              6,
+              7
+            ]
+          },
+          "tests.test_handoff_listing": {
+            "flakes": 0,
+            "seconds": [
+              91
             ]
           },
           "tests.test_journal_kinds": {
@@ -2895,11 +2930,11 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              7,
               6,
               8,
               6,
-              7
+              7,
+              6
             ]
           },
           "tests.test_lane_changes": {
@@ -2909,12 +2944,18 @@
               13
             ]
           },
+          "tests.test_lane_rows": {
+            "flakes": 0,
+            "seconds": [
+              88
+            ]
+          },
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
               1,
-              1,
               2,
+              1,
               1,
               1
             ]
@@ -2922,7 +2963,14 @@
           "tests.test_lead_add_lane": {
             "flakes": 0,
             "seconds": [
-              29
+              29,
+              38
+            ]
+          },
+          "tests.test_lead_assign_owns": {
+            "flakes": 0,
+            "seconds": [
+              117
             ]
           },
           "tests.test_lead_plan_changes": {
@@ -2930,33 +2978,41 @@
             "seconds": [
               64,
               68,
-              66
+              66,
+              51
             ]
           },
           "tests.test_lead_wait": {
             "flakes": 0,
             "seconds": [
+              60,
               60
+            ]
+          },
+          "tests.test_linear_profile": {
+            "flakes": 0,
+            "seconds": [
+              16
             ]
           },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              105,
               130,
               83,
               108,
-              107
+              107,
+              50
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
               0,
-              0,
               1,
               0,
-              1
+              1,
+              0
             ]
           },
           "tests.test_merge_check": {
@@ -2964,40 +3020,55 @@
             "seconds": [
               54,
               27,
-              35
+              35,
+              27
             ]
           },
           "tests.test_needs_kinds_docs": {
             "flakes": 0,
             "seconds": [
               0,
-              0,
               1,
               1,
-              1
+              1,
+              0
+            ]
+          },
+          "tests.test_orchestration_state": {
+            "flakes": 0,
+            "seconds": [
+              61
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              47,
               64,
               50,
               56,
-              52
+              52,
+              53
+            ]
+          },
+          "tests.test_plan_sync": {
+            "flakes": 0,
+            "seconds": [
+              59
             ]
           },
           "tests.test_planning_record": {
             "flakes": 0,
             "seconds": [
               48,
-              39
+              39,
+              38
             ]
           },
           "tests.test_program_state": {
             "flakes": 0,
             "seconds": [
               7,
+              3,
               3,
               3
             ]
@@ -3006,7 +3077,8 @@
             "flakes": 0,
             "seconds": [
               37,
-              24
+              24,
+              23
             ]
           },
           "tests.test_region_claims": {
@@ -3014,67 +3086,95 @@
             "seconds": [
               219,
               144,
-              140
+              140,
+              171
             ]
           },
           "tests.test_region_grants": {
             "flakes": 0,
             "seconds": [
               103,
-              99
+              99,
+              84
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              63,
               45,
               47,
               76,
-              48
+              48,
+              34
+            ]
+          },
+          "tests.test_release_integration": {
+            "flakes": 0,
+            "seconds": [
+              31
+            ]
+          },
+          "tests.test_review_and_compounding": {
+            "flakes": 0,
+            "seconds": [
+              1
             ]
           },
           "tests.test_review_bound_corpus": {
             "flakes": 0,
             "seconds": [
               0,
-              0,
               1,
               0,
+              0,
               0
+            ]
+          },
+          "tests.test_review_orchestration": {
+            "flakes": 0,
+            "seconds": [
+              173
             ]
           },
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
-              2,
               3,
               4,
               2,
-              4
+              4,
+              2
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              888,
               1364,
               1486,
               1465,
-              1232
+              1232,
+              1413
             ]
           },
           "tests.test_run_delivery_compounding": {
             "flakes": 0,
             "seconds": [
               122,
-              126
+              126,
+              101
+            ]
+          },
+          "tests.test_run_delivery_format": {
+            "flakes": 0,
+            "seconds": [
+              5
             ]
           },
           "tests.test_run_delivery_gaps": {
             "flakes": 0,
             "seconds": [
-              35
+              35,
+              42
             ]
           },
           "tests.test_run_delivery_hooks": {
@@ -3082,7 +3182,8 @@
             "seconds": [
               135,
               117,
-              98
+              98,
+              108
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -3091,23 +3192,30 @@
               80
             ]
           },
+          "tests.test_run_delivery_lens_request": {
+            "flakes": 0,
+            "seconds": [
+              91
+            ]
+          },
           "tests.test_run_delivery_messaging": {
             "flakes": 0,
             "seconds": [
               17,
               23,
               26,
-              21
+              21,
+              26
             ]
           },
           "tests.test_run_delivery_plan_preview": {
             "flakes": 0,
             "seconds": [
-              100,
               112,
               238,
               177,
-              149
+              149,
+              138
             ]
           },
           "tests.test_run_delivery_plan_review": {
@@ -3115,7 +3223,8 @@
             "seconds": [
               101,
               93,
-              79
+              79,
+              69
             ]
           },
           "tests.test_run_delivery_pr_review": {
@@ -3123,13 +3232,15 @@
             "seconds": [
               344,
               251,
-              255
+              255,
+              290
             ]
           },
           "tests.test_run_delivery_pr_review_gates": {
             "flakes": 0,
             "seconds": [
-              150
+              150,
+              176
             ]
           },
           "tests.test_run_delivery_questions": {
@@ -3137,13 +3248,15 @@
             "seconds": [
               58,
               37,
-              34
+              34,
+              33
             ]
           },
           "tests.test_run_delivery_review_wait": {
             "flakes": 0,
             "seconds": [
-              24
+              24,
+              31
             ]
           },
           "tests.test_run_delivery_supervisor": {
@@ -3151,7 +3264,14 @@
             "seconds": [
               1722,
               1446,
-              1423
+              1423,
+              1415
+            ]
+          },
+          "tests.test_run_delivery_tool_commits": {
+            "flakes": 0,
+            "seconds": [
+              51
             ]
           },
           "tests.test_run_delivery_tracker": {
@@ -3159,31 +3279,40 @@
             "seconds": [
               453,
               296,
-              307
+              307,
+              348
             ]
           },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
-              4,
               8,
               11,
               5,
+              5,
               5
+            ]
+          },
+          "tests.test_shared_outputs": {
+            "flakes": 0,
+            "seconds": [
+              65
             ]
           },
           "tests.test_siblings": {
             "flakes": 0,
             "seconds": [
               55,
-              35
+              35,
+              37
             ]
           },
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
               28,
-              11
+              11,
+              13
             ]
           },
           "tests.test_waits_review": {
@@ -3196,19 +3325,19 @@
             "flakes": 0,
             "seconds": [
               0,
-              0,
               2,
               1,
-              1
+              1,
+              0
             ]
           }
         },
         "runs": [
-          1639,
           545,
           6675,
           5721,
-          4838
+          4838,
+          7098
         ]
       }
     },
@@ -3620,9 +3749,10 @@
               "state": "passed"
             },
             {
+              "finishedAt": "2026-12-22T20:27:16.909638Z",
               "label": "tests.test_shared_outputs",
               "startedAt": "2026-12-22T20:26:06.861466Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 1,
@@ -26135,9 +26265,41 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "tests.test_shared_outputs",
           "limitSeconds": 3600,
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
