@@ -3007,7 +3007,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 608
+        "seq": 635
       },
       "path": "laneOwnership",
       "value": {
@@ -3039,7 +3039,8 @@
           "profiles/delivery-views.json",
           "profiles/jira.json",
           "profiles/linear.json",
-          "profiles/run-delivery.json"
+          "profiles/run-delivery.json",
+          "provenance.lock.json"
         ],
         "lane-2": [
           "skills/orchestrate-work/scripts/merge_queue.py",
@@ -24200,5 +24201,5 @@
       "removed": true
     }
   ],
-  "through": 635
+  "through": 636
 }
