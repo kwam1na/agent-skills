@@ -11477,22 +11477,22 @@ def replace_record(c) -> list[str]:
         # Before the signal, so the supervisor's own handler finds it and the archived record keeps it.
         write_supervisor_status(c.state, recorded.get("pid"), False, "replaced")
     said = [line for line in [stop_supervisor(c), stop_view(c.state), stop_full_health_run(c)] if line]
-    # The decisions held at setup are the delivery's, not the archived journal's: the fresh record journals them.
-    held = held_decisions_path(c.flow_log)
-    kept = held.read_bytes() if held.exists() else None
+    # The decisions held at setup are the delivery's, not the archived journal's, and sit in the work directory, which
+    # isn't archived; one an older generation held in the flow log joins them first, so the fresh record journals it.
+    older = held_decisions_path(c.flow_log)
+    if older.exists():
+        held = held_decisions_file(c, c.delivery)
+        held.parent.mkdir(parents=True, exist_ok=True)
+        with held.open("a") as kept:
+            kept.write("".join(json.dumps(entry) + "\n" for entry in read_held_decisions(older)))
+        older.unlink()
     present = [path for path in (c.state, c.flow_log) if path.exists()]
     if present:
         archive = archive_root(c) / (datetime.datetime.now().strftime("%Y%m%dT%H%M%S.%f") + "-replaced")
         archive.mkdir(parents=True)
-        if kept is not None:
-            held.unlink()
         for source in present:
             shutil.move(str(source), str(archive / source.name))
         said.append(f"archived the record and the flow log in {archive}")
-    if kept is not None:
-        c.flow_log.mkdir(parents=True, exist_ok=True)
-        held.write_bytes(kept)
-        said.append(f"kept the decisions held at setup in {held}, for the fresh record to journal")
     return said
 
 
@@ -12892,7 +12892,7 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(delivery, indent=2) + "\n")
     print(f"drafted {path}: {len(stories)} stories")
-    held_path = held_decisions_path(c.state_of(key, delivery).parent / "flow-log")
+    held_path = held_decisions_file(c, key)
     hold_setup_decision(held_path, held)
     if held:
         print(f"held for lead-init to journal, in {held_path}: {held['text']}; why: {held['why']}")
@@ -13086,7 +13086,14 @@ def section_check(c, args, text: str, taken: tuple) -> tuple[dict | None, str | 
 
 
 def held_decisions_path(flow_log_folder: Path) -> Path:
+    """Where an older generation held a delivery's decisions: beside its record, in the flow log folder."""
     return Path(flow_log_folder) / HELD_DECISIONS
+
+
+def held_decisions_file(c, key: str) -> Path:
+    """Where a decision held before lead-init is kept: per delivery key in the work directory, wherever the delivery
+    file later puts its record."""
+    return c.main / c.work / "held-decisions" / f"{key}.jsonl"
 
 
 def read_held_decisions(path: Path) -> list[dict]:
@@ -13113,17 +13120,19 @@ def journal_held_before() -> list[str]:
     command's configuration is built and kept only when there are some, so a command that reads none is unchanged."""
     global CFG
     probe = CFG or Config(repo(), DELIVERY_ARG)
-    if not (held_decisions_path(probe.flow_log).exists() and (probe.state / "state.json").exists()):
+    if not ((held_decisions_file(probe, probe.delivery).exists() or held_decisions_path(probe.flow_log).exists())
+            and (probe.state / "state.json").exists()):
         return []
     CFG = probe
     return journal_held_decisions(probe)
 
 
 def journal_held_decisions(c) -> list[str]:
-    """Journal each decision still held beside a started record as decision.recorded, skipping one whose text and
-    reason the journal already carries, then remove the file. A planning record still in planning holds them."""
-    path = held_decisions_path(c.flow_log)
-    if not path.exists() or not (c.state / "state.json").exists():
+    """Journal each decision still held for a started record as decision.recorded, from the work directory's file and
+    then an older generation's beside the record, skipping one whose text and reason the journal already carries, then
+    remove both. A planning record still in planning holds them."""
+    paths = [path for path in (held_decisions_file(c, c.delivery), held_decisions_path(c.flow_log)) if path.exists()]
+    if not paths or not (c.state / "state.json").exists():
         return []
     if (json_object(c.state / "state.json").get("meta") or {}).get("phase") == "planning":
         return []  # a shared plan's planning record is not the delivery's: lead-init journals them once it takes it over
@@ -13133,13 +13142,14 @@ def journal_held_decisions(c) -> list[str]:
                           if line.strip())
             if entry.get("kind") == "decision.recorded" and isinstance(entry.get("data"), dict)}
     said = []
-    for entry in read_held_decisions(path):
+    for entry in (entry for path in paths for entry in read_held_decisions(path)):
         if (entry["text"], entry["why"]) in done:
             continue
         state_tool("journal", "--kind", "decision.recorded", "--text", entry["text"], "--why", entry["why"])
         done.add((entry["text"], entry["why"]))
         said.append(f"journalled the decision held at setup: {entry['text']}")
-    path.unlink()
+    for path in paths:
+        path.unlink()
     return said
 
 
@@ -15289,7 +15299,7 @@ def lead_push(args) -> None:
                 if decided:
                     state_tool("journal", "--kind", "decision.recorded", "--text", decided, "--why", args.why.strip())
             elif decided:
-                path = held_decisions_path(c.flow_log)
+                path = held_decisions_file(c, c.delivery)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with path.open("a") as held:
                     held.write(json.dumps({"text": decided, "why": args.why.strip(), "from": "lead-push",

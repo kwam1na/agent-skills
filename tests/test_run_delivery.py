@@ -9145,7 +9145,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
     def test_a_ticket_without_a_template_section_stops_setup_unless_the_lead_says_why(self) -> None:
         fx = self.fixture()
         full = list(TICKET_SECTIONS_FOR_TESTS)
-        held = fx.main / "lanes/EX-1/.orchestration/flow-log/held-decisions.jsonl"
+        held = fx.main / ".orchestration/held-decisions/EX-1.jsonl"
         delivery = fx.main / ".agents/deliveries/EX-1.json"
         # Every section, in another order and with titles the template doesn't name: exactly as before, with nothing
         # new in the output.
@@ -15315,7 +15315,7 @@ exec {git} "$@"
         self.assertEqual(code, 2, out)
         self.assertIn(f"the guard(s) guard didn't pass at {head[:12]}, so nothing was published", out)
         self.assertEqual(self.remote_tip(lead, "feature/FX-1"), published)
-        held = fx.tmp / "flow-log/held-decisions.jsonl"
+        held = fx.main / ".orchestration/held-decisions/FX-1.jsonl"
         self.assertFalse(held.exists())
         code, out = fx.flow("lead-push", "--delivery", "FX-1", "--skip-guards", "--why", "the guard is fixed next",
                             cwd=lead)
@@ -16037,7 +16037,7 @@ class RunDeliverySetupTests(unittest.TestCase):
         # Setup holds the decision where the record will be, before the record exists.
         setup_delivery(fx, "--tracker-snapshot", str(snapshot), "--why", "fixed in the tracker after setup",
                        env={**fx.env, "DELIVERY_STATE": str(fx.tmp / "record")})
-        held = fx.tmp / "flow-log/held-decisions.jsonl"
+        held = m / ".orchestration/held-decisions/FX-1.jsonl"
         self.assertTrue(held.exists())
         decisions = lambda: [(e["data"]["text"], e["data"]["why"]) for e in self.record(fx)["journal"]
                              if e["kind"] == "decision.recorded"]
@@ -16083,7 +16083,64 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertFalse(held.exists())
         archived = list((fx.tmp / "archive").rglob("held-decisions.jsonl"))
         self.assertEqual(archived, [])
-        self.assertTrue(list((fx.tmp / "archive").rglob("flow-log")), "the flow log was archived")
+        self.assertTrue(list((fx.tmp / "archive").rglob("state.json")), "the record was archived")
+
+    def test_a_held_decision_is_journalled_wherever_the_record_ends_up_and_from_the_older_place_once(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        full = list(TICKET_SECTIONS_FOR_TESTS)
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": "FX-2", "state": "backlog", "sections": [t for t in full if t != "Compounding Opportunity"]},
+            {"subject": "FX-3", "state": "backlog", "sections": full}]}))
+        # Setup holds the decision per delivery key in the work directory; the lead then sets stateDirectory, so the
+        # record is started somewhere setup never saw.
+        setup_delivery(fx, "--tracker-snapshot", str(snapshot), "--why", "fixed in the tracker after setup")
+        held = m / ".orchestration/held-decisions/FX-1.jsonl"
+        older = fx.tmp / "flow-log/held-decisions.jsonl"
+        self.assertTrue(held.exists())
+        self.assertEqual(json.loads((m / ".agents/deliveries/FX-1.json").read_text())["stateDirectory"],
+                         str(fx.tmp / "record"))
+        decisions = lambda: [(e["data"]["text"], e["data"]["why"]) for e in self.record(fx)["journal"]
+                             if e["kind"] == "decision.recorded"]
+        stepped = ("set up with stories whose tickets lack the ticket template's sections: FX-2 (Compounding "
+                   "Opportunity)", "fixed in the tracker after setup")
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"journalled the decision held at setup: {stepped[0]}", out)
+        self.assertEqual(decisions(), [stepped])
+        self.assertFalse(held.exists())
+        self.assertFalse(older.exists())
+
+        # An older generation held its decisions beside the record: the next lead command journals them once, with
+        # one the work directory holds too, and removes both files.
+        pushed = ("published abc without running the guards lint", "red for another delivery")
+        older.parent.mkdir(parents=True, exist_ok=True)
+        older.write_text("".join(json.dumps({"text": text, "why": why, "at": "2026-12-09T00:00:00Z"}) + "\n"
+                                 for text, why in (stepped, pushed)))
+        later = ("published def without running the guards lint", "red again")
+        held.write_text(json.dumps({"text": later[0], "why": later[1], "from": "lead-push",
+                                    "at": "2026-12-10T00:00:00Z"}) + "\n")
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, later, pushed])
+        self.assertFalse(held.exists())
+        self.assertFalse(older.exists())
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, later, pushed])
+
+        # lead-init --replace: the work directory's held decisions stay where they are, and an older generation's in
+        # the archived flow log joins them first, so the fresh record journals each once.
+        older.write_text(json.dumps({"text": pushed[0], "why": pushed[1], "at": "2026-12-09T00:00:00Z"}) + "\n")
+        held.write_text(json.dumps({"text": stepped[0], "why": stepped[1], "from": "lead-setup",
+                                    "at": "2026-12-09T00:00:00Z"}) + "\n")
+        code, out = fx.flow("lead-init", "--replace", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, pushed])
+        self.assertFalse(held.exists())
+        self.assertFalse(older.exists())
+        self.assertEqual(list((fx.tmp / "archive").rglob("held-decisions.jsonl")), [])
 
     def test_a_snapshot_or_a_supervisor_lock_in_the_flow_log_counts_and_a_pre_init_change_does_not(self) -> None:
         fx = self.fixture()
