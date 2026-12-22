@@ -3617,6 +3617,12 @@
             "head": "862cf1f66cef58f6e452b0b3b112d1da76ec4359",
             "ref": "integrate/program-lifecycle"
           },
+          "baseRerun": {
+            "checks": [
+              "tests.test_run_delivery_peers"
+            ],
+            "startedAt": "2026-12-22T07:45:45.691539Z"
+          },
           "startedAt": "2026-12-22T06:28:11.502955Z",
           "steps": [
             {
@@ -10169,5 +10175,5 @@
       "removed": true
     }
   ],
-  "through": 162
+  "through": 163
 }
