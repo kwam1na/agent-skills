@@ -19533,10 +19533,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 430
+        "seq": 431
       },
       "path": "queue[subject=V26-4214]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
