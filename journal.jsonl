@@ -1059,3 +1059,4 @@
 {"at":"2026-12-22T00:00:22.694068Z","because":[{"seat":"s-5771b023a7ae","seq":1058}],"data":{"settled":false},"kind":"handoff.accepted","lane":null,"origin":{"seat":"s-5771b023a7ae","seen":{},"seq":1059},"subject":"V26-4224"}
 {"at":"2026-12-22T00:01:51.935597Z","data":{},"kind":"check.started","lane":"lane-2","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":1060},"subject":"V26-4224"}
 {"at":"2026-12-22T00:35:07.794697Z","because":[{"seat":"s-5771b023a7ae","seq":1060}],"data":{},"kind":"check.finished","lane":"lane-2","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":1061},"subject":"V26-4224"}
+{"at":"2026-12-22T00:36:05.789509Z","data":{"head":"b2b541ea5425d5ac6c399aaa0fbf277bab6edd2e"},"kind":"candidate.merged","lane":"lane-2","origin":{"seat":"s-5771b023a7ae","seen":{},"seq":1062},"subject":"V26-4224"}
