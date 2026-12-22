@@ -2213,7 +2213,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 96
+        "seq": 137
       },
       "path": "meta/checkHistory",
       "value": {
@@ -2221,17 +2221,105 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              8
+              8,
+              9
+            ]
+          },
+          "tests.test_declared_mechanics_corpus": {
+            "flakes": 0,
+            "seconds": [
+              3
+            ]
+          },
+          "tests.test_journal_shape": {
+            "flakes": 0,
+            "seconds": [
+              7
+            ]
+          },
+          "tests.test_lane_ruling_corpus": {
+            "flakes": 0,
+            "seconds": [
+              1
+            ]
+          },
+          "tests.test_linear_qualification": {
+            "flakes": 0,
+            "seconds": [
+              51
+            ]
+          },
+          "tests.test_live_address_corpus": {
+            "flakes": 0,
+            "seconds": [
+              0
+            ]
+          },
+          "tests.test_needs_kinds_docs": {
+            "flakes": 0,
+            "seconds": [
+              0
+            ]
+          },
+          "tests.test_own_deliveries": {
+            "flakes": 0,
+            "seconds": [
+              60
+            ]
+          },
+          "tests.test_registry": {
+            "flakes": 0,
+            "seconds": [
+              41
+            ]
+          },
+          "tests.test_review_bound_corpus": {
+            "flakes": 0,
+            "seconds": [
+              0
+            ]
+          },
+          "tests.test_round_brief_template_corpus": {
+            "flakes": 0,
+            "seconds": [
+              3
+            ]
+          },
+          "tests.test_run_delivery": {
+            "flakes": 0,
+            "seconds": [
+              897
+            ]
+          },
+          "tests.test_run_delivery_messaging": {
+            "flakes": 0,
+            "seconds": [
+              17
+            ]
+          },
+          "tests.test_run_delivery_plan_preview": {
+            "flakes": 0,
+            "seconds": [
+              100
+            ]
+          },
+          "tests.test_run_event_emission_corpus": {
+            "flakes": 0,
+            "seconds": [
+              5
             ]
           },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           }
         },
-        "runs": []
+        "runs": [
+          1321
+        ]
       }
     },
     {
@@ -6777,10 +6865,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 111
+        "seq": 137
       },
       "path": "queue[subject=V26-4165]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
