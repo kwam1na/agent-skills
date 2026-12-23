@@ -9,9 +9,12 @@ commit as they were, and a dropped criterion leaves its story and its other crit
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_run_delivery import (Fixture, add_story, commit, doctor_lines, installed_release, plan_delivery,
                                      setup_delivery, sh, write_results)
@@ -611,6 +614,268 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertEqual((entry["kind"], entry["data"]),
                          ("decision.recorded", {"text": "T", "why": "W", "supersedes": [
                              "Finish line", "S1 (FX-2). Thing one (AC1). Regex `/api/one$`"]}))
+
+
+
+# What approvals_current and doctor's approvals row say of one record folder, read in one process: the pair, as JSON.
+# The row is taken from doctor's table, so a row the table lacks fails the probe.
+APPROVALS_PROBE = """
+import json, sys, types
+from pathlib import Path
+sys.path.insert(0, sys.argv[1]); import run_delivery as flow
+sys.path.insert(0, sys.argv[2]); import delivery_state
+folder = Path(sys.argv[3])
+d = flow.CFG = flow.Config(Path.cwd(), "FX-1")
+d.state = folder
+doctor = flow.Doctor(types.SimpleNamespace(doctor_delivery="FX-1", delivery="FX-1"))
+doctor.delivery = d
+journal = flow.shown_record(d.release, folder)["journal"]
+# Through doctor's own table of rows, as `doctor --delivery` reaches it, after the delivery row it needs.
+[row] = [row for row in doctor.rows() if row[0] == "approvals"]
+assert row[1:3] == ("approvals and their waits", ("delivery",)), row
+print(json.dumps([delivery_state.approvals_current(journal, folder), list(row[3]())]))
+"""
+
+# `lead-plan approval` run in-process with every journal append the state tool would make refused, as a write that
+# fails after the commit.
+FAILED_APPEND_PROBE = """
+import json, sys
+sys.path.insert(0, sys.argv[1]); import run_delivery as flow
+real = flow.state_tool
+def refusing(*args, **kwargs):
+    if args and args[0] == "journal":
+        if "wait.named" in args:  # what plan.json holds as the approval's wait is journalled
+            plan = json.loads((flow.cfg().state / "plan.json").read_text())
+            print("plan at the wait:", json.dumps(next(a for a in plan["approvals"] if a["id"] == "approval-2")),
+                  file=sys.stderr)
+        raise flow.Stop("the journal append failed")
+    return real(*args, **kwargs)
+flow.state_tool = refusing
+flow.main(sys.argv[2:])
+"""
+
+
+class ApprovalWaitTests(unittest.TestCase):
+    """A merge-gating approval's wait: `lead-plan approval` journals it and its clear, `lead-wait-on --clear` leaves it
+    to the approval, and `approvals_current` and doctor's `approvals` row agree on whether the record's approvals and
+    their waits match (the shared approvals test)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        for name, value in vars(installed_release()).items():
+            setattr(cls, name, value)
+
+    def gated(self, *gating: dict) -> Fixture:
+        """The fixture delivery, started, with two waiting approvals that gate nothing yet, and `gating` after them."""
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        path = plan_delivery(fx)
+        d = json.loads(path.read_text())
+        d["approvals"] = [{"id": "approval-1", "text": "Legal clears the terms", "state": "waiting"},
+                          {"id": "approval-2", "text": "Copy review", "state": "waiting"}, *gating]
+        path.write_text(json.dumps(d, indent=2))
+        commit(fx.main, "FX-1: approvals")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=fx.main)
+        code, out = fx.flow("lead-init", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        return fx
+
+    def journal(self, fx: Fixture, folder: Path | None = None) -> list[dict]:
+        return json.loads(sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py",
+                             "--dir", folder or fx.tmp / "record", "show").stdout)["journal"]
+
+    def waits(self, fx: Fixture) -> list[dict]:
+        scripts = str(fx.release / "skills/orchestrate-work/scripts")
+        probe = ("import json, sys; sys.path.insert(0, sys.argv[1]); import delivery_state; "
+                 "journal = json.loads(sys.stdin.read()); "
+                 "print(json.dumps([delivery_state.standing_waits(journal), sorted(delivery_state.merge_held(journal))]))")
+        done = subprocess.run([sys.executable, "-B", "-c", probe, scripts], input=json.dumps(self.journal(fx)),
+                              text=True, capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def verdict(self, fx: Fixture, folder: Path) -> tuple[bool, str, str]:
+        done = subprocess.run([sys.executable, "-B", "-c", APPROVALS_PROBE, str(fx.tool.parent),
+                               str(fx.release / "skills/orchestrate-work/scripts"), str(folder)],
+                              cwd=fx.main, env=fx.env, text=True, capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        current, (row, detail) = json.loads(done.stdout.strip().splitlines()[-1])
+        return current, row, detail
+
+    def copy(self, fx: Fixture, edit=None) -> Path:
+        """A copy of the record's folder, its plan.json changed by `edit` when given."""
+        folder = Path(tempfile.mkdtemp(dir=fx.tmp)) / "record"
+        shutil.copytree(fx.tmp / "record", folder)
+        if edit is not None:
+            plan = json.loads((folder / "plan.json").read_text())
+            edit(plan)
+            (folder / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+        return folder
+
+    def test_lead_plan_approval_journals_a_gating_approvals_wait_and_its_clear_and_leaves_its_clear_to_itself(self) -> None:
+        fx = self.gated()
+        self.assertEqual(self.waits(fx), [[], []])
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", "--gates", "merge",
+                            "--stories", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        delivery = json.loads((fx.main / ".agents/deliveries/FX-1.json").read_text())
+        self.assertEqual(delivery["approvals"][0], {"id": "approval-1", "text": "Legal clears the terms",
+                                                    "state": "waiting", "gates": "merge", "stories": ["FX-2"]})
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=fx.main).stdout, "")
+        [wait], held = self.waits(fx)
+        self.assertEqual((wait.get("subject"), wait["data"], held),
+                         (None, {"on": "approval approval-1", "text": "Legal clears the terms", "holds": "merge",
+                                 "approval": "approval-1", "stories": ["FX-2"]}, ["FX-2"]))
+        self.assertIn(f"recorded the wait on approval approval-1 for approval approval-1, holding FX-2's merges "
+                      f"(journal entry {wait['id']})", out)
+        # Its wait clears only with the approval: lead-wait-on refuses it, naming the command, and writes nothing.
+        before = self.journal(fx)
+        code, out = fx.flow("lead-wait-on", "--clear", str(wait["id"]), cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("lead-plan approval approval-1 --state done", out)
+        self.assertEqual(self.journal(fx), before)
+        # A story the delivery lacks is refused, and nothing is written.
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", "--gates", "merge",
+                            "--stories", "FX-99", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("FX-99 isn't a story of FX-1", out)
+        self.assertEqual(self.journal(fx), before)
+        # A story the approval gates can't leave the plan first: the approval would name a story the delivery lacks.
+        head = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout
+        code, out = fx.flow("lead-plan", "change", "--kind", "removed", "--subjects", "FX-2", "--why", "W", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("approval approval-1 gates FX-2; take it out of the approval's stories first", out)
+        self.assertEqual((sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout, self.journal(fx)), (head, before))
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=fx.main).stdout, "")
+        # Done journals the clear; waiting again journals a fresh wait, and FX-2 is held again.
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "done", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.waits(fx), [[], []])
+        [cleared] = [entry for entry in self.journal(fx) if entry["kind"] == "wait.cleared"]
+        self.assertEqual((cleared["answers"], cleared["data"]), ([wait["id"]], {"on": "approval approval-1"}))
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        [again], held = self.waits(fx)
+        self.assertGreater(again["id"], wait["id"])
+        self.assertEqual(held, ["FX-2"])
+        # The same approval again commits nothing and journals nothing: the record already holds its wait.
+        head, before = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout, self.journal(fx)
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn("nothing committed", out)
+        self.assertEqual((sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout, self.journal(fx)), (head, before))
+        # Re-targeted while it waits, its wait is cleared and one fresh wait holds the new stories, then the new party.
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", "--stories", "FX-3",
+                            cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        [moved], held = self.waits(fx)
+        self.assertEqual((moved["data"]["on"], moved["data"]["stories"], held), ("approval approval-1", ["FX-3"], ["FX-3"]))
+        answered = [i for entry in self.journal(fx) if entry["kind"] == "wait.cleared" for i in entry["answers"]]
+        self.assertIn(again["id"], answered)
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", "--who", "Legal", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        [party], held = self.waits(fx)
+        self.assertEqual((party["data"]["on"], party["data"]["stories"], held), ("Legal", ["FX-3"], ["FX-3"]))
+        self.assertIn(moved["id"], [i for entry in self.journal(fx) if entry["kind"] == "wait.cleared"
+                                    for i in entry["answers"]])
+        # One with `who` set waits on that party, holding every merge when it names no story.
+        code, out = fx.flow("lead-plan", "approval", "approval-2", "--state", "waiting", "--gates", "merge", "--who",
+                            "Legal", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        waits, _ = self.waits(fx)
+        self.assertEqual(waits[-1]["data"], {"on": "Legal", "text": "Copy review", "holds": "merge",
+                                             "approval": "approval-2"})
+
+    def test_approvals_current_is_true_exactly_when_doctors_approvals_row_is_ok(self) -> None:
+        fx = self.gated()
+        cases = {"no approvals": (self.copy(fx), True, "ok")}
+
+        def gating(fx: Fixture, *argv: str) -> None:
+            code, out = fx.flow("lead-plan", "approval", "approval-1", *argv, cwd=fx.main)
+            self.assertEqual(code, 0, out)
+
+        gating(fx, "--state", "waiting", "--gates", "merge", "--stories", "FX-2")
+        cases["a waiting merge-gating approval and its wait"] = (self.copy(fx), True, "ok")
+        gating(fx, "--state", "done")
+        cases["the approval done and its wait cleared"] = (self.copy(fx), True, "ok")
+        gating(fx, "--state", "waiting")
+
+        def set_field(field, value):
+            return lambda plan: plan["approvals"][0].__setitem__(field, value)
+
+        cases["an approval wait whose approval was set start by hand"] = (
+            self.copy(fx, set_field("gates", "start")), False, "wrong")
+        cases["a wait whose stories differ from the approval's"] = (
+            self.copy(fx, set_field("stories", ["FX-3"])), False, "wrong")
+        cases["a standing wait whose on differs from the approval's"] = (
+            self.copy(fx, set_field("who", "Legal")), False, "wrong")
+        cases["a merge-gating approval set done by hand while its wait stands"] = (
+            self.copy(fx, set_field("state", "done")), False, "wrong")
+        twice = self.copy(fx)
+        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", twice,
+           "journal", "--kind", "wait.named", "--data",
+           json.dumps({"on": "approval approval-1", "text": "Legal clears the terms", "holds": "merge",
+                       "approval": "approval-1", "stories": ["FX-2"]}))
+        cases["two standing waits for one approval"] = (twice, False, "wrong")
+
+        def remove_fx2(plan):
+            next(unit for unit in plan["units"] if unit["subject"] == "FX-2")["removed"] = True
+
+        cases["an approval gating a story removed from the plan"] = (self.copy(fx, remove_fx2), False, "wrong")
+        missing = self.copy(fx)
+        (missing / "plan.json").unlink()
+        cases["a missing plan.json"] = (missing, False, "missing")
+        broken = self.copy(fx)
+        (broken / "plan.json").write_text("{")
+        cases["a plan.json that is not JSON"] = (broken, False, "wrong")
+        # The agreed case: the commit lands, then every journal append fails.
+        before = (fx.tmp / "record/journal.jsonl").read_bytes()
+        head = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout
+        done = subprocess.run([sys.executable, "-B", "-c", FAILED_APPEND_PROBE, str(fx.tool.parent), "lead-plan", "approval",
+                               "approval-2", "--state", "waiting", "--gates", "merge"],
+                              cwd=fx.main, env=fx.env, text=True, capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("approval approval-2 is committed, but", done.stderr)
+        self.assertIn("lead-plan approval approval-2 --state waiting again", done.stderr)
+        # plan.json already held the committed approval when its wait was journalled.
+        [said] = [line for line in done.stderr.splitlines() if line.startswith("plan at the wait: ")]
+        self.assertEqual(json.loads(said.removeprefix("plan at the wait: ")),
+                         {"id": "approval-2", "text": "Copy review", "state": "waiting", "gates": "merge"})
+        self.assertNotEqual(sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout, head)
+        self.assertEqual((fx.tmp / "record/journal.jsonl").read_bytes(), before)
+        cases["a delivery-file commit whose wait failed to journal"] = (self.copy(fx), False, "wrong")
+        for name, (folder, current, row) in cases.items():
+            with self.subTest(name):
+                found, said, detail = self.verdict(fx, folder)
+                self.assertEqual((found, said), (current, row), detail)
+                self.assertEqual(found, said == "ok")
+        # The repair the failure names journals what the record lacks.
+        code, out = fx.flow("lead-plan", "approval", "approval-2", "--state", "waiting", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.verdict(fx, fx.tmp / "record")[:2], (True, "ok"))
+
+    def test_lead_init_journals_one_wait_for_each_waiting_merge_gating_approval(self) -> None:
+        fx = self.gated({"id": "approval-3", "text": "The release", "state": "waiting", "gates": "merge",
+                         "who": "the operator"},
+                        {"id": "approval-4", "text": "Signed", "state": "done", "gates": "merge", "stories": ["FX-3"]})
+        [wait], held = self.waits(fx)
+        self.assertEqual(wait["data"], {"on": "the operator", "text": "The release", "holds": "merge",
+                                        "approval": "approval-3"})
+        self.assertTrue(held)
+        self.assertEqual(self.verdict(fx, fx.tmp / "record")[:2], (True, "ok"))
+
+    def test_doctor_names_a_hand_edited_approval_gating_a_story_the_delivery_lacks(self) -> None:
+        fx = self.gated()
+        path = fx.main / ".agents/deliveries/FX-1.json"
+        d = json.loads(path.read_text())
+        d["approvals"][0].update({"gates": "merge", "state": "done", "stories": ["FX-99"]})
+        path.write_text(json.dumps(d, indent=2))
+        commit(fx.main, "FX-1: an approval by hand")
+        code, out = fx.flow("lead-brief", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        current, row, detail = self.verdict(fx, fx.tmp / "record")
+        self.assertEqual((current, row), (False, "wrong"), detail)
+        self.assertIn("approval approval-1 gates FX-99, which isn't a story of the delivery", detail)
 
 
 if __name__ == "__main__":

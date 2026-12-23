@@ -3675,6 +3675,16 @@
   }
 
   /**
+   * What a held row says of the wait that holds it: the party and the words for a named wait, and for an approval's
+   * wait the approval, with whom it waits on when that is someone rather than the approval itself.
+   */
+  function mergeHeldWords(wait) {
+    if (!Object.prototype.hasOwnProperty.call(wait.data, "approval")) { return "Held for " + text(wait.data.on) + ": " + text(wait.data.text); }
+    var named = "approval " + text(wait.data.approval);
+    return "Held for " + named + (text(wait.data.on) === named ? "" : " (" + text(wait.data.on) + ")");
+  }
+
+  /**
    * Where a story stands before it lands, as a state line with a dot: green while its lane moves it, amber while it
    * waits on something, grey while the merge queue checks it. Before hand-off, how its review ended; and, while its
    * lane is on it, the lane's own words and how long ago it said them. Null for a story that has landed, stopped or not
@@ -3686,7 +3696,7 @@
     var words, tone, review = null;
     var held = queued && key === "queued" ? mergeWaitFor(doc, subject) : null;
     if (queued && key === "pending") { words = "Waiting for the lead to accept"; tone = "waiting"; }
-    else if (held) { words = "Held for " + text(held.data.on) + ": " + text(held.data.text); tone = "waiting"; }
+    else if (held) { words = mergeHeldWords(held); tone = "waiting"; }
     else if (queued && (key === "queued" || IN_CHECKS[key])) { words = "Being checked before it lands"; tone = "checked"; }
     else if (!queued && (key === "building" || key === "review")) {
       var entries = journalFor(doc, subject, { "review.started": true, "review.round": true, "candidate.handed": true, "lane.assigned": true });
@@ -5079,6 +5089,13 @@
     var cut = words.lastIndexOf(" ", 96);
     return { title: words.slice(0, cut > 40 ? cut : 96) + "…", rest: words };
   }
+  /** What a merge-gating approval holds: the merges of the stories it names, or every merge. Empty for any other. */
+  function gatesSaid(entry) {
+    if (entry.gates !== "merge") { return ""; }
+    var stories = list(entry.stories).map(text).filter(Boolean);
+    return stories.length ? " · gates merges of " + stories.join(", ") : " · gates every merge";
+  }
+
   /** The blocking approvals: who holds how many, then one folded row per approval, opened to read the whole of it. */
   function approvalList(entries) {
     var owners = [];
@@ -5770,7 +5787,7 @@
       var ahead = plan.approvals.filter(function (entry) { return isObject(entry) && entry.state === "waiting"; });
       plan.approvals.filter(isObject).forEach(function (entry) {
         approvals.appendChild(add(el("li", entry.state === "done" ? "done" : closedEntry(doc) ? "lapsed" : "waiting"), el("span", null, entry.state === "done" ? "Done" : closedEntry(doc) ? "Not recorded" : "Waiting"),
-          " ", text(entry.text), text(entry.who) ? " · " + text(entry.who) : ""));
+          " ", text(entry.text), text(entry.who) ? " · " + text(entry.who) : "", gatesSaid(entry)));
       });
       folds.appendChild(closedEntry(doc) ? fold("approvals", "Approvals", plan.approvals.filter(isObject).length, approvals) : fold("approvals", "Approvals ahead", ahead.length, approvals));
     }

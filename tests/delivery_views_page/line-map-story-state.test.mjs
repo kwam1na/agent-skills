@@ -200,9 +200,12 @@ test("a queued story a standing merge wait holds reads held for its party, until
   // leaves it to the queue.
   const approval = (data) => ({ at: "2026-11-17T10:02:00Z", kind: "wait.named", subject: null,
     data: { on: "Legal", text: "the terms", holds: "merge", approval: "a1", ...data } });
-  expect((await stateOf(record([approval({})], { queued: { stage: "queued" } }))).lines[0]).toBe("Held for Legal: the terms");
+  // An approval's wait names the approval, and whom it waits on when the approval names someone.
+  expect((await stateOf(record([approval({})], { queued: { stage: "queued" } }))).lines[0]).toBe("Held for approval a1 (Legal)");
   expect((await stateOf(record([approval({ stories: ["WORK-1"] })], { queued: { stage: "queued" } }))).lines[0])
-    .toBe("Held for Legal: the terms");
+    .toBe("Held for approval a1 (Legal)");
+  expect((await stateOf(record([approval({ on: "approval a1" })], { queued: { stage: "queued" } }))).lines[0])
+    .toBe("Held for approval a1");
   expect((await stateOf(record([approval({ stories: ["WORK-9"] })], { queued: { stage: "queued" } }))).lines[0])
     .toBe("Being checked before it lands");
   expect((await stateOf(record([{ ...wait, subject: null, data: { ...wait.data, holds: "release" } }], { queued: { stage: "queued" } })))
