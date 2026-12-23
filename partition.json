@@ -2050,7 +2050,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 639
+        "seq": 641
       },
       "path": "laneRegions",
       "value": [
@@ -2220,6 +2220,22 @@
           "lane": "lane-2",
           "path": "tests/test_run_delivery_compounding.py",
           "start": 617,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 34,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery_peers.py",
+          "start": 33,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 553,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery_peers.py",
+          "start": 552,
           "story": "V26-4327"
         }
       ]
@@ -36899,5 +36915,5 @@
       "removed": true
     }
   ],
-  "through": 640
+  "through": 642
 }
