@@ -4998,86 +4998,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1325
+        "seq": 1326
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "d461d4437e9368393d264e29c141080776838a56",
-            "ref": "integrate/program-lifecycle"
-          },
-          "startedAt": "2026-12-23T08:20:31.397951Z",
-          "steps": [
-            {
-              "label": "tests.test_lead_plan_changes",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_merge_queue",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_journal_shape",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery_plan_review",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_run_delivery_tool_commits",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_needs_kinds_docs",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 0,
-              "finishedAt": "2026-12-23T08:23:23.991935Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-23T08:23:16.162763Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 12,
-              "finishedAt": "2026-12-23T08:22:46.784882Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-23T08:22:31.140352Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4408",
-          "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
-        }
+        "now": null
       }
     },
     {
