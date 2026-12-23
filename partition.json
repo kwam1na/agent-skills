@@ -4948,7 +4948,8 @@
             {
               "expectedSeconds": 43,
               "label": "tests.test_delivery_posture_vectors",
-              "state": "pending"
+              "startedAt": "2026-12-23T22:38:50.413832Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 44,
@@ -71224,7 +71225,8 @@
         },
         {
           "id": "tests.test_delivery_posture_vectors",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
