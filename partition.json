@@ -3279,7 +3279,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1370
+        "seq": 1371
       },
       "path": "laneRegions",
       "value": [
@@ -3545,22 +3545,6 @@
           "lane": "lane-3",
           "path": "skills/orchestrate-work/SKILL.md",
           "start": 1171,
-          "story": "V26-4403"
-        },
-        {
-          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
-          "end": 369,
-          "lane": "lane-3",
-          "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "start": 257,
-          "story": "V26-4403"
-        },
-        {
-          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
-          "end": 495,
-          "lane": "lane-3",
-          "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "start": 494,
           "story": "V26-4403"
         },
         {
@@ -4001,6 +3985,30 @@
           "lane": "lane-3",
           "path": "skills/orchestrate-work/references/journal-kinds.json",
           "start": 4552,
+          "story": "V26-4245"
+        },
+        {
+          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
+          "end": 369,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 257,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
+          "end": 495,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 494,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3",
+          "end": 1017,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 967,
           "story": "V26-4245"
         }
       ]
@@ -51062,5 +51070,5 @@
       "removed": true
     }
   ],
-  "through": 1371
+  "through": 1372
 }
