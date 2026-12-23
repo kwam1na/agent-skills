@@ -4385,19 +4385,40 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 918
+        "seq": 989
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4247 review round 2"
+      "value": "V26-4247 merged"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 918
+        "seq": 989
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T21:54:11.984786Z"
+      "value": "2026-12-23T02:27:56.503019Z"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 989
+      },
+      "path": "lanes[id=lane-2]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 989
+      },
+      "path": "lanes[id=lane-2]/restedFrom",
+      "value": {
+        "at": "2026-12-22T21:54:11.984786Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -4430,10 +4451,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 967
+        "seq": 989
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "V26-4247"
+      "value": null
     },
     {
       "origin": {
@@ -41830,6 +41851,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 989
+      },
+      "path": "queue[subject=V26-4247]/landedSha",
+      "value": "c73b9f6c97f2288661ce2bda1d470dc422f7f9e7"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 963
       },
       "path": "queue[subject=V26-4247]/lane",
@@ -43787,7 +43817,7 @@
         "seq": 989
       },
       "path": "queue[subject=V26-4247]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
