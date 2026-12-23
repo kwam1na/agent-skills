@@ -1158,5 +1158,13 @@ class WatcherEnvironmentTests(unittest.TestCase):
         self.assertEqual(len(started),1)
         # Names only, never the environment itself, which holds this machine's own credentials.
         self.assertEqual(sorted({'GH_TOKEN','OTHER'}&set(started[0])),[]);self.assertTrue(started[0].get(token)==TOKEN)
+        # The publishing token stays even where the forge's --token-env or scrubEnv names it.
+        inputs.config['scrubEnv']=['OTHER',token]
+        inputs.binding['state']['forgeSnapshot']['argv'][-1]=token
+        self.assertEqual(hosted.forge_credentials(arguments,inputs),{token})
+        with mock.patch.dict(os.environ,{'OTHER':'o',token:TOKEN}), \
+             mock.patch.object(hosted.subprocess,'Popen',side_effect=spawn):
+            with self.assertRaises(OSError):hosted.child_transport(arguments,inputs)('GET','status')
+        self.assertEqual(('OTHER' in started[1],started[1].get(token)==TOKEN),(False,True))
 
 if __name__=='__main__':unittest.main()

@@ -10555,8 +10555,16 @@ def program_read(root: Path, path: str) -> str | None:
 
 def program_home(c) -> Shelf | None:
     """Where the hub reads its plans when `plans.home` is set: the default branch's tip on the remote, so the home's
-    tip owns the hub whichever checkout builds it. None when no home is set: the working tree, read as it is."""
-    return Shelf(c.root, f"{c.remote}/{program_default(c)}") if plans_home(c) else None
+    tip owns the hub whichever checkout builds it. None when no home is set: the working tree, read as it is. Refused
+    while the remote's HEAD is unknown here, as plan_home_refusal refuses, rather than read from the binding's base."""
+    plans = plans_home(c)
+    if not plans:
+        return None
+    default = default_branch(c)
+    if not default:
+        raise Stop(f"plans.home is {plans['home']}, but {c.remote}'s default branch isn't known here; run git remote "
+                   f"set-head {c.remote} --auto")
+    return Shelf(c.root, f"{c.remote}/{default}")
 
 
 def program_member_tip(c, key: str) -> str | None:

@@ -2146,10 +2146,18 @@ class ProgramViewTests(unittest.TestCase):
         drawn = lines("default")
         self.assertEqual((drawn[4]["title"], drawn[4]["reviewAligned"]), ("Ready", True))
         self.assertTrue(drawn[1]["planFile"])
-        # Under integration, PH-1's plan is read from integration-PH-1, which holds none; PH-4, with no integration
-        # branch, from origin/main.
+        self.assertFalse(drawn[1]["reviewAligned"])
+        # Under integration, PH-1's plan and review record are read from the branch its record names, which alone
+        # holds an aligned review, not from integration-PH-1; PH-4, with no integration branch, from origin/main.
+        self.pushed("lifecycle-PH-1", {"docs/plans/hub/PH-1-live.review.json": json.dumps({
+            "schemaVersion": "plan-review-evidence/1", "outcome": "unanimous-alignment"}) + "\n"})
+        state = self.record / "state.json"
+        self.addCleanup(state.write_bytes, state.read_bytes())
+        state.write_text(json.dumps({**json.loads(state.read_text()),
+                                     "meta": {"integration": {"base": "lifecycle-PH-1"}}}))
         drawn = lines("integration")
-        self.assertEqual((drawn[1]["planFile"], drawn[4]["title"], drawn[4]["reviewAligned"]), (False, "Ready", True))
+        self.assertEqual((drawn[1]["planFile"], drawn[1]["reviewAligned"], drawn[4]["title"],
+                          drawn[4]["reviewAligned"]), (True, True, "Ready", True))
         # Without the key, the working tree, as before: the second program plan there refuses the build.
         config.write_text(kept[config].decode())
         out = self.program_view(code=2)
@@ -2157,6 +2165,61 @@ class ProgramViewTests(unittest.TestCase):
         sibling.unlink()
         drawn = {line["row"]: line for line in (self.program_view(), self.document())[1]["lines"]}
         self.assertEqual((drawn[4]["title"], drawn[4]["reviewAligned"]), ("Here", False))
+
+    def pushed(self, branch: str, files: dict[str, str]) -> None:
+        """Push `files`, on origin/main's tip, to origin's `branch` from another clone, and put origin and the main
+        checkout's view of it back once the test ends."""
+        other, main = self.fx.tmp / "pusher", self.fx.main
+        sh("git", "fetch", "-q", "origin", cwd=other)
+        sh("git", "checkout", "-q", "--detach", "origin/main", cwd=other)
+        for name, text in files.items():
+            (other / name).parent.mkdir(parents=True, exist_ok=True)
+            (other / name).write_text(text)
+        commit(other, f"{branch}: its own plans")
+        before = sh("git", "rev-parse", "--verify", "--quiet", f"origin/{branch}", cwd=other, check=False).stdout.strip()
+        sh("git", "push", "-q", "--force", "origin", f"HEAD:refs/heads/{branch}", cwd=other)
+        if before:
+            self.addCleanup(sh, "git", "update-ref", f"refs/remotes/origin/{branch}", before, cwd=main)
+            self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{before}:refs/heads/{branch}", cwd=main)
+        else:
+            self.addCleanup(subprocess.run, ["git", "update-ref", "-d", f"refs/remotes/origin/{branch}"], cwd=main,
+                            capture_output=True)
+            self.addCleanup(sh, "git", "push", "-q", "origin", "--delete", branch, cwd=main)
+
+    def test_with_plans_home_set_a_hub_is_judged_held_by_its_plan_at_the_home_though_the_tree_lacks_it(self) -> None:
+        """The plan holding a hub is read from the home: gone from the working tree but still on origin/main, it still
+        holds its hub, and another program plan of the same folder name is refused."""
+        table = ("# Homed {n}\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                 "| 1 | Unnamed | s | none |\n")
+        first, second = "docs/first/homed/plan.md", "docs/second/homed/plan.md"
+        self.pushed("main", {first: table.format(n=1), second: table.format(n=2)})
+        config = self.fx.main / ".agents/run-delivery.json"
+        self.addCleanup(config.write_bytes, config.read_bytes())
+        config.write_text(json.dumps({**json.loads(config.read_text()), "plans": {"home": "default"}}, indent=2) + "\n")
+        for plan, n in ((first, 1), (second, 2)):
+            (self.fx.main / plan).parent.mkdir(parents=True)
+            (self.fx.main / plan).write_text(table.format(n=n))
+        self.addCleanup(shutil.rmtree, self.fx.main / "docs/second")
+        self.addCleanup(shutil.rmtree, self.fx.main.resolve() / ".orchestration/program/homed", ignore_errors=True)
+        self.program_view(first)
+        shutil.rmtree(self.fx.main / "docs/first")
+        self.assertIn(f"is the hub of {first}, and {second} would take its place", self.program_view(second, code=2))
+
+    def test_with_plans_home_set_and_the_remotes_head_unknown_program_view_is_refused(self) -> None:
+        """A home names the remote's default branch; with origin/HEAD unset here it is refused, never read from the
+        binding's base."""
+        main, config = self.fx.main, self.fx.main / ".agents/run-delivery.json"
+        head = sh("git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", cwd=main, check=False).stdout.strip()
+        # A newer git's fetch makes origin/HEAD again unless told not to, as a remote added by hand may be.
+        sh("git", "config", "remote.origin.followRemoteHEAD", "never", cwd=main)
+        self.addCleanup(sh, "git", "config", "--unset", "remote.origin.followRemoteHEAD", cwd=main)
+        if head:
+            sh("git", "symbolic-ref", "--delete", "refs/remotes/origin/HEAD", cwd=main)
+            self.addCleanup(sh, "git", "symbolic-ref", "refs/remotes/origin/HEAD", head, cwd=main)
+        self.addCleanup(config.write_bytes, config.read_bytes())
+        config.write_text(json.dumps({**json.loads(config.read_text()), "plans": {"home": "default"}}, indent=2) + "\n")
+        self.assertIn("plans.home is default, but origin's default branch isn't known here; run git remote set-head "
+                      "origin --auto", self.program_view(code=2))
 
     def test_program_view_prints_the_local_hubs_address_or_the_command_that_starts_its_server(self) -> None:
         out = self.program_view()
@@ -2173,6 +2236,17 @@ class ProgramViewTests(unittest.TestCase):
         self.addCleanup(lambda: server.poll() is None and (os.killpg(server.pid, signal.SIGTERM), server.wait(10)))
         address = json.loads(server.stdout.readline())["live"]
         self.assertIn(f"program-view: local hub: http://{address}/program/hub/\n", self.program_view())
+
+    def test_the_local_hub_named_is_a_standing_servers_before_a_previews(self) -> None:
+        flow = HostedMemberTests.load()
+        c, plan = flow.program_config(str(self.fx.main / self.PLAN))
+        entries = [{"host": "127.0.0.1", "port": 1, "preview": True, "liveRuns": True},
+                   {"host": "127.0.0.1", "port": 2, "liveRuns": False}, {"host": "127.0.0.1", "port": 3, "liveRuns": True}]
+        served = types.SimpleNamespace(verified_entries=lambda common: entries, _common_directory=lambda main: main,
+                                 _address=lambda host, port: f"{host}:{port}")
+        with unittest.mock.patch.dict(sys.modules, {"render_state": served}), \
+                unittest.mock.patch.object(sys, "path", list(sys.path)):
+            self.assertEqual(flow.program_local_hub(c, plan), "local hub: http://127.0.0.1:3/program/hub/")
 
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)

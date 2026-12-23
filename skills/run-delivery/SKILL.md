@@ -444,7 +444,8 @@ A program is a plan whose `## Epics` table names its member deliveries (plan-wor
 `<work directory>/program/<folder>/program.json`, where `<folder>` is the program plan's folder name. It needs no
 delivery file, record or tracker. With `plans.home` set, it reads the program plan, the folder's other plans and each
 member's plan and review record from the default branch's tip on the remote, wherever it runs, and under `integration`
-a member's from its integration branch's tip once the remote has it; without it, from the working tree. Each member is found by its live record, else its archive, else its member card on
+a member's from its integration branch's tip once the remote has it, and it refuses while the remote's default
+branch isn't known here, naming `git remote set-head`; without it, from the working tree. Each member is found by its live record, else its archive, else its member card on
 the remote, else its plan preview, by its slug or its plan path, else its plan file; a keyed member found nowhere is
 marked `unfound`, with why. A member card (`member-card/1`) is pushed fast-forward to `refs/agent-skills/cards/` on
 the member's own remote by `plan-view`'s hosted preview, by `lead-init` and `lead-close`, and by the supervisor's `card`
