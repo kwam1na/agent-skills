@@ -3545,6 +3545,42 @@
     {
       "origin": {
         "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 676
+      },
+      "path": "planned[subject=V26-4273]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 676
+      },
+      "path": "planned[subject=V26-4273]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 676
+      },
+      "path": "planned[subject=V26-4273]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 676
+      },
+      "path": "planned[subject=V26-4273]/title",
+      "value": "Give test_run_delivery_peers' integration-lead row a pressure reading it controls"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
         "seq": 1
       },
       "path": "queue[]",
@@ -40975,5 +41011,5 @@
       "removed": true
     }
   ],
-  "through": 676
+  "through": 678
 }
