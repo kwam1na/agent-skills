@@ -4991,7 +4991,8 @@
             {
               "expectedSeconds": 22,
               "label": "tests.test_merge_check",
-              "state": "pending"
+              "startedAt": "2026-12-23T16:31:03.246030Z",
+              "state": "running"
             },
             {
               "label": "tests.test_run_delivery_mutants",
@@ -62628,7 +62629,8 @@
         },
         {
           "id": "tests.test_merge_check",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_mutants",
