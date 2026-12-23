@@ -154,6 +154,18 @@ test("an approval that is waiting but not blocking raises nothing, and no review
     [...before.querySelector("#plan .inner").children].map((node) => node.className));
 });
 
+test("a merge-gating approval says it gates merges and names the stories it holds, or every merge", async () => {
+  const { document, plan } = recordOnlyDelivery();
+  plan.approvals = [{ id: "approval-1", text: "Legal clears the terms", state: "waiting", who: "Legal", gates: "merge",
+    stories: ["SHOP-1", "SHOP-2"] }, { id: "approval-2", text: "The release", state: "waiting", gates: "merge" },
+    { id: "approval-3", text: "Copy review", state: "done", gates: "merge", stories: ["SHOP-3"] }];
+  const app = await shown(document, plan);
+  expect([...app.querySelectorAll("#plan .plan-approvals > li")].map((node) => node.textContent)).toEqual([
+    "Waiting Legal clears the terms · Legal · gates merges of SHOP-1, SHOP-2",
+    "Waiting The release · gates every merge",
+    "Done Copy review · gates merges of SHOP-3"]);
+});
+
 test("review text never becomes markup", async () => {
   const { document, plan } = planReviewDelivery();
   plan.planReview.rounds[0].raised[0].summary = "<img src=x onerror=alert(1)>";

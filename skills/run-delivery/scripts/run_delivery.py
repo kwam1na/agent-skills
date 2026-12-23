@@ -11497,6 +11497,12 @@ def lead_plan(args) -> None:
         queued = [q["subject"] for q in doc["state"]["queue"] if q["subject"] in change["subjects"]]
         if queued:
             raise Stop(f"{', '.join(queued)} is already in the queue; it can't be removed from the plan")
+        gating = [f"approval {item.get('id')} gates {key}" for item in raw.get("approvals") or [] if isinstance(item, dict)
+                  for key in item.get("stories") or [] if key in change["subjects"]]
+        if gating:
+            # An approval naming a story the delivery lacks reads as a mismatch for good: the approval goes first.
+            raise Stop(f"{'; '.join(gating)}; take it out of the approval's stories first, with lead-plan approval ID "
+                       "--state STATE --stories KEY..., or by hand when it is the only story the approval names")
         change["units"] = [plan_unit(c, key) for key in change["subjects"]]
         for key in change["subjects"]:
             del stories[key]
@@ -11647,25 +11653,87 @@ def plan_approval(c, raw: dict, args) -> None:
     entry = next((item for item in raw.get("approvals") or [] if item.get("id") == args.id), None)
     if entry is None:
         raise Stop(f"no approval {args.id} in {c.delivery_where}; an approval without an id is changed by hand")
+    if args.stories is not None and (unknown := [key for key in args.stories if key not in raw["stories"]]):
+        raise Stop(f"{', '.join(unknown)} isn't a story of {c.delivery}: an approval gates this delivery's merges only")
     entry["state"] = args.state
     if args.who:
         entry["who"] = args.who
+    if args.gates:
+        entry["gates"] = args.gates
+    if args.stories is not None:
+        entry["stories"] = args.stories
     with plan_lock(c):
         original = c.delivery_path.read_text()
-        c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
+        written = json.dumps(raw, indent=2) + "\n"
+        # The same approval again commits nothing, and journals only the wait the record lacks: a repair.
+        changed = written != original
+        if changed:
+            c.delivery_path.write_text(written)
+            try:
+                c.load_delivery(c.delivery)
+                check_plan(build_plan(c, read_plan_log(c) or [snapshot_entry(c, late=True)]), c)
+            except Stop:
+                c.delivery_path.write_text(original)
+                c.load_delivery(c.delivery)
+                raise
+            git("add", str(c.delivery_path), cwd=c.root)
+            tool_commit("commit", "-q", "-m", f"{c.delivery}: approval {args.id} {args.state}", cwd=c.root)
+        # plan.json holds the committed approvals before the journal is written, so a failed write below reads as
+        # a mismatch to approvals_current and doctor, though the journal is as it was.
+        failed = []
         try:
-            c.load_delivery(c.delivery)
-            check_plan(build_plan(c, read_plan_log(c) or [snapshot_entry(c, late=True)]), c)
-        except Stop:
-            c.delivery_path.write_text(original)
-            c.load_delivery(c.delivery)
-            raise
-        git("add", str(c.delivery_path), cwd=c.root)
-        tool_commit("commit", "-q", "-m", f"{c.delivery}: approval {args.id} {args.state}", cwd=c.root)
-        rebuild_plan(c)
+            rebuild_plan(c)
+        except Stop as error:
+            failed.append(f"plan.json's rebuild: {error}")
+        try:
+            said = approval_wait_sync(c, entry) if (c.state / "state.json").exists() else []
+        except Stop as error:
+            failed.append(f"the approval's wait: {error}")
+            said = []
     print(f"approval {args.id}: {args.state}")
-    print(f"committed the delivery file; push it so lanes see it: "
-          f"{plan_publish_command(c)}")
+    for line in said:
+        print(line)
+    if changed:
+        print(f"committed the delivery file; push it so lanes see it: "
+              f"{plan_publish_command(c)}")
+    else:
+        print("the delivery file already says this; nothing committed")
+    if failed:
+        raise Stop(f"approval {args.id} is committed, but {'; '.join(failed)}; the record's approvals and their waits "
+                   f"disagree until it is repaired: run {flow_command()} lead-plan approval {args.id} --state "
+                   f"{args.state} again, which journals only what the record lacks")
+
+
+def approval_wait_sync(c, approval: dict) -> list[str]:
+    """Bring a merge-gating approval's standing wait in line with the approval, journalling only what differs: a
+    waiting merge-gating approval gets one wait, on its `who` or `approval <id>`, holding its `stories` or every
+    merge; any other approval's standing wait is cleared. Returns what it journalled, one line each."""
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import delivery_state
+    ident = approval["id"]
+    standing = [entry for entry in delivery_state.standing_waits(load_state()["journal"])
+                if (entry.get("data") or {}).get("approval") == ident]
+    wanted = None
+    if approval.get("gates") == "merge" and approval.get("state") == "waiting":
+        wanted = {"on": delivery_state.approval_wait_on(approval), "text": approval["text"], "holds": "merge",
+                  "approval": ident, **({"stories": approval["stories"]} if approval.get("stories") else {})}
+    keep = next((entry for entry in standing if wanted is not None and entry["data"].get("on") == wanted["on"]
+                 and sorted(entry["data"].get("stories") or []) == sorted(wanted.get("stories") or [])), None)
+    said = []
+    for entry in standing:
+        if entry is keep:
+            continue
+        done = state_tool("journal", "--kind", "wait.cleared", "--data", json.dumps({"on": entry["data"]["on"]}),
+                          "--answers", str(entry["id"]))
+        said.append(f"cleared the wait on {entry['data']['on']} for approval {ident} (journal entry {journal_id(done)})")
+    if wanted is not None and keep is None:
+        done = state_tool("journal", "--kind", "wait.named", "--data", json.dumps(wanted))
+        held = ", ".join(wanted["stories"]) + "'s merges" if wanted.get("stories") else "every merge"
+        said.append(f"recorded the wait on {wanted['on']} for approval {ident}, holding {held} (journal entry "
+                    f"{journal_id(done)}); it clears with {flow_command()} lead-plan approval {ident} --state done")
+    return said
 
 
 def archive_plan_review(archive: Path) -> Path | None:
@@ -12557,6 +12625,9 @@ def setup_problems(c) -> list[str]:
     ready = ready_problem(c)
     if ready:
         problems.append(ready)
+    approvals = approvals_problem(c)
+    if approvals:
+        problems.append(approvals)
     binding = c.shelf.json(".agents/orchestration.json")
     if binding is not None:
         problems += publishing_problems(c, binding)
@@ -12587,6 +12658,29 @@ def headline_problem(c) -> str | None:
         f"has the headline {headline.strip()!r}, only its key"
     return (f"{c.delivery_where} {said}; fix: run lead-setup {c.delivery} --force --headline TEXT, or write the "
             "delivery file's `headline`, saying what the delivery delivers")
+
+
+def approvals_problem(c) -> str | None:
+    """A waiting merge-gating approval lead-init can't journal a wait for, in a delivery not started yet: one with no
+    `id`, which nothing could clear, or naming a story the delivery lacks. What lead-init refuses before anything is
+    journalled, and doctor --delivery reports."""
+    if getattr(c, "state", None) is None:
+        return None
+    record = c.state / "state.json"
+    if record.exists() and (json_object(record).get("meta") or {}).get("phase") != "planning":
+        return None
+    said = []
+    for i, approval in enumerate(c.raw.get("approvals") or []):
+        if not isinstance(approval, dict) or approval.get("gates") != "merge" or approval.get("state") != "waiting":
+            continue
+        if "id" not in approval:
+            said.append(f"approvals[{i}] gates merges with no `id`, so nothing could record it done")
+        elif unknown := [key for key in approval.get("stories") or [] if key not in c.stories]:
+            said.append(f"approval {approval['id']} gates {', '.join(unknown)}, which isn't a story of {c.delivery}")
+    if not said:
+        return None
+    return (f"{c.delivery_where}: " + "; ".join(said) + "; fix: give each merge-gating approval an `id` and name only "
+            "this delivery's stories in its `stories`")
 
 
 # -- lead ----------------------------------------------------------------------------------
@@ -13921,6 +14015,10 @@ def lead_init(args) -> None:
         if (key := seeded_story(planned, lane)) is not None:
             state_tool("journal", "--kind", "lane.assigned", "--lane", lane, "--subject", key,
                        "--data", json.dumps({"title": c.stories[key]["title"], "seeded": True}))
+    for approval in c.raw.get("approvals") or []:  # setup_problems refused one with no id or naming a story it lacks
+        if approval.get("gates") == "merge" and approval.get("state") == "waiting":
+            for line in approval_wait_sync(c, approval):
+                print(line)
     if plan_declared(c):
         with plan_lock(c):
             if not any(entry["type"] == "snapshot" for entry in read_plan_log(c)):
@@ -25527,6 +25625,9 @@ def lead_wait_on(args) -> None:
         wait = next((entry for entry in delivery_state.standing_waits(doc["journal"]) if entry["id"] == args.clear), None)
         if wait is None:
             raise Stop(f"journal entry {args.clear} is no standing wait: there is nothing to clear")
+        if "approval" in (wait.get("data") or {}):
+            raise Stop(f"journal entry {args.clear} is approval {wait['data']['approval']}'s wait, which clears with "
+                       f"the approval: {flow_command()} lead-plan approval {wait['data']['approval']} --state done")
         subject = ["--subject", wait["subject"]] if wait.get("subject") else []
         done = state_tool("journal", "--kind", "wait.cleared", *subject, "--data", json.dumps({"on": wait["data"]["on"]}),
                           "--answers", str(wait["id"]))
@@ -26198,6 +26299,7 @@ class Doctor:
             ("plan", "plan chapter", ("delivery",), self.check_plan),
             ("plan-reasons", "added stories' reasons", ("delivery",), self.plan_reasons),
             ("plan-sections", "plan sections", ("delivery",), self.stories_planned),
+            ("approvals", "approvals and their waits", ("delivery",), self.approval_waits),
             ("story-files", "story files", ("plan-sections",), self.story_files),
             ("readiness", "story readiness", ("delivery",), self.story_readiness),
             ("assignments", "story assignments", ("delivery",), self.story_assignments),
@@ -27033,6 +27135,34 @@ class Doctor:
         if not log and not waiting and not plan_declared(d):
             return self.not_applicable("no plan chapter, so no story is recorded as an added change")
         return "ok", "every story added to the plan has its reason"
+
+    def approval_waits(self):
+        """What approvals_current reads, on the same two inputs: the record's journal and its plan.json."""
+        d = self.delivery
+        if not (d.state / "state.json").exists():
+            return self.not_applicable("no record yet: lead-init journals each merge-gating approval's wait")
+        if not plan_declared(d):
+            return self.not_applicable("no plan chapter, so no plan.json holds the approvals")
+        path = d.state / PLAN_FILE
+        if not path.exists():
+            return "missing", f"{path} doesn't exist; fix: run {flow_command()} lead-brief, which rebuilds it"
+        scripts = str(d.release / "skills/orchestrate-work/scripts")
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+        import delivery_state
+        try:
+            plan = json.loads(path.read_text())
+            found = delivery_state.approval_mismatches(shown_record(d.release, d.state)["journal"],
+                                                       *delivery_state.plan_approvals(plan))
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            return "wrong", f"{path} can't be read as a plan: {error}"
+        if found:
+            return "wrong", ("; ".join(found) + f"; fix: run {flow_command()} lead-plan approval ID --state STATE for "
+                             "each, which journals what the record lacks")
+        gating = sum(1 for item in plan.get("approvals") or []
+                     if isinstance(item, dict) and item.get("gates") == "merge" and item.get("state") == "waiting")
+        return "ok", (f"each of the {gating} waiting merge-gating approvals has its wait" if gating
+                      else "no approval waits on a merge, and no approval wait stands")
 
     def stories_planned(self):
         d = self.delivery
@@ -28933,6 +29063,9 @@ def main(argv: list[str] | None = None) -> None:
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "approval", help="mark one approval done or waiting, and commit the delivery file")
     q.add_argument("id"); q.add_argument("--state", required=True, choices=["done", "waiting"]); q.add_argument("--who")
+    q.add_argument("--gates", choices=["merge"], help="the approval holds merges while it waits")
+    q.add_argument("--stories", nargs="+", metavar="KEY", help="with --gates: the stories whose merges it holds "
+                   "(default: every story)")
     q.set_defaults(fn=lead_plan)
     q = command(plan_commands, "why", help="give a recorded change its reason")
     q.add_argument("change"); q.add_argument("--why", required=True); q.set_defaults(fn=lead_plan)

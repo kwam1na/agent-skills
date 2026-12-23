@@ -448,6 +448,9 @@ class PlanReviewContractTests(unittest.TestCase):
             document = with_review(review)
             document["approvals"] = [{"id": "approval-1", "text": "The release", "state": "waiting", "blocking": True},
                                      {"id": "approval-2", "text": "The plan", "state": "done", "blocking": False},
+                                     {"id": "approval-3", "text": "The terms", "state": "waiting", "gates": "merge",
+                                      "stories": ["WORK-1", "WORK-2"]},
+                                     {"id": "approval-4", "text": "Every merge", "state": "waiting", "gates": "merge"},
                                      {"text": "By hand", "state": "waiting"}]
             self.assertEqual(views.validate_plan(copy.deepcopy(document)), document)
         ended = plan_review()
@@ -563,6 +566,12 @@ class PlanReviewContractTests(unittest.TestCase):
                 (lambda a: a[0].update(id=SECRET + " x"), "approvals[0].id"),
                 (lambda a: (a[0].update(id="approval-1"), a[1].update(id="approval-1")), "approvals[1].id"),
                 (lambda a: a[0].update(blocking=SECRET), "approvals[0].blocking"),
+                (lambda a: a[0].update(gates=SECRET), "approvals[0].gates"),
+                (lambda a: a[0].update(gates=True), "approvals[0].gates"),
+                (lambda a: a[0].update(gates="merge", stories=SECRET), "approvals[0].stories"),
+                (lambda a: a[0].update(gates="merge", stories=[SECRET + " x"]), "approvals[0].stories[0]"),
+                (lambda a: a[0].update(gates="merge", stories=["WORK-1", "WORK-1"]), "approvals[0].stories[1]"),
+                (lambda a: a[0].update(stories=["WORK-1"]), "approvals[0].stories"),
                 (lambda a: a[0].update({SECRET: True}), "approvals[0]: holds an unknown key")):
             document = plan()
             edit(document["approvals"])
@@ -662,6 +671,17 @@ class PlanReviewContractTests(unittest.TestCase):
         document = plan()
         document["approvals"][0]["blocking"] = "yes"
         self.assertTrue(list(validator.iter_errors(document)))
+        # A merge-gating approval: `gates` is "merge", and `stories`, when given, a list of distinct ids.
+        document = plan()
+        document["approvals"][0].update(id="approval-1", gates="merge", stories=["WORK-1"])
+        self.assertEqual(list(validator.iter_errors(document)), [])
+        for edit in ({"gates": "release"}, {"gates": "merge", "stories": "WORK-1"},
+                     {"gates": "merge", "stories": ["WORK-1", "WORK-1"]}, {"gates": "merge", "stories": ["a b"]},
+                     {"stories": ["WORK-1"]}):
+            with self.subTest(edit=edit):
+                document = plan()
+                document["approvals"][0].update(edit)
+                self.assertTrue(list(validator.iter_errors(document)), edit)
 
 
 # Two seats, and a plan commit older than the preview's.

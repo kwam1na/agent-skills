@@ -492,6 +492,20 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   story, it gives every subject the journal names, and
   `merge_holds_every(journal)` says every queued row is held, journal entry
   or not.
+- An approval that gates merges (`gates: merge`, with the `stories` it holds
+  or none for every merge) has its own wait while it is waiting: `wait.named`
+  with `holds: merge`, its `approval` id and its `stories`, on its `who` or
+  else on `approval <id>`. `lead-init` journals one for each such approval,
+  and `lead-plan approval` journals the wait or its clear in the command that
+  commits the delivery file, after rebuilding `plan.json`. Only the approval
+  clears its wait: `lead-wait-on --clear` refuses it, naming
+  `lead-plan approval ID --state done`. `approvals_current(journal,
+  directory)` says whether the record's approvals, as the `plan.json` in
+  `directory` holds them, and their waits agree, through
+  `approval_mismatches(journal, approvals, stories)`, which doctor's
+  `approvals` row reads too; anything it
+  can't read is False. Run again, `lead-plan approval` journals only what the
+  record lacks, which repairs a wait whose journal write failed.
 - A wait reaches "Needs you" only when someone must act: what it waits on is
   stopped, blocked on the lead, or in "Needs you" itself, whose item then says
   how many pieces wait on it; or nothing holds a planned story any more and its

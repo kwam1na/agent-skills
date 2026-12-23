@@ -11592,7 +11592,7 @@ DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candida
                  "tracker snapshot token", "tracker create fields", "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
-                 "plan sections", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
+                 "plan sections", "approvals and their waits", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
                  "configuration on the remote base", "pull requests marked ready", "delivery supervisor", "deliveries on this base", "merge slot",
                  "gates on the base"]
 
@@ -16006,6 +16006,24 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.record(fx)["journal"][0]["id"], 1)
 
+    def test_lead_init_refuses_a_waiting_merge_gating_approval_with_no_id_or_naming_a_story_it_lacks(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        path = setup_delivery(fx)
+        d = json.loads(path.read_text())
+        for approval, said in (
+                ({"text": "Legal clears the terms", "state": "waiting", "gates": "merge"},
+                 "approvals[0] gates merges with no `id`"),
+                ({"id": "legal", "text": "Legal clears the terms", "state": "waiting", "gates": "merge",
+                  "stories": ["FX-2", "FX-99"]}, "approval legal gates FX-99, which isn't a story of FX-1")):
+            with self.subTest(approval=approval):
+                path.write_text(json.dumps({**d, "approvals": [approval]}, indent=2))
+                commit(m, "FX-1: a merge-gating approval")
+                code, out = fx.flow("lead-init", cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertFalse((fx.tmp / "record/state.json").exists())
+
     def test_lead_init_and_the_doctor_refuse_a_headline_that_is_missing_empty_or_the_key(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -16522,7 +16540,7 @@ class DoctorWholeReportTests(DoctorCase):
         lines = doctor_lines(out)
         self.assertEqual(list(lines), DOCTOR_LABELS, out)
         expected_skips = {"pipeline PR review", "gh", "forge write access", "forge rate budget", "tracker snapshot scope",
-                          "plan chapter", "added stories' reasons",
+                          "plan chapter", "added stories' reasons", "approvals and their waits",
                           "story summaries", "pull requests marked ready", "delivery supervisor", "hosted delivery",
                           "formatting"}
         expected_skips |= set() if self.ffmpeg else {"video evidence tools"}
