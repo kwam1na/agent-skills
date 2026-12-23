@@ -1429,7 +1429,8 @@ FIELD_MAP = {
          "extensions": ("delivery",)},
     "meta": {"updatedAt": "local", "writerGeneration": "local", "closing": "local", "collab": "local",
              **{name: ("delivery",) for name in ("headline", "planFile", "trackerParent", "hold", "statusOverride",
-                                                  "handoffsNeedAcceptance", "integration", "phase", "followUp")},
+                                                  "handoffsNeedAcceptance", "integration", "phase", "program")},
+             "followUp": ("delivery",),
              **{name: ("queue",) for name in ("checking", "baseHead", "releasedHead", "checkHistory", "baseReruns",
                                                "sources", "sourceReports", "baseMove")}},
     "lanes": {"id": ("delivery",), "title": ("delivery",),
@@ -4640,6 +4641,26 @@ def set_status_override(directory: Path, text: str | None, max_age: int) -> dict
         }
 
     updated, _ = _tool_write(directory, change)
+    return updated
+
+
+def claim_program(directory: Path, program: str) -> dict:
+    """The delivery names the program plan it belongs to: ``meta.program``, and one ``program.claimed`` entry. Claiming
+    the program it already claims writes nothing; claiming another changes ``meta.program`` and journals again."""
+    if not isinstance(program, str) or not program.strip() or len(program) > 600:
+        raise StateError("patch_invalid", "--plan names the program plan, at most 600 characters")
+    if read_state(directory)["meta"].get("program") == program:
+        return read_state(directory)
+
+    def change(state: dict) -> bool:
+        if state["meta"].get("program") == program:
+            return False
+        state["meta"]["program"] = program
+        return True
+
+    updated, changed = _tool_write(directory, change)
+    if changed:
+        append_journal(directory, kind="program.claimed", data={"program": program})
     return updated
 
 
@@ -8027,6 +8048,8 @@ def main(argv: list[str] | None = None) -> int:
     told.add_argument("--clear", action="store_true", help="go back to the derived status line")
     headline.add_argument("--max-age", type=int, help="seconds until it expires; overrides the binding")
     headline.add_argument("--binding", type=Path, help="the repository binding, for state.statusOverrideMaxAgeSeconds")
+    claimed = commands.add_parser("claim-program", help="the delivery names the program plan it belongs to")
+    claimed.add_argument("--plan", required=True, help="the program plan, repository-relative")
     focused = commands.add_parser("focus", help="a lane says what it is doing")
     focused.add_argument("--lane", required=True)
     focused.add_argument("--text", required=True)
@@ -8211,6 +8234,8 @@ def main(argv: list[str] | None = None) -> int:
             if age < 1:
                 raise StateError("patch_invalid", "--max-age is at least 1 second")
             result = {"ok": True, "state": set_status_override(args.dir, None if args.clear else args.text, age)}
+        elif args.command == "claim-program":
+            result = {"ok": True, "state": claim_program(args.dir, args.plan)}
         elif args.command == "select":
             result = _select_command(args)
         elif args.command == "repair":

@@ -3131,6 +3131,16 @@
       "line": "At 4e66a05, touching skills/orchestrate-work/SKILL.md"
     },
     {
+      "kind": "program.claimed",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "program": "docs/plans/data-layer/plan.md"
+      },
+      "head": "The delivery claimed docs/plans/data-layer/plan.md",
+      "line": "Its program's hub reconciles its Epics table with this claim"
+    },
+    {
       "kind": "record.shared",
       "lane": null,
       "subject": null,
