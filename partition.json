@@ -3733,7 +3733,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1635
+        "seq": 1661
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3831,11 +3831,11 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              10,
               13,
               9,
               10,
-              8
+              8,
+              10
             ]
           },
           "tests.test_collab_colead": {
@@ -3907,8 +3907,8 @@
           "tests.test_declared_mechanics_corpus": {
             "flakes": 0,
             "seconds": [
-              2,
               4,
+              2,
               2,
               2,
               2
@@ -4016,9 +4016,9 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              5,
               6,
               7,
+              6,
               6,
               6
             ]
@@ -4047,9 +4047,9 @@
             "seconds": [
               1,
               1,
-              1,
               0,
-              1
+              1,
+              0
             ]
           },
           "tests.test_lead_add_lane": {
@@ -4095,11 +4095,11 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              70,
               53,
               51,
               68,
-              52
+              52,
+              57
             ]
           },
           "tests.test_live_address_corpus": {
@@ -4184,11 +4184,11 @@
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              38,
               52,
               67,
               46,
-              41
+              41,
+              44
             ]
           },
           "tests.test_plan_sync": {
@@ -4229,11 +4229,11 @@
           "tests.test_program_view": {
             "flakes": 0,
             "seconds": [
-              16,
               25,
               27,
               21,
-              20
+              20,
+              23
             ]
           },
           "tests.test_region_claims": {
@@ -4258,11 +4258,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              55,
               39,
               41,
               42,
-              46
+              46,
+              41
             ]
           },
           "tests.test_release_integration": {
@@ -4293,8 +4293,8 @@
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
-              2,
               4,
+              2,
               2,
               2,
               2
@@ -4341,11 +4341,11 @@
           "tests.test_run_delivery_hosted": {
             "flakes": 0,
             "seconds": [
-              67,
               55,
               77,
               64,
-              60
+              60,
+              63
             ]
           },
           "tests.test_run_delivery_messaging": {
@@ -4375,11 +4375,11 @@
           "tests.test_run_delivery_plan_preview": {
             "flakes": 0,
             "seconds": [
-              164,
               106,
               180,
               96,
-              130
+              130,
+              131
             ]
           },
           "tests.test_run_delivery_plan_review": {
@@ -4423,11 +4423,11 @@
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1293,
               1013,
               1116,
               1012,
-              1251
+              1251,
+              1189
             ]
           },
           "tests.test_run_delivery_tool_commits": {
@@ -4452,11 +4452,11 @@
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
-              4,
               6,
               5,
               4,
-              4
+              4,
+              5
             ]
           },
           "tests.test_siblings": {
@@ -4492,7 +4492,7 @@
             "flakes": 0,
             "seconds": [
               1,
-              1,
+              0,
               0,
               0,
               0
@@ -4500,11 +4500,11 @@
           }
         },
         "runs": [
-          7305,
           5755,
           4376,
           6018,
-          6153
+          6153,
+          1805
         ]
       }
     },
@@ -70013,10 +70013,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1649
+        "seq": 1661
       },
       "path": "queue[subject=V26-4412]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
