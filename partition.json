@@ -3262,7 +3262,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 704
+        "seq": 705
       },
       "path": "meta/checking",
       "value": {
@@ -3271,12 +3271,6 @@
           "base": {
             "head": "a348042e962b32074c7fba76584cb8f9b217a0e9",
             "ref": "integrate/plans-docs"
-          },
-          "baseRerun": {
-            "checks": [
-              "tests.test_run_delivery_peers"
-            ],
-            "startedAt": "2026-12-23T07:00:53.659297Z"
           },
           "startedAt": "2026-12-23T06:47:48.486549Z",
           "steps": [
@@ -41998,5 +41992,5 @@
       "removed": true
     }
   ],
-  "through": 705
+  "through": 706
 }
