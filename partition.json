@@ -1706,10 +1706,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 25
+        "seq": 801
       },
       "path": "finish[id=finish-6]/met",
-      "value": false
+      "value": true
     },
     {
       "origin": {
@@ -42338,5 +42338,5 @@
       "removed": true
     }
   ],
-  "through": 800
+  "through": 801
 }
