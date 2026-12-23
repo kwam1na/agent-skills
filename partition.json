@@ -5274,7 +5274,8 @@
             {
               "expectedSeconds": 6,
               "label": "hosted.conformance-node",
-              "state": "pending"
+              "startedAt": "2026-12-23T06:03:46.834937Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -22649,7 +22650,8 @@
         },
         {
           "id": "hosted.conformance-node",
-          "state": "pending"
+          "limitSeconds": 1200,
+          "state": "running"
         },
         {
           "id": "validate-registry",
