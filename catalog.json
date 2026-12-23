@@ -244,6 +244,7 @@
         "Finish lines show the named outcome, covered evidence and next actor, using the current wording when a label is missing.",
         "Long task names wrap on the opening line and in What's left, keeping the full title and chapter menu available on phones.",
         "Shared notices name the active decision, owner and hold status. Program headlines follow the line asking for a decision. Public command examples remain readable while local file paths, process IDs and failed check output stay on the originating machine.",
+        "The program hub separates deliveries outside the plan from listed work and shows the age of the oldest running update. Older reports leave coverage unverified.",
         "Now and Who distinguish reserved lanes from working lanes. Local inspection connects each assignment to its outstanding proof, next action, selected class and confirmed usage.",
         "The private comparison assets need a paired local rehearsal. Shared and archived views never grant access.",
         "Private history keeps elapsed work distinct from overlapping waits. Missing or disputed receipts limit comparisons and never enter the shared view.",
