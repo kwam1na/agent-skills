@@ -329,6 +329,17 @@
       "after": [
         "V26-3510"
       ]
+    },
+    "V26-4273": {
+      "title": "Give test_run_delivery_peers' integration-lead row a pressure reading it controls",
+      "lane": "lane-3",
+      "why": "V26-4327, epic 8's last story, changes test_run_delivery_peers.py, so the declared V26-4273 row isn't excused for it, and the row fails at the base every time under load (35-69 on 10 cores). Repairing the row is the only way V26-4327 lands.",
+      "criteria": [
+        {
+          "id": "v26-4273-1",
+          "text": "PeerDeliveryTests' integration-lead row gives its lead-wait a pressure reading it controls (a fixture load and swap source, or a disabled pressure wake), and passes at any machine load or swap; a row pins that a real-machine pressure wake can't end the wait it asserts on"
+        }
+      ]
     }
   },
   "finish": [

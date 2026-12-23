@@ -1148,6 +1148,10 @@ Scenarios:
 
 Lane 3, tier 1, after V26-3510. Added mid-delivery: A tracker item under epic 8 with no plan heading, found at setup: a one-sentence docs fix in run-delivery's command reference with its corpus pin, which this epic's docs-truth scope covers.
 
+### V26-4273. Give test_run_delivery_peers' integration-lead row a pressure reading it controls
+
+Lane 3, tier 1, not blocked. Added mid-delivery: V26-4327, epic 8's last story, changes test_run_delivery_peers.py, so the declared V26-4273 row isn't excused for it, and the row fails at the base every time under load (35-69 on 10 cores). Repairing the row is the only way V26-4327 lands.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
