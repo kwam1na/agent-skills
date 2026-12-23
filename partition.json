@@ -3311,7 +3311,8 @@
             {
               "expectedSeconds": 39,
               "label": "tests.test_planning_record",
-              "state": "pending"
+              "startedAt": "2026-12-23T01:30:39.962638Z",
+              "state": "running"
             },
             {
               "label": "tests.test_program_hub_docs",
@@ -31327,7 +31328,8 @@
         },
         {
           "id": "tests.test_planning_record",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_program_hub_docs",
