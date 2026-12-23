@@ -26776,10 +26776,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 991
+        "seq": 992
       },
       "path": "queue[subject=V26-4215]/stage",
-      "value": "syncing"
+      "value": "stopped"
     },
     {
       "origin": {
@@ -48961,5 +48961,5 @@
       "removed": true
     }
   ],
-  "through": 991
+  "through": 993
 }
