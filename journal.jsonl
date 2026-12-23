@@ -1581,3 +1581,4 @@
 {"at":"2026-12-23T14:08:26.353057Z","data":{"path":"tests/test_delivery_views_hosted_projection.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1581},"subject":null}
 {"at":"2026-12-23T14:08:32.753176Z","data":{"path":"tests/test_run_delivery_plan_preview.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1582},"subject":null}
 {"at":"2026-12-23T14:08:39.233367Z","data":{"backfilled":true,"title":"Read a hub member's slug and plan revision from the source the hub was built from"},"kind":"lane.assigned","lane":"lane-2","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1583},"subject":"V26-4412"}
+{"at":"2026-12-23T14:09:42.150471Z","data":{"path":"tests/test_run_delivery_plan_preview.py"},"kind":"ownership.revoked","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1584},"subject":null}
