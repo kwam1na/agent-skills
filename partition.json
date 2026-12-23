@@ -5185,7 +5185,8 @@
             {
               "expectedSeconds": 42,
               "label": "tests.test_planning_record",
-              "state": "pending"
+              "startedAt": "2026-12-23T09:46:49.155665Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 67,
@@ -47731,7 +47732,8 @@
         },
         {
           "id": "tests.test_planning_record",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
