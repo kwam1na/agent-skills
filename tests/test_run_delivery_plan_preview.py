@@ -1290,6 +1290,8 @@ class ProgramViewTests(unittest.TestCase):
         cls.answer_file.write_text(json.dumps({"schemaVersion": "work-snapshot/1", "items": [], "ships": [],
                                           "defaultBranch": "main"}) + "\n")
         commit(fx.main, "hub: the program and its members")
+        # A git before 2.48 makes no origin/HEAD on fetch, and a plans.home read names the default branch by it.
+        sh("git", "remote", "set-head", "origin", "main", cwd=fx.main)
         cls.record = fx.main / "lanes/PH-1/.orchestration/state"
         cls.records = {"PH-7": fx.main.resolve() / ".orchestration/deliveries/PH-7/.orchestration/state",
                        "PH-8": fx.main.resolve() / "records/PH-8"}
@@ -2165,6 +2167,46 @@ class ProgramViewTests(unittest.TestCase):
         sibling.unlink()
         drawn = {line["row"]: line for line in (self.program_view(), self.document())[1]["lines"]}
         self.assertEqual((drawn[4]["title"], drawn[4]["reviewAligned"]), ("Here", False))
+
+    def test_with_plans_home_set_a_members_slug_and_plan_revision_are_read_where_the_hub_read_its_plan(self) -> None:
+        """A member's slug and plan-only revision come from the source the hub read its plan from: PH-4's review slug
+        changed on origin/main alone is what current_members reports, with origin/main's commit; under `integration`,
+        from its integration branch's tip; and a plan that source lacks makes the membership incomplete."""
+        main, config = self.fx.main, self.fx.main / ".agents/run-delivery.json"
+        tip = sh("git", "rev-parse", "origin/main", cwd=main).stdout.strip()
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=main)
+        self.addCleanup(sh, "git", "update-ref", "refs/remotes/origin/main", tip, cwd=main)
+        self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{tip}:main", cwd=main)
+        settings = json.loads(config.read_bytes())
+        self.addCleanup(config.write_bytes, config.read_bytes())
+        ready = "docs/plans/hub/PH-4-ready.md"
+
+        def ph4(home: str) -> tuple:
+            config.write_text(json.dumps({**settings, "plans": {"home": home}}, indent=2) + "\n")
+            read = self.model.current_members(main, self.PLAN)
+            member = next(member for member in read["members"] if member["key"] == "PH-4")
+            return member["slug"], member["revision"], [problem for problem in read["problems"]
+                                                         if problem.get("key") == "PH-4"]
+        planned = sh("git", "log", "-1", "--format=%H", "--", ready, cwd=main).stdout.strip()
+        self.assertEqual(ph4("default"), ("hub-ready", planned, []))
+        self.pushed("main", {ready: MEMBER.format(slug="hub-new", title="Ready") + "One more line.\n"})
+        self.program_view()
+        home = sh("git", "rev-parse", "origin/main", cwd=main).stdout.strip()
+        self.assertEqual(ph4("default"), ("hub-new", home, []))
+        self.assertEqual((main / ready).read_text(), MEMBER.format(slug="hub-ready", title="Ready"))
+        # Under integration, PH-4's plan is read from integration-PH-4 once the remote has it.
+        self.pushed("integration-PH-4", {ready: MEMBER.format(slug="hub-branch", title="Ready")})
+        branch = sh("git", "rev-parse", "origin/integration-PH-4", cwd=main).stdout.strip()
+        self.assertEqual(ph4("integration"), ("hub-branch", branch, []))
+        # A branch that lacks the plan can't give its slug or revision: the membership is incomplete, saying where.
+        other = self.fx.tmp / "pusher"
+        sh("git", "rm", "-q", ready, cwd=other)
+        commit(other, "integration-PH-4: without its plan")
+        sh("git", "push", "-q", "--force", "origin", "HEAD:refs/heads/integration-PH-4", cwd=other)
+        slug, revision, problems = ph4("integration")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(f"origin/integration-PH-4:{ready} can't be read", problems[0]["cause"])
+        self.assertFalse(self.model.current_members(main, self.PLAN)["complete"])
 
     def pushed(self, branch: str, files: dict[str, str]) -> None:
         """Push `files`, on origin/main's tip, to origin's `branch` from another clone, and put origin and the main
