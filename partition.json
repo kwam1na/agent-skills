@@ -3876,7 +3876,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1732
+        "seq": 1738
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3884,11 +3884,11 @@
           "hosted.browser": {
             "flakes": 0,
             "seconds": [
-              361,
               412,
               382,
               389,
-              374
+              374,
+              372
             ]
           },
           "hosted.browser-install": {
@@ -3904,9 +3904,9 @@
           "hosted.build": {
             "flakes": 0,
             "seconds": [
-              5,
               4,
               5,
+              3,
               3,
               3
             ]
@@ -3914,19 +3914,19 @@
           "hosted.conformance": {
             "flakes": 0,
             "seconds": [
-              21,
               55,
               19,
               20,
-              18
+              18,
+              19
             ]
           },
           "hosted.conformance-node": {
             "flakes": 0,
             "seconds": [
-              5,
               7,
               6,
+              5,
               5,
               5
             ]
@@ -3934,9 +3934,9 @@
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              7,
               2,
               4,
+              2,
               2,
               2
             ]
@@ -3944,8 +3944,8 @@
           "hosted.node-test": {
             "flakes": 0,
             "seconds": [
-              9,
               14,
+              9,
               9,
               9,
               9
@@ -3954,18 +3954,18 @@
           "hosted.test": {
             "flakes": 0,
             "seconds": [
-              27,
               44,
               28,
               28,
+              27,
               27
             ]
           },
           "hosted.typecheck": {
             "flakes": 0,
             "seconds": [
-              2,
               6,
+              2,
               2,
               2,
               2
@@ -3974,60 +3974,60 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              10,
               8,
               10,
               7,
-              7
+              7,
+              8
             ]
           },
           "tests.test_collab_colead": {
             "flakes": 0,
             "seconds": [
-              39,
               34,
               38,
               38,
-              32
+              32,
+              31
             ]
           },
           "tests.test_collab_colead_runtime": {
             "flakes": 0,
             "seconds": [
-              66,
               108,
               84,
               84,
-              58
+              58,
+              59
             ]
           },
           "tests.test_collab_join": {
             "flakes": 0,
             "seconds": [
-              34,
               29,
               29,
               35,
+              29,
               29
             ]
           },
           "tests.test_collab_partitions": {
             "flakes": 0,
             "seconds": [
-              39,
               35,
               67,
               46,
-              35
+              35,
+              36
             ]
           },
           "tests.test_collab_scopes": {
             "flakes": 0,
             "seconds": [
-              53,
               36,
               28,
               31,
+              27,
               27
             ]
           },
@@ -4045,7 +4045,8 @@
             "seconds": [
               10,
               5,
-              5
+              5,
+              4
             ]
           },
           "tests.test_declared_mechanics_corpus": {
@@ -4061,10 +4062,10 @@
           "tests.test_delivery_key_collision": {
             "flakes": 0,
             "seconds": [
-              19,
               33,
               22,
               23,
+              19,
               19
             ]
           },
@@ -4072,6 +4073,7 @@
             "flakes": 0,
             "seconds": [
               44,
+              43,
               43
             ]
           },
@@ -4080,8 +4082,8 @@
             "seconds": [
               11,
               11,
-              11,
               12,
+              11,
               11
             ]
           },
@@ -4089,20 +4091,20 @@
             "flakes": 0,
             "seconds": [
               4,
+              5,
+              5,
               4,
-              5,
-              5,
               4
             ]
           },
           "tests.test_delivery_views_page": {
             "flakes": 0,
             "seconds": [
-              203,
               214,
               154,
               236,
-              146
+              146,
+              147
             ]
           },
           "tests.test_delivery_views_plan": {
@@ -4125,10 +4127,10 @@
           "tests.test_delivery_views_render": {
             "flakes": 0,
             "seconds": [
-              31,
               30,
               34,
               35,
+              29,
               29
             ]
           },
@@ -4143,8 +4145,8 @@
             "flakes": 0,
             "seconds": [
               4,
-              4,
               5,
+              4,
               4,
               4
             ]
@@ -4152,7 +4154,7 @@
           "tests.test_journal_kinds": {
             "flakes": 0,
             "seconds": [
-              2,
+              1,
               1,
               1,
               1,
@@ -4162,10 +4164,10 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              7,
               6,
               6,
               6,
+              5,
               5
             ]
           },
@@ -4191,9 +4193,9 @@
           "tests.test_lane_ruling_corpus": {
             "flakes": 0,
             "seconds": [
-              1,
               0,
               1,
+              0,
               0,
               0
             ]
@@ -4201,30 +4203,30 @@
           "tests.test_lead_add_lane": {
             "flakes": 0,
             "seconds": [
-              26,
               43,
               31,
               32,
+              25,
               25
             ]
           },
           "tests.test_lead_plan_changes": {
             "flakes": 0,
             "seconds": [
-              74,
               129,
               89,
               84,
+              75,
               75
             ]
           },
           "tests.test_lead_wait": {
             "flakes": 0,
             "seconds": [
-              61,
               43,
               44,
               52,
+              40,
               40
             ]
           },
@@ -4241,10 +4243,10 @@
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              51,
               68,
               52,
               57,
+              45,
               45
             ]
           },
@@ -4263,6 +4265,7 @@
             "seconds": [
               3,
               4,
+              3,
               3
             ]
           },
@@ -4270,20 +4273,20 @@
             "flakes": 0,
             "seconds": [
               21,
-              21,
               24,
               22,
+              20,
               20
             ]
           },
           "tests.test_merge_queue": {
             "flakes": 0,
             "seconds": [
-              986,
               689,
               898,
               687,
-              605
+              605,
+              609
             ]
           },
           "tests.test_narrator": {
@@ -4311,30 +4314,30 @@
           "tests.test_orchestration_render": {
             "flakes": 0,
             "seconds": [
-              69,
               48,
               43,
               48,
+              42,
               42
             ]
           },
           "tests.test_orchestration_state": {
             "flakes": 0,
             "seconds": [
-              45,
               60,
               47,
               52,
-              44
+              44,
+              46
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              67,
               46,
               41,
               44,
+              38,
               38
             ]
           },
@@ -4343,22 +4346,24 @@
             "seconds": [
               44,
               51,
+              41,
               41
             ]
           },
           "tests.test_planning_record": {
             "flakes": 0,
             "seconds": [
-              34,
               61,
               36,
               38,
-              33
+              33,
+              34
             ]
           },
           "tests.test_program_hub_docs": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0,
@@ -4368,9 +4373,9 @@
           "tests.test_program_state": {
             "flakes": 0,
             "seconds": [
+              3,
+              3,
               2,
-              3,
-              3,
               2,
               2
             ]
@@ -4378,49 +4383,49 @@
           "tests.test_program_view": {
             "flakes": 0,
             "seconds": [
-              27,
               21,
               20,
               23,
+              18,
               18
             ]
           },
           "tests.test_region_claims": {
             "flakes": 0,
             "seconds": [
-              144,
               120,
               103,
               122,
-              102
+              102,
+              100
             ]
           },
           "tests.test_region_grants": {
             "flakes": 0,
             "seconds": [
-              59,
               55,
               59,
               62,
+              54,
               54
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              41,
               42,
               46,
               41,
-              34
+              34,
+              32
             ]
           },
           "tests.test_release_integration": {
             "flakes": 0,
             "seconds": [
-              19,
               18,
               21,
+              18,
               18,
               18
             ]
@@ -4454,11 +4459,11 @@
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1122,
               1148,
               896,
               1134,
-              927
+              927,
+              764
             ]
           },
           "tests.test_run_delivery_format": {
@@ -4467,6 +4472,7 @@
               3,
               3,
               4,
+              2,
               2
             ]
           },
@@ -4483,30 +4489,30 @@
           "tests.test_run_delivery_hooks": {
             "flakes": 0,
             "seconds": [
-              110,
               79,
               78,
               93,
+              68,
               68
             ]
           },
           "tests.test_run_delivery_hosted": {
             "flakes": 0,
             "seconds": [
-              77,
               64,
               60,
               63,
+              55,
               55
             ]
           },
           "tests.test_run_delivery_messaging": {
             "flakes": 0,
             "seconds": [
-              16,
               26,
               19,
               17,
+              15,
               15
             ]
           },
@@ -4514,7 +4520,8 @@
             "flakes": 0,
             "seconds": [
               15,
-              12
+              12,
+              13
             ]
           },
           "tests.test_run_delivery_peers": {
@@ -4523,46 +4530,47 @@
               121,
               111,
               114,
+              96,
               96
             ]
           },
           "tests.test_run_delivery_plan_preview": {
             "flakes": 0,
             "seconds": [
-              180,
               96,
               130,
               131,
-              104
+              104,
+              105
             ]
           },
           "tests.test_run_delivery_plan_review": {
             "flakes": 0,
             "seconds": [
-              53,
               95,
               52,
               57,
-              46
+              46,
+              47
             ]
           },
           "tests.test_run_delivery_pr_review": {
             "flakes": 0,
             "seconds": [
-              196,
               175,
               164,
               246,
+              178,
               178
             ]
           },
           "tests.test_run_delivery_questions": {
             "flakes": 0,
             "seconds": [
-              29,
               54,
               35,
               43,
+              28,
               28
             ]
           },
@@ -4577,59 +4585,59 @@
           "tests.test_run_delivery_supervisor": {
             "flakes": 0,
             "seconds": [
-              1116,
               1012,
               1251,
               1189,
-              827
+              827,
+              822
             ]
           },
           "tests.test_run_delivery_tool_commits": {
             "flakes": 0,
             "seconds": [
-              41,
               38,
               32,
               36,
-              30
+              30,
+              31
             ]
           },
           "tests.test_run_delivery_tracker": {
             "flakes": 0,
             "seconds": [
-              207,
               290,
               199,
               252,
-              196
+              196,
+              195
             ]
           },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
-              5,
               4,
               4,
               5,
+              4,
               4
             ]
           },
           "tests.test_siblings": {
             "flakes": 0,
             "seconds": [
-              35,
               32,
               34,
               35,
-              60
+              60,
+              32
             ]
           },
           "tests.test_waits": {
             "flakes": 0,
             "seconds": [
               8,
-              8,
               11,
+              8,
               8,
               8
             ]
@@ -4655,11 +4663,11 @@
           }
         },
         "runs": [
-          4376,
           6018,
           6153,
           1805,
-          5652
+          5652,
+          5454
         ]
       }
     },
@@ -5143,9 +5151,10 @@
             },
             {
               "expectedSeconds": 0,
+              "finishedAt": "2026-12-23T23:04:05.515484Z",
               "label": "validate-registry",
               "startedAt": "2026-12-23T23:03:58.045850Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 8,
@@ -72970,9 +72979,41 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
           "limitSeconds": 300,
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
