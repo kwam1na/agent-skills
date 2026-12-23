@@ -165,7 +165,7 @@ MEMBERSHIP_CASES = ("linked", "unlinked", "removed", "stale", "archive", "card",
                     "unfetched")
 
 
-def membership(case: str = "linked") -> dict:
+def membership(case: str = "linked", previous: dict | None = None) -> dict:
     """The hub's document for the shared membership case `case`, one of MEMBERSHIP_CASES: `linked` as the program
     stands; `unlinked`, row 2 naming PH-2 but linking its tracker page; `removed`, row 2 gone; `stale`, PH-2's record
     last heard two hours ago; `archive` and `card`, a further member claiming the program from an archive or a card with
@@ -203,7 +203,7 @@ def membership(case: str = "linked") -> dict:
         claims[1] = {**claims[1], "foreign": True, "gone": True, "row": 2, "program": OTHER_PROGRAM}
     elif case == "unfetched":
         problems.append({"plan": PLAN, "cause": "acme/billing's cards couldn't be fetched"})
-    return repo.build(text, remote="origin", claims=claims, problems=problems)
+    return repo.build(text, remote="origin", claims=claims, problems=problems, previous=previous)
 
 
 class EpicsTableTests(unittest.TestCase):
@@ -312,6 +312,10 @@ class MembershipTests(unittest.TestCase):
                              "row 2 names PH-2 but links no plan; PH-2's record claims it for this program")}]))
         self.assertIn("row 2 names PH-2 but links no plan", doc["warnings"])
         self.assertEqual(self.counts(doc), {"complete": False, "listed": 2, "unlisted": 0, "unfound": 1, "stale": 0})
+        # The same once a hub has drawn the row from its record: the link's loss is drawn, never the last build's line.
+        again = membership("unlinked", previous=membership("linked"))
+        program.validate(copy.deepcopy(again))
+        self.assertEqual((by_row(again)[2], self.counts(again)), (line, self.counts(doc)))
 
     def test_a_claim_no_row_names_is_an_unlisted_line_read_from_its_record(self) -> None:
         doc = membership("removed")

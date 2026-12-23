@@ -611,7 +611,9 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     for entry in lines:
         is_delivered = delivered(entry["found"])
         held = facts(entry["key"], entry["found"]) if is_delivered else None
-        before = built.get(entry["key"]) if entry["key"] and entry.get("listed") is not False else None
+        # A line its build can't place, unlisted or a row linking no plan, never takes the line a last build drew.
+        before = built.get(entry["key"]) if entry["key"] and entry.get("listed") is not False and (
+            entry["plan"] is not None or entry["repository"] is not None) else None
         release = (releases or {}).get(entry["key"]) if entry["key"] else None
         release = ({"state": release.get("state"), "branch": release.get("branch"),
                     "waiting": release.get("waiting") is True} if release else None)

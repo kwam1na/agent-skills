@@ -10282,10 +10282,15 @@ def program_membership_file(c) -> Path:
 
 def hub_rebuild(c, program: str) -> str | None:
     """Rebuild `program`'s hub here in the background, as program-view does, when this member's last journal entry is
-    later than the hub's `updated` and the hub is over HUB_REBUILD_SECONDS old. An absent or unreadable program.json is
-    older than any entry. What it started, or None."""
-    doc = load_json_quietly(hub_folder(c, program) / PROGRAM_FILE)
+    later than the hub's `updated`, or the last rebuild started here, and both are over HUB_REBUILD_SECONDS old: a
+    rebuild that finds nothing new leaves `updated` as it was, and is not started again until a later entry. An absent
+    or unreadable program.json, with no rebuild started here, is older than any entry. What it started, or None."""
+    folder = hub_folder(c, program)
+    doc = load_json_quietly(folder / PROGRAM_FILE)
     updated = stamp_seconds(doc.get("updated")) if isinstance(doc, dict) else None
+    with contextlib.suppress(OSError):  # hub_build_local appends to the log each time it starts one
+        started = (folder / HUB_LOG).stat().st_mtime
+        updated = started if updated is None else max(updated, started)
     if updated is not None:
         last = next((stamp_seconds(entry.get("at")) for entry in reversed(read_journal_quietly(Path(c.state)))
                      if stamp_seconds(entry.get("at")) is not None), None)

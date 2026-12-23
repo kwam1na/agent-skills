@@ -1028,13 +1028,23 @@ class MemberCardTests(unittest.TestCase):
                 ("older than 60s and than the last entry", {"updated": stamp(120)}, True),
                 ("fresh", {"updated": stamp(10)}, False),
                 ("older than 60s, later than the last entry", {"updated": stamp(61)}, False),
-                ("absent", None, True), ("not JSON", "{not json", True)):
+                ("absent", None, True), ("not JSON", "{not json", True),
+                # A rebuild started here since the last entry, which found nothing new, isn't started again.
+                ("behind, but a rebuild started after the last entry", {"updated": stamp(120), "log": 80}, False),
+                ("behind, and the last rebuild started before the last entry", {"updated": stamp(120), "log": 100},
+                 True),
+                ("absent, a rebuild started after the last entry", {"log": 80}, False)):
             with self.subTest(case):
                 c, hub = self.member()
                 built = []
                 self.patch("hub_build_local", lambda c, program: built.append(program) or "rebuilt")
                 # The member's last entry is 90 seconds old.
                 (c.state / "journal.jsonl").write_text(json.dumps({"kind": "note", "at": stamp(90)}) + "\n")
+                if isinstance(written, dict) and "log" in written:
+                    log = hub / self.flow.HUB_LOG
+                    log.write_text("program-view: unchanged\n")
+                    os.utime(log, (started - written["log"], started - written["log"]))
+                    written = {key: value for key, value in written.items() if key != "log"} or None
                 if written is not None:
                     (hub / "program.json").write_text(written if isinstance(written, str) else json.dumps(written))
                 self.assertEqual(self.flow.hub_rebuild(c, program), "rebuilt" if rebuilds else None)
