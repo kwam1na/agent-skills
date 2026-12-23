@@ -336,6 +336,11 @@ plan review or removing the checkout: an untracked plan goes with its checkout,
 and a tool that needs a clean checkout refuses it. Whether plans are tracked stays
 the repository's call.
 
+Where the configuration sets `plans.home`, save and edit a plan only on its home:
+the default branch under `default`; under `integration`, a delivery's own plan on
+its integration base and every other plan on the default branch. The other
+branch's copy is never edited; a sync brings it.
+
 Return the normalized scope, non-goals, finish line, dependencies, scenarios,
 posture, sensors, approval handoffs, and any unavailable optional operations.
 The plan is ready when execution can start without inventing coverage or success

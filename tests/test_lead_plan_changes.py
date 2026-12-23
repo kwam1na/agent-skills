@@ -13,7 +13,8 @@ import subprocess
 import sys
 import unittest
 
-from tests.test_run_delivery import Fixture, add_story, commit, installed_release, plan_delivery, setup_delivery, sh
+from tests.test_run_delivery import (Fixture, add_story, commit, doctor_lines, installed_release, plan_delivery,
+                                     setup_delivery, sh, write_results)
 
 RUN_QUIETLY = True
 
@@ -424,6 +425,192 @@ class LeadPlanChangeTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("plan.decisions_unnumbered", out)
         self.assertEqual(log.read_bytes() if log.exists() else None, before)
+
+
+    # -- a program's plans have one home ---------------------------------------------------------------------------
+
+    def homed(self, fx: Fixture, home: str = "default", folder: str | None = None) -> None:
+        """The configuration's `plans`, home `home`, in `folder` when given, committed and published."""
+        config = fx.main / ".agents/run-delivery.json"
+        settings = json.loads(config.read_text())
+        settings["plans"] = {"home": home, **({"folder": folder} if folder else {})}
+        config.write_text(json.dumps(settings, indent=2) + "\n")
+        commit(fx.main, f"Plans live on {home}")
+        sh("git", "remote", "set-head", "origin", "main", cwd=fx.main)
+        self.pushed(fx)
+
+    def edited(self, fx: Fixture, path: str, words: str = "edited\n", subject: str | None = None) -> None:
+        (fx.main / path).parent.mkdir(parents=True, exist_ok=True)
+        (fx.main / path).write_text(words)
+        commit(fx.main, subject or f"Edit {path}")
+
+    def tip(self, fx: Fixture) -> str:
+        return sh("git", "ls-remote", "origin", "refs/heads/feature/FX-1", cwd=fx.main).stdout.split()[0]
+
+    def pushed(self, fx: Fixture) -> str:
+        code, out = fx.flow("lead-push", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.tip(fx), sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+        return out
+
+    def push_refused(self, fx: Fixture, *said: str) -> str:
+        """lead-push refused, saying each of `said`, with nothing published; the refused commit is dropped after."""
+        before = self.tip(fx)
+        code, out = fx.flow("lead-push", cwd=fx.main)
+        sh("git", "reset", "-q", "--hard", before, cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        for words in (*said, "so nothing was published"):
+            self.assertIn(words, out)
+        self.assertEqual(self.tip(fx), before)
+        return out
+
+    def test_a_plan_edit_off_its_home_is_refused_at_lead_push_naming_the_home_and_a_wrong_home_at_doctor(self) -> None:
+        fx, _ = self.lead()
+        self.edited(fx, "docs/plans/x.md")
+        self.pushed(fx)  # no plans key: no rule, as today
+        config = fx.main / ".agents/run-delivery.json"
+        settings = json.loads(config.read_text())
+        config.write_text(json.dumps({**settings, "plans": {"home": "elsewhere"}}, indent=2) + "\n")
+        code, out = fx.flow("doctor", cwd=fx.main)
+        self.assertEqual(doctor_lines(out)["configuration"][0], "wrong", out)
+        self.assertIn("plans.home is 'elsewhere'; it must be default or integration", out)
+        config.write_text(json.dumps(settings, indent=2) + "\n")
+        self.homed(fx)
+        self.edited(fx, "docs/plans/x.md", "again\n")
+        self.push_refused(fx, "changes docs/plans/x.md, and plans.home is default: plans under docs/plans/ are edited "
+                              "on main only; land the change through main")
+        self.edited(fx, "src/app.txt", "outside the folder\n")
+        self.pushed(fx)
+        with self.subTest("a merge whose own resolution edits a plan is refused like any commit"):
+            lead = sh("git", "rev-parse", "--abbrev-ref", "HEAD", cwd=fx.main).stdout.strip()
+            sh("git", "switch", "-q", "-c", "side", cwd=fx.main)
+            self.edited(fx, "src/side.txt", "side\n")
+            sh("git", "switch", "-q", lead, cwd=fx.main)
+            sh("git", "merge", "-q", "--no-ff", "--no-commit", "side", cwd=fx.main)
+            (fx.main / "docs/plans/x.md").write_text("edited in the merge\n")
+            commit(fx.main, "Merge side")
+            self.push_refused(fx, "(Merge side) changes docs/plans/x.md")
+        with self.subTest("a push to the default branch, every plan's home, is never refused"):
+            sh("git", "remote", "set-head", "origin", "feature/FX-1", cwd=fx.main)  # the default branch is this base
+            self.edited(fx, "docs/plans/x.md", "edited on its home\n")
+            self.pushed(fx)
+            sh("git", "remote", "set-head", "origin", "main", cwd=fx.main)
+        with self.subTest("with no default branch known, a plan edit is refused, saying how to learn it"):
+            sh("git", "remote", "set-head", "origin", "--delete", cwd=fx.main)
+            self.edited(fx, "docs/plans/x.md", "edited with no home known\n")
+            self.push_refused(fx, "origin's default branch isn't known here; run git remote set-head origin --auto")
+            sh("git", "remote", "set-head", "origin", "main", cwd=fx.main)
+        with self.subTest("home integration: the program plan, homed on the default branch, is refused here"):
+            self.homed(fx, "integration")
+            self.edited(fx, "docs/plans/program.md")
+            self.push_refused(fx, "changes docs/plans/program.md, and plans.home is integration")
+        with self.subTest("home integration: the delivery's own plan is edited on its integration base, no other"):
+            self.homed(fx, "integration", "docs")
+            self.edited(fx, "docs/plan.md", (fx.main / "docs/plan.md").read_text() + "\nOn its home.\n")
+            self.pushed(fx)
+            self.edited(fx, "docs/other.md")
+            self.push_refused(fx, "changes docs/other.md, and plans.home is integration: only docs/plan.md is edited "
+                                  "on feature/FX-1, and every other plan under docs/ on main")
+        with self.subTest("folder plans: an edit under docs/plans is pushed and one under plans/ refused"):
+            self.homed(fx, "default", "plans")
+            self.edited(fx, "docs/plans/x.md", "outside the folder now\n")
+            self.pushed(fx)
+            self.edited(fx, "plans/x.md")
+            self.push_refused(fx, "changes plans/x.md")
+
+    def test_the_workflows_own_plan_writes_and_a_brought_copy_push_under_a_default_home_and_a_hand_edit_does_not(self) -> None:
+        fx, _ = self.lead()
+        self.decided(fx)
+        # The Units table lead-add-lane writes its row into, in the plan before its home is set.
+        plan = fx.main / "docs/plan.md"
+        self.edited(fx, "docs/plan.md", plan.read_text() + "\n## Units and order\n\n| Tier | Lane | Items, in order | "
+                    "Owns |\n| --- | --- | --- | --- |\n| 1 | 1 | FX-2 | `src/one*` |\n| 1 | 2 | FX-3 | `src/two*` |\n")
+        self.pushed(fx)
+        self.homed(fx, "default", "docs")
+        code, out = fx.flow("lead-plan", "change", "--kind", "changed", "--subjects", "FX-2", "--criterion", "one-loads",
+                            "--text", "Thing one loads, and says so", "--decision", "1", "--amendment", "Says so.",
+                            "--why", "W", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.pushed(fx)
+        self.edited(fx, "docs/plan.md", plan.read_text() + "\nBy hand.\n")
+        self.push_refused(fx, "(Edit docs/plan.md) changes docs/plan.md, and plans.home is default")
+        code, out = fx.flow("lead-add-lane", "--lane", "lane-3", "--why", "W", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.pushed(fx)
+        with self.subTest("this delivery's plan change that also edits another plan is refused, naming that plan"):
+            (fx.main / "docs/other.md").write_text("other\n")
+            self.edited(fx, "docs/plan.md", plan.read_text() + "\nMore.\n", subject="FX-1: plan change c9 (W)")
+            self.push_refused(fx, "(FX-1: plan change c9 (W)) changes docs/other.md, and plans.home is default")
+        with self.subTest("this delivery's plan change that also changes a file outside the folder is pushed"):
+            (fx.main / "src/app.txt").write_text("beside the plan change\n")
+            self.edited(fx, "docs/plan.md", plan.read_text() + "\nBeside.\n", subject="FX-1: plan change c9 (W)")
+            self.pushed(fx)
+        with self.subTest("another delivery's plan change on this delivery's plan is refused"):
+            self.edited(fx, "docs/plan.md", plan.read_text() + "\nMore.\n", subject="FX-9: plan change c1 (W)")
+            self.push_refused(fx, "(FX-9: plan change c1 (W)) changes docs/plan.md")
+        home = sh("git", "show", "origin/main:docs/plan.md", cwd=fx.main).stdout
+        with self.subTest("the default branch's copy brought byte for byte is pushed; one byte more is an edit"):
+            self.edited(fx, "docs/plan.md", home + "!", subject="Bring the plan")
+            self.push_refused(fx, "(Bring the plan) changes docs/plan.md")
+            self.edited(fx, "docs/plan.md", home, subject="Bring the plan")
+            (fx.main / "docs/plans").mkdir(exist_ok=True)
+            (fx.main / "docs/plans/plan.md").write_text("another plan\n")
+            sh("git", "add", "-A", cwd=fx.main)
+            sh("git", "commit", "-q", "--amend", "--no-edit", cwd=fx.main)
+            self.push_refused(fx, "changes docs/plans/plan.md")
+            self.edited(fx, "docs/plan.md", home, subject="Bring the plan")
+            self.pushed(fx)
+
+    def test_a_lanes_hand_off_of_a_plan_edit_off_its_home_is_refused_before_it_is_checked(self) -> None:
+        fx, _ = self.lead()
+        self.homed(fx, "default", "docs")
+        code, out = fx.flow("lead-own", "--grant", "docs/plan.md", "--lane", "lane-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        wt = fx.lane("FX-2")
+        (wt / "docs/plan.md").write_text((wt / "docs/plan.md").read_text() + "\nBy the lane.\n")
+        commit(wt, "FX-2: edit the plan")
+        review = wt / ".orchestration/review/FX-2"
+        review.mkdir(parents=True)
+        (review / "context.md").write_text("- fixture evidence\n")
+        for argv in (("gate", "FX-2"), ("review-prepare", "FX-2", "--round", 1)):
+            code, out = fx.flow(*argv, cwd=wt)
+            self.assertEqual(code, 0, out)
+        write_results(review, 1, "FX-2", fx.lenses(wt))
+        for argv in (("review-reduce", "FX-2", "--round", 1), ("push", "FX-2")):
+            code, out = fx.flow(*argv, cwd=wt)
+            self.assertEqual(code, 0, out)
+        body = fx.tmp / "body.md"
+        body.write_text("Summary\n")
+        code, out = fx.flow("open-pr", "FX-2", "--title", "FX-2: one", "--body-file", body, cwd=wt)
+        self.assertEqual(code, 0, out)
+        code, out = fx.flow("handoff", "FX-2", "--pr", "https://forge.test/pr/1", cwd=wt)
+        self.assertEqual(code, 2, out)
+        self.assertIn("(FX-2: edit the plan) changes docs/plan.md, and plans.home is default", out)
+        self.assertIn("so nothing was handed off", out)
+        kinds = [json.loads(line)["kind"] for line in (fx.tmp / "record/journal.jsonl").read_text().splitlines()]
+        self.assertNotIn("handoff.checked", kinds)
+
+    def test_a_decision_records_the_plan_headings_it_supersedes_and_refuses_one_the_plan_lacks(self) -> None:
+        fx, _ = self.lead()
+        plan = fx.main / "docs/plan.md"
+        self.edited(fx, "docs/plan.md", plan.read_text() + "\n## Finish line\n\nAll of it.\n\n#### Deep\n")
+        journal = fx.tmp / "record/journal.jsonl"
+        before = journal.read_bytes()
+        code, out = fx.flow("lead-decide", "--text", "T", "--why", "W", "--supersedes", "Nowhere", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn("docs/plan.md has no ## or ### heading 'Nowhere', so nothing was recorded", out)
+        self.assertEqual(journal.read_bytes(), before)
+        code, out = fx.flow("lead-decide", "--text", "T", "--why", "W", "--supersedes", "Deep", cwd=fx.main)
+        self.assertEqual(code, 2, out)  # a #### heading is no ## or ### heading
+        self.assertIn("has no ## or ### heading 'Deep'", out)
+        self.assertEqual(journal.read_bytes(), before)
+        code, out = fx.flow("lead-decide", "--text", "T", "--why", "W", "--supersedes", "Finish   line", "--supersedes",
+                            "S1 (FX-2). Thing one (AC1). Regex `/api/one$`", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        entry = json.loads(journal.read_text().splitlines()[-1])
+        self.assertEqual((entry["kind"], entry["data"]),
+                         ("decision.recorded", {"text": "T", "why": "W", "supersedes": [
+                             "Finish line", "S1 (FX-2). Thing one (AC1). Regex `/api/one$`"]}))
 
 
 if __name__ == "__main__":

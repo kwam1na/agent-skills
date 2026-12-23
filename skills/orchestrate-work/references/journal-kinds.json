@@ -2249,6 +2249,10 @@
         },
         "why": {
           "type": "prose"
+        },
+        "plansResolved": {
+          "type": "paths",
+          "optional": true
         }
       },
       "because": {
@@ -3396,6 +3400,10 @@
         },
         "into": {
           "type": "name",
+          "optional": true
+        },
+        "supersedes": {
+          "type": "names",
           "optional": true
         }
       },
