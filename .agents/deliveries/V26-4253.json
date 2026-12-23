@@ -514,6 +514,17 @@
           "text": "With plans.home set, a member's slug and plan-only revision come from the ref the hub was built from (the home, including an integration home's branch), or coverage is marked incomplete; a slug change and a content-only plan change pushed to the home only are both seen (current_members reports the new slug and revision, and a program pause answering the old revision is refused as stale with no default saved); record and card revision semantics are unchanged; plans.home fixtures set origin HEAD in setup"
         }
       ]
+    },
+    "V26-4417": {
+      "title": "Word the guide's follow-up section in core terms, so the core boundary test passes",
+      "lane": "lane-3",
+      "why": "V26-4245's new guide section says 'pull request', which the core boundary test forbids in orchestration text; it fails at the base 69dbf79e for every story and held V26-4246's hand-off check. A repair story mends the base.",
+      "criteria": [
+        {
+          "id": "v26-4417-1",
+          "text": "The orchestration guide's follow-up section names change requests in the core vocabulary, with command and flag names unchanged, and tests.test_core_boundary passes at the head with the guide's corpus pins"
+        }
+      ]
     }
   },
   "finish": [
