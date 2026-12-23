@@ -4207,19 +4207,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1192
+        "seq": 1196
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-23T05:14:48.805115Z"
+      "value": "2026-12-23T05:17:25.941036Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1192
+        "seq": 1196
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -4234,10 +4234,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 989
+        "seq": 1196
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "V26-4215"
     },
     {
       "origin": {
@@ -21857,6 +21857,26 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1196
+      },
+      "path": "queue[subject=V26-4215]/acceptedRegionPaths",
+      "value": [
+        "skills/delivery-views/scripts/views_common.py",
+        "skills/orchestrate-work/references/orchestration-guide.md",
+        "skills/orchestrate-work/scripts/delivery_state.py",
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/references/config.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/delivery_views_page/line-map-plan-review.test.mjs",
+        "tests/delivery_views_page/line-map-story-state.test.mjs",
+        "tests/test_journal_shape.py",
+        "tests/test_run_delivery.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 634
       },
       "path": "queue[subject=V26-4215]/after",
@@ -25407,15 +25427,6 @@
       },
       "path": "queue[subject=V26-4215]/order",
       "value": 12
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 1192
-      },
-      "path": "queue[subject=V26-4215]/pending",
-      "value": true
     },
     {
       "origin": {
@@ -45092,16 +45103,16 @@
         "seen": {},
         "seq": 1192
       },
-      "path": "queue[subject=V26-4215]/acceptedRegionPaths",
+      "path": "queue[subject=V26-4215]/checkSelection",
       "removed": true
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1192
+        "seq": 1196
       },
-      "path": "queue[subject=V26-4215]/checkSelection",
+      "path": "queue[subject=V26-4215]/pending",
       "removed": true
     },
     {
@@ -45168,5 +45179,5 @@
       "removed": true
     }
   ],
-  "through": 1195
+  "through": 1196
 }
