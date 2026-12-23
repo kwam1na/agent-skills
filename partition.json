@@ -2050,7 +2050,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 643
+        "seq": 645
       },
       "path": "laneRegions",
       "value": [
@@ -2124,14 +2124,6 @@
           "lane": "lane-2",
           "path": "skills/compound-delivery-kernel/SKILL.md",
           "start": 42,
-          "story": "V26-4327"
-        },
-        {
-          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
-          "end": 190,
-          "lane": "lane-2",
-          "path": "tests/test_compound_learning_corpus.py",
-          "start": 189,
           "story": "V26-4327"
         },
         {
@@ -2252,6 +2244,22 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 24939,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 24968,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 24966,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 190,
+          "lane": "lane-2",
+          "path": "tests/test_compound_learning_corpus.py",
+          "start": 178,
           "story": "V26-4327"
         }
       ]
@@ -36931,5 +36939,5 @@
       "removed": true
     }
   ],
-  "through": 644
+  "through": 646
 }
