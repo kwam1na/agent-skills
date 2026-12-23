@@ -5096,7 +5096,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "29d70e0d0bb66b8f73a883a89423c54cdd5e7831",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-23T05:19:25.074351Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4215",
+          "title": "Let an open approval hold a story's merge in the merge queue"
+        }
       }
     },
     {
@@ -45179,5 +45193,5 @@
       "removed": true
     }
   ],
-  "through": 1196
+  "through": 1197
 }
