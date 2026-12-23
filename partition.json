@@ -5305,7 +5305,8 @@
             {
               "expectedSeconds": 236,
               "label": "tests.test_run_delivery_tracker",
-              "state": "pending"
+              "startedAt": "2026-12-23T11:30:06.423968Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 8,
@@ -51196,7 +51197,8 @@
         },
         {
           "id": "tests.test_run_delivery_tracker",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_lane_changes",
