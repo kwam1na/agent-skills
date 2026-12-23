@@ -5286,7 +5286,8 @@
             {
               "expectedSeconds": 69,
               "label": "tests.test_lead_plan_changes",
-              "state": "pending"
+              "startedAt": "2026-12-23T11:49:08.597742Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 56,
@@ -51293,7 +51294,8 @@
         },
         {
           "id": "tests.test_lead_plan_changes",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_lead_wait",
