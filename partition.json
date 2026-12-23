@@ -97,6 +97,16 @@
               "tenure": null
             }
           ],
+          "V26-4096": [
+            {
+              "at": "2026-12-23T13:39:08.045636Z",
+              "blocked": {},
+              "by": "s-8858c5832b25",
+              "head": "8ba2cae09d49feb50a414cad65130226be16e7c4",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4172": [
             {
               "at": "2026-12-22T15:00:24.039681Z",
@@ -390,6 +400,13 @@
               "by": "s-8858c5832b25",
               "lane": "lane-3",
               "subject": "V26-4245",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-23T13:38:20.969258Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-1",
+              "subject": "V26-4246",
               "tenure": null
             }
           ]
@@ -4483,17 +4500,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T13:39:34.668982Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4096",
-          "title": "Read a hub's plans from their home, print the local hub's address, and keep forge credentials from the hub's request child"
-        }
+        "now": null
       }
     },
     {
