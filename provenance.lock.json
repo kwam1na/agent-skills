@@ -646,7 +646,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "536e4f5b3dcef7b53f0a30c1d24299806f02e56f7eccf5a11d91b89a0fbe3f8a"
+          "sha256": "f2ae73532a958e3ba6ed2d68a09bfd3cacd41cbcd99dac0ae9011468b4ed40ab"
         },
         {
           "path": "skills/orchestrate-work/scripts/forge_budget.py",
@@ -1319,7 +1319,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "d8b14cc8dc95f506f2b6f56aab2a9237e6278243597ff7046db91cc8f1d098da"
+          "sha256": "43fab089f53c7ce7c3b2d4561e550fa51a0d53a9fb222cecac0724d17db0a496"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

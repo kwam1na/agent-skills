@@ -617,8 +617,10 @@ class LeadPlanChangeTests(unittest.TestCase):
 
 
 
-# What approvals_current and doctor's approvals row say of one record folder, read in one process: the pair, as JSON.
-# The row is taken from doctor's table, so a row the table lacks fails the probe.
+# What approvals_current, doctor's approvals row and the merge controls' clear_for_merge say of one record folder, read
+# in one process, as JSON: the verdict, the row, and the controls' refusal, null when they clear a merge of no held
+# subject, so that only the approvals can refuse it. The row is taken from doctor's table, so a row the table lacks
+# fails the probe.
 APPROVALS_PROBE = """
 import json, sys, types
 from pathlib import Path
@@ -633,7 +635,13 @@ journal = flow.shown_record(d.release, folder)["journal"]
 # Through doctor's own table of rows, as `doctor --delivery` reaches it, after the delivery row it needs.
 [row] = [row for row in doctor.rows() if row[0] == "approvals"]
 assert row[1:3] == ("approvals and their waits", ("delivery",)), row
-print(json.dumps([delivery_state.approvals_current(journal, folder), list(row[3]())]))
+import controls
+try:
+    controls.clear_for_merge(journal, [], folder)
+    refused = None
+except controls.writer.Held as error:
+    refused = str(error)
+print(json.dumps([delivery_state.approvals_current(journal, folder), list(row[3]()), refused]))
 """
 
 # `lead-plan approval` run in-process with every journal append the state tool would make refused, as a write that
@@ -685,21 +693,27 @@ class ApprovalWaitTests(unittest.TestCase):
                              "--dir", folder or fx.tmp / "record", "show").stdout)["journal"]
 
     def waits(self, fx: Fixture) -> list[dict]:
+        return self.waits_in(fx, fx.tmp / "record")
+
+    def waits_in(self, fx: Fixture, folder: Path) -> list[dict]:
         scripts = str(fx.release / "skills/orchestrate-work/scripts")
         probe = ("import json, sys; sys.path.insert(0, sys.argv[1]); import delivery_state; "
                  "journal = json.loads(sys.stdin.read()); "
                  "print(json.dumps([delivery_state.standing_waits(journal), sorted(delivery_state.merge_held(journal))]))")
-        done = subprocess.run([sys.executable, "-B", "-c", probe, scripts], input=json.dumps(self.journal(fx)),
+        done = subprocess.run([sys.executable, "-B", "-c", probe, scripts], input=json.dumps(self.journal(fx, folder)),
                               text=True, capture_output=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
     def verdict(self, fx: Fixture, folder: Path) -> tuple[bool, str, str]:
+        """approvals_current's verdict and doctor's approvals row on `folder`; the merge controls refuse a merge exactly
+        when the verdict is False, naming the approvals."""
         done = subprocess.run([sys.executable, "-B", "-c", APPROVALS_PROBE, str(fx.tool.parent),
                                str(fx.release / "skills/orchestrate-work/scripts"), str(folder)],
                               cwd=fx.main, env=fx.env, text=True, capture_output=True, timeout=300)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        current, (row, detail) = json.loads(done.stdout.strip().splitlines()[-1])
+        current, (row, detail), refused = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual(refused, None if current else "Verify approvals against the delivery file.", detail)
         return current, row, detail
 
     def copy(self, fx: Fixture, edit=None) -> Path:
@@ -852,6 +866,58 @@ class ApprovalWaitTests(unittest.TestCase):
         # The repair the failure names journals what the record lacks.
         code, out = fx.flow("lead-plan", "approval", "approval-2", "--state", "waiting", cwd=fx.main)
         self.assertEqual(code, 0, out)
+        self.assertEqual(self.verdict(fx, fx.tmp / "record")[:2], (True, "ok"))
+
+    def rehold(self, fx: Fixture, folder: Path, holds: str) -> dict:
+        """The one standing approval wait in `folder`'s journal, changed by hand to hold `holds`."""
+        lines = (folder / "journal.jsonl").read_text().splitlines()
+        [at] = [i for i, line in enumerate(lines) if json.loads(line)["kind"] == "wait.named"]
+        entry = json.loads(lines[at])
+        self.assertEqual(entry["data"]["holds"], "merge")
+        entry["data"]["holds"] = holds
+        lines[at] = json.dumps(entry)
+        (folder / "journal.jsonl").write_text("\n".join(lines) + "\n")
+        [wait], _ = self.waits_in(fx, folder)
+        self.assertEqual(wait["data"]["holds"], holds)
+        return entry
+
+    def test_approvals_current_refuses_a_mismatched_hold_and_an_invalid_or_missing_plan_shape(self) -> None:
+        fx = self.gated()
+        # A complete delivery-plan/1 that leaves out the optional approvals, with no approval wait, is current.
+        unlisted = self.copy(fx, lambda plan: plan.pop("approvals"))
+        self.assertEqual(self.verdict(fx, unlisted)[:2], (True, "ok"))
+        # With no wait outstanding, a plan.json that isn't a delivery-plan/1 can't be verified.
+        cases = {"plan.json {}": (self.copy(fx, lambda plan: plan.clear()), "plan.json isn't a delivery-plan/1"),
+                 "another schemaVersion": (self.copy(fx, lambda plan: plan.__setitem__("schemaVersion", "delivery-plan/2")),
+                                           "plan.json isn't a delivery-plan/1"),
+                 "a plan lacking finish": (self.copy(fx, lambda plan: plan.pop("finish")), "plan.json lacks finish"),
+                 "a unit without a subject": (self.copy(fx, lambda plan: plan["units"][0].pop("subject")),
+                                              "plan.json's units aren't a list of objects with a subject"),
+                 "units that aren't a list": (self.copy(fx, lambda plan: plan.__setitem__("units", {})),
+                                              "plan.json's units aren't a list of objects with a subject"),
+                 "approvals false": (self.copy(fx, lambda plan: plan.__setitem__("approvals", False)),
+                                     "plan.json's approvals isn't a list")}
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", "--gates", "merge",
+                            "--stories", "FX-2", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.verdict(fx, fx.tmp / "record")[:2], (True, "ok"))
+        # The approval's one standing wait, changed to hold the release instead of the merge.
+        released = self.copy(fx)
+        entry = self.rehold(fx, released, "release")
+        cases["a wait holding the release"] = (
+            released, f"approval approval-1's wait (journal entry {entry['id']}) holds 'release', not 'merge'")
+        for name, (folder, why) in cases.items():
+            with self.subTest(name):
+                current, row, detail = self.verdict(fx, folder)
+                self.assertEqual((current, row), (False, "wrong"), detail)
+                self.assertIn(why, detail)
+        # The repair doctor names clears the wait holding the release and journals one holding the merge.
+        released = self.rehold(fx, fx.tmp / "record", "release")
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        [wait], held = self.waits(fx)
+        self.assertGreater(wait["id"], released["id"])
+        self.assertEqual((wait["data"]["holds"], held), ("merge", ["FX-2"]))
         self.assertEqual(self.verdict(fx, fx.tmp / "record")[:2], (True, "ok"))
 
     def test_lead_init_journals_one_wait_for_each_waiting_merge_gating_approval(self) -> None:

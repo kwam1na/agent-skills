@@ -11707,7 +11707,8 @@ def plan_approval(c, raw: dict, args) -> None:
 def approval_wait_sync(c, approval: dict) -> list[str]:
     """Bring a merge-gating approval's standing wait in line with the approval, journalling only what differs: a
     waiting merge-gating approval gets one wait, on its `who` or `approval <id>`, holding its `stories` or every
-    merge; any other approval's standing wait is cleared. Returns what it journalled, one line each."""
+    merge; any other approval's standing wait, or one holding anything but the merge, is cleared. Returns what it
+    journalled, one line each."""
     scripts = str(c.release / "skills/orchestrate-work/scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
@@ -11720,6 +11721,7 @@ def approval_wait_sync(c, approval: dict) -> list[str]:
         wanted = {"on": delivery_state.approval_wait_on(approval), "text": approval["text"], "holds": "merge",
                   "approval": ident, **({"stories": approval["stories"]} if approval.get("stories") else {})}
     keep = next((entry for entry in standing if wanted is not None and entry["data"].get("on") == wanted["on"]
+                 and entry["data"].get("holds") == "merge"
                  and sorted(entry["data"].get("stories") or []) == sorted(wanted.get("stories") or [])), None)
     said = []
     for entry in standing:
