@@ -4585,7 +4585,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 942
+        "seq": 978
       },
       "path": "meta/checkHistory",
       "value": {
@@ -4596,7 +4596,8 @@
               401,
               430,
               385,
-              397
+              397,
+              362
             ]
           },
           "hosted.browser-install": {
@@ -4612,11 +4613,11 @@
           "hosted.build": {
             "flakes": 0,
             "seconds": [
-              4,
               3,
               3,
               3,
-              5
+              5,
+              2
             ]
           },
           "hosted.conformance": {
@@ -4625,7 +4626,8 @@
               23,
               20,
               21,
-              45
+              45,
+              19
             ]
           },
           "hosted.conformance-node": {
@@ -4634,17 +4636,18 @@
               6,
               9,
               6,
-              14
+              14,
+              5
             ]
           },
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              4,
               2,
               3,
               2,
-              6
+              6,
+              2
             ]
           },
           "hosted.node-test": {
@@ -4653,7 +4656,8 @@
               9,
               9,
               10,
-              14
+              14,
+              8
             ]
           },
           "hosted.test": {
@@ -4662,7 +4666,8 @@
               36,
               32,
               27,
-              51
+              51,
+              27
             ]
           },
           "hosted.typecheck": {
@@ -4671,24 +4676,26 @@
               4,
               3,
               3,
-              6
+              6,
+              3
             ]
           },
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              13,
               11,
               10,
               12,
-              16
+              16,
+              9
             ]
           },
           "tests.test_collab_colead": {
             "flakes": 0,
             "seconds": [
               35,
-              41
+              41,
+              39
             ]
           },
           "tests.test_collab_colead_runtime": {
@@ -4696,7 +4703,8 @@
             "seconds": [
               87,
               71,
-              89
+              89,
+              105
             ]
           },
           "tests.test_collab_join": {
@@ -4710,14 +4718,16 @@
             "flakes": 0,
             "seconds": [
               57,
-              56
+              56,
+              39
             ]
           },
           "tests.test_collab_scopes": {
             "flakes": 0,
             "seconds": [
               43,
-              53
+              53,
+              36
             ]
           },
           "tests.test_collab_two_machines": {
@@ -4742,13 +4752,15 @@
               3,
               3,
               2,
-              3
+              3,
+              2
             ]
           },
           "tests.test_delivery_key_collision": {
             "flakes": 0,
             "seconds": [
-              22
+              22,
+              19
             ]
           },
           "tests.test_delivery_views_hosted": {
@@ -4763,29 +4775,32 @@
             "seconds": [
               5,
               4,
-              7
+              7,
+              4
             ]
           },
           "tests.test_delivery_views_page": {
             "flakes": 0,
             "seconds": [
-              310,
               306,
               285,
               207,
-              219
+              219,
+              202
             ]
           },
           "tests.test_delivery_views_plan": {
             "flakes": 0,
             "seconds": [
               19,
-              23
+              23,
+              11
             ]
           },
           "tests.test_delivery_views_plan_fixtures": {
             "flakes": 0,
             "seconds": [
+              9,
               9
             ]
           },
@@ -4794,12 +4809,14 @@
             "seconds": [
               30,
               31,
-              39
+              39,
+              31
             ]
           },
           "tests.test_delivery_views_review_projection": {
             "flakes": 0,
             "seconds": [
+              1,
               1
             ]
           },
@@ -4808,7 +4825,8 @@
             "seconds": [
               4,
               4,
-              7
+              7,
+              4
             ]
           },
           "tests.test_journal_kinds": {
@@ -4821,24 +4839,26 @@
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              7,
               6,
               7,
               6,
-              11
+              11,
+              5
             ]
           },
           "tests.test_lane_changes": {
             "flakes": 0,
             "seconds": [
               8,
-              17
+              17,
+              8
             ]
           },
           "tests.test_lane_rows": {
             "flakes": 0,
             "seconds": [
-              81
+              81,
+              95
             ]
           },
           "tests.test_lane_ruling_corpus": {
@@ -4847,46 +4867,52 @@
               1,
               1,
               1,
-              1
+              1,
+              0
             ]
           },
           "tests.test_lead_add_lane": {
             "flakes": 0,
             "seconds": [
-              38
+              38,
+              26
             ]
           },
           "tests.test_lead_plan_changes": {
             "flakes": 0,
             "seconds": [
-              65
+              65,
+              59
             ]
           },
           "tests.test_lead_wait": {
             "flakes": 0,
             "seconds": [
-              56
+              56,
+              61
             ]
           },
           "tests.test_linear_profile": {
             "flakes": 0,
             "seconds": [
-              12
+              12,
+              8
             ]
           },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              105,
               112,
               83,
               73,
-              106
+              106,
+              70
             ]
           },
           "tests.test_live_address_corpus": {
             "flakes": 0,
             "seconds": [
+              0,
               0,
               0,
               0,
@@ -4902,7 +4928,8 @@
           "tests.test_merge_check": {
             "flakes": 0,
             "seconds": [
-              27
+              27,
+              21
             ]
           },
           "tests.test_merge_queue": {
@@ -4911,7 +4938,8 @@
               762,
               1086,
               876,
-              957
+              957,
+              986
             ]
           },
           "tests.test_narrator": {
@@ -4949,24 +4977,26 @@
             "seconds": [
               72,
               62,
-              68
+              68,
+              60
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              57,
               70,
               48,
               42,
-              47
+              47,
+              46
             ]
           },
           "tests.test_planning_record": {
             "flakes": 0,
             "seconds": [
               37,
-              56
+              56,
+              47
             ]
           },
           "tests.test_program_hub_docs": {
@@ -4979,7 +5009,8 @@
             "flakes": 0,
             "seconds": [
               2,
-              4
+              4,
+              2
             ]
           },
           "tests.test_program_view": {
@@ -4987,14 +5018,16 @@
             "seconds": [
               33,
               16,
-              29
+              29,
+              16
             ]
           },
           "tests.test_region_claims": {
             "flakes": 0,
             "seconds": [
               113,
-              148
+              148,
+              144
             ]
           },
           "tests.test_region_grants": {
@@ -5006,11 +5039,11 @@
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              75,
               59,
               56,
               40,
-              45
+              45,
+              55
             ]
           },
           "tests.test_release_integration": {
@@ -5026,6 +5059,7 @@
               0,
               0,
               0,
+              0,
               0
             ]
           },
@@ -5035,17 +5069,18 @@
               2,
               3,
               3,
+              2,
               2
             ]
           },
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1053,
               1331,
               1269,
               1114,
-              1409
+              1409,
+              1323
             ]
           },
           "tests.test_run_delivery_format": {
@@ -5058,14 +5093,16 @@
             "flakes": 0,
             "seconds": [
               28,
-              44
+              44,
+              28
             ]
           },
           "tests.test_run_delivery_hooks": {
             "flakes": 0,
             "seconds": [
               69,
-              98
+              98,
+              110
             ]
           },
           "tests.test_run_delivery_hosted": {
@@ -5074,14 +5111,16 @@
               62,
               81,
               56,
-              64
+              64,
+              67
             ]
           },
           "tests.test_run_delivery_messaging": {
             "flakes": 0,
             "seconds": [
               16,
-              24
+              24,
+              16
             ]
           },
           "tests.test_run_delivery_peers": {
@@ -5093,36 +5132,40 @@
           "tests.test_run_delivery_plan_preview": {
             "flakes": 0,
             "seconds": [
-              115,
               156,
               139,
               111,
-              124
+              124,
+              164
             ]
           },
           "tests.test_run_delivery_plan_review": {
             "flakes": 0,
             "seconds": [
-              67
+              67,
+              80
             ]
           },
           "tests.test_run_delivery_pr_review": {
             "flakes": 0,
             "seconds": [
-              252
+              252,
+              196
             ]
           },
           "tests.test_run_delivery_questions": {
             "flakes": 0,
             "seconds": [
               29,
-              52
+              52,
+              31
             ]
           },
           "tests.test_run_delivery_review_wait": {
             "flakes": 0,
             "seconds": [
-              29
+              29,
+              22
             ]
           },
           "tests.test_run_delivery_supervisor": {
@@ -5137,14 +5180,16 @@
           "tests.test_run_delivery_tool_commits": {
             "flakes": 0,
             "seconds": [
-              41
+              41,
+              38
             ]
           },
           "tests.test_run_delivery_tracker": {
             "flakes": 0,
             "seconds": [
               216,
-              239
+              239,
+              236
             ]
           },
           "tests.test_run_event_emission_corpus": {
@@ -5153,14 +5198,16 @@
               5,
               6,
               4,
-              7
+              7,
+              4
             ]
           },
           "tests.test_siblings": {
             "flakes": 0,
             "seconds": [
               34,
-              38
+              38,
+              35
             ]
           },
           "tests.test_waits": {
@@ -5168,33 +5215,35 @@
             "seconds": [
               12,
               10,
-              13
+              13,
+              8
             ]
           },
           "tests.test_waits_review": {
             "flakes": 0,
             "seconds": [
               31,
-              49
+              49,
+              33
             ]
           },
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              0,
               1,
               0,
               0,
-              1
+              1,
+              0
             ]
           }
         },
         "runs": [
-          419,
           529,
           3863,
           5723,
-          7848
+          7848,
+          7305
         ]
       }
     },
@@ -5651,9 +5700,10 @@
             },
             {
               "expectedSeconds": 0,
+              "finishedAt": "2026-12-23T00:29:28.878497Z",
               "label": "validate-registry",
               "startedAt": "2026-12-23T00:29:22.966162Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 12,
@@ -24807,9 +24857,41 @@
           "state": "passed"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "validate-registry",
           "limitSeconds": 300,
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "environment": {
