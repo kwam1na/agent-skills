@@ -3,7 +3,8 @@
     "inputs": {
       "checkoutsLeft": [
         "V26-3947",
-        "V26-4096"
+        "V26-4096",
+        "V26-4245"
       ],
       "closedEntry": null,
       "logs": {
@@ -4661,17 +4662,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T16:50:52.599422Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4412",
-          "title": "Read a hub member's slug and plan revision from the source the hub was built from"
-        }
+        "now": null
       }
     },
     {
