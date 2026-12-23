@@ -4513,12 +4513,26 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1641
+        "seq": 1653
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "1f5e86825a076ac68c81b05027d10806d2230ff5",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-23T16:51:53.838475Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4412",
+          "title": "Read a hub member's slug and plan revision from the source the hub was built from"
+        }
       }
     },
     {
@@ -69870,5 +69884,5 @@
       "removed": true
     }
   ],
-  "through": 1652
+  "through": 1660
 }
