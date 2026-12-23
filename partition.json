@@ -5003,7 +5003,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "d461d4437e9368393d264e29c141080776838a56",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-23T08:20:31.397951Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4408",
+          "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
+        }
       }
     },
     {
@@ -47141,5 +47155,5 @@
       "removed": true
     }
   ],
-  "through": 1313
+  "through": 1314
 }
