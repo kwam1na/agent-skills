@@ -1496,6 +1496,10 @@ Lane 3, tier 1, not blocked. Added mid-delivery: The base at 300c0682 fails Skil
 
 Lane 2, tier 1, not blocked. Added mid-delivery: The operator-experience lead's op-046 and op-047 on #743: with plans.home set, member_slug reads the working checkout and member_revision logs without the home ref, so plan drift between preview and confirmation goes unseen. They hold the v4.16.0 candidate for this correction.
 
+### V26-4417. Word the guide's follow-up section in core terms, so the core boundary test passes
+
+Lane 3, tier 1, not blocked. Added mid-delivery: V26-4245's new guide section says 'pull request', which the core boundary test forbids in orchestration text; it fails at the base 69dbf79e for every story and held V26-4246's hand-off check. A repair story mends the base.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
