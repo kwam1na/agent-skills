@@ -3319,7 +3319,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1588
+        "seq": 1589
       },
       "path": "laneOwnership",
       "value": {
@@ -3343,7 +3343,8 @@
           "hosted/delivery-viewer/*",
           "skills/plan-work/SKILL.md",
           "tests/test_delivery_views_hosted_projection.py",
-          "skills/delivery-views/scripts/program.py"
+          "skills/delivery-views/scripts/program.py",
+          "tests/test_program_view.py"
         ],
         "lane-2": [
           "skills/orchestrate-work/scripts/merge_queue.py",
@@ -61588,5 +61589,5 @@
       "removed": true
     }
   ],
-  "through": 1589
+  "through": 1590
 }
