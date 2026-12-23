@@ -977,23 +977,24 @@ supervisor, which archives the record once nothing holds the close, the rounds
 land in the live record after the archive, and the lead's post of each round on
 the epic is their durable trace.
 
-### Follow-up pull requests after a close
+### Follow-up change requests after a close
 
 Work after a delivery closed, such as a round of refinements the operator asks
 for, goes through run-delivery's `followup` rather than scripts of its own. It
-takes existing pull requests of this repository into a served base and gives
-each a story's gates. `followup start KEY --of EPIC --base B --pr URL...
---strategy merge|squash` opens a small record of the follow-up's own, keyed by
-its tracker item, beside the lanes and never in the closed delivery's record.
-`followup run KEY` then waits on each pull request in turn for its pipeline and
-every required review at its head, waits again when it is pushed to, and merges
-it through the forge at that head. It journals `followup.opened`,
-`followup.reviewed`, `followup.merged` and `followup.stopped` as it goes. A
-blocking verdict, a failed pipeline or a merge the forge refuses stops that pull
-request, and the ones after it keep waiting. It never pushes to a pull request's
-branch, and it merges only this repository's. When another repository's pull
-request must land first, follow that one up from its own repository, and name it
-here with `--after`.
+takes existing change requests of this repository into a served base and gives
+each a story's gates. `followup start KEY --of EPIC --base B --strategy
+merge|squash`, naming each change request's address in merge order, opens a
+small record of the follow-up's own, keyed by its tracker item, beside the lanes
+and never in the closed delivery's record. `followup run KEY` then waits on each
+change request in turn for its pipeline and every required review at its head,
+waits again when it is pushed to, and merges it through the forge at that head.
+It journals `followup.opened`, `followup.reviewed`, `followup.merged` and
+`followup.stopped` as it goes. A blocking verdict, a failed pipeline or a merge
+the forge refuses stops that change request, and the ones after it keep
+waiting. It never pushes to a change request's branch, and it merges only this
+repository's. When another repository's change request must land first, follow
+that one up from its own repository, and name it here with `--after`.
+run-delivery's commands table gives each flag.
 
 ### Reviewing an integration base for the default branch
 
