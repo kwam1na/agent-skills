@@ -3458,7 +3458,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1692
+        "seq": 1736
       },
       "path": "laneRegions",
       "value": [
@@ -3555,14 +3555,6 @@
           "path": "tests/test_run_delivery_plan_preview.py",
           "start": 1595,
           "story": "V26-4246"
-        },
-        {
-          "baseHead": "821d9c83964f1ad5f42bc26274c1372cbac8d499",
-          "end": 997,
-          "lane": "lane-3",
-          "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "start": 980,
-          "story": "V26-4417"
         }
       ]
     },
@@ -77298,12 +77290,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1663
+        "seq": 1736
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-8858c5832b25",
-        "seq": 1663
+        "seq": 1734
       }
     },
     {
@@ -77926,5 +77918,5 @@
       "removed": true
     }
   ],
-  "through": 1736
+  "through": 1737
 }
