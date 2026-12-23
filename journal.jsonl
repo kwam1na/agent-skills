@@ -1324,3 +1324,4 @@
 {"at":"2026-12-23T08:22:52.755910Z","data":{"check":"tests.test_journal_shape","from":"V26-4408","head":"f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b"},"kind":"check.reused","lane":"lane-2","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1324},"subject":"V26-4408"}
 {"at":"2026-12-23T08:23:05.228823Z","data":{"check":"tests.test_needs_kinds_docs","from":"V26-4408","head":"f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b"},"kind":"check.reused","lane":"lane-2","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1325},"subject":"V26-4408"}
 {"at":"2026-12-23T08:23:54.125548Z","because":[{"seat":"s-8858c5832b25","seq":1314}],"data":{},"kind":"check.finished","lane":"lane-2","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1326},"subject":"V26-4408"}
+{"at":"2026-12-23T08:24:55.831032Z","data":{"head":"f4bd7a5e5469d596de20a78ed8ca942d9b61bf4b"},"kind":"candidate.merged","lane":"lane-2","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1327},"subject":"V26-4408"}
