@@ -868,6 +868,19 @@ class ApprovalWaitTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.verdict(fx, fx.tmp / "record")[:2], (True, "ok"))
 
+    def rehold(self, fx: Fixture, folder: Path, holds: str) -> dict:
+        """The one standing approval wait in `folder`'s journal, changed by hand to hold `holds`."""
+        lines = (folder / "journal.jsonl").read_text().splitlines()
+        [at] = [i for i, line in enumerate(lines) if json.loads(line)["kind"] == "wait.named"]
+        entry = json.loads(lines[at])
+        self.assertEqual(entry["data"]["holds"], "merge")
+        entry["data"]["holds"] = holds
+        lines[at] = json.dumps(entry)
+        (folder / "journal.jsonl").write_text("\n".join(lines) + "\n")
+        [wait], _ = self.waits_in(fx, folder)
+        self.assertEqual(wait["data"]["holds"], holds)
+        return entry
+
     def test_approvals_current_refuses_a_mismatched_hold_and_an_invalid_or_missing_plan_shape(self) -> None:
         fx = self.gated()
         # A complete delivery-plan/1 that leaves out the optional approvals, with no approval wait, is current.
@@ -875,6 +888,13 @@ class ApprovalWaitTests(unittest.TestCase):
         self.assertEqual(self.verdict(fx, unlisted)[:2], (True, "ok"))
         # With no wait outstanding, a plan.json that isn't a delivery-plan/1 can't be verified.
         cases = {"plan.json {}": (self.copy(fx, lambda plan: plan.clear()), "plan.json isn't a delivery-plan/1"),
+                 "another schemaVersion": (self.copy(fx, lambda plan: plan.__setitem__("schemaVersion", "delivery-plan/2")),
+                                           "plan.json isn't a delivery-plan/1"),
+                 "a plan lacking finish": (self.copy(fx, lambda plan: plan.pop("finish")), "plan.json lacks finish"),
+                 "a unit without a subject": (self.copy(fx, lambda plan: plan["units"][0].pop("subject")),
+                                              "plan.json's units aren't a list of objects with a subject"),
+                 "units that aren't a list": (self.copy(fx, lambda plan: plan.__setitem__("units", {})),
+                                              "plan.json's units aren't a list of objects with a subject"),
                  "approvals false": (self.copy(fx, lambda plan: plan.__setitem__("approvals", False)),
                                      "plan.json's approvals isn't a list")}
         code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", "--gates", "merge",
@@ -883,14 +903,7 @@ class ApprovalWaitTests(unittest.TestCase):
         self.assertEqual(self.verdict(fx, fx.tmp / "record")[:2], (True, "ok"))
         # The approval's one standing wait, changed to hold the release instead of the merge.
         released = self.copy(fx)
-        lines = (released / "journal.jsonl").read_text().splitlines()
-        [at] = [i for i, line in enumerate(lines) if json.loads(line)["kind"] == "wait.named"]
-        entry = json.loads(lines[at])
-        self.assertEqual(entry["data"]["holds"], "merge")
-        entry["data"]["holds"] = "release"
-        lines[at] = json.dumps(entry)
-        (released / "journal.jsonl").write_text("\n".join(lines) + "\n")
-        self.assertEqual(self.waits_in(fx, released)[0][0]["data"]["holds"], "release")
+        entry = self.rehold(fx, released, "release")
         cases["a wait holding the release"] = (
             released, f"approval approval-1's wait (journal entry {entry['id']}) holds 'release', not 'merge'")
         for name, (folder, why) in cases.items():
@@ -898,6 +911,14 @@ class ApprovalWaitTests(unittest.TestCase):
                 current, row, detail = self.verdict(fx, folder)
                 self.assertEqual((current, row), (False, "wrong"), detail)
                 self.assertIn(why, detail)
+        # The repair doctor names clears the wait holding the release and journals one holding the merge.
+        released = self.rehold(fx, fx.tmp / "record", "release")
+        code, out = fx.flow("lead-plan", "approval", "approval-1", "--state", "waiting", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        [wait], held = self.waits(fx)
+        self.assertGreater(wait["id"], released["id"])
+        self.assertEqual((wait["data"]["holds"], held), ("merge", ["FX-2"]))
+        self.assertEqual(self.verdict(fx, fx.tmp / "record")[:2], (True, "ok"))
 
     def test_lead_init_journals_one_wait_for_each_waiting_merge_gating_approval(self) -> None:
         fx = self.gated({"id": "approval-3", "text": "The release", "state": "waiting", "gates": "merge",
