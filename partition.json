@@ -5258,12 +5258,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 981
+        "seq": 984
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T00:49:56.378534Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4247",
+          "title": "Batch of 2: V26-4247, V26-4255"
+        }
       }
     },
     {
