@@ -4675,12 +4675,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1733
+        "seq": 1735
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T21:31:45.181453Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4246",
+          "title": "Check an integration base's release readiness and show it on the hub"
+        }
       }
     },
     {
@@ -75125,10 +75135,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1734
+        "seq": 1735
       },
       "path": "queue[subject=V26-4246]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
