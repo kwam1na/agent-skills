@@ -4717,7 +4717,8 @@
             {
               "expectedSeconds": 689,
               "label": "tests.test_merge_queue",
-              "state": "pending"
+              "startedAt": "2026-12-23T22:01:52.511877Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 48,
@@ -70438,7 +70439,8 @@
         },
         {
           "id": "tests.test_merge_queue",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_orchestration_render",
