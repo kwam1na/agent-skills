@@ -281,6 +281,17 @@ Membership:
   belongs to a program plan in its repository, or when that repository's
   `.agents/run-delivery.json` sets `program.cards`, as one whose deliveries are
   members of another repository's program does.
+- A member closed anywhere reads Closed, or Ended with a finish line unmet,
+  from its card, though this machine holds no record or archive of it, and
+  over a record here that hasn't closed. Once read, the line of a member with
+  no record or archive here is kept: when its card can't be read later, the
+  hub keeps the line as last built and warns,
+  naming its archive's locator. A card names no machine, user or absolute
+  path: the closing machine maps the locator to its archive folder in its own
+  `agent-skills/archive-locators.json` under `$XDG_STATE_HOME`, else
+  `~/.local/state`, which never leaves it. A close whose map can't be written
+  says so and pushes its card with no archive, and a later close or card step
+  tries again.
 - A keyed row whose plan sits elsewhere and that names no repository is no
   member: the hub leaves it out and says so in a warning.
 - A member with no record, archive or card is Proposed while its plan file is

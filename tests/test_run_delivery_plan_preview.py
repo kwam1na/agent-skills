@@ -12,6 +12,7 @@ import datetime
 import fcntl
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -994,7 +995,8 @@ class MemberCardTests(unittest.TestCase):
         c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), root=clone, main=clone,
                                   state=record, release=ROOT, flow_raw={})
         with unittest.mock.patch.object(self.flow, "program_record", return_value=record), \
-                unittest.mock.patch.object(self.flow, "program_archive", return_value=None):
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=None), \
+                unittest.mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(root / "state")}):
             card = self.flow.member_card(c)
             self.assertEqual({name: card[name] for name in ("key", "plan", "slug", "phase", "page", "stops")},
                              {"key": "PH-1", "plan": "docs/plans/hub/PH-1.md", "slug": "hub-one", "phase": "running",
@@ -1002,8 +1004,10 @@ class MemberCardTests(unittest.TestCase):
             self.assertNotIn("closedAt", card)
             (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": self.AT}) + "\n")
             closed = self.flow.member_card(c)
-            self.assertEqual((closed["phase"], closed["closedAt"], closed["finishMet"], closed["archive"]["path"]),
-                             ("closed", self.AT, True, str(record)))
+            # The card names its archive by a locator only this machine's map resolves.
+            mapped = json.loads((root / "state/agent-skills/archive-locators.json").read_text())
+            self.assertEqual((closed["phase"], closed["closedAt"], closed["finishMet"],
+                              mapped[closed["archive"]["locator"]]["path"]), ("closed", self.AT, True, str(record)))
             (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": False}]}))
             ended = self.flow.member_card(c)
             self.assertEqual((ended["phase"], ended["finishMet"]), ("ended", False))
@@ -1685,6 +1689,107 @@ class ProgramViewTests(unittest.TestCase):
                                      "at": stamp}, fx.tmp / "kept-card.json")
         self.assertEqual(said, "member card: refs/agent-skills/cards/plan/same-slug is planning")
         self.assertEqual(sh("git", "-C", fx.origin, "rev-parse", "refs/agent-skills/cards/plan/same-slug^").stdout.strip(), own)
+        # A card deleted on the member repository's remote goes from the hub's peers refs too: it reads no longer.
+        sh("git", "-C", billing, "update-ref", "-d", "refs/agent-skills/cards/plan/same-slug")
+        self.program_view("docs/plans/cards/plan.md")
+        self.assertNotEqual(subprocess.run(["git", "-C", fx.main, "rev-parse", "--verify", "--quiet",
+                                            f"refs/agent-skills-peers/cards/{owner}/billing/plan/same-slug"],
+                                           capture_output=True).returncode, 0)
+        row = {line["row"]: line for line in json.loads((hub / "program.json").read_text())["lines"]}[3]
+        self.assertEqual((row["state"], row["found"]["source"]), ("Planning", "plan"))
+
+    def test_a_member_closed_on_another_machine_reads_closed_from_its_card_and_stays_once_its_card_goes(self):
+        """A program of two, closed on another machine: a second clone of the origin, with its own work folder, archive
+        folder and HOME, closes PH-31 and PH-32 through `hub_after` with cards on. This clone holds no record or archive
+        of PH-31, and a record of PH-32 still running: the hub reads both Closed, then PH-31 Ended for a close with a
+        finish line unmet. Each card the origin holds names no machine, home or absolute path: its archive by a locator
+        only that clone's own map resolves. Once PH-31's card is deleted on the origin, the hub keeps its line, naming
+        the locator."""
+        flow, fx = HostedMemberTests.load(), self.fx
+        folder = fx.main / "docs/plans/far"
+        hub = fx.main.resolve() / ".orchestration/program/far"
+        far = fx.tmp / "far-machine"
+        running = fx.main.resolve() / ".orchestration/deliveries/PH-32/.orchestration/state"
+        for path in (folder, hub, far, running.parents[1]):
+            self.addCleanup(shutil.rmtree, path, True)
+        folder.mkdir()
+        (folder / "plan.md").write_text(
+            "# Far\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+            "| 1 | [PH-31](PH-31-far.md): Closed elsewhere | a | none |\n"
+            "| 2 | [PH-32](PH-32-handed.md): Handed on, then closed elsewhere | b | none |\n")
+        running.mkdir(parents=True)
+        (running / "state.json").write_text("{}\n")
+        (running / "journal.jsonl").write_text(json.dumps({"kind": "lane.assigned", "at": "2026-12-01T00:00:00Z"}) + "\n")
+        sh("git", "clone", "-q", fx.origin, far / "clone")
+        quieten(far / "clone")
+        for key, name in (("PH-31", "far"), ("PH-32", "handed")):
+            plan = far / "clone/docs/plans/far" / f"{key}-{name}.md"
+            plan.parent.mkdir(parents=True, exist_ok=True)
+            plan.write_text(MEMBER.format(slug=f"far-{name}", title=key))
+            archive = far / "archive" / key / "latest/state"
+            archive.mkdir(parents=True)
+            (archive / "state.json").write_text("{}\n")
+        self.addCleanup(lambda: [sh("git", "-C", fx.origin, "update-ref", "-d", f"refs/agent-skills/cards/key/{key}")
+                                 for key in ("PH-32",)])
+
+        def close(key: str, name: str, met: bool = True) -> None:
+            archive = far / "archive" / key / "latest/state"
+            (archive / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": met}]}))
+            (archive / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
+            c = types.SimpleNamespace(delivery=key, plan=Path(f"docs/plans/far/{key}-{name}.md"), root=far / "clone",
+                                      main=far / "clone", state=far / "work" / key, release=ROOT, remote="origin",
+                                      flow_raw={"program": {"cards": True}}, flow_log=far / "work/logs")
+            with unittest.mock.patch.object(flow, "cfg", return_value=c), \
+                    unittest.mock.patch.object(flow, "program_record", return_value=None), \
+                    unittest.mock.patch.object(flow, "program_archive", return_value=archive), \
+                    unittest.mock.patch.object(flow, "program_plan_of", return_value=None), \
+                    unittest.mock.patch.object(flow, "kick_hub", return_value=None), \
+                    unittest.mock.patch.object(flow, "hubs_registered", return_value=False), \
+                    unittest.mock.patch.object(flow.socket, "gethostname", return_value="far-machine"), \
+                    unittest.mock.patch.dict(os.environ, {"HOME": str(far / "home"),
+                                                          "XDG_STATE_HOME": str(far / "state")}), \
+                    unittest.mock.patch("sys.stdout", io.StringIO()) as said:
+                flow.hub_after(types.SimpleNamespace(command="lead-close"))
+            self.assertIn(f"refs/agent-skills/cards/key/{key} is {'closed' if met else 'ended'}", said.getvalue())
+            card = json.loads(sh("git", "-C", fx.origin, "show",
+                                 f"refs/agent-skills/cards/key/{key}:card.json").stdout)
+            published = json.dumps(card)
+            for private in ("far-machine", socket.gethostname(), str(far), str(Path.home()), str(fx.tmp)):
+                self.assertNotIn(private, published)
+
+            def strings(value):
+                if isinstance(value, dict):
+                    return [text for item in value.values() for text in strings(item)]
+                return [text for item in value for text in strings(item)] if isinstance(value, list) else [value]
+            self.assertEqual([text for text in strings(card) if isinstance(text, str) and (
+                text.startswith(("/", "~", "\\")) or re.match(r"^[A-Za-z]:[\\/]", text))], [])
+            # Only this clone's own map, outside any card, resolves the locator to the archive.
+            mapped = json.loads((far / "state/agent-skills/archive-locators.json").read_text())
+            self.assertEqual(mapped[card["archive"]["locator"]]["path"], str(archive))
+            locators[key] = card["archive"]["locator"]
+
+        locators: dict[str, str] = {}
+
+        def lines() -> tuple[dict, dict]:
+            self.program_view("docs/plans/far/plan.md")
+            doc = json.loads((hub / "program.json").read_text())
+            return {line["key"]: line for line in doc["lines"]}, doc
+        close("PH-31", "far")
+        close("PH-32", "handed")
+        drawn, _ = lines()
+        self.assertEqual({key: (line["state"], line["found"]["source"], line["marks"]) for key, line in drawn.items()},
+                         {"PH-31": ("Closed", "card", []), "PH-32": ("Closed", "card", [])})
+        first = locators["PH-31"]
+        close("PH-31", "far", met=False)
+        self.assertEqual(locators["PH-31"], first)  # a second close of one archive names it by the same locator
+        drawn, _ = lines()
+        self.assertEqual(drawn["PH-31"]["state"], "Ended")
+        # PH-31's card is deleted on the origin: the hub keeps the line it last built, and names its archive's locator.
+        sh("git", "-C", fx.origin, "update-ref", "-d", "refs/agent-skills/cards/key/PH-31")
+        drawn, doc = lines()
+        self.assertEqual((drawn["PH-31"]["state"], drawn["PH-31"]["found"]["source"]), ("Ended", "card"))
+        self.assertIn(f"row 1: PH-31's card can't be read now, so its line is kept as last built; its archive is "
+                      f"locator {first}, which the machine it closed on maps to its folder", doc["warnings"])
 
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)
@@ -3861,6 +3966,107 @@ class RehearsalInputsTests(unittest.TestCase):
                     self.assertEqual(result["roles"][0]["floor"], "advanced" if name == "credit" else "standard")
                     for key in ("approvals", "eligible"):
                         self.assertEqual({k: v[key] for k, v in result["decisions"].items()}, expected[key])
+
+
+class ArchiveLocatorTests(unittest.TestCase):
+    """`archive_locator`: the private map from a closed card's locator to its archive folder, in-process, with its state
+    home in a temporary folder."""
+
+    def setUp(self) -> None:
+        self.flow = HostedMemberTests.load()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
+        patcher = unittest.mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "state")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def mapped(self) -> dict:
+        return json.loads((self.tmp / "state/agent-skills/archive-locators.json").read_text())
+
+    def test_concurrent_closes_each_keep_their_mapping(self) -> None:
+        """Twelve archives closed across four threads, each held after choosing its locator until the others have
+        chosen theirs or a moment passes: every locator is in the map, naming its own folder."""
+        folders = [self.tmp / "archive" / f"PH-{n}" for n in range(12)]
+        meet, now = threading.Barrier(4), self.flow.now
+
+        def held():
+            with contextlib.suppress(threading.BrokenBarrierError):
+                meet.wait(timeout=0.2)
+            return now()
+
+        got: dict[Path, str | None] = {}
+
+        def close(mine: list[Path]) -> None:
+            for folder in mine:
+                got[folder] = self.flow.archive_locator(folder.name, folder)
+        with unittest.mock.patch.object(self.flow, "now", held):
+            threads = [threading.Thread(target=close, args=(folders[n::4],)) for n in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        mapped = self.mapped()
+        self.assertEqual(len(set(got.values())), 12)
+        self.assertEqual({got[folder]: mapped[got[folder]]["path"] for folder in folders},
+                         {got[folder]: str(folder) for folder in folders})
+        # A second close of one archive names it by the same locator, and records nothing new.
+        self.assertEqual(self.flow.archive_locator("PH-0", folders[0]), got[folders[0]])
+        self.assertEqual(len(self.mapped()), 12)
+
+    def test_a_map_that_cant_be_written_or_read_gives_no_locator_and_is_left_alone(self) -> None:
+        (self.tmp / "state").write_text("a file, not a folder\n")
+        with unittest.mock.patch("sys.stderr", io.StringIO()) as said:
+            self.assertIsNone(self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1"))
+        self.assertIn("PH-1's archive locator wasn't recorded", said.getvalue())
+        self.assertNotIn(str(self.tmp), said.getvalue())
+        # A map that isn't one is never replaced by a map of one.
+        (self.tmp / "state").unlink()
+        where = self.tmp / "state/agent-skills/archive-locators.json"
+        where.parent.mkdir(parents=True)
+        for corrupt in ("not json\n", "[]\n"):
+            where.write_text(corrupt)
+            with unittest.mock.patch("sys.stderr", io.StringIO()):
+                self.assertIsNone(self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1"))
+            self.assertEqual(where.read_text(), corrupt)
+
+    def test_with_no_state_home_set_the_map_is_under_home(self) -> None:
+        with unittest.mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home")}):
+            os.environ.pop("XDG_STATE_HOME")
+            locator = self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1")
+        mapped = json.loads((self.tmp / "home/.local/state/agent-skills/archive-locators.json").read_text())
+        self.assertEqual(mapped[locator]["path"], str(self.tmp / "archive/PH-1"))
+
+    def test_a_close_whose_map_cant_be_written_gives_a_valid_card_with_no_archive(self) -> None:
+        record = self.tmp / "record"
+        record.mkdir()
+        (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
+        (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
+        (self.tmp / "state").write_text("a file, not a folder\n")
+        c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), root=self.tmp, main=self.tmp,
+                                  state=record, release=ROOT, flow_raw={})
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=None), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=record), \
+                unittest.mock.patch.object(self.flow, "card_program", return_value=None), \
+                unittest.mock.patch("sys.stderr", io.StringIO()):
+            card = self.flow.member_card(c)
+        self.assertEqual((card["phase"], "archive" in card), ("closed", False))
+        self.assertEqual(self.flow.program_model(c).validate_card(card), card)
+
+    def test_a_closed_card_pushed_with_no_archive_is_pushed_again_once_it_has_one(self) -> None:
+        c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), flow_log=self.tmp)
+        closed = {"key": "PH-1", "phase": "closed", "page": None, "program": None, "at": "2026-12-03T12:00:00Z"}
+        (self.tmp / "PH-1.card.json").write_text(json.dumps(closed))
+        pushed = []
+        with unittest.mock.patch.object(self.flow, "cards_wanted", lambda c, plan: True), \
+                unittest.mock.patch.object(self.flow, "publish_card",
+                                           lambda c, card, kept: pushed.append(card) or "member card: closed"):
+            with unittest.mock.patch.object(self.flow, "member_card", return_value=closed):
+                self.assertEqual(self.flow.card_step(c), "card unchanged")
+            located = {**closed, "archive": {"locator": "0f1e2d3c4b5a6978"}}
+            with unittest.mock.patch.object(self.flow, "member_card", return_value=located):
+                self.assertEqual(self.flow.card_step(c), "member card: closed")
+        self.assertEqual(pushed, [located])
 
 
 if __name__ == "__main__":
