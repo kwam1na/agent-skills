@@ -4478,12 +4478,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1406
+        "seq": 1531
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T13:39:34.668982Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4096",
+          "title": "Read a hub's plans from their home, print the local hub's address, and keep forge credentials from the hub's request child"
+        }
       }
     },
     {
