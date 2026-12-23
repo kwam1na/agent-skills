@@ -4680,17 +4680,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T21:31:45.181453Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4246",
-          "title": "Check an integration base's release readiness and show it on the hub"
-        }
+        "now": null
       }
     },
     {
