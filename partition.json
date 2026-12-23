@@ -2368,37 +2368,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 574
+        "seq": 579
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4244 review round 4"
+      "value": "V26-4244 handed off on PR #858 at 60ba511c; V26-4327 waits on V26-4214 and V26-4244 merging (decision 34)"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 574
+        "seq": 579
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-23T00:19:45.814950Z"
+      "value": "2026-12-23T00:24:15.619245Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 578
+        "seq": 579
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-23T00:23:55.292827Z"
+      "value": "2026-12-23T00:24:15.618969Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 578
+        "seq": 579
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
@@ -2413,19 +2413,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 572
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
-      "value": "lane"
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 572
+        "seq": 579
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": "lead"
+      "value": null
     },
     {
       "origin": {
@@ -32829,6 +32820,15 @@
         "seq": 193
       },
       "path": "lanes[id=lane-2]/restedFrom",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 579
+      },
+      "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
     },
     {
