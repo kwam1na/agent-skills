@@ -66,8 +66,9 @@ When granting a span:
 - An insertion at the edge of a span, beside a line another lane claims, can pass `claims-check` ("nothing more to
   claim") and still be refused by `review-prepare`. Grant the whole enclosing statement with `--around` instead, so
   the insertion falls inside the span. When the far side is another lane's, only a carve gives the line.
-- Fast-forward the lead checkout to the delivery base before a batch of grants or plan changes. `lead-own` and
-  `lead-plan` refuse while the lead checkout is behind its base, and output filtered for "granted" hides the refusal.
+- Fast-forward the lead checkout to the delivery base before a batch of grants or plan changes. `lead-plan` refuses
+  while the lead checkout is behind its base, and `lead-own --story` refuses a story the stale checkout's plan doesn't
+  hold yet. Output filtered for "granted" hides either refusal.
 
 When a story does one of the following, grant these with its files:
 
