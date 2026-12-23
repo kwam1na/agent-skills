@@ -4988,7 +4988,8 @@
             {
               "expectedSeconds": 38,
               "label": "tests.test_run_delivery_tool_commits",
-              "state": "pending"
+              "startedAt": "2026-12-23T16:25:34.310150Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 2,
@@ -62424,7 +62425,8 @@
         },
         {
           "id": "tests.test_run_delivery_tool_commits",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
