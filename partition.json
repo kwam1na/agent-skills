@@ -3401,7 +3401,8 @@
             {
               "expectedSeconds": 6,
               "label": "tests.test_journal_shape",
-              "state": "pending"
+              "startedAt": "2026-12-23T09:17:07.982913Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 12,
@@ -37246,7 +37247,8 @@
         },
         {
           "id": "tests.test_journal_shape",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
