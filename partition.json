@@ -3279,18 +3279,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1359
+        "seq": 1370
       },
       "path": "laneRegions",
       "value": [
-        {
-          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
-          "end": 3929,
-          "lane": "lane-3",
-          "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "start": 3899,
-          "story": "V26-4403"
-        },
         {
           "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
           "end": 3104,
@@ -3994,6 +3986,22 @@
           "path": "tests/test_run_delivery_plan_preview.py",
           "start": 1014,
           "story": "V26-4403"
+        },
+        {
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
+          "end": 3929,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/journal-kinds.json",
+          "start": 3899,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3",
+          "end": 4588,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/journal-kinds.json",
+          "start": 4552,
+          "story": "V26-4245"
         }
       ]
     },
@@ -51054,5 +51062,5 @@
       "removed": true
     }
   ],
-  "through": 1370
+  "through": 1371
 }
