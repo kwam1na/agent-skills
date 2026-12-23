@@ -5047,7 +5047,8 @@
             {
               "expectedSeconds": 4,
               "label": "tests.test_run_event_emission_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-23T16:35:44.652983Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 2,
@@ -63043,7 +63044,8 @@
         },
         {
           "id": "tests.test_run_event_emission_corpus",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "hosted.install",
