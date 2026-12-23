@@ -10678,7 +10678,7 @@ def _build_program_view(c, plan: str, releases: dict[str, dict] | None, fetch: b
                           repository=program_repository(c),
                           previous=before if isinstance(before, dict) and (before.get("program") or {}).get("plan") == plan
                           else None, claims=claims, problems=problems,
-                          ready=load_json_quietly(hub / READY_FILE), head=lambda branch: remote_head(c, branch))
+                          ready=load_json_quietly(hub / READY_FILE), head=lambda branch: fetched_head(c, branch))
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
@@ -11136,7 +11136,7 @@ def program_bases(c, plan: str, text: str) -> dict[str, str]:
     return {key: tip.removeprefix(f"{c.remote}/") for key, tip in tips.items() if tip}
 
 
-def remote_head(c, branch: str) -> str | None:
+def fetched_head(c, branch: str) -> str | None:
     """The remote's head of `branch` as this checkout last fetched it, or None."""
     return run(["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/{c.remote}/{branch}^{{commit}}"],
                cwd=c.root, check=False).stdout.strip() or None
@@ -11264,7 +11264,7 @@ def program_ready_command(args) -> None:
                         "no member names an integration branch yet") + "; name the one to check with --base")
         base = named[0]
     default = default_branch(c) or program_default(c)
-    base_head, default_head = remote_head(c, base), remote_head(c, default)
+    base_head, default_head = fetched_head(c, base), fetched_head(c, default)
     if base_head is None or default_head is None:
         raise Stop(f"{c.remote} has no {base if base_head is None else default}; push it, or name another --base")
     behind = int(git("rev-list", "--count", f"{base_head}..{default_head}", cwd=c.root))
