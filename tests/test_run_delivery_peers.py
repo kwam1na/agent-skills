@@ -586,6 +586,11 @@ class PeerDeliveryTests(unittest.TestCase):
         # The lead's wait sets a five-second window in the record, and a second merge settles at five seconds.
         code, out = fx.flow("--delivery", "FX-1", "lead-wait", "--target-quiet", "5", "--timeout", "0.1", *CALM_WAIT,
                             cwd=m)
+        # The limits the wait ran with, from its own restart: an option after CALM_WAIT can't set them back.
+        ran, calm = (delivery_state.wait_arguments(list(arguments)) for arguments in (
+            json.loads((fx.tmp / "flow-log/FX-1.wait.json").read_text())["restart"], CALM_WAIT))
+        self.assertEqual([vars(ran)[k] for k in ("load_multiple", "min_free_bytes", "swap_growth_bytes")],
+                         [vars(calm)[k] for k in ("load_multiple", "min_free_bytes", "swap_growth_bytes")], out)
         self.assertEqual(code, 3, out)
         sh(sys.executable, "-B", "-c", RUNNER_ENTRY, fx.release / "skills/orchestrate-work/scripts", nine,
            "candidate.merged", json.dumps({"head": "c" * 40}), "FX-94")
