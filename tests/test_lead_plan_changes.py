@@ -616,6 +616,7 @@ class LeadPlanChangeTests(unittest.TestCase):
                              "Finish line", "S1 (FX-2). Thing one (AC1). Regex `/api/one$`"]}))
 
 
+
 # What approvals_current and doctor's approvals row say of one record folder, read in one process: the pair, as JSON.
 # The row is taken from doctor's table, so a row the table lacks fails the probe.
 APPROVALS_PROBE = """
