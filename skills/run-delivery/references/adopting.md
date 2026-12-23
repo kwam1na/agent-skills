@@ -1504,6 +1504,16 @@ If both sides changed the provenance output listing differently, merge that list
 newly assigned stories start from the moved remote base. Existing stories follow the lead's base-merge
 review rules. `--no-supervisor` leaves the supervisor parked for the caller's next step.
 
+A program whose plans land on both branches gives them one home with `plans` in `.agents/run-delivery.json`:
+`{"folder": "docs/plans", "home": "default"}`, or `"home": "integration"`. Save and edit a plan only on its
+home, the default branch for `default`; for `integration`, a delivery's own plan on its integration base and
+every other plan on the default branch. The other branch's copy is never edited, and a sync brings it.
+`lead-push` and a lane's `handoff` refuse a plan edit on a base that isn't its home, naming the home; the
+delivery's own `lead-plan` and `lead-add-lane` commits still push, and so does a byte-for-byte copy of the
+default branch's plan. `lead-sync --merge` takes each conflicted plan from its home's side and lists it, except
+a conflict in the delivery's own plan that a `lead-plan` or `lead-add-lane` commit amended on the integration
+base under `default`, which it leaves for you, naming the file and that commit.
+
 For a flake shared with the default branch, record the upstream fix and its pending-upstream status in a
 delivery decision. A temporary `lead-flake` remains scoped to the current base head and check. Record the
 upstream landing and include it in the next base move.

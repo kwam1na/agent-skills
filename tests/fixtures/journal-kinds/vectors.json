@@ -1807,6 +1807,22 @@
       "line": "From 9f3c2b1 to 4e66a05, taking in 0123456. The guide named a file the skill does not ship."
     },
     {
+      "kind": "base.moved",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "from": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b",
+        "to": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "merged": "0123456789abcdef0123456789abcdef01234567",
+        "why": "The guide named a file the skill does not ship.",
+        "plansResolved": [
+          "docs/plans/epic.md"
+        ]
+      },
+      "head": "The main line moved",
+      "line": "From 9f3c2b1 to 4e66a05, taking in 0123456. The guide named a file the skill does not ship."
+    },
+    {
       "kind": "integration.merged",
       "lane": "lead",
       "subject": "APP-10",
@@ -2730,6 +2746,21 @@
       },
       "head": "Carry the flaky-wait finding into APP-13",
       "line": "APP-13 rewrites that wait. It carries the deferred finding adversarial-testing-r2-1 into APP-13."
+    },
+    {
+      "kind": "decision.recorded",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "text": "Mark the finish line superseded",
+        "why": "The release check replaced it.",
+        "supersedes": [
+          "Finish line",
+          "Design"
+        ]
+      },
+      "head": "Mark the finish line superseded",
+      "line": "The release check replaced it."
     },
     {
       "kind": "story.held",
