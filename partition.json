@@ -48942,10 +48942,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 974
+        "seq": 990
       },
       "path": "queue[subject=V26-4255]/syncedHead",
-      "value": null
+      "value": "6dd539742c8e7a75b8d5df9108cde83e28e78fc6"
     },
     {
       "origin": {
