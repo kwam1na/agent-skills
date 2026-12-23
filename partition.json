@@ -2027,25 +2027,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 716
+        "seq": 741
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 710
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
-        {
-          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
           "check": "tests.test_run_delivery_hosted",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2061,7 +2048,7 @@
           ]
         },
         {
-          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
           "check": "tests.test_lead_wait",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2077,7 +2064,7 @@
           ]
         },
         {
-          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
           "check": "hosted.browser",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2090,7 +2077,7 @@
           ]
         },
         {
-          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
           "check": "tests.test_run_delivery_supervisor",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2103,7 +2090,7 @@
           ]
         },
         {
-          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
           "check": "hosted.node-test",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2116,7 +2103,7 @@
           ]
         },
         {
-          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
           "check": "tests.test_collab_two_machines",
           "decision": {
             "seat": "s-e92c04690492",
@@ -2718,10 +2705,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 735
+        "seq": 741
       },
       "path": "meta/baseHead",
-      "value": "548ec89a3ce93ea039286ecbb38a3b748f94cec4"
+      "value": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45"
     },
     {
       "origin": {
@@ -42569,5 +42556,5 @@
       "removed": true
     }
   ],
-  "through": 741
+  "through": 742
 }
