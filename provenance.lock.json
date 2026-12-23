@@ -610,7 +610,7 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "96e4fd8eeafd5d96afe1ad8b5910cf97da0244be385fde80a0a130315785d1c9"
+          "sha256": "8ba5fad66869ef36d7331fb11965f5460c41baade6c4baf4ce2c79f71d52455b"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -618,7 +618,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "e8e0229cfafa221d52063059caa6a9a77fe30e776f53f941dfd27bd5efa3e2ef"
+          "sha256": "7a77df6de8bd2076c5fe021660dc1524389dd72418492e6a7cf9192f4549a136"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -1203,7 +1203,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "a63c2ec43f386169e4cac7309fcd6734ca0a75505adf324cf2ec1c0583335dfa"
+          "sha256": "71f898df3d0183a39d3803cef4fc55044b5c074a28baf5530b38af08e8589ea3"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1235,7 +1235,7 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "3b8929bd2cd6ac2a6e430080304f247954bb7a1d76789fd416332489402a1a3b"
+          "sha256": "f64b3b33c26e692a9b81217979ca58d32714f3009e9b6f2e587c60bbfa2362bf"
         },
         {
           "path": "skills/run-delivery/references/config.md",
@@ -1319,7 +1319,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "5461d774f2f0dfcac79de2371e7d13785e013eadd7fc78b4f364251c0eacf377"
+          "sha256": "800f55e3afd7a8ed4b14e4b4d40c86b31c3a2eea48545cbfd39f351cd8e4f58d"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",
@@ -1335,7 +1335,7 @@
         },
         {
           "path": "skills/run-delivery/templates/lane-brief.md",
-          "sha256": "1dbb78a1cbdd5fcfbcf1092aafe35fc7c4d9055076e3533e773c1175a202f70f"
+          "sha256": "a40a1439f7faa956c21a2759817da77e14781357e3377c5818fb28ecf49bafff"
         },
         {
           "path": "skills/run-delivery/templates/round-brief.md",

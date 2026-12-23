@@ -1397,7 +1397,7 @@ class CharacterizationCase(unittest.TestCase):
         """Step 2 of the focused lane profile, in the rendered brief and the guide's template, and the `check` and
         `handoff` rows, say to run each touched test module whole before hand-off, and that a `--tests` run is
         partial."""
-        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
+        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery FX-1"
         brief = " ".join((fx.main / "docs/lane-brief.md").read_text().split())
         step = brief[brief.index("2. Commit, then run the gates"):brief.index("3. Run the story's in-app checks")]
         self.assertIn(f"Before you hand off, run every test module the story touches whole through `{flow} check "
@@ -1414,6 +1414,33 @@ class CharacterizationCase(unittest.TestCase):
                       "a `--tests` run is for working.", check)
         self.assertIn("A `--checks` id whose only record is a `--tests` run counts as recorded, and shows as partial",
                       handoff)
+
+    def brief_names_the_delivery_in_every_command(self, fx: Fixture) -> None:
+        """With push, draft pull requests, a PR review and format all in the brief, every run-delivery command it names
+        carries `--delivery FX-1`, so it holds once a second delivery opens; the machine ledger's command doesn't."""
+        m = fx.main
+        conf_path, brief_path = m / ".agents/run-delivery.json", m / "docs/lane-brief.md"
+        conf = conf_path.read_text()
+        raw = json.loads(conf)
+        conf_path.write_text(json.dumps({**raw, "format": {"check": "lint", "fix": ["fmt", "{files}"]},
+                                         "review": {**raw.get("review", {}), "pr": {"author": "reviewer-bot"}}},
+                                        indent=2))
+        try:
+            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+            brief = " ".join(brief_path.read_text().split())
+        finally:
+            conf_path.write_text(conf)
+        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
+        machine = "python3 -B .agent-skills/current/skills/orchestrate-work/scripts/machine.py"
+        after = lambda command: [brief[at + len(command):][:17] for at in
+                                 (match.start() for match in re.finditer(re.escape(command), brief))]
+        self.assertTrue(after(flow) and all(rest == " --delivery FX-1 " for rest in after(flow)), after(flow))
+        self.assertTrue(after(machine) and not any("--delivery" in rest for rest in after(machine)), after(machine))
+        for command in ("push <key>", "open-pr", "pr-review <key> --wait", "format <key>", "check <key>",
+                        "handoff <key>"):
+            self.assertIn(f"`{flow} --delivery FX-1 {command}", brief)
+        self.assertIn("A lane starts only from its assignment message, which the lead hands it from `lead-assign` and "
+                      "which names its stories and this brief.", brief)
 
     def brief_names_format_only_when_declared(self, fx: Fixture) -> None:
         """With `format` declared, step 2 of the focused lane profile names `format <key>`; without it, the brief is
@@ -1432,7 +1459,7 @@ class CharacterizationCase(unittest.TestCase):
             brief = brief_path.read_text()
             step = brief[brief.index("2. Commit, then run the gates"):brief.index("3. Run the story's in-app checks")]
             self.assertIn("Format before you commit: `python3 -B .agent-skills/current/skills/run-delivery/scripts/"
-                          "run_delivery.py format <key>` runs the repository's formatter over your changed files.", step)
+                          "run_delivery.py --delivery FX-1 format <key>` runs the repository's formatter over your changed files.", step)
             self.assertIn("`lint` says the head isn't formatted, and names the same command.", step)
         finally:
             conf_path.write_text(conf)
@@ -6776,6 +6803,7 @@ class FlowShipAndCleanupTests(CharacterizationCase):
         self.brief_names_checks_only_with_a_catalogue(fx)
         self.brief_names_format_only_when_declared(fx)
         self.brief_says_to_run_each_touched_module_whole(fx)
+        self.brief_names_the_delivery_in_every_command(fx)
         wt = fx.lane("FX-2")
         (wt / "src/one.txt").write_text("one\n")
         commit(wt, "FX-2: one")
@@ -7870,7 +7898,7 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
         code, out = fx.flow("lead-brief", cwd=fx.main, tool=paths["codex projection"])
         expect(code == 0, out)
         lane_brief = (fx.main / "docs/lane-brief.md").read_text()
-        self.assertIn(f"`python3 -B {STABLE_TOOL_PATH} <command>`", lane_brief)
+        self.assertIn(f"`python3 -B {STABLE_TOOL_PATH} --delivery FX-1 <command>`", lane_brief)
         self.assertNotIn("generations/", lane_brief)
         self.assertEqual(host_terms(lane_brief), [])
 
@@ -11692,6 +11720,46 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         self.assertIn("can't tell which delivery this is", out)
         self.assertIn("FX-1, FX-5 aren't known to be closed, and no record of theirs is open here", out)
         self.assertIn("pass --delivery KEY", out)
+        # The refusal prints the command as given again, once for each delivery not known to be closed.
+        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
+        self.assertIn(f"run it again with the delivery it is for:\n  {flow} --delivery FX-1 lead-hints\n"
+                      f"  {flow} --delivery FX-5 lead-hints", out)
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"  {flow} --delivery FX-1 lane-start FX-2 --base feature/FX-1\n"
+                      f"  {flow} --delivery FX-5 lane-start FX-2 --base feature/FX-1", out)
+        # A value with spaces is quoted as it must be typed.
+        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"  {flow} --delivery FX-1 lead-assign FX-2 --lane lane-1 --title 'Lane 1'\n", out)
+        # Past five, the rest are counted; a delivery closed here is never offered.
+        m = fx.main
+        second = json.loads((m / ".agents/deliveries/FX-5.json").read_text())
+        for n in range(7, 13):
+            (m / f".agents/deliveries/FX-{n}.json").write_text(json.dumps(
+                {**second, "delivery": f"FX-{n}", "stateDirectory": str(fx.tmp / f"record-{n}"),
+                 "stories": {f"FX-{n}0": {"title": "Another", "lane": "lane-1"}}}, indent=2))
+        commit(m, "FX-7..12: more deliveries")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        self.closed_here(fx, "FX-10")
+        code, out, _ = self.picked(fx)
+        self.assertEqual(code, 2, out)
+        offered = [line.split(" --delivery ")[1].split()[0] for line in out.splitlines() if " --delivery FX-" in line]
+        self.assertEqual(offered, ["FX-1", "FX-11", "FX-12", "FX-5", "FX-7"], out)
+        self.assertIn("  and 2 more", out)
+        # A configured release is the command the refusal names, though no config is current while it is built.
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        (m / ".agents/run-delivery.json").write_text(json.dumps({**conf, "release": "~/tooling/.agent-skills/current"}))
+        commit(m, "FX-1: use the tooling installation")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        home = fx.tmp / "home"
+        home.mkdir()
+        (home / "tooling").symlink_to(self.install)
+        fx.env["HOME"] = str(home)
+        code, out, _ = self.picked(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn("\n  python3 -B ~/tooling/.agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      "--delivery FX-1 lead-hints\n", out)
 
     def test_two_not_closed_with_one_record_open_here_selects_that_one(self) -> None:
         fx = self.fixture({"FX-1": "started", "FX-5": "started"})
@@ -11814,6 +11882,7 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         code, out, _ = self.picked(fx)
         self.assertEqual(code, 2, out)
         self.assertIn("deliveries FX-1, FX-5, none of them open", out)
+        self.assertNotIn("run it again", out)  # with no delivery left, there is no command to offer
 
     def test_a_snapshot_command_that_fails_leaves_its_delivery_not_known_to_be_closed(self) -> None:
         fx = self.fixture({"FX-1": "fail", "FX-5": "started"})
@@ -19681,7 +19750,7 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (lane-2 has no row in the "
                       "record), so lane-start made and recorded nothing", out)
-        self.assertIn("lead-assign FX-3 --lane lane-2 --title lane-2", out)
+        self.assertIn("run_delivery.py --delivery FX-1 lead-assign FX-3 --lane lane-2 --title lane-2", out)
         self.assertNotIn("lead-own --seed", out)  # the record holds ownership: lead-assign alone fixes it
         self.assertEqual(self.written(fx), before)
         self.assertFalse(path.exists())
@@ -19697,7 +19766,9 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertNotIn("lead-own --seed", said)
         code, out = fx.flow("lead-brief", cwd=fx.main)
         self.assertEqual(code, 0, out)
-        self.assertIn("  FX-2 (lane-1 has no row in the record): ", out)
+        self.assertIn("Hand each lane its assignment message from lead-assign; it names this brief\n", out)
+        self.assertIn("  FX-2 (lane-1 has no row in the record): python3 -B .agent-skills/current/skills/run-delivery/"
+                      "scripts/run_delivery.py --delivery FX-1 lead-assign FX-2 --lane lane-1 --title lane-1", out)
         self.assertNotIn("  FX-3 (", out)
         self.assertNotIn("lead-own --seed", out)
         # Once FX-2 settles, FX-3 is startable, and owed.
@@ -19722,8 +19793,8 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (it is planned on lane-1, not "
                       "lane-2)", out)
-        self.assertIn("lead-own --seed, then ", out)
-        self.assertIn("lead-assign FX-3 --lane lane-2 --title 'Lane 2'", out)
+        self.assertIn("run_delivery.py --delivery FX-1 lead-own --seed, then ", out)
+        self.assertIn("run_delivery.py --delivery FX-1 lead-assign FX-3 --lane lane-2 --title 'Lane 2'", out)
         self.assertEqual(self.written(fx), before)
         self.assertFalse(path.exists())
         self.doctor(fx, again=True)
@@ -19735,6 +19806,9 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         for argv in (("lead-own", "--seed"), ("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2")):
             code, out = fx.flow(*argv, cwd=fx.main)
             self.assertEqual(code, 0, out)
+        # The assignment message's start line names the delivery, as every lane command does.
+        self.assertIn("\n  python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery FX-1 "
+                      "lane-start FX-3 --base feature/FX-1\n", out)
         self.assertIn("lane-2 started it: now building", self.started(fx))
 
     def test_a_prepared_checkout_under_a_planned_story_is_a_needs_you_item_until_its_start_is_recorded(self) -> None:
