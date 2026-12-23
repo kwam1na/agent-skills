@@ -5125,17 +5125,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T10:41:38.759480Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4403",
-          "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
-        }
+        "now": null
       }
     },
     {
