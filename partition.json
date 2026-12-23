@@ -3158,67 +3158,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1358
+        "seq": 1406
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1344
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
-        {
-          "baseHead": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1346
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*",
-            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
-          ]
-        },
-        {
-          "baseHead": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1347
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1350
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
-        {
-          "baseHead": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3",
+          "baseHead": "0f7e2ef8e743232accc6261d706cd15881f93436",
           "check": "tests.test_collab_two_machines",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -4325,10 +4270,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1390
+        "seq": 1406
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4403"
+      "value": null
     },
     {
       "origin": {
@@ -4342,10 +4287,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1358
+        "seq": 1406
       },
       "path": "meta/baseHead",
-      "value": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3"
+      "value": "0f7e2ef8e743232accc6261d706cd15881f93436"
     },
     {
       "origin": {
@@ -55923,6 +55868,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1406
+      },
+      "path": "queue[subject=V26-4403]/landedSha",
+      "value": "0f7e2ef8e743232accc6261d706cd15881f93436"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 1386
       },
       "path": "queue[subject=V26-4403]/lane",
@@ -58090,7 +58044,7 @@
         "seq": 1406
       },
       "path": "queue[subject=V26-4403]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
