@@ -3763,19 +3763,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1625
+        "seq": 1629
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-23T15:08:06.744706Z"
+      "value": "2026-12-23T15:09:25.043788Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1625
+        "seq": 1629
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -3790,10 +3790,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1326
+        "seq": 1629
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "V26-4412"
     },
     {
       "origin": {
@@ -66472,6 +66472,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1629
+      },
+      "path": "queue[subject=V26-4412]/acceptedRegionPaths",
+      "value": [
+        "skills/run-delivery/SKILL.md",
+        "skills/run-delivery/scripts/run_delivery.py",
+        "tests/test_run_delivery_plan_preview.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 1625
       },
       "path": "queue[subject=V26-4412]/changeRequest",
@@ -67707,15 +67720,6 @@
         "seen": {},
         "seq": 1625
       },
-      "path": "queue[subject=V26-4412]/pending",
-      "value": true
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 1625
-      },
       "path": "queue[subject=V26-4412]/reportedRounds",
       "value": 2
     },
@@ -68367,7 +68371,16 @@
       },
       "path": "queue[subject=V26-4409]/repair",
       "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1629
+      },
+      "path": "queue[subject=V26-4412]/pending",
+      "removed": true
     }
   ],
-  "through": 1628
+  "through": 1629
 }
