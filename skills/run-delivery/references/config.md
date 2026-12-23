@@ -643,6 +643,9 @@ The command is called with one of:
   a long pipeline went green.
 - `get --url URL` prints `{"url", "state": "open"|"merged"|"closed", "draft", "head", "source", "destination"}`. It
   refuses a URL that isn't one of the repository's PRs. `head` may be abbreviated, to 7 characters at least.
+  `followup run` reads an `--after` pull request of another repository through it alone, with
+  `FLOW_FORGE_REPOSITORY` set to the repository its address names (the first two parts of its path) and the same
+  token, so that repository must be one the token can read.
 - `ready --url URL` marks a draft ready and prints `{"url", "draft": false}`. `lead-accept` calls it, before the queue
   may take the candidate, when the delivery's `authority` grants `readyPullRequests`, retrying a transient failure for
   up to 120 seconds. A refusal, or a transient failure past those 120 seconds, leaves the hand-off pending.
@@ -685,7 +688,9 @@ your own should do the same. Among run-delivery's commands a PR-review wait retr
 `pr-review --wait`, and `find`, `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most
 60, until the wait's deadline, where the refusal carries the last transient message. `lead-accept`'s `ready` and
 `lead-sync --to-integration`'s `retarget`, writes that are safe to repeat, are retried the same way for at most 120
-seconds. run-delivery never retries `open` or `merge`. `pr-review-current` exits 75 for a
+seconds, and so is each `get` of `followup run`. run-delivery never retries `open` or `merge`, except that `followup
+run`, after a `merge` that exited 75, reads the pull request again: one that reads merged is done, and one still open
+is waited on and merged again at its head, which an adapter answers without merging twice. `pr-review-current` exits 75 for a
 last call that failed transiently, with or without `--wait`, and 4 when its wait ended before every required review
 arrived, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
 other command, refuse at once. The merge queue tries the binding's `candidate`, `ready`,
@@ -709,7 +714,7 @@ a tenth is, so a merge goes first; waiting callers go by class, then by arrival.
 - `FLOW_FORGE_WAIT_SECONDS` (60 by default) bounds an adapter's wait for admission; held past it, the adapter exits 75
   naming the account and when the budget opens, so a wait or the merge queue tries it again as any transient failure.
 - `FLOW_FORGE_PRIORITY` names a class other than the subcommand's. `pr-review-current` passes `merge`, since a merge
-  waits on it.
+  waits on it, and so does `followup run` for its gates and its merges.
 - An adapter of your own (`forge.argv`) takes the budget by importing `forge_budget.py` and calling
   `Budget(host, token).acquire(class, deadline)` before each call and `report(status=..., headers=...)` after it, or
   `report(limited=True)` when it can tell only that the forge rate-limited it.

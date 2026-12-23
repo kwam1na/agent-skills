@@ -367,6 +367,10 @@ the lead and the lanes make them instead, as the commands print them.
 | `message.received` | None: a message wakes the lead, who records what it decided; the entry shows in the record and the views. | nowhere | - |
 | `message.sent` | None: a reply goes to the messaging channel, and the entry shows in the record and the views. | nowhere | - |
 | `delivery.closed` | On the epic: the close-out summary; the epic moves to its final state. | the epic | Delivery closed |
+| `followup.opened` | None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step. | nowhere | - |
+| `followup.reviewed` | None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step. | nowhere | - |
+| `followup.merged` | None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step. | nowhere | - |
+| `followup.stopped` | None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step. | nowhere | - |
 
 The lead posts the updates in this table, including every cross-lane
 decision. Lanes post on their own tickets at the points the lane brief names.
@@ -972,6 +976,24 @@ Where the lead closes by hand, take these steps before journaling
 supervisor, which archives the record once nothing holds the close, the rounds
 land in the live record after the archive, and the lead's post of each round on
 the epic is their durable trace.
+
+### Follow-up pull requests after a close
+
+Work after a delivery closed, such as a round of refinements the operator asks
+for, goes through run-delivery's `followup` rather than scripts of its own. It
+takes existing pull requests of this repository into a served base and gives
+each a story's gates. `followup start KEY --of EPIC --base B --pr URL...
+--strategy merge|squash` opens a small record of the follow-up's own, keyed by
+its tracker item, beside the lanes and never in the closed delivery's record.
+`followup run KEY` then waits on each pull request in turn for its pipeline and
+every required review at its head, waits again when it is pushed to, and merges
+it through the forge at that head. It journals `followup.opened`,
+`followup.reviewed`, `followup.merged` and `followup.stopped` as it goes. A
+blocking verdict, a failed pipeline or a merge the forge refuses stops that pull
+request, and the ones after it keep waiting. It never pushes to a pull request's
+branch, and it merges only this repository's. When another repository's pull
+request must land first, follow that one up from its own repository, and name it
+here with `--after`.
 
 ### Reviewing an integration base for the default branch
 

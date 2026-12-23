@@ -753,7 +753,8 @@ NOT_JOURNAL_IDS = {"version", "queue[].order", "queue[].reportedRounds", "laneRe
                    "queue[].checks[].found.totals.failed", "queue[].checks[].found.totals.skipped",
                    "queue[].checks[].found.more", "queue[].checks[].found.failures[].moreCases",
                    "queue[].checks[].found.failures[].where.line", "queue[].checks[].preExisting.count",
-                   "queue[].checks[].limitSeconds", "queue[].checks[].baseRerun.limitSeconds"}
+                   "queue[].checks[].limitSeconds", "queue[].checks[].baseRerun.limitSeconds",
+                   "meta.followUp.prs[].order"}
 
 
 def integer_paths(schema: dict) -> set[str]:
@@ -786,7 +787,7 @@ class IntegerFieldTests(unittest.TestCase):
     def test_the_walk_finds_exactly_d4s_two_lists_and_a_planted_integer_behind_a_ref_turns_it_red(self) -> None:
         schema = state_tool.load_schema("delivery-state/1")
         self.assertEqual(integer_paths(schema), JOURNAL_IDS | NOT_JOURNAL_IDS)
-        self.assertEqual(len(JOURNAL_IDS | NOT_JOURNAL_IDS), 27)
+        self.assertEqual(len(JOURNAL_IDS | NOT_JOURNAL_IDS), 28)
         planted = json.loads(json.dumps(schema))
         planted["$defs"]["planted"] = {"type": "object", "properties": {"count": {"type": "integer"}}}
         planted["properties"]["lanes"]["items"]["properties"]["planted"] = {"$ref": "#/$defs/planted"}
