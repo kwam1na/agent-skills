@@ -5203,7 +5203,8 @@
             {
               "expectedSeconds": 11,
               "label": "tests.test_delivery_views_hosted",
-              "state": "pending"
+              "startedAt": "2026-12-23T12:06:35.999442Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 31,
@@ -51205,7 +51206,8 @@
         },
         {
           "id": "tests.test_delivery_views_hosted",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
