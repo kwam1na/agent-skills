@@ -2050,10 +2050,27 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 586
+        "seq": 620
       },
       "path": "laneRegions",
-      "value": []
+      "value": [
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 22166,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 22164,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 24386,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/scripts/run_delivery.py",
+          "start": 24332,
+          "story": "V26-4327"
+        }
+      ]
     },
     {
       "origin": {
@@ -36730,5 +36747,5 @@
       "removed": true
     }
   ],
-  "through": 619
+  "through": 621
 }
