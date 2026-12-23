@@ -3312,7 +3312,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1641
+        "seq": 1663
       },
       "path": "laneRegions",
       "value": [
@@ -3325,26 +3325,14 @@
         },
         {
           "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "end": 1294,
-          "lane": "lane-2",
-          "path": "tests/test_run_delivery_plan_preview.py",
-          "start": 1292,
-          "story": "V26-4412"
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
           "end": 2168,
           "lane": "lane-1",
           "path": "tests/test_run_delivery_plan_preview.py",
+          "regrant": {
+            "merge": "69dbf79e17ce14fdb8e5d7646b0608198894932e",
+            "reason": "tests/test_run_delivery_plan_preview.py [1294, 2168) at 1973142e0d55: repeated lines make the span's mapping ambiguous. Regrant it against the current base"
+          },
           "start": 1294
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "end": 2189,
-          "lane": "lane-2",
-          "path": "tests/test_run_delivery_plan_preview.py",
-          "start": 2168,
-          "story": "V26-4412"
         },
         {
           "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
@@ -3363,14 +3351,6 @@
         },
         {
           "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "end": 549,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/SKILL.md",
-          "start": 548,
-          "story": "V26-4412"
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
           "end": 513,
           "lane": "lane-1",
           "path": "skills/run-delivery/SKILL.md",
@@ -3384,14 +3364,6 @@
           "path": "skills/run-delivery/SKILL.md",
           "start": 549,
           "story": "V26-4246"
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "end": 10915,
-          "lane": "lane-2",
-          "path": "skills/run-delivery/scripts/run_delivery.py",
-          "start": 10852,
-          "story": "V26-4412"
         },
         {
           "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
@@ -69942,12 +69914,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1641
+        "seq": 1663
       },
       "path": "regionsSettled",
       "value": {
         "seat": "s-8858c5832b25",
-        "seq": 1641
+        "seq": 1663
       }
     },
     {
@@ -70525,5 +70497,5 @@
       "removed": true
     }
   ],
-  "through": 1663
+  "through": 1666
 }
