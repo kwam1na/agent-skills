@@ -4807,7 +4807,8 @@
             {
               "expectedSeconds": 22,
               "label": "tests.test_delivery_key_collision",
-              "state": "pending"
+              "startedAt": "2026-12-23T22:46:50.467178Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 84,
@@ -70882,7 +70883,8 @@
         },
         {
           "id": "tests.test_delivery_key_collision",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
