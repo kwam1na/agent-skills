@@ -3290,97 +3290,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1733
+        "seq": 1739
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "6b3ac4850a5e67a9e37fd3c559b4b6bf4b92115b",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1680
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
-        {
-          "baseHead": "6b3ac4850a5e67a9e37fd3c559b4b6bf4b92115b",
-          "check": "tests.test_run_delivery_hosted",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1681
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4. Also V26-4405 (InstalledLifecycleTests) and V26-4407 (terminal-deadline pid marker); one declaration per check, so both are named here.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
-          "tests": [
-            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
-            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*",
-            ".*OwnedProcessTests\\.test_terminal_deadline_cancels_hanging_collection_and_upload_processes.*",
-            ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
-          ]
-        },
-        {
-          "baseHead": "6b3ac4850a5e67a9e37fd3c559b4b6bf4b92115b",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1682
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*",
-            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
-          ]
-        },
-        {
-          "baseHead": "6b3ac4850a5e67a9e37fd3c559b4b6bf4b92115b",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1683
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "6b3ac4850a5e67a9e37fd3c559b4b6bf4b92115b",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1684
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*",
-            ".*NoSupervisorOutlivesItsCaseTests\\.test_a_supervisor_whose_install_is_removed_exits_on_its_own_and_writes_nothing_back.*"
-          ]
-        },
-        {
-          "baseHead": "6b3ac4850a5e67a9e37fd3c559b4b6bf4b92115b",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1685
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
-        {
-          "baseHead": "6b3ac4850a5e67a9e37fd3c559b4b6bf4b92115b",
+          "baseHead": "9a88d987e25de56b0b284b6e8a260b9673c91449",
           "check": "tests.test_collab_two_machines",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3808,10 +3723,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1733
+        "seq": 1739
       },
       "path": "meta/baseHead",
-      "value": "6b3ac4850a5e67a9e37fd3c559b4b6bf4b92115b"
+      "value": "9a88d987e25de56b0b284b6e8a260b9673c91449"
     },
     {
       "origin": {
@@ -79783,5 +79698,5 @@
       "removed": true
     }
   ],
-  "through": 1739
+  "through": 1740
 }
