@@ -1791,6 +1791,62 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn(f"row 1: PH-31's card can't be read now, so its line is kept as last built; its archive is "
                       f"locator {first}, which the machine it closed on maps to its folder", doc["warnings"])
 
+    def test_with_plans_home_set_the_hub_reads_its_plans_from_their_home_and_without_it_from_the_tree(self) -> None:
+        """With `plans.home`, the program plan, its folder's other plans and each member's plan and review record are
+        read from `origin/main`'s tip, under `integration` a member's from its integration branch's tip; without it,
+        from the working tree."""
+        fx, main = self.fx, self.fx.main
+        tip = sh("git", "rev-parse", "origin/main", cwd=main).stdout.strip()
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=main)
+        self.addCleanup(sh, "git", "update-ref", "refs/remotes/origin/main", tip, cwd=main)
+        self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{tip}:main", cwd=main)
+        config, plan = main / ".agents/run-delivery.json", main / self.PLAN
+        review, sibling = main / "docs/plans/hub/PH-4-ready.review.json", main / "docs/plans/hub/other.md"
+        kept = {path: path.read_bytes() for path in (config, plan, review)}
+        self.addCleanup(lambda: [path.write_bytes(data) for path, data in kept.items()])
+        self.addCleanup(sibling.unlink, missing_ok=True)
+        # The working tree differs from origin/main's: row 4's title, PH-4's review record gone, and a second program
+        # plan naming PH-4, which refuses any build that reads it.
+        plan.write_text(kept[plan].decode().replace("[PH-4](PH-4-ready.md): Ready |", "[PH-4](PH-4-ready.md): Here |"))
+        review.unlink()
+        sibling.write_text(PROGRAM.format(slug="other").replace("# A hub of epics", "# Another hub"))
+        settings = json.loads(kept[config])
+
+        def lines(home: str | None) -> dict[int, dict]:
+            config.write_text(json.dumps({**settings, **({"plans": {"home": home}} if home else {})}, indent=2) + "\n")
+            self.program_view()
+            return {line["row"]: line for line in self.document()["lines"]}
+        drawn = lines("default")
+        self.assertEqual((drawn[4]["title"], drawn[4]["reviewAligned"]), ("Ready", True))
+        self.assertTrue(drawn[1]["planFile"])
+        # Under integration, PH-1's plan is read from integration-PH-1, which holds none; PH-4, with no integration
+        # branch, from origin/main.
+        drawn = lines("integration")
+        self.assertEqual((drawn[1]["planFile"], drawn[4]["title"], drawn[4]["reviewAligned"]), (False, "Ready", True))
+        # Without the key, the working tree, as before: the second program plan there refuses the build.
+        config.write_text(kept[config].decode())
+        out = self.program_view(code=2)
+        self.assertIn("PH-1 is also a member of docs/plans/hub/other.md", out)
+        sibling.unlink()
+        drawn = {line["row"]: line for line in (self.program_view(), self.document())[1]["lines"]}
+        self.assertEqual((drawn[4]["title"], drawn[4]["reviewAligned"]), ("Here", False))
+
+    def test_program_view_prints_the_local_hubs_address_or_the_command_that_starts_its_server(self) -> None:
+        out = self.program_view()
+        self.assertIn("program-view: no live server runs for this repository; start one, and the hub is at "
+                      "/program/hub/ there: python3 -B ", out)
+        self.assertIn("render_state.py live --dir .orchestration/state --binding .agents/orchestration.json "
+                      "--if-absent\n", out)
+        empty = self.fx.tmp / "hub-server"
+        empty.mkdir(exist_ok=True)
+        server = subprocess.Popen([sys.executable, "-B", str(self.fx.release / "skills/orchestrate-work/scripts/"
+                                   "render_state.py"), "live", "--dir", str(empty), "--repo", str(self.fx.main)],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(lambda: server.poll() is None and (os.killpg(server.pid, signal.SIGTERM), server.wait(10)))
+        address = json.loads(server.stdout.readline())["live"]
+        self.assertIn(f"program-view: local hub: http://{address}/program/hub/\n", self.program_view())
+
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)
         self.assertIn("has no Epics table, so it is no program plan", out)

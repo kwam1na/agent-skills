@@ -876,7 +876,7 @@ def child_transport(arguments,inputs):
                  '--binding',arguments.binding,'--state-dir',str(inputs.state_directory),'--key',arguments.key]
         if getattr(arguments,'archive_root',None):command.extend(['--archive-root',arguments.archive_root])
         if getattr(arguments,'record_root',None):command.extend(['--record-root',arguments.record_root])
-        environment={k:v for k,v in os.environ.items() if k not in inputs.config['scrubEnv'] or k==inputs.config['hosted']['tokenEnv']}
+        environment={k:v for drop in [{*inputs.config['scrubEnv'],*forge_credentials(arguments,inputs)}] for k,v in os.environ.items() if k not in drop or k==inputs.config['hosted']['tokenEnv']}
         envelope={'method':method,'operation':operation,'body':base64.b64encode(body).decode() if body is not None else None,'headers':headers}
         process=subprocess.Popen(command,cwd=inputs.root,env=environment,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL,start_new_session=True)

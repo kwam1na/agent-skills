@@ -10363,6 +10363,24 @@ def program_read(root: Path, path: str) -> str | None:
         return None
 
 
+def program_home(c) -> Shelf | None:
+    """Where the hub reads its plans when `plans.home` is set: the default branch's tip on the remote, so the home's
+    tip owns the hub whichever checkout builds it. None when no home is set: the working tree, read as it is."""
+    return Shelf(c.root, f"{c.remote}/{program_default(c)}") if plans_home(c) else None
+
+
+def program_member_tip(c, key: str) -> str | None:
+    """A member's integration branch on the remote, as `<remote>/<branch>`: the one its record names, else
+    `integration-<KEY>`; None while the remote has neither."""
+    record = program_record(c, key)
+    state = (load_json_quietly(record / "state.json") if record else None) or {}
+    named = ((state.get("meta") or {}).get("integration") or {}).get("base")
+    branch = named if isinstance(named, str) and named else program_branch(c, key)
+    found = branch and run(["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/{c.remote}/{branch}"],
+                           cwd=c.root, check=False).returncode == 0
+    return f"{c.remote}/{branch}" if found else None
+
+
 def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                        fetch: bool = True) -> tuple[dict, Path, bool]:
     """Build the hub's document, with each member's release by key, write it when anything but `updated` changed, and
@@ -10370,21 +10388,37 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
     hosted page when `fetch`; a page that can't be read is said on stderr and never fails the build."""
     model = program_model(c)
     root = c.root
-    text = program_read(root, plan)
-    if text is None:
-        raise Stop(f"no program plan at {root / plan}")
-    folder = posixpath.dirname(plan)
-    others = {}
-    for path in sorted((root / folder).glob("*.md")):
-        relative = path.relative_to(root).as_posix()
-        if relative != plan and (other := program_read(root, relative)) is not None and model.is_program(other):
-            others[relative] = other
     if fetch and not OFFLINE:  # stacking is checked against the remote's branches as they are now, and its cards
         with contextlib.suppress(subprocess.TimeoutExpired, OSError):
             run(["git", "fetch", "-q", c.remote], cwd=root, check=False, timeout=120)
             # A card gone from the remote goes here too, so its line is kept as last built rather than read afresh.
             run(["git", "fetch", "-q", "--no-tags", "--prune", c.remote, f"+{CARD_REFS}/*:{CARD_REFS}/*"], cwd=root,
                 check=False, timeout=120)
+    # With `plans.home` set, the plans are read from the home's tip, fetched above, not from this working tree.
+    home = program_home(c)
+    read = home.text if home else (lambda path: program_read(root, path))
+    text = read(plan)
+    if text is None:
+        raise Stop(f"no program plan at {home.where(plan) if home else root / plan}")
+    folder = posixpath.dirname(plan)
+    others = {}
+    names = home.names(folder, ".md") if home else sorted(path.name for path in (root / folder).glob("*.md"))
+    for name in names:
+        relative = posixpath.join(folder, name)
+        if relative != plan and (other := read(relative)) is not None and model.is_program(other):
+            others[relative] = other
+    member_read = read
+    if home and plans_home(c)["home"] == "integration":
+        # A member's plan, and its review record, from its integration branch's tip once the remote has that branch.
+        try:
+            planned = {path: key for key, member in model.members_of(plan, text).items()
+                       for path in (member, posixpath.splitext(member)[0] + ".review.json")}
+        except model.ProgramError:
+            planned = {}  # the build says what is wrong with the table
+
+        def member_read(path: str) -> str | None:
+            tip = program_member_tip(c, planned[path]) if path in planned else None
+            return Shelf(root, tip).text(path) if tip else read(path)
     default = program_default(c)
     hub = hub_folder(c, plan)
     # The hub as last built: a member whose folder now gives nothing keeps the line it drew there.
@@ -10411,7 +10445,7 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                                                                  card=lambda: card(key, member, None)),
                           card=lambda key, link, repository: card(key, None, repository, link), remote=c.remote,
                           kept_card=lambda key: load_json_quietly(hub / HOSTED_MEMBERS / key / CARD_FILE),
-                          read=lambda path: program_read(root, path),
+                          read=member_read,
                           facts=lambda key, found: program_facts(model, found), releases=releases or {},
                           now=datetime.datetime.now(datetime.timezone.utc), default=default,
                           check=model.program_state.git_check(root, c.remote, default),
@@ -10422,7 +10456,7 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
-    if isinstance(held, str) and held != plan and model.is_program(program_read(root, held) or ""):
+    if isinstance(held, str) and held != plan and model.is_program(read(held) or ""):
         # The hub is kept, and served, by its folder's name: never overwrite the hub of a program plan the tree still
         # holds, in this folder or in another folder of the same name.
         raise Stop(f"{target} is the hub of {held}, and {plan} would take its place: a program's folder name names "
@@ -10554,6 +10588,25 @@ def program_view_command(args) -> None:
         print(f"program-view: warning: {warning}")
     for said in publish_hub(c, plan, doc):
         print(f"program-view: {said}")
+    print(f"program-view: {program_local_hub(c, plan)}")
+
+
+def program_local_hub(c, plan: str) -> str:
+    """Where this machine serves the hub: `local hub: <address>/program/<folder>/` when a live server is registered for
+    the repository, as the live route reads them, a standing one before a preview's; else the command that starts
+    one."""
+    scripts = str(c.release / "skills/orchestrate-work/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import render_state
+    servers = sorted(render_state.verified_entries(render_state._common_directory(c.main)),
+                     key=lambda entry: (entry.get("preview") is True, not entry.get("liveRuns")))
+    name = hub_folder(c, plan).name
+    if servers:
+        return f"local hub: http://{render_state._address(servers[0]['host'], servers[0]['port'])}/program/{name}/"
+    script = c.release / "skills/orchestrate-work/scripts/render_state.py"
+    return (f"no live server runs for this repository; start one, and the hub is at /program/{name}/ there: "
+            f"python3 -B {script} live --dir {c.state_rel} --binding .agents/orchestration.json --if-absent")
 
 
 def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[dict, Path, bool, str | None]:
