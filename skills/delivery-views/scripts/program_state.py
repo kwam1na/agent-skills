@@ -29,8 +29,9 @@ STATES = CLOSED_STATES + RUNNING_STATES + PLAN_STATES
 LEGACY_STATES = ("Running",)
 LEGACY_FLAGS = ("Needs you", "Waiting", "Quiet", "Out of date")
 # A line's health marks, in the order it carries them. A mark never changes the state or reaches the attention list.
-# `unfound` is a plan-side line's: a member the hub looked for and hasn't seen yet, with why.
-MARKS = ("listener", "stale", "quiet", "page", "unfound")
+# `unfound` is a plan-side line's: a member the hub looked for and hasn't seen yet, with why. `unlisted` is a line's
+# that no Epics row names, drawn from a delivery that claims the program, with why, whatever its state.
+MARKS = ("listener", "stale", "quiet", "page", "unfound", "unlisted")
 PROGRAM_STATES = ("Needs you", "Underway", "Releasing", "Drafting", "Complete")
 QUIET_SECONDS = 6 * 3600
 STALE_SECONDS = 3600

@@ -653,6 +653,12 @@
                 ]
               }
             }
+          },
+          "program": {
+            "description": "Set by claim-program. The program plan this delivery belongs to, repository-relative, which the program's hub reconciles its Epics table with; absent while the delivery claims none.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
           }
         }
       },

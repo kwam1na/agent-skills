@@ -182,10 +182,8 @@ def read_project(head, path, delivery, own=None):
         setup = {}
     plan = Path(path)
     text = committed(head, plan)
-    slug = flow.review_slug(plan, text)
-    if not slug or not re.fullmatch("[a-z][a-z0-9-]{0,62}", slug):
-        slug = "plan-" + model.digest(plan.as_posix())[:20]
     config = SimpleNamespace(release=flow.GENERATION)
+    slug = flow.program_model(config).member_slug(plan.as_posix(), flow.review_slug(plan, text))
     # The existing reader constructs both halves in memory. Calling plan-view would publish them.
     built, seed = flow.build_preview(config, plan, text, head, "", Path(".orchestration/plan-review") / slug, None)
     problems = []

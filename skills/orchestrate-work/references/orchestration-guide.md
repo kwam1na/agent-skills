@@ -345,6 +345,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `hook.held` | None: a host hook held, or warned about, a lead's stop while no listener ran, and the entry shows in the record and the views. | nowhere | - |
 | `peer.merged` | None: the supervisor journals a merge by another delivery on the base that changed a file one of this delivery's open stories names, and the entry shows in the record and the views. | nowhere | - |
 | `target.settled` | None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views. | nowhere | - |
+| `program.claimed` | None: the delivery named its program plan with claim-program, as plan-open, lead-setup, lead-init or the supervisor's card step does, and the program's hub reconciles its Epics table with the claim; the entry shows in the record and the views. | nowhere | - |
 | `record.shared` | None: the lead shared the running record with lead-share, its seat first with every scope; another machine joins with collab join, and the entry shows in the record and the views. | nowhere | - |
 | `seat.requested` | None: a checkout joined a shared record's catch-up as a new seat; Needs you names it to the delivery holder, who admits it, and the entry shows in the record and the views. | nowhere | - |
 | `seat.admitted` | None: the delivery holder admitted a seat to the shared record, and the entry shows in the record and the views. | nowhere | - |
@@ -492,6 +493,27 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   story, it gives every subject the journal names, and
   `merge_holds_every(journal)` says every queued row is held, journal entry
   or not.
+- A delivery that belongs to a program claims it in its record, journalled as
+  `program.claimed`. Each supervisor pass's card step rebuilds the program's
+  hub when it is over a minute old and behind the delivery's last entry, and
+  when the hub reads this delivery's own line as `unlisted` or `unfound`, or
+  draws no line for its claim, "Needs you" has a `programMembership` item for
+  the lead, naming the program plan and why. It holds nothing, and clears when
+  the line reads with neither mark.
+- An approval that gates merges (`gates: merge`, with the `stories` it holds
+  or none for every merge) has its own wait while it is waiting: `wait.named`
+  with `holds: merge`, its `approval` id and its `stories`, on its `who` or
+  else on `approval <id>`. `lead-init` journals one for each such approval,
+  and `lead-plan approval` journals the wait or its clear in the command that
+  commits the delivery file, after rebuilding `plan.json`. Only the approval
+  clears its wait: `lead-wait-on --clear` refuses it, naming
+  `lead-plan approval ID --state done`. `approvals_current(journal,
+  directory)` says whether the record's approvals, as the `plan.json` in
+  `directory` holds them, and their waits agree, through
+  `approval_mismatches(journal, approvals, stories)`, which doctor's
+  `approvals` row reads too; anything it
+  can't read is False. Run again, `lead-plan approval` journals only what the
+  record lacks, which repairs a wait whose journal write failed.
 - A wait reaches "Needs you" only when someone must act: what it waits on is
   stopped, blocked on the lead, or in "Needs you" itself, whose item then says
   how many pieces wait on it; or nothing holds a planned story any more and its

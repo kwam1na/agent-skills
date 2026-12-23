@@ -546,7 +546,11 @@ as `failures` and `more`.
                                               // note ("Declined", "not filed" or "surviving mutant", in any case),
                                               // and has lead-accept print the last round's notes
   "approvals": [                              // drafted by lead-setup --approvals-section; optional
-    { "id": "approval-1", "text": "The Product Owner signs off the copy", "state": "waiting", "blocking": true }
+    { "id": "approval-1", "text": "The Product Owner signs off the copy", "state": "waiting", "blocking": true },
+    { "id": "approval-2", "text": "Legal clears the terms", "state": "waiting", "who": "Legal",
+      "gates": "merge", "stories": ["FX-2"] }    // holds FX-2's merge while waiting; no stories: every merge;
+                                              // needs an id; lead-init and lead-plan approval journal its wait,
+                                              // and doctor's approvals row checks the two agree
   ],
   "outOfScope": ["A per-delivery base branch"], // drafted by lead-setup --out-of-scope-section; optional
   "authority": {                              // the operator's grant to lanes; absent: lanes don't push
@@ -597,6 +601,10 @@ nothing and says so. `lead-setup --force` keeps `planReview`, `approvals` and `o
 are blocking work" until `run_delivery.py lead-plan approval <id> --state done` marks it done. An approval that isn't
 blocking stays in the chapter's "Approvals ahead" fold. `lead-plan approval` commits the delivery file in the lead's
 clean checkout, as `lead-plan change` does, and never pushes; an approval without an `id` is changed by hand.
+`"gates": "merge"` makes an approval hold merges while it waits: the merges of the stories its `stories` names, or
+of every story when it names none (`stories` needs `gates`). The plan chapter says it gates merges and lists the
+stories it holds. `lead-plan approval <id> --gates merge [--stories KEY ...]` sets both and refuses a story the
+delivery lacks.
 
 ### The headline and the outcome
 

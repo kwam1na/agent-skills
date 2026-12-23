@@ -972,6 +972,8 @@ class NeedsYouRowTests(unittest.TestCase):
                                   "A message from ama about question 7"),
             "namedWait": ({"entry": 12, "on": "Finance", "holds": "merge", "detail": "the budget"}, {"subject": "APP-1"},
                           "Waiting on Finance before merging APP-1"),
+            "programMembership": ({"program": "docs/plans/hub/plan.md", "detail": "row 2 names APP but links no plan"},
+                                  {}, "docs/plans/hub/plan.md's hub can't place this delivery"),
         }
         self.assertEqual(set(given), kinds)
         items = [{"holding": False, "source": "s", "text": "t", "clears": "c", "kind": kind, "who": "lead", "fields": fields, **facts}
@@ -1124,7 +1126,8 @@ class SeatStampTests(unittest.TestCase):
             "blocker": "lane:<lane>|seat:<origin.seat>",
             "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
             "seatRequest": "delivery", "scopeRequest": "<scope>",
-            "question": "delivery", "unansweredMessage": "delivery", "namedWait": "delivery"})
+            "question": "delivery", "unansweredMessage": "delivery", "namedWait": "delivery",
+            "programMembership": "delivery"})
 
     def test_every_kind_either_producer_gives_has_an_owner(self) -> None:
         source = (PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py").read_text(encoding="utf-8")

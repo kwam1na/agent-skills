@@ -4,9 +4,10 @@
 import { API_VERSION, ID, PROGRAM_RENDERER, STALE_MS, parse, programProjection } from "./protocol";
 
 /** A line's health mark: the lead isn't listening, the hub's copy is behind, the line has gone quiet, its hosted page
- * has fallen behind, or, on a plan-side line, the member hasn't been seen yet (`unfound`, with why). */
+ * has fallen behind, on a plan-side line the member hasn't been seen yet (`unfound`, with why), or no Epics row names
+ * the line, drawn from a delivery that claims the program (`unlisted`, with why). */
 export interface ProgramMark {
-  kind: "listener" | "stale" | "quiet" | "page" | "unfound";
+  kind: "listener" | "stale" | "quiet" | "page" | "unfound" | "unlisted";
   since?: string;
   why?: string;
 }
@@ -18,11 +19,23 @@ export interface ProgramLine {
   /** Its one state. A cut an older watcher published may say Running, and carry flags beside it. */
   state: string;
   marks?: ProgramMark[];
+  /** False on a line no Epics row names, drawn after the table's lines; absent otherwise. */
+  listed?: false;
   flags?: string[];
   waitingOn?: string[] | null;
   href: string | null;
   stories: unknown[];
   [field: string]: unknown;
+}
+/** The program's membership as its build reconciled the Epics table with the deliveries that claim it. */
+export interface ProgramMembership {
+  complete: boolean;
+  listed: number;
+  unlisted: number;
+  unfound: number;
+  stale: number;
+  problems: { key?: string; plan?: string; cause: string }[];
+  oldest: string | null;
 }
 /** What needs the operator: their decisions in line order, then one row per named party, longest wait first. */
 export interface ProgramAttention {
@@ -34,7 +47,9 @@ export interface ProgramCut {
   sourceFingerprint: string;
   program: { name: string; folder: string; default: string; state: string; headline: string; note: string | null; updated: string;
     /** [closed lines, lines], and the attention list: absent from a cut an older watcher published. */
-    closed?: [number, number]; attention?: ProgramAttention };
+    closed?: [number, number]; attention?: ProgramAttention;
+    /** Absent from a cut an older watcher published. */
+    membership?: ProgramMembership };
   lines: ProgramLine[];
   warnings: string[];
 }

@@ -1429,7 +1429,7 @@ FIELD_MAP = {
          "extensions": ("delivery",)},
     "meta": {"updatedAt": "local", "writerGeneration": "local", "closing": "local", "collab": "local",
              **{name: ("delivery",) for name in ("headline", "planFile", "trackerParent", "hold", "statusOverride",
-                                                  "handoffsNeedAcceptance", "integration", "phase")},
+                                                  "handoffsNeedAcceptance", "integration", "phase", "program")},
              **{name: ("queue",) for name in ("checking", "baseHead", "releasedHead", "checkHistory", "baseReruns",
                                                "sources", "sourceReports", "baseMove")}},
     "lanes": {"id": ("delivery",), "title": ("delivery",),
@@ -4643,6 +4643,26 @@ def set_status_override(directory: Path, text: str | None, max_age: int) -> dict
     return updated
 
 
+def claim_program(directory: Path, program: str) -> dict:
+    """The delivery names the program plan it belongs to: ``meta.program``, and one ``program.claimed`` entry. Claiming
+    the program it already claims writes nothing; claiming another changes ``meta.program`` and journals again."""
+    if not isinstance(program, str) or not program.strip() or len(program) > 600:
+        raise StateError("patch_invalid", "--plan names the program plan, at most 600 characters")
+    if read_state(directory)["meta"].get("program") == program:
+        return read_state(directory)
+
+    def change(state: dict) -> bool:
+        if state["meta"].get("program") == program:
+            return False
+        state["meta"]["program"] = program
+        return True
+
+    updated, changed = _tool_write(directory, change)
+    if changed:
+        append_journal(directory, kind="program.claimed", data={"program": program})
+    return updated
+
+
 def delivery_stats(state: dict, journal: list[dict]) -> dict:
     """Per-stop stats for every queued and planned candidate, by subject.
 
@@ -5989,6 +6009,104 @@ def merge_held(journal: list[dict]) -> set:
         return set()
     return held
 
+
+
+def approval_wait_on(approval: dict) -> str:
+    """Whom a merge-gating approval's wait names: the approval's ``who``, else ``approval <id>``."""
+    who = approval.get("who")
+    return who.strip() if isinstance(who, str) and who.strip() else f"approval {approval.get('id')}"
+
+
+def approval_mismatches(journal: list[dict], approvals: list, stories) -> list[str]:
+    """Where a delivery's approvals and the journal's standing approval waits disagree, one sentence each, empty when
+    they agree. A mismatch is a waiting merge-gating approval with no `id`, or with no standing wait for its id, or more
+    than one, or one that holds anything but the merge or whose `on` or `stories` differ from the approval's; a standing approval wait naming no waiting
+    merge-gating approval; and an approval naming a story outside `stories`, the delivery's own. Pure: what
+    ``approvals_current`` and doctor's ``approvals`` row both read."""
+    held = set(stories)
+    waits: dict = {}
+    for entry in standing_waits(journal):
+        data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
+        if "approval" in data:
+            waits.setdefault(data["approval"], []).append(entry)
+    said = []
+    gating = set()
+    for i, approval in enumerate(approvals or []):
+        if not isinstance(approval, dict):
+            said.append(f"approvals[{i}] isn't an object")
+            continue
+        named = approval.get("stories") or []
+        ident = approval.get("id")
+        if unknown := [key for key in named if key not in held]:
+            said.append(f"approval {ident if ident is not None else f'[{i}]'} gates {', '.join(map(str, unknown))}, "
+                        "which isn't a story of the delivery")
+        if approval.get("gates") != "merge" or approval.get("state") != "waiting":
+            continue
+        if ident is None:
+            said.append(f"approvals[{i}] gates merges with no `id`, so nothing could record it done")
+            continue
+        gating.add(ident)
+        found = waits.get(ident, [])
+        if not found:
+            said.append(f"approval {ident} gates merges and is waiting, but no wait stands for it")
+            continue
+        if len(found) > 1:
+            said.append(f"approval {ident} has {len(found)} standing waits: "
+                        + ", ".join(f"journal entry {entry.get('id')}" for entry in found))
+        on = approval_wait_on(approval)
+        for entry in found:
+            if entry["data"].get("holds") != "merge":
+                said.append(f"approval {ident}'s wait (journal entry {entry.get('id')}) holds "
+                            f"{entry['data'].get('holds')!r}, not 'merge'")
+            if entry["data"].get("on") != on:
+                said.append(f"approval {ident}'s wait (journal entry {entry.get('id')}) is on "
+                            f"{entry['data'].get('on')!r}, not {on!r}")
+            if sorted(entry["data"].get("stories") or []) != sorted(named):
+                said.append(f"approval {ident}'s wait (journal entry {entry.get('id')}) holds "
+                            f"{', '.join(entry['data'].get('stories') or []) or 'every merge'}, not "
+                            f"{', '.join(named) or 'every merge'}")
+    for ident, found in waits.items():
+        if ident not in gating:
+            said.append(f"approval {ident}'s wait (journal entry {found[0].get('id')}) stands, but no waiting "
+                        f"merge-gating approval {ident} does")
+    return said
+
+
+# The keys every delivery-plan/1 document holds; `approvals` is optional.
+PLAN_REQUIRED_KEYS = ("schemaVersion", "updated", "outcome", "requiredLenses", "proofKinds", "units", "finish",
+                      "approved", "changes", "evidence")
+
+
+def plan_approvals(plan: dict) -> tuple[list, list]:
+    """What ``approval_mismatches`` reads from a delivery-plan/1 document: its approvals, none when it leaves them out,
+    and the stories it holds, every unit not removed. A ValueError naming why when ``plan`` isn't one: not an object,
+    another schemaVersion, a required key missing, units that aren't objects with a subject, or approvals that aren't
+    a list."""
+    if not isinstance(plan, dict) or plan.get("schemaVersion") != "delivery-plan/1":
+        raise ValueError("plan.json isn't a delivery-plan/1")
+    if missing := [key for key in PLAN_REQUIRED_KEYS if key not in plan]:
+        raise ValueError(f"plan.json lacks {', '.join(missing)}")
+    units = plan["units"]
+    if not isinstance(units, list) or not all(isinstance(unit, dict) and isinstance(unit.get("subject"), str)
+                                              for unit in units):
+        raise ValueError("plan.json's units aren't a list of objects with a subject")
+    approvals = plan.get("approvals", [])
+    if not isinstance(approvals, list):
+        raise ValueError("plan.json's approvals isn't a list")
+    return approvals, [unit["subject"] for unit in units if not unit.get("removed")]
+
+
+def approvals_current(journal: list[dict], directory) -> bool:
+    """Whether the record's approvals, as ``directory/plan.json`` holds them, agree with the journal's standing approval
+    waits: True only when ``approval_mismatches`` finds nothing. A public interface: the operator-experience
+    program's merge controls call it with the record's state folder before each merge attempt, so anything it can't
+    read or verify, a missing or unreadable ``plan.json`` or one ``plan_approvals`` refuses among them, is False,
+    never an exception."""
+    try:
+        plan = json.loads((Path(directory) / "plan.json").read_text())
+        return not approval_mismatches(journal, *plan_approvals(plan))
+    except Exception:  # noqa: BLE001 (a public read that answers False rather than raise)
+        return False
 
 def pending_assignments(document: dict) -> dict[str, dict]:
     """The assignments the lead queued on a blocker that still wait for it, by story: each story's latest
@@ -7929,6 +8047,8 @@ def main(argv: list[str] | None = None) -> int:
     told.add_argument("--clear", action="store_true", help="go back to the derived status line")
     headline.add_argument("--max-age", type=int, help="seconds until it expires; overrides the binding")
     headline.add_argument("--binding", type=Path, help="the repository binding, for state.statusOverrideMaxAgeSeconds")
+    claimed = commands.add_parser("claim-program", help="the delivery names the program plan it belongs to")
+    claimed.add_argument("--plan", required=True, help="the program plan, repository-relative")
     focused = commands.add_parser("focus", help="a lane says what it is doing")
     focused.add_argument("--lane", required=True)
     focused.add_argument("--text", required=True)
@@ -8113,6 +8233,8 @@ def main(argv: list[str] | None = None) -> int:
             if age < 1:
                 raise StateError("patch_invalid", "--max-age is at least 1 second")
             result = {"ok": True, "state": set_status_override(args.dir, None if args.clear else args.text, age)}
+        elif args.command == "claim-program":
+            result = {"ok": True, "state": claim_program(args.dir, args.plan)}
         elif args.command == "select":
             result = _select_command(args)
         elif args.command == "repair":

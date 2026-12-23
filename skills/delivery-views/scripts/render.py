@@ -2253,9 +2253,10 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
         found = line["found"]
         release = line["release"] if _is_object(line["release"]) else None
         if not model.delivered(found):
-            # A plan-side line keeps the stale mark program-view gave it for a record it couldn't read, and the
-            # unfound mark of a member it hasn't seen yet.
-            marks = [dict(mark) for mark in line.get("marks") or [] if mark.get("kind") in ("stale", "unfound")]
+            # A plan-side line keeps the stale mark program-view gave it for a record it couldn't read, the unfound
+            # mark of a member it hasn't seen yet, and the unlisted mark of a line no Epics row names.
+            marks = [dict(mark) for mark in line.get("marks") or []
+                     if mark.get("kind") in ("stale", "unfound", "unlisted")]
             lines.append({**line, "marks": marks})
             plan_side = sheet.line(line["row"], line["state"], None, release, now)
             read.append({**plan_side, "marks": [dict(mark) for mark in marks]})
@@ -2263,13 +2264,15 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
         facts = program_facts(found, now)
         if facts is None:  # its folder can't be read now: the line stays as program-view built it
             kept, drawn = model.kept_line(line, doc["program"].get("attention"), doc["updated"], row=line["row"])
-            lines.append({**line, **kept})
+            lines.append({**line, **kept, "marks": model.keep_unlisted(line, kept["marks"])})
             read.append(drawn)
             continue
         drawn = sheet.line(line["row"], line["state"], facts, release, now)
-        lines.append({**line, **model.sheet_line(drawn, True)})
+        again = model.sheet_line(drawn, True)
+        lines.append({**line, **again, "marks": model.keep_unlisted(line, again["marks"])})
         read.append(drawn)
-    program = {**doc["program"], **sheet.program_state(read), **model.attention(read)}
+    # Its membership is counted again from the lines read again; what failed to read, and its oldest evidence, stay.
+    program = model.recounted({**doc["program"], **sheet.program_state(read), **model.attention(read)}, lines)
     return model.validate({**doc, "program": program, "lines": lines})
 
 

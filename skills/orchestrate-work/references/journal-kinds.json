@@ -3905,6 +3905,29 @@
       "instruction": "None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views.",
       "messaging": null
     },
+    "program.claimed": {
+      "altitude": "bookkeeping",
+      "tone": "decision",
+      "label": "Claimed",
+      "data": {
+        "program": {
+          "type": "path"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "The delivery claimed {program}",
+        "line": "Its program's hub reconciles its Epics table with this claim"
+      },
+      "explain": "The delivery named the program plan it belongs to, so the program's hub finds it whether or not an Epics row names it.",
+      "tracker": null,
+      "instruction": "None: the delivery named its program plan with claim-program, as plan-open, lead-setup, lead-init or the supervisor's card step does, and the program's hub reconciles its Epics table with the claim; the entry shows in the record and the views.",
+      "messaging": null
+    },
     "record.shared": {
       "altitude": "bookkeeping",
       "tone": "decision",

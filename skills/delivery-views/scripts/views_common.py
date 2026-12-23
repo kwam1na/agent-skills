@@ -1121,7 +1121,7 @@ def validate_plan(value: object, *, planning: bool | None = None, for_display: b
     approval_ids: set[str] = set()
     for i, approval in enumerate(_bounded(plan.get("approvals", []), "approvals", PLAN_LIST)):
         at = f"approvals[{i}]"
-        _plan_object(approval, at, {"id", "text", "state", "who", "blocking"}, {"text", "state"})
+        _plan_object(approval, at, {"id", "text", "state", "who", "blocking", "gates", "stories"}, {"text", "state"})
         if "id" in approval:
             if _plan_id(approval["id"], f"{at}.id") in approval_ids:
                 raise ConfigError(f"{at}.id: repeats an approval id")
@@ -1133,6 +1133,17 @@ def validate_plan(value: object, *, planning: bool | None = None, for_display: b
             _text(approval["who"], f"{at}.who", PLAN_LABEL)
         if "blocking" in approval and not isinstance(approval["blocking"], bool):
             raise ConfigError(f"{at}.blocking: must be true or false")
+        # A merge-gating approval holds the merges of its `stories`, or of every story when it names none.
+        if "gates" in approval and approval["gates"] != "merge":
+            raise ConfigError(f"{at}.gates: must be merge")
+        if "stories" in approval:
+            if "gates" not in approval:
+                raise ConfigError(f"{at}.stories: names the stories an approval gates, so it needs gates")
+            named: set[str] = set()
+            for j, story in enumerate(_bounded(approval["stories"], f"{at}.stories", PLAN_LIST)):
+                if _plan_id(story, f"{at}.stories[{j}]") in named:
+                    raise ConfigError(f"{at}.stories[{j}]: repeats a story")
+                named.add(story)
     for i, text in enumerate(_bounded(plan.get("outOfScope", []), "outOfScope", PLAN_LIST)):
         _text(text, f"outOfScope[{i}]", PLAN_TEXT)
     if "planReview" in plan:

@@ -146,7 +146,25 @@
           },
           "blocking": {
             "type": "boolean"
+          },
+          "gates": {
+            "enum": [
+              "merge"
+            ]
+          },
+          "stories": {
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/id"
+            }
           }
+        },
+        "dependentRequired": {
+          "stories": [
+            "gates"
+          ]
         }
       }
     },

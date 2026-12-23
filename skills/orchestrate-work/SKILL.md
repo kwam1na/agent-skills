@@ -1169,6 +1169,7 @@ replaced, by the journal.
 | flow log `plan-changes`, `plan.json` | carried by `delivery`'s holder, whose built `plan.json` other seats use |
 | `hosted-identity.json`, `hosted-status.json`, `hosted-owner.json`, `hosted-retry.json`, `hosted-terminal.json` | carried by `delivery`'s holder: the identity; the owner, status, retry and terminal files are rebuilt by the publisher of the seat taking delivery |
 | `card.json` | local: the last member card this machine pushed (`{key}.card.json` beside the flow logs, a preview's in its folder), kept so an unchanged card pushes nothing; the card itself is on the member's remote, where every machine reads it |
+| `program-membership.json` | local: what the program's hub, as last built, says of this delivery's own line (`{key}.program-membership.json` beside the flow logs), kept by the card step so its "Needs you" item is kept or cleared; the hub itself is rebuilt from every member's remote |
 
 No reader orders entries written on different machines by their `at`: a
 tracker position is carried by origin, never by time.
