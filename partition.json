@@ -2643,19 +2643,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 731
+        "seq": 735
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-23T07:45:43.321534Z"
+      "value": "2026-12-23T07:46:44.783577Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 731
+        "seq": 735
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "handed"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2670,10 +2670,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 343
+        "seq": 735
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": null
+      "value": "V26-4273"
     },
     {
       "origin": {
@@ -41498,6 +41498,17 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 735
+      },
+      "path": "queue[subject=V26-4273]/acceptedRegionPaths",
+      "value": [
+        "tests/test_run_delivery_peers.py"
+      ]
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 731
       },
       "path": "queue[subject=V26-4273]/changeRequest",
@@ -41732,6 +41743,137 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 732
+      },
+      "path": "queue[subject=V26-4273]/leadSelection",
+      "value": {
+        "checks": [
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_peers.json",
+              "-p",
+              "test_run_delivery_peers.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_run_delivery_peers",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_run_delivery_peers.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_run_delivery_peers.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_run_delivery_peers.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "-p",
+              "test_own_deliveries.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_own_deliveries",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_own_deliveries.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "The tests in tests/test_own_deliveries.py."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_own_deliveries.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "-p",
+              "test_linear_qualification.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_linear_qualification",
+            "namedTests": [
+              ".venv/bin/python",
+              "-B",
+              "scripts/run-tests.py",
+              "--workers",
+              "4",
+              "--failures",
+              ".failures-tests.test_linear_qualification.json",
+              "{ids}"
+            ],
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the corpus pins over the skills' wording, which any doc or skill change can break."
+            ],
+            "report": {
+              "format": "check-failures/1",
+              "path": ".failures-tests.test_linear_qualification.json"
+            },
+            "timeoutSeconds": 3600
+          },
+          {
+            "argv": [
+              ".venv/bin/python",
+              "-B",
+              "tests/test_registry.py"
+            ],
+            "cwd": ".",
+            "id": "tests.test_registry",
+            "prerequisites": [],
+            "reasons": [
+              "A guard: the registry mutation sensors, which run as a script since the module holds no unittest case."
+            ],
+            "timeoutSeconds": 3600
+          }
+        ],
+        "head": "885a1655ccecae9e7db190c2982363eaed8f819d",
+        "reason": "Repair of the base break at entry 707: the peers integration-lead row now drives lead-wait with a pressure reading it controls; red at the base under load, green at the head at load5 28-81; two aligned rounds",
+        "recordedAt": "2026-12-23T07:46:40.113875Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 731
       },
       "path": "queue[subject=V26-4273]/namedChecks",
@@ -41753,10 +41895,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 731
+        "seq": 735
       },
-      "path": "queue[subject=V26-4273]/pending",
-      "value": true
+      "path": "queue[subject=V26-4273]/repair",
+      "value": {
+        "namedAt": "2026-12-23T07:46:46.892096Z"
+      }
     },
     {
       "origin": {
@@ -42147,6 +42291,15 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 735
+      },
+      "path": "queue[subject=V26-4273]/pending",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 662
       },
       "path": "queue[subject=V26-4327]/pending",
@@ -42162,5 +42315,5 @@
       "removed": true
     }
   ],
-  "through": 732
+  "through": 735
 }
