@@ -2027,26 +2027,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 751
+        "seq": 752
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 712
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*",
-            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
-          ]
-        },
         {
           "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
           "check": "hosted.browser",
@@ -2126,6 +2110,22 @@
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*",
             ".*OwnedProcessTests\\.test_terminal_deadline_cancels_hanging_collection_and_upload_processes.*",
             ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
+          ]
+        },
+        {
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 752
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*",
+            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
           ]
         }
       ]
@@ -41518,5 +41518,5 @@
       "removed": true
     }
   ],
-  "through": 751
+  "through": 752
 }
