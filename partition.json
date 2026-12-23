@@ -2385,37 +2385,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 654
+        "seq": 659
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4327 review round 2 at 811bf5ff: round 1's seven findings adopted"
+      "value": "V26-4327 handed off on PR #861 at 811bf5ff; epic 8's last story"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 654
+        "seq": 659
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-23T03:35:26.185060Z"
+      "value": "2026-12-23T06:44:10.420355Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 658
+        "seq": 659
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-23T06:41:54.241442Z"
+      "value": "2026-12-23T06:44:10.411046Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 658
+        "seq": 659
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "handed"
+      "value": "working"
     },
     {
       "origin": {
@@ -2430,10 +2430,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 579
+        "seq": 659
+      },
+      "path": "lanes[id=lane-2]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 659
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
@@ -38500,15 +38509,6 @@
         "seq": 585
       },
       "path": "lanes[id=lane-2]/restedFrom",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 579
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
     },
     {
