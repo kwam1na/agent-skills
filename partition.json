@@ -2050,7 +2050,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 646
+        "seq": 647
       },
       "path": "laneRegions",
       "value": [
@@ -2160,30 +2160,6 @@
         },
         {
           "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
-          "end": 439,
-          "lane": "lane-2",
-          "path": "tests/test_run_delivery_compounding.py",
-          "start": 438,
-          "story": "V26-4327"
-        },
-        {
-          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
-          "end": 612,
-          "lane": "lane-2",
-          "path": "tests/test_run_delivery_compounding.py",
-          "start": 611,
-          "story": "V26-4327"
-        },
-        {
-          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
-          "end": 618,
-          "lane": "lane-2",
-          "path": "tests/test_run_delivery_compounding.py",
-          "start": 617,
-          "story": "V26-4327"
-        },
-        {
-          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
           "end": 34,
           "lane": "lane-2",
           "path": "tests/test_run_delivery_peers.py",
@@ -2268,6 +2244,38 @@
           "lane": "lane-2",
           "path": "tests/test_compound_learning_corpus.py",
           "start": 48,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 439,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery_compounding.py",
+          "start": 438,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 612,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery_compounding.py",
+          "start": 611,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 618,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery_compounding.py",
+          "start": 617,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 582,
+          "lane": "lane-2",
+          "path": "tests/test_run_delivery_compounding.py",
+          "start": 578,
           "story": "V26-4327"
         }
       ]
@@ -36947,5 +36955,5 @@
       "removed": true
     }
   ],
-  "through": 647
+  "through": 648
 }
