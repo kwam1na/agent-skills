@@ -1430,6 +1430,7 @@ FIELD_MAP = {
     "meta": {"updatedAt": "local", "writerGeneration": "local", "closing": "local", "collab": "local",
              **{name: ("delivery",) for name in ("headline", "planFile", "trackerParent", "hold", "statusOverride",
                                                   "handoffsNeedAcceptance", "integration", "phase", "program")},
+             "followUp": ("delivery",),
              **{name: ("queue",) for name in ("checking", "baseHead", "releasedHead", "checkHistory", "baseReruns",
                                                "sources", "sourceReports", "baseMove")}},
     "lanes": {"id": ("delivery",), "title": ("delivery",),
@@ -1841,10 +1842,10 @@ def _init(directory: Path, headline: str, seed: dict | None = None, *, shared_ke
                 raise StateError("state_invalid",
                                  "init seed may set only meta, planned, finish, lanes, laneOwnership and regionsSettled")
             if not isinstance(seed.get("meta", {}), dict) or set(seed.get("meta", {})) - {
-                "trackerParent", "handoffsNeedAcceptance", "integration"
+                "trackerParent", "handoffsNeedAcceptance", "integration", "followUp"
             }:
-                raise StateError("state_invalid",
-                                 "init seed meta may set only trackerParent, handoffsNeedAcceptance and integration")
+                raise StateError("state_invalid", "init seed meta may set only trackerParent, handoffsNeedAcceptance, "
+                                 "integration and followUp")
             state = merge_patch(state, seed)
         if seed is not None or shared_key is not None:
             errors = state_errors(state)

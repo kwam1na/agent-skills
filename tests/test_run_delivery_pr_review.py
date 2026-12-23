@@ -25,9 +25,10 @@ from tests.test_run_delivery import (
 
 
 # A forge adapter that answers find, open and get from FAKE_FORGE_STATE as the fixture's own does, and reviews from
-# FAKE_FORGE_REVIEWS. FAKE_FORGE_SCRIPT, when set, scripts any command: {command: [step, ...]}, each step
+# FAKE_FORGE_REVIEWS, and merges a pull request in FAKE_FORGE_STATE at the head it reads there. FAKE_FORGE_SCRIPT, when
+# set, scripts any command: {command: [step, ...]}, or {"command URL": [...]} for one pull request's, each step
 # {"exit": n, "stderr": text}, {"answer": object} or {"pass": true} (answered as if unscripted), taken in order and the
-# last one repeated. Every call is logged to FAKE_FORGE_CALLS.
+# last one repeated. Every call is logged to FAKE_FORGE_CALLS, and with the pull request it names to FAKE_FORGE_URLS.
 PR_FORGE = r'''
 import argparse, json, os, subprocess, sys
 state = os.environ["FAKE_FORGE_STATE"]
@@ -37,19 +38,24 @@ a = sub.add_parser("find"); a.add_argument("--source")
 a = sub.add_parser("open"); a.add_argument("--source"); a.add_argument("--destination"); a.add_argument("--title"); a.add_argument("--body-file")
 a = sub.add_parser("get"); a.add_argument("--url")
 a = sub.add_parser("reviews"); a.add_argument("--url"); a.add_argument("--head")
+a = sub.add_parser("merge"); a.add_argument("--url"); a.add_argument("--strategy"); a.add_argument("--head")
 args = p.parse_args()
 if os.environ.get("FAKE_FORGE_CALLS"):
     open(os.environ["FAKE_FORGE_CALLS"], "a").write(args.c + "\n")
+if os.environ.get("FAKE_FORGE_URLS"):
+    open(os.environ["FAKE_FORGE_URLS"], "a").write(json.dumps({**vars(args), "repository": os.environ.get("FLOW_FORGE_REPOSITORY")}) + "\n")
 if os.environ.get("FAKE_FORGE_CLASSES"):
     open(os.environ["FAKE_FORGE_CLASSES"], "a").write(args.c + " " + os.environ.get("FLOW_FORGE_PRIORITY", "-") + "\n")
 script_path = os.environ.get("FAKE_FORGE_SCRIPT", "")
 script = json.load(open(script_path)) if script_path and os.path.exists(script_path) else {}
-if script.get(args.c):
+named = args.c + " " + str(getattr(args, "url", None))
+said = named if script.get(named) else args.c
+if script.get(said):
     taken = script.setdefault("taken", {})
-    index = taken.get(args.c, 0)
-    steps = script[args.c]
+    index = taken.get(said, 0)
+    steps = script[said]
     step = steps[min(index, len(steps) - 1)]
-    taken[args.c] = index + 1
+    taken[said] = index + 1
     json.dump(script, open(script_path, "w"))
     if "exit" in step:
         sys.stderr.write(step.get("stderr", "") + "\n")
@@ -72,6 +78,12 @@ elif args.c == "open":
     url = "https://forge.test/pr/%d" % (len(prs) + 1)
     prs[url] = {"source": args.source, "destination": args.destination, "state": "open", "title": args.title}
     json.dump(prs, open(state, "w")); print(json.dumps({"url": url}))
+elif args.c == "merge":
+    pr = prs.get(args.url)
+    if not pr or pr["state"] != "open" or pr.get("head") != args.head:
+        sys.exit("github: not merged: %s isn't open at %s" % (args.url, args.head))
+    pr["state"] = "merged"; json.dump(prs, open(state, "w"))
+    print(json.dumps({"url": args.url, "state": "merged"}))
 else:
     pr = prs.get(args.url)
     if not pr:
@@ -190,9 +202,10 @@ class PrReviewCase(unittest.TestCase):
     def flow(self, *argv, cwd: Path | None = None) -> tuple[int, str]:
         return self.fx.flow(*argv, cwd=cwd or self.wt)
 
-    def gate(self, *extra: str, head: str | None = None) -> tuple[int, str, str]:
+    def gate(self, *extra: str, head: str | None = None, by: tuple[str, str] = ("--branch", "feature/FX-2")
+             ) -> tuple[int, str, str]:
         """pr-review-current, the queue's reviewGate, as the queue runs it: stdout and stderr apart."""
-        done = subprocess.run([sys.executable, "-B", str(self.fx.tool), "pr-review-current", "--branch", "feature/FX-2",
+        done = subprocess.run([sys.executable, "-B", str(self.fx.tool), "pr-review-current", *by,
                                "--head", head or self.head, *extra], cwd=self.fx.main, env=self.fx.env, text=True,
                               capture_output=True, timeout=300)
         self.assertNotIn("Traceback", done.stderr)
@@ -840,6 +853,19 @@ class ReviewGateTests(PrReviewCase):
             code, _, err = self.gate()
             self.assertEqual(code, 4, err)
             self.assertEqual(err.strip(), f"run-delivery: no current review at {self.head[:10]} from primary: pipe passed")
+        with self.subTest("named by --url: the same verdicts, with no find"):
+            self.calls.unlink(missing_ok=True)
+            self.answer([PASSED], [by_primary(), by_codex()])
+            code, out, err = self.gate(by=("--url", PR))
+            self.assertEqual((code, err), (0, ""), out)
+            self.assertEqual(out, f"PR reviews of {self.head[:10]} are current (primary at {AFTER}, codex at {AFTER}): "
+                                  "pipe passed\n")
+            self.answer([PASSED], [by_codex()])
+            code, _, err = self.gate(by=("--url", PR))
+            self.assertEqual(code, 4, err)
+            self.assertEqual(err.strip(), f"run-delivery: no current review at {self.head[:10]} from primary: pipe passed")
+            self.assertNotIn("find", self.forge_calls())
+            self.assertIn("get", self.forge_calls())
         with self.subTest("an optional reviewer absent"):
             self.clock(T0_EPOCH + 301)
             self.answer([PASSED], [by_primary()])
@@ -1269,6 +1295,300 @@ class SilentRecordTests(PrReviewCase):
         code, out = self.flow("handoff", "FX-2", "--pr", PR, "--blocked", f"pr-review={self.line}")
         self.assertEqual(code, 2, out)
         self.assertIn(f"no PR review recorded at {self.head[:10]}", out)
+
+
+
+# Follow-up pull requests: this repository's are under acme/app, and a second repository's under acme/lib.
+HERE = "https://forge.test/acme/app/pull/"
+ELSEWHERE = "https://forge.test/acme/lib/pull/4"
+APPROVE = "**Verdict:** Approve"
+
+
+def sha(letter: str) -> str:
+    return letter * 40
+
+
+class FollowUpTests(PrReviewCase):
+    """followup start and run, on the fake forge: each pull request waits on its pipeline and required review at its
+    head, then merges at that head, in order; a push re-arms the wait, a block or a refused merge stops it, and a run
+    resumes at the first not merged."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.configure({"waitSeconds": 600, "settleSeconds": 300, "reviewers": [{**PRIMARY, "gate": "verdict"}]})
+        path = Path(self.fx.env["RUN_DELIVERY_CONFIG"])
+        conf = json.loads(path.read_text())
+        conf["forge"]["repository"] = "acme/app"
+        path.write_text(json.dumps(conf))
+        self.answer([PASSED], [by_primary(body=APPROVE)])
+        self.urls = self.fx.tmp / "forge-urls.log"
+        self.fx.env["FAKE_FORGE_URLS"] = str(self.urls)
+
+    def pr(self, number: int, head: str, **extra) -> str:
+        """A pull request of this repository into feature/FX-1, open at `head`, in the fake forge's state."""
+        url = f"{HERE}{number}"
+        state = Path(self.fx.env["FAKE_FORGE_STATE"])
+        prs = json.loads(state.read_text()) if state.exists() else {}
+        prs[url] = {"source": f"fix/{number}", "destination": "feature/FX-1", "state": "open", "head": head, **extra}
+        state.write_text(json.dumps(prs))
+        return url
+
+    def start(self, key: str, *argv: str) -> tuple[int, str]:
+        return self.flow("followup", "start", key, "--of", "FX-1", "--base", "feature/FX-1", "--strategy", "squash",
+                         *argv, cwd=self.fx.main)
+
+    def opened(self, key: str, *argv: str) -> Path:
+        code, out = self.start(key, *argv)
+        self.assertEqual(code, 0, out)
+        return Path(out.split("recorded at ", 1)[1].split(". Run", 1)[0])
+
+    def run_followup(self, key: str) -> tuple[int, str]:
+        self.urls.unlink(missing_ok=True)
+        self.calls.unlink(missing_ok=True)
+        return self.flow("followup", "run", key, cwd=self.fx.main)
+
+    def entries(self, folder: Path) -> list[tuple]:
+        lines = (folder / "journal.jsonl").read_text().splitlines()
+        return [(e["kind"], e["data"].get("url"), e["data"].get("head"), e["data"].get("movedFrom"))
+                for e in map(json.loads, lines) if e["kind"].startswith("followup.")]
+
+    def prs(self, folder: Path) -> list[tuple]:
+        follow = json.loads((folder / "state.json").read_text())["meta"]["followUp"]
+        return [(pr["url"], pr["state"], pr.get("head")) for pr in follow["prs"]]
+
+    def forged(self) -> list[tuple]:
+        lines = self.urls.read_text().splitlines()
+        return [(call["c"], call.get("url"), call.get("head")) for call in map(json.loads, lines)]
+
+    def journal(self, folder: Path) -> list[tuple[str, dict]]:
+        lines = (folder / "journal.jsonl").read_text().splitlines()
+        return [(e["kind"], e["data"]) for e in map(json.loads, lines) if e["kind"].startswith("followup.")]
+
+    def recorded(self, folder: Path) -> list[dict]:
+        return json.loads((folder / "state.json").read_text())["meta"]["followUp"]["prs"]
+
+    def reading(self, url: str, state: str = "open", head: str | None = None, source: str | None = None,
+                destination: str = "feature/FX-1") -> dict:
+        """A scripted `get` answer for `url`."""
+        return {"answer": {"url": url, "state": state, "head": head or sha("1"), "source": source or "fix/x",
+                           "destination": destination}}
+
+    def stops(self, key: str, url: str, why: str, *argv: str) -> Path:
+        """Open `key` for `url` and run it: it stops naming `why`, journals that, and merges nothing."""
+        folder = self.opened(key, "--pr", url, *argv)
+        code, out = self.run_followup(key)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(f"{url} stopped: {why}", out)
+        self.assertIn(("followup.stopped", why), [(kind, data.get("why")) for kind, data in self.journal(folder)])
+        self.assertNotIn("followup.merged", [kind for kind, _ in self.journal(folder)])
+        self.assertNotIn("merge", self.forge_calls())
+        self.assertEqual(self.recorded(folder)[0]["state"], "stopped")
+        return folder
+
+    def test_pull_requests_merge_in_order_a_push_rearms_and_a_run_resumes(self) -> None:
+        a, b = self.pr(11, sha("a")), self.pr(12, sha("b"))
+        folder = self.opened("FU-1", "--pr", a, "--pr", b)
+        classes = self.fx.tmp / "classes.log"
+        classes.unlink(missing_ok=True)
+        self.fx.env["FAKE_FORGE_CLASSES"] = str(classes)
+        self.addCleanup(self.fx.env.pop, "FAKE_FORGE_CLASSES", None)
+        code, out = self.run_followup("FU-1")
+        self.fx.env.pop("FAKE_FORGE_CLASSES")
+        self.assertEqual(code, 0, out)
+        # The gate's reviews and the merge are merge calls in the forge budget.
+        called = [line.split() for line in classes.read_text().splitlines()]
+        self.assertTrue({"reviews", "merge"} <= {command for command, _ in called}, called)
+        self.assertEqual({cls for command, cls in called if command in ("reviews", "merge")}, {"merge"}, called)
+        verdicts = [data["verdict"] for kind, data in self.journal(folder) if kind == "followup.reviewed"]
+        self.assertTrue(verdicts[0].startswith(f"PR reviews of {sha('a')[:10]} are current"), verdicts)
+        self.assertEqual(self.entries(folder), [
+            ("followup.opened", None, None, None),
+            ("followup.reviewed", a, sha("a"), None), ("followup.merged", a, sha("a"), None),
+            ("followup.reviewed", b, sha("b"), None), ("followup.merged", b, sha("b"), None)])
+        self.assertEqual([call for call in self.forged() if call[0] == "merge"], [("merge", a, sha("a")), ("merge", b, sha("b"))])
+        self.assertEqual(self.prs(folder), [(a, "merged", sha("a")), (b, "merged", sha("b"))])
+        self.assertNotIn("find", self.forge_calls())
+        with self.subTest("a push during the wait re-arms it at the new head"):
+            c = self.pr(13, sha("d"))
+            self.scripted(**{f"get {c}": [{"answer": {"url": c, "state": "open", "head": sha("c"), "source": "fix/13",
+                                                      "destination": "feature/FX-1"}}, {"pass": True}]})
+            folder = self.opened("FU-2", "--pr", c)
+            code, out = self.run_followup("FU-2")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.entries(folder)[1:], [
+                ("followup.reviewed", c, sha("d"), sha("c")), ("followup.reviewed", c, sha("d"), None),
+                ("followup.merged", c, sha("d"), None)])
+            self.assertEqual([call for call in self.forged() if call[0] == "merge"], [("merge", c, sha("d"))])
+        with self.subTest("a merge refused for a push after its gates passed waits again at the new head"):
+            p = self.pr(16, sha("e"))
+            self.scripted(**{f"get {p}": [self.reading(p, head=sha("d"), source="fix/16")] * 3 + [{"pass": True}]})
+            folder = self.opened("FU-30", "--pr", p)
+            code, out = self.run_followup("FU-30")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.entries(folder)[1:], [
+                ("followup.reviewed", p, sha("d"), None), ("followup.reviewed", p, sha("e"), sha("d")),
+                ("followup.reviewed", p, sha("e"), None), ("followup.merged", p, sha("e"), None)])
+            self.assertEqual([call for call in self.forged() if call[0] == "merge"],
+                             [("merge", p, sha("d")), ("merge", p, sha("e"))])
+        with self.subTest("run again after the first merged, it starts at the second"):
+            d, e = self.pr(14, sha("e")), self.pr(15, sha("f"))
+            self.scripted(**{f"get {e}": [{"exit": 1, "stderr": "github: the forge is down"}, {"pass": True}]})
+            folder = self.opened("FU-3", "--pr", d, "--pr", e)
+            code, out = self.run_followup("FU-3")
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("the forge is down", out)
+            self.assertEqual(self.prs(folder), [(d, "merged", sha("e")), (e, "waiting", None)])
+            code, out = self.run_followup("FU-3")
+            self.assertEqual(code, 0, out)
+            self.assertNotIn(d, [call[1] for call in self.forged()])
+            self.assertEqual([entry[:2] for entry in self.entries(folder)], [
+                ("followup.opened", None), ("followup.reviewed", d), ("followup.merged", d),
+                ("followup.reviewed", e), ("followup.merged", e)])
+        with self.subTest("a merge the forge accepted and hasn't finished ends merged at the next read"):
+            f = self.pr(31, sha("1"))
+            self.scripted(**{f"merge {f}": [{"exit": 75, "stderr": "accepted, not finished"}],
+                             f"get {f}": [{"pass": True}] * 3 + [self.reading(f, "merged", sha("1"), "fix/31")]})
+            folder = self.opened("FU-10", "--pr", f)
+            code, out = self.run_followup("FU-10")
+            self.assertEqual(code, 0, out)
+            self.assertIn(("merge", f, sha("1")), self.forged())
+            self.assertEqual(self.prs(folder), [(f, "merged", sha("1"))])
+            self.assertEqual([entry[:2] for entry in self.entries(folder)],
+                             [("followup.opened", None), ("followup.reviewed", f), ("followup.merged", f)])
+        with self.subTest("one that reads merged at its first read ends merged, with no merge"):
+            g = self.pr(32, sha("2"), state="merged")
+            self.scripted()
+            folder = self.opened("FU-11", "--pr", g)
+            code, out = self.run_followup("FU-11")
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("merge", self.forge_calls())
+            self.assertEqual(self.prs(folder), [(g, "merged", sha("2"))])
+            self.assertEqual(self.entries(folder)[1:], [("followup.merged", g, sha("2"), None)])
+        with self.subTest("a head the forge abbreviates merges at its source branch's full commit"):
+            sh("git", "push", "-q", "origin", "HEAD:fix/abbrev", cwd=self.wt)
+            h = self.pr(33, self.head, source="fix/abbrev")
+            self.scripted(**{f"get {h}": [self.reading(h, head=self.head[:12], source="fix/abbrev")]})
+            folder = self.opened("FU-12", "--pr", h)
+            code, out = self.run_followup("FU-12")
+            self.assertEqual(code, 0, out)
+            self.assertEqual([call for call in self.forged() if call[0] == "merge"], [("merge", h, self.head)])
+            self.assertEqual(self.prs(folder), [(h, "merged", self.head)])
+        with self.subTest("an abbreviated head no branch matches stops"):
+            i = self.pr(34, sha("3"), source="fix/abbrev")
+            self.scripted(**{f"get {i}": [self.reading(i, head="0123456789ab", source="fix/abbrev")]})
+            folder = self.stops("FU-13", i,
+                                "the forge reports its head as '0123456789ab', which no branch of origin matches")
+            self.assertEqual(self.entries(folder)[1:], [("followup.stopped", i, None, None)])
+        with self.subTest("a review still pending when the gate's wait ends is waited on again, then merges"):
+            j = self.pr(35, sha("5"))
+            self.clock_file.write_text(json.dumps({"now": self.now(), "sleeps": [], "poll": 200}))
+            self.scripted(reviews=[{"answer": {"checks": [PENDING], "reviews": []}}] * 5 + [{"pass": True}])
+            folder = self.opened("FU-14", "--pr", j)
+            code, out = self.run_followup("FU-14")
+            self.assertEqual(code, 0, out)
+            # The gate's 600 seconds ran out on its fourth read, so a second gate read the fifth and sixth.
+            self.assertEqual(self.forge_calls().count("reviews"), 6)
+            self.assertGreaterEqual(sum(self.sleeps()), 600 + 200)
+            self.assertEqual(self.prs(folder), [(j, "merged", sha("5"))])
+            self.assertEqual([entry[:2] for entry in self.entries(folder)],
+                             [("followup.opened", None), ("followup.reviewed", j), ("followup.merged", j)])
+
+    def test_a_block_or_a_refused_merge_stops_one_and_after_waits_in_either_repository(self) -> None:
+        with self.subTest("a blocking verdict stops the first, and the second never merges"):
+            self.answer([PASSED], [by_primary(body="**Verdict:** Request changes")])
+            a, b = self.pr(21, sha("a")), self.pr(22, sha("b"))
+            folder = self.opened("FU-4", "--pr", a, "--pr", b)
+            code, out = self.run_followup("FU-4")
+            self.assertNotEqual(code, 0, out)
+            self.assertIn(f"{a} stopped: PR reviewer primary's verdict gate is unmet at {sha('a')[:10]}", out)
+            self.assertIn(f"still waiting: {b}", out)
+            self.assertEqual(self.prs(folder), [(a, "stopped", sha("a")), (b, "waiting", None)])
+            self.assertEqual(self.entries(folder)[1:], [("followup.stopped", a, sha("a"), None)])
+            self.assertNotIn("merge", self.forge_calls())
+            self.assertIn("verdict gate is unmet", self.recorded(folder)[0]["why"])
+        self.answer([PASSED], [by_primary(body=APPROVE)])
+        with self.subTest("run again at the same head, it is marked waiting, its why cleared, before its wait"):
+            self.scripted(**{f"get {a}": [{"exit": 1, "stderr": "github: the forge is down"}, {"pass": True}]})
+            code, out = self.run_followup("FU-4")
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("the forge is down", out)
+            self.assertEqual(self.prs(folder), [(a, "waiting", sha("a")), (b, "waiting", None)])
+            self.assertNotIn("why", self.recorded(folder)[0])
+        with self.subTest("run again after the block, at a new head: the stopped one merges, then the second"):
+            self.pr(21, sha("c"))
+            code, out = self.run_followup("FU-4")
+            self.assertEqual(code, 0, out)
+            self.assertEqual([call for call in self.forged() if call[0] == "merge"],
+                             [("merge", a, sha("c")), ("merge", b, sha("b"))])
+            self.assertEqual(self.prs(folder), [(a, "merged", sha("c")), (b, "merged", sha("b"))])
+            self.assertNotIn("why", self.recorded(folder)[0])
+        with self.subTest("a merge the forge refuses stops it with the forge's words"):
+            c = self.pr(23, sha("c"))
+            self.scripted(**{f"merge {c}": [{"exit": 1, "stderr": "github: the base branch policy prohibits the merge"}]})
+            folder = self.opened("FU-5", "--pr", c)
+            code, out = self.run_followup("FU-5")
+            self.assertNotEqual(code, 0, out)
+            self.assertIn(f"{c} stopped: the forge refused the merge: ", out)
+            self.assertIn("github: the base branch policy prohibits the merge", out)
+            self.assertEqual([entry[:2] for entry in self.entries(folder)][1:],
+                             [("followup.reviewed", c), ("followup.stopped", c)])
+            self.assertEqual(self.prs(folder), [(c, "stopped", sha("c"))])
+        for key, number, after in (("FU-6", 24, f"{HERE}29"), ("FU-7", 25, ELSEWHERE)):
+            with self.subTest(f"--after {after}: it waits while that reads open, read only by its address"):
+                d = self.pr(number, sha("d"))
+                reading = lambda state: {"answer": {"url": after, "state": state, "head": sha("9")}}
+                self.scripted(**{f"get {after}": [reading("open"), reading("open"), reading("merged")]})
+                folder = self.opened(key, "--pr", d, "--after", after)
+                code, out = self.run_followup(key)
+                self.assertEqual(code, 0, out)
+                calls = self.forged()
+                self.assertEqual([call[1] for call in calls if call[0] == "get"][:3], [after, after, after])
+                self.assertLess(calls.index(("get", after, None)), calls.index(("merge", d, sha("d"))))
+                self.assertEqual([call for call in calls if call[1] == after], [("get", after, None)] * 3)
+                lines = [json.loads(line) for line in self.urls.read_text().splitlines()]
+                self.assertEqual({line["repository"] for line in lines if line.get("url") == after},
+                                 {"acme/lib" if after == ELSEWHERE else "acme/app"})
+                self.assertEqual({line["repository"] for line in lines if line.get("url") == d}, {"acme/app"})
+                self.assertNotIn("find", self.forge_calls())
+                self.assertEqual(self.prs(folder), [(d, "merged", sha("d"))])
+        with self.subTest("an --after pull request that reads closed stops it"):
+            e, after = self.pr(41, sha("4")), f"{HERE}49"
+            self.scripted(**{f"get {after}": [self.reading(after, "closed"), self.reading(after, "merged")]})
+            self.stops("FU-20", e, f"{after}, which it merges after, reads closed", "--after", after)
+        with self.subTest("one that reads closed stops"):
+            f = self.pr(42, sha("4"), state="closed")
+            self.scripted()
+            self.stops("FU-21", f, "it reads closed")
+        with self.subTest("one into another branch stops at its first read, before any review"):
+            g = self.pr(43, sha("4"), destination="main")
+            self.scripted()
+            folder = self.stops("FU-22", g, "it targets main, not feature/FX-1")
+            self.assertEqual([kind for kind, _ in self.journal(folder)], ["followup.opened", "followup.stopped"])
+        with self.subTest("one retargeted during the wait stops after its review, with no merge"):
+            h = self.pr(44, sha("4"))
+            right = self.reading(h, head=sha("4"), source="fix/44")
+            other = self.reading(h, head=sha("4"), source="fix/44", destination="main")
+            self.scripted(**{f"get {h}": [right, right, other]})
+            folder = self.stops("FU-23", h, "it targets main, not feature/FX-1")
+            self.assertEqual([kind for kind, _ in self.journal(folder)],
+                             ["followup.opened", "followup.reviewed", "followup.stopped"])
+        with self.subTest("start refuses a pull request named twice, a base the remote lacks, and a second start"):
+            k = self.pr(45, sha("5"))
+            for argv, said in ((("FU-24", "--pr", k, "--pr", k), "followup.duplicate_pr"),
+                               (("FU-25", "--pr", k, "--base", "feature/none"), "followup.no_base"),
+                               (("FU-4", "--pr", k), "followup.exists")):
+                code, out = self.start(*argv)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
+                self.assertNotIn("recorded at", out)
+        with self.subTest("a --pr of another repository is refused, naming --after, and opens no record"):
+            code, out = self.start("FU-8", "--pr", ELSEWHERE)
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("--after", out)
+            self.assertNotIn("recorded at", out)
+            code, out = self.run_followup("FU-8")
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("FU-8 has no follow-up record", out)
 
 
 if __name__ == "__main__":

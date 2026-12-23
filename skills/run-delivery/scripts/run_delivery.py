@@ -66,6 +66,7 @@ import glob
 import hashlib
 import importlib.util
 import inspect
+import io
 import json
 import platform
 import posixpath
@@ -83,6 +84,7 @@ import threading
 import time
 import traceback
 import types
+import urllib.parse
 import urllib.request
 import warnings
 import zipfile
@@ -6245,12 +6247,15 @@ FORGE_PRIORITY: str | None = None
 WRITE_RETRY_SECONDS = 120
 
 
-def forge(*args: str, within: float | None = None, bound: str = "until the wait's deadline") -> dict:
+def forge(*args: str, within: float | None = None, bound: str = "until the wait's deadline",
+          repository: str | None = None) -> dict:
     """The forge adapter's answer. With `within`, a time on the tool's clock, a transient failure is retried until
-    then, as a wait's calls are, and `bound` says how long; without it, it refuses at once."""
+    then, as a wait's calls are, and `bound` says how long; without it, it refuses at once. `repository` asks another
+    repository of the same forge, with the same token."""
     f = cfg().forge
     prefix = f.get("argv") or [sys.executable, "-B", str(TOOL / "adapters" / f"forge_{f['adapter']}.py")]
-    env = {**os.environ, "FLOW_FORGE_REPOSITORY": f.get("repository", ""), "FLOW_FORGE_TOKEN_ENV": f.get("tokenEnv", "")}
+    env = {**os.environ, "FLOW_FORGE_REPOSITORY": repository or f.get("repository", ""),
+           "FLOW_FORGE_TOKEN_ENV": f.get("tokenEnv", "")}
     if FORGE_PRIORITY:
         env["FLOW_FORGE_PRIORITY"] = FORGE_PRIORITY
     if within is not None:
@@ -7201,7 +7206,8 @@ def review_gate(args) -> None:
     clk = clock()
     deadline = clk.time() + wait
     within = deadline if args.wait else None
-    url = forge("find", "--source", args.branch, within=within).get("url")
+    # --url names the pull request itself, as a follow-up does, so there is nothing to find.
+    url = args.url or forge("find", "--source", args.branch, within=within).get("url")
     if not url:
         raise Stop(f"no open PR for {args.branch}")
     while True:
@@ -7246,6 +7252,186 @@ def review_gate(args) -> None:
     said = [f"{rid} at {r['review']['at']}" if r["state"] == "current" else f"{rid} {r['state']}"
             for rid, r in read["reviewers"].items()]
     print(f"PR reviews of {args.head[:10]} are current ({', '.join(said)}): {states}")
+
+
+def this_repository(c, url: str) -> bool:
+    """Whether a pull request's address is of the repository the forge settings name: its path holds that
+    repository, as a forge's pull request addresses do."""
+    repository = (c.forge.get("repository") or "").strip("/").lower()
+    return bool(repository) and f"/{repository}/" in url.lower()
+
+
+def repository_of(url: str) -> str:
+    """The repository a pull request's address names: the first two parts of its path, as a GitHub or Bitbucket
+    address gives its owner or workspace and its name."""
+    parts = [part for part in urllib.parse.urlsplit(url).path.split("/") if part]
+    return "/".join(parts[:2])
+
+
+def followup_start(args) -> None:
+    """Open a follow-up's own small record at record_apart(KEY): the pull requests of this repository that merge into
+    --base after EPIC closed, in the order given, and those of any repository the first waits on with --after."""
+    global CFG
+    c = CFG = Config(repo(), need_delivery=False, pick=False)
+    repository = (c.forge.get("repository") or "").strip("/")
+    if not repository:
+        raise Stop("followup.no_repository: the forge settings name no repository (forge.repository), so a follow-up "
+                   "can't tell this repository's pull requests from another's")
+    foreign = [url for url in args.pr if not this_repository(c, url)]
+    if foreign:
+        raise Stop(f"followup.foreign_pr: {foreign[0]} is not a pull request of {repository}, and a follow-up merges "
+                   "only this repository's: name it with --after, and follow it up from its own repository")
+    if len(set(args.pr)) != len(args.pr) or set(args.pr) & set(args.after or []):
+        raise Stop("followup.duplicate_pr: name each pull request once, with --pr or --after")
+    if not remote_head(args.base):
+        raise Stop(f"followup.no_base: {c.remote} has no branch {args.base} to merge into")
+    folder = c.record_apart(args.key)
+    if (folder / "state.json").exists():
+        raise Stop(f"followup.exists: {args.key} already has a record at {folder}: run `followup run {args.key}`")
+    prs = [{"url": url, "order": order, **({"after": args.after} if order == 1 and args.after else {}),
+            "state": "waiting"} for order, url in enumerate(args.pr, 1)]
+    follow = {"of": args.of, "base": args.base, "strategy": args.strategy, "prs": prs}
+    state_tool_at(c, folder, "init", "--headline", f"{args.key}: follow-up of {args.of}",
+                  "--seed", json.dumps({"meta": {"followUp": follow}}))
+    followup_journal(c, folder, "followup.opened", {"of": args.of, "base": args.base, "prs": len(prs)})
+    print(f"{args.key}: a follow-up of {args.of} into {args.base}, {len(prs)} pull request"
+          f"{'s' if len(prs) != 1 else ''} in order, recorded at {folder}. Run `followup run {args.key}`.")
+
+
+def followup_journal(c, folder: Path, kind: str, data: dict) -> None:
+    state_tool_at(c, folder, "journal", "--kind", kind, "--data", json.dumps(data))
+
+
+def followup_mark(c, folder: Path, index: int, **fields) -> None:
+    """Set fields of the follow-up's pull request at `index` in its record; only a stopped one keeps a `why`."""
+    state = json_object(folder / "state.json")
+    prs = copy.deepcopy(state["meta"]["followUp"]["prs"])
+    prs[index].update(fields)
+    if prs[index]["state"] != "stopped":
+        prs[index].pop("why", None)
+    state_tool_at(c, folder, "patch", "--writer", "lead", "--version", str(state.get("version")),
+                  "--patch", json.dumps({"meta": {"followUp": {"prs": prs}}}))
+
+
+def full_head(c, read: dict) -> str | None:
+    """The full commit a forge's answer names as a pull request's head: as given when whole, else the source branch's
+    tip on the remote when the abbreviation is of it (Bitbucket gives 12 characters)."""
+    reported = read.get("head")
+    if isinstance(reported, str) and re.fullmatch(r"[0-9a-f]{40}", reported):
+        return reported
+    tip = remote_head(read["source"]) if read.get("source") else ""
+    return tip if tip and same_commit(reported, tip) else None
+
+
+def followup_run(args) -> None:
+    """Wait on each pull request of a follow-up in its order, through the gates a story's pass, and merge it: until
+    every one merged, or one stopped. Run again, it resumes at the first one not merged."""
+    global CFG
+    c = CFG = Config(repo(), need_delivery=False, pick=False)
+    folder = c.record_apart(args.key)
+    follow = (json_object(folder / "state.json").get("meta") or {}).get("followUp")
+    if not follow:
+        raise Stop(f"followup.missing: {args.key} has no follow-up record at {folder}: open it with `followup start`")
+    if not pr_review_config():
+        raise Stop(f"this repository declares no PR review ({c.name} review.pr), so a follow-up has no review to wait "
+                   "on")
+    for verb in ("reviews", "merge"):
+        if not forge_answers(verb):
+            raise Stop(f"a follow-up needs the forge adapter's `{verb}`, which {c.forge.get('adapter')} lacks")
+    for index, pr in enumerate(follow["prs"]):
+        if pr["state"] == "merged":
+            continue
+        why = followup_one(c, folder, follow, index)
+        if why:
+            left = [later["url"] for later in follow["prs"][index + 1:]]
+            raise Stop(f"{pr['url']} stopped: {why}" + (f"; still waiting: {', '.join(left)}" if left else ""))
+    print(f"{args.key}: every pull request of the follow-up merged into {follow['base']}.")
+
+
+def followup_one(c, folder: Path, follow: dict, index: int) -> str | None:
+    """One pull request of a follow-up, waited on and merged: None once it merged, else why it stopped, journalled."""
+    global FORGE_PRIORITY
+    pr, clk = follow["prs"][index], clock()
+    url, held = pr["url"], pr.get("head")
+    if pr["state"] == "stopped":
+        followup_mark(c, folder, index, state="waiting")  # run again after a stop: it waits again
+
+    def read(address: str) -> dict:
+        # A transient failure is tried again for a while, as a wait's calls are, rather than ending the run.
+        return forge("get", "--url", address, within=clk.time() + 120, bound="for 120 seconds",
+                     repository=None if this_repository(c, address) else repository_of(address))
+
+    def stop(why: str, head: str | None) -> str:
+        followup_mark(c, folder, index, state="stopped", why=why)
+        followup_journal(c, folder, "followup.stopped", {"url": url, **({"head": head} if head else {}), "why": why})
+        return why
+
+    while True:
+        waiting = []
+        for other in pr.get("after") or []:
+            state = read(other).get("state")
+            if state != "merged":
+                if state != "open":
+                    return stop(f"{other}, which it merges after, reads {state or 'no state'}", held)
+                waiting.append(other)
+        if waiting:
+            clk.sleep(clk.poll(30))
+            continue
+        found = read(url)
+        head = full_head(c, found)
+        if found.get("state") == "merged":
+            followup_mark(c, folder, index, state="merged", **({"head": head} if head else {}))
+            followup_journal(c, folder, "followup.merged", {"url": url, **({"head": head} if head else {})})
+            return None
+        if found.get("state") != "open":
+            return stop(f"it reads {found.get('state') or 'no state'}", head or held)
+        if found.get("destination") not in (None, follow["base"]):
+            return stop(f"it targets {found['destination']}, not {follow['base']}", head or held)
+        if head is None:
+            return stop(f"the forge reports its head as {found.get('head')!r}, which no branch of {c.remote} matches",
+                        held)
+        if head != held:
+            # Written before the wait, so a run that stops here resumes at this head, the re-arm journalled.
+            followup_mark(c, folder, index, head=head, state="waiting")
+            if held:
+                followup_journal(c, folder, "followup.reviewed", {"url": url, "head": head, "movedFrom": held})
+            held = head
+        said = io.StringIO()
+        FORGE_PRIORITY = "merge"
+        try:
+            with contextlib.redirect_stdout(said):
+                review_gate(types.SimpleNamespace(url=url, branch=None, head=head, wait=True))
+        except (Pending, Transient):
+            clk.sleep(clk.poll(30))
+            continue
+        except Stop as error:
+            if same_commit(read(url).get("head"), head):
+                return stop(" ".join(str(error).split()), head)
+            continue  # pushed to during the wait: waited on again at the new head
+        finally:
+            FORGE_PRIORITY = None
+            CFG = c
+        followup_journal(c, folder, "followup.reviewed", {"url": url, "head": head, "verdict": said.getvalue().strip()})
+        # Read once more: `merge --url` takes no base, so one retargeted during the wait is stopped here, not merged.
+        found = read(url)
+        if not same_commit(found.get("head"), head):
+            continue
+        if found.get("destination") not in (None, follow["base"]):
+            return stop(f"it targets {found['destination']}, not {follow['base']}", head)
+        FORGE_PRIORITY = "merge"
+        try:
+            forge("merge", "--url", url, "--strategy", follow["strategy"], "--head", head)
+        except Transient:
+            continue  # the forge accepted it and hasn't finished: the next read says merged
+        except Stop as error:
+            if not same_commit(read(url).get("head"), head):
+                continue  # pushed to since its gates passed: waited on again at the new head
+            return stop("the forge refused the merge: " + " ".join(str(error).split()), head)
+        finally:
+            FORGE_PRIORITY = None
+        followup_mark(c, folder, index, state="merged")
+        followup_journal(c, folder, "followup.merged", {"url": url, "head": head})
+        return None
 
 
 def no_change_handoff(c, key: str, lane: str, args) -> None:
@@ -29209,9 +29395,24 @@ def main(argv: list[str] | None = None) -> None:
     p = command(sub, "pr-review-current", help="a reviewGate for the merge queue: exit 0 only when review.pr's "
                 "review is current and passing at --head; 4 when the wait ended before it arrived, 75 for a transient "
                 "forge failure")
-    p.add_argument("--branch", required=True); p.add_argument("--head", required=True)
+    named = p.add_mutually_exclusive_group(required=True)
+    named.add_argument("--branch", help="the pull request's source branch, found through the forge")
+    named.add_argument("--url", help="the pull request itself, with no find")
+    p.add_argument("--head", required=True)
     p.add_argument("--wait", action="store_true", help="wait up to review.pr's waitSeconds for the review")
     p.set_defaults(fn=pr_review_current)
+    p = command(sub, "followup", help="pull requests after an epic closed: wait on each through a story's gates and "
+                "merge them in order")
+    followup_commands = p.add_subparsers(dest="followup_action", required=True)
+    q = command(followup_commands, "start", help="open a follow-up's record")
+    q.add_argument("key", help="the follow-up's own tracker item"); q.add_argument("--of", required=True)
+    q.add_argument("--base", required=True, help="the served base its pull requests merge into")
+    q.add_argument("--pr", action="append", required=True, help="a pull request of this repository, in merge order")
+    q.add_argument("--after", action="append", help="a pull request, of any repository, that must read merged first")
+    q.add_argument("--strategy", choices=("merge", "squash"), required=True, help="how the forge merges each")
+    q.set_defaults(fn=followup_start)
+    q = command(followup_commands, "run", help="wait on and merge each pull request in order, resuming from the record")
+    q.add_argument("key"); q.set_defaults(fn=followup_run)
     p = command(sub, "pr-review"); p.add_argument("key"); p.add_argument("--wait", action="store_true")
     p.set_defaults(fn=pr_review)
     p = command(sub, "handoff"); p.add_argument("key"); p.add_argument("--pr")

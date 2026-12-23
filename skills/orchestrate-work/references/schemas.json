@@ -654,6 +654,76 @@
               }
             }
           },
+          "followUp": {
+            "description": "Set by `followup start` on a follow-up's own record: the closed delivery it follows (`of`), the served base its pull requests merge into, how the forge merges them, and the pull requests in merge order. Each is waiting, merged or stopped, with the head it was last waited on at and, once stopped, why. Only the first names the pull requests, of any repository, that must read merged before it (`after`).",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "of",
+              "base",
+              "strategy",
+              "prs"
+            ],
+            "properties": {
+              "of": {
+                "$ref": "#/$defs/name"
+              },
+              "base": {
+                "$ref": "#/$defs/name"
+              },
+              "strategy": {
+                "enum": [
+                  "merge",
+                  "squash"
+                ]
+              },
+              "prs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "url",
+                    "order",
+                    "state"
+                  ],
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048
+                    },
+                    "order": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "after": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048
+                      }
+                    },
+                    "head": {
+                      "$ref": "#/$defs/commit"
+                    },
+                    "state": {
+                      "enum": [
+                        "waiting",
+                        "merged",
+                        "stopped"
+                      ]
+                    },
+                    "why": {
+                      "type": "string",
+                      "pattern": "\\S"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "program": {
             "description": "Set by claim-program. The program plan this delivery belongs to, repository-relative, which the program's hub reconciles its Epics table with; absent while the delivery claims none.",
             "type": "string",
