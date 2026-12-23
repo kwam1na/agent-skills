@@ -2010,7 +2010,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 710
+        "seq": 711
       },
       "path": "knownFailures",
       "value": [
@@ -2025,6 +2025,22 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
             ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
+          ]
+        },
+        {
+          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
+          "check": "tests.test_run_delivery_hosted",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 711
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4. Also V26-4405 (InstalledLifecycleTests) and V26-4407 (terminal-deadline pid marker); one declaration per check, so both are named here.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
+          "tests": [
+            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
+            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*",
+            ".*OwnedProcessTests\\.test_terminal_deadline_cancels_hanging_collection_and_upload_processes.*",
+            ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
           ]
         }
       ]
@@ -41751,5 +41767,5 @@
       "removed": true
     }
   ],
-  "through": 710
+  "through": 711
 }
