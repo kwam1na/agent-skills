@@ -2360,37 +2360,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 568
+        "seq": 572
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4244 review round 3"
+      "value": "V26-4244: waiting on a region in tests/test_orchestration_state.py (ADOPTER_FILES) to fix the last check failure"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 568
+        "seq": 572
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-22T22:02:08.739233Z"
+      "value": "2026-12-23T00:16:08.449664Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 568
+        "seq": 572
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-22T22:02:08.738917Z"
+      "value": "2026-12-23T00:16:08.449367Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 568
+        "seq": 572
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "reviewing"
+      "value": "blocked"
     },
     {
       "origin": {
@@ -2405,10 +2405,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 567
+        "seq": 572
+      },
+      "path": "lanes[id=lane-2]/waitingBy",
+      "value": "lane"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 572
       },
       "path": "lanes[id=lane-2]/waitingOn",
-      "value": null
+      "value": "lead"
     },
     {
       "origin": {
@@ -30473,15 +30482,6 @@
         "seq": 193
       },
       "path": "lanes[id=lane-2]/restedFrom",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 567
-      },
-      "path": "lanes[id=lane-2]/waitingBy",
       "removed": true
     },
     {
