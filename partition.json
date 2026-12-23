@@ -4865,7 +4865,8 @@
             {
               "expectedSeconds": 8,
               "label": "tests.test_lane_changes",
-              "state": "pending"
+              "startedAt": "2026-12-23T16:34:12.687519Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 81,
@@ -62133,7 +62134,8 @@
         },
         {
           "id": "tests.test_lane_changes",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
