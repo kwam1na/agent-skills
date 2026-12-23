@@ -116,6 +116,16 @@
               "tenure": null
             }
           ],
+          "V26-4213": [
+            {
+              "at": "2026-12-23T08:39:54.017146Z",
+              "blocked": {},
+              "by": "s-8858c5832b25",
+              "head": "db04bfa65f91ad5ed7303786b4ae6dd4e4f10f5b",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4215": [
             {
               "at": "2026-12-22T17:36:04.864986Z",
@@ -3131,23 +3141,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1347
+        "seq": 1348
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1338
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*"
-          ]
-        },
         {
           "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
           "check": "hosted.node-test",
@@ -3230,6 +3227,20 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4277",
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
+          ]
+        },
+        {
+          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
+          "check": "tests.test_run_delivery_supervisor",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 1348
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*",
+            ".*NoSupervisorOutlivesItsCaseTests\\.test_a_supervisor_whose_install_is_removed_exits_on_its_own_and_writes_nothing_back.*"
           ]
         }
       ]
@@ -49376,10 +49387,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1346
+        "seq": 1348
       },
       "path": "queue[subject=V26-4213]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
@@ -49932,5 +49943,5 @@
       "removed": true
     }
   ],
-  "through": 1347
+  "through": 1348
 }
