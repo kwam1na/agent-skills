@@ -3361,56 +3361,12 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 740
+        "seq": 741
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "base": {
-            "head": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
-            "ref": "integrate/plans-docs"
-          },
-          "startedAt": "2026-12-23T07:48:09.253330Z",
-          "steps": [
-            {
-              "label": "tests.test_run_delivery_peers",
-              "reusedFrom": "885a1655ccecae9e7db190c2982363eaed8f819d",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_own_deliveries",
-              "reusedFrom": "885a1655ccecae9e7db190c2982363eaed8f819d",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_linear_qualification",
-              "reusedFrom": "885a1655ccecae9e7db190c2982363eaed8f819d",
-              "state": "reused"
-            },
-            {
-              "label": "tests.test_registry",
-              "reusedFrom": "885a1655ccecae9e7db190c2982363eaed8f819d",
-              "state": "reused"
-            },
-            {
-              "expectedSeconds": 1,
-              "finishedAt": "2026-12-23T07:50:05.381280Z",
-              "label": "validate-registry",
-              "startedAt": "2026-12-23T07:49:57.686686Z",
-              "state": "passed"
-            },
-            {
-              "expectedSeconds": 10,
-              "finishedAt": "2026-12-23T07:49:51.266827Z",
-              "label": "plan-record-fixtures",
-              "startedAt": "2026-12-23T07:49:30.674285Z",
-              "state": "passed"
-            }
-          ],
-          "subject": "V26-4273",
-          "title": "Give test_run_delivery_peers' integration-lead row a pressure reading it controls"
-        }
+        "now": null
       }
     },
     {
@@ -42601,5 +42557,5 @@
       "removed": true
     }
   ],
-  "through": 740
+  "through": 741
 }
