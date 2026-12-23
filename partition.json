@@ -5096,17 +5096,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T05:18:10.609312Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4215",
-          "title": "Let an open approval hold a story's merge in the merge queue"
-        }
+        "now": null
       }
     },
     {
