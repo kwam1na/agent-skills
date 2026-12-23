@@ -4635,7 +4635,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1714
+        "seq": 1715
       },
       "path": "meta/checking",
       "value": {
@@ -4992,7 +4992,8 @@
             {
               "expectedSeconds": 5,
               "label": "tests.test_run_event_emission_corpus",
-              "state": "pending"
+              "startedAt": "2026-12-23T21:10:04.829320Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -70454,7 +70455,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1714
+        "seq": 1715
       },
       "path": "queue[subject=V26-4246]/checks",
       "value": [
@@ -72047,7 +72048,8 @@
         },
         {
           "id": "tests.test_run_event_emission_corpus",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_needs_kinds_docs",
@@ -78965,5 +78967,5 @@
       "removed": true
     }
   ],
-  "through": 1714
+  "through": 1715
 }
