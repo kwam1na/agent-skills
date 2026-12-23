@@ -2,7 +2,8 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3947"
+        "V26-3947",
+        "V26-4215"
       ],
       "closedEntry": null,
       "logs": {
@@ -345,6 +346,13 @@
               "by": "s-8858c5832b25",
               "lane": "lane-1",
               "subject": "V26-4096",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-23T06:19:58.490801Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-2",
+              "subject": "V26-4408",
               "tenure": null
             }
           ]
