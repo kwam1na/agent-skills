@@ -5138,7 +5138,8 @@
             {
               "expectedSeconds": 19,
               "label": "tests.test_delivery_views_plan",
-              "state": "pending"
+              "startedAt": "2026-12-23T06:01:18.676081Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 9,
@@ -22215,7 +22216,8 @@
         },
         {
           "id": "tests.test_delivery_views_plan",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_plan_fixtures",
