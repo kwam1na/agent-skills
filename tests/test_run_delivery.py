@@ -9920,7 +9920,10 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(ledger_of(m, "FX-23"), {})
             sh("git", "checkout", "-q", "main", cwd=m)
             commit(m, "FX-23: the plan, on the default branch")
+            # It reaches main on the remote only, as a merge from another clone does: the join fetches to see it.
+            behind = sh("git", "rev-parse", "origin/main", cwd=m).stdout.strip()
             sh("git", "push", "-q", "origin", "main", cwd=m)
+            sh("git", "update-ref", "refs/remotes/origin/main", behind, cwd=m)
             sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
             code, out = setup("FX-23", nowhere, "--base", "integrate/x")
             self.assertEqual(code, 0, out)
