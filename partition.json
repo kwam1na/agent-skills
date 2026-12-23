@@ -3131,26 +3131,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1345
+        "seq": 1346
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1336
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*",
-            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
-          ]
-        },
         {
           "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
           "check": "hosted.browser",
@@ -3230,6 +3214,22 @@
             ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*",
             ".*OwnedProcessTests\\.test_terminal_deadline_cancels_hanging_collection_and_upload_processes.*",
             ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
+          ]
+        },
+        {
+          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
+          "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 1346
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*",
+            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
           ]
         }
       ]
@@ -49386,19 +49386,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1343
+        "seq": 1346
       },
       "path": "queue[subject=V26-4213]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1332
+        "seq": 1346
       },
       "path": "queue[subject=V26-4213]/syncedHead",
-      "value": null
+      "value": "1493810a55884657fe5c59779c43db032547a4b9"
     },
     {
       "origin": {
@@ -49942,5 +49942,5 @@
       "removed": true
     }
   ],
-  "through": 1345
+  "through": 1346
 }
