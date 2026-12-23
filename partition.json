@@ -5361,7 +5361,8 @@
             {
               "expectedSeconds": 34,
               "label": "tests.test_siblings",
-              "state": "pending"
+              "startedAt": "2026-12-23T11:58:40.339490Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 88,
@@ -51685,7 +51686,8 @@
         },
         {
           "id": "tests.test_siblings",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
