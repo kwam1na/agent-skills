@@ -4659,7 +4659,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "821d9c83964f1ad5f42bc26274c1372cbac8d499",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-23T21:26:19.680492Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4417",
+          "title": "Word the guide's follow-up section in core terms, so the core boundary test passes"
+        }
       }
     },
     {
@@ -78652,7 +78666,7 @@
         "seq": 1720
       },
       "path": "queue[subject=V26-4417]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
