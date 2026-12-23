@@ -10170,6 +10170,20 @@ def program_found(c, root: Path, key: str, plan: str | None, card=lambda: None) 
     return {"source": "plan"}
 
 
+def program_follow_up(c, key: str) -> dict | None:
+    """The member's follow-up (`followup start KEY --of <member>`), as its own record under the work directory's
+    deliveries/*/ says (program_state.follow_up): the one still under way, else the last by key. None without one, or
+    with one state directory for every delivery, where no follow-up keeps a record apart."""
+    if Path(c.state_rel).is_absolute():
+        return None
+    model = program_model(c)
+    deliveries = c.main / c.work / "deliveries"
+    found = [follow for path in sorted(deliveries.glob(f"*/{c.state_rel}/state.json"))
+             if (follow := model.program_state.follow_up(path.relative_to(deliveries).parts[0],
+                                                         load_json_quietly(path), key)) is not None]
+    return next((follow for follow in found if follow["state"] != "merged"), found[-1] if found else None)
+
+
 # A member from another repository is read from its hosted page: the viewer's `/current` names the cut's digest, and
 # `/snapshots/<digest>` serves the cut, checked against that digest. Its record, journal and "Needs you" list are kept
 # beside the hub, in `members/<KEY>/`, as a record's folder holds them, and read there as an archived copy is.
@@ -10864,7 +10878,8 @@ def _build_program_view(c, plan: str, releases: dict[str, dict] | None, fetch: b
                           repository=program_repository(c),
                           previous=before if isinstance(before, dict) and (before.get("program") or {}).get("plan") == plan
                           else None, claims=claims, problems=problems,
-                          ready=load_json_quietly(hub / READY_FILE), head=lambda branch: fetched_head(c, branch))
+                          ready=load_json_quietly(hub / READY_FILE), head=lambda branch: fetched_head(c, branch),
+                          follow_up=lambda key: program_follow_up(c, key))
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
@@ -11163,28 +11178,32 @@ MARK_WORDS = {"listener": "The lead isn't listening", "page": "Its hosted page i
               "unfound": "Not seen yet", "unlisted": "Not in the program's Epics table"}
 
 
-def attention_tokens(doc: dict) -> dict[str, dict]:
-    """The hub's attention by token `row@kind@since@level`, each {row, key, what, since, waitingOn, token}: every need of its
-    attention list, once for each row it names, at the level of whom it waits on (`lead` for a lead's item overdue at
-    the operator's level, else `operator`), and each line's `listener`, `page`, `unfound` and `unlisted` marks, at
-    `mark`, which wait on the lead, each followed by its why. Pure."""
+def attention_tokens(doc: dict) -> dict[str, list[dict]]:
+    """The hub's attention by token `row@kind@since@level`, the wait's key, each holding every item under it, {row, key,
+    what, since, waitingOn, token} and the need's journal `entry` when it names one: every need of its attention list,
+    once for each row it names, at the level of whom it waits on (`lead` for a lead's item overdue at the operator's
+    level, else `operator`), and each line's `listener`, `page`, `unfound` and `unlisted` marks, at `mark`, which wait
+    on the lead, each followed by its why. Two needs under one token stay two items, told apart by `entry`. Pure."""
     keys = {line.get("row"): line.get("key") for line in doc.get("lines") or [] if isinstance(line, dict)}
     attention = (doc.get("program") or {}).get("attention") if isinstance(doc.get("program"), dict) else None
-    found: dict[str, dict] = {}
+    found: dict[str, list[dict]] = {}
     for need in (attention or {}).get("needs") or []:
         waiting = "lead" if need.get("waitingOn") == "lead" else "operator"
+        entry = {"entry": need["entry"]} if type(need.get("entry")) is int else {}
         for row in need.get("rows") or []:
             token = f"{row}@{need.get('kind') or ''}@{need.get('since') or ''}@{waiting}"
-            found.setdefault(token, {"row": row, "key": keys.get(row), "what": need.get("text"),
-                                     "since": need.get("since"), "waitingOn": waiting, "token": token})
+            found.setdefault(token, []).append({"row": row, "key": keys.get(row), "what": need.get("text"),
+                                                "since": need.get("since"), "waitingOn": waiting, "token": token,
+                                                **entry})
     for line in doc.get("lines") or []:
         for mark in line.get("marks") or [] if isinstance(line, dict) else []:
             if not isinstance(mark, dict) or mark.get("kind") not in MARK_WORDS:
                 continue
             why = f" ({mark['why']})" if isinstance(mark.get("why"), str) else ""
             token = f"{line['row']}@{mark['kind']}@{mark.get('since') or ''}@mark"
-            found.setdefault(token, {"row": line["row"], "key": line.get("key"), "what": MARK_WORDS[mark["kind"]] + why,
-                                     "since": mark.get("since"), "waitingOn": "lead", "token": token})
+            found.setdefault(token, []).append({"row": line["row"], "key": line.get("key"),
+                                                "what": MARK_WORDS[mark["kind"]] + why, "since": mark.get("since"),
+                                                "waitingOn": "lead", "token": token})
     return found
 
 
@@ -11199,14 +11218,15 @@ def hub_hosted_page(hub: Path) -> str | None:
 
 def notify_digest(c, doc: dict, items: list[dict], hub: Path) -> dict | None:
     """Run `program.notify`, an argv in the binding, once with a `program-digest/1` document on standard input naming
-    the program, its hosted hub and the new `items`, under NOTIFY_SECONDS. Its exit and its last line of output, or
-    why it couldn't run. None, and nothing runs, without one. A failure is said, never retried."""
+    the program, its hosted hub and the new `items`, each with its journal `entry` when it has one, under
+    NOTIFY_SECONDS. Its exit and its last line of output, or why it couldn't run. None, and nothing runs, without one.
+    A failure is said, never retried."""
     argv = ((getattr(c, "flow_raw", None) or {}).get("program") or {}).get("notify")
     if not (isinstance(argv, list) and argv and all(isinstance(word, str) and word for word in argv)):
         return None
     digest = {"spec": "program-digest/1", "program": doc["program"]["name"], "hub": hub_hosted_page(hub),
-              "items": [{name: item[name] for name in ("row", "key", "what", "since", "waitingOn", "token")}
-                        for item in items]}
+              "items": [{name: item[name] for name in ("row", "key", "what", "since", "waitingOn", "token", "entry")
+                         if name in item} for item in items]}
     try:
         done = subprocess.run(argv, input=json.dumps(digest), capture_output=True, text=True, timeout=NOTIFY_SECONDS,
                               cwd=getattr(c, "main", None))
@@ -11233,7 +11253,7 @@ def program_wait(c, plan: str, *, poll: float, timeout: float, follow: bool, ref
     while True:
         doc = refresh()
         tokens = attention_tokens(doc)
-        new = [item for token, item in tokens.items() if token not in seen]
+        new = [item for token, items in tokens.items() if token not in seen for item in items]
         wake = None
         if new:
             wake = {"spec": "program-wake/1", "at": utc_stamp(clock()), "program": doc["program"]["name"], "items": new}

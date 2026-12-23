@@ -657,7 +657,8 @@
   }
   /**
    * A line's one phrase, with its tone: what it is doing ("Building", "In review", "Merging", "Idle"), whom it waits on
-   * ("Waiting on Finance", "Waiting on 2 people"), "Needs you", how it closed, or how far its plan has come.
+   * ("Waiting on Finance", "Waiting on 2 people"), "Needs you", how it closed, with whom its release still waits on
+   * ("Closed · waiting on Finance"), or how far its plan has come.
    */
   function phraseOf(line) {
     var whom = list(line.waitingOn).filter(function (who) { return typeof who === "string" && who; });
@@ -668,7 +669,12 @@
     }
     if (line.state === "Idle") { return { words: "No story activity reported", tone: "off" }; }
     if (running(line)) { return { words: line.state, tone: "run" }; }
-    if (CLOSED_STATES.indexOf(line.state) >= 0) { return { words: line.state, tone: "off" }; }
+    if (CLOSED_STATES.indexOf(line.state) >= 0) {
+      if (line.state !== "On main" && whom.length) {
+        return { words: line.state + " · waiting on " + (whom.length > 1 ? whom.length + " people" : whom[0]), tone: "wait" };
+      }
+      return { words: line.state, tone: "off" };
+    }
     if (line.state === "Ready") { return { words: "Plan reviewed", tone: "off" }; }
     return { words: line.state === "Proposed" ? "Not planned" : line.state, tone: "off" };
   }
@@ -676,6 +682,13 @@
    * A line's health marks as faint words after its key: "lead not listening", "stale since 14:02", "quiet 7 h", "page
    * out of date since 14:02". A closed line says only its page mark, while its final cut isn't published.
    */
+  /** A closed line's follow-up in words, "follow-up PH-9: 1 of 2 merged", ", stopped" when one stopped; else null. */
+  function followUpOf(line) {
+    var follow = line.followUp;
+    if (CLOSED_STATES.indexOf(line.state) < 0 || !isObject(follow) || typeof follow.key !== "string") { return null; }
+    return "follow-up " + follow.key + ": " + follow.merged + " of " + follow.total + " merged" +
+      (follow.state === "stopped" ? ", stopped" : "");
+  }
   function healthOf(line) {
     var marks = list(line.marks).filter(isObject);
     if (!running(line)) {
@@ -824,6 +837,8 @@
     var repository = repositoryOf(doc, line);
     var who = add(el("span", line.key ? "line-key" : "line-key line-note", [line.key || "No key yet"].concat(repository ? [repository] : []).join(" · ")));
     healthOf(line).forEach(function (words) { who.appendChild(el("span", "line-health", words)); });
+    var follow = followUpOf(line);
+    if (follow) { who.appendChild(el("span", "line-follow-up", follow)); }
     var name = add(el("div", "line-name-cell"), add(el("span", "line-name"), el("span", "line-number", String(line.row)), "  ", title), who);
     var phrase = phraseOf(line);
     add(row, pick, name, storiesOf(line), add(el("div", "line-facts " + phrase.tone), el("span", "line-state", phrase.words)));

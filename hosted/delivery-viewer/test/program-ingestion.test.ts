@@ -62,6 +62,29 @@ describe('program hub ingestion', () => {
       expect(JSON.parse(await (await request(`/p/${publicId}/snapshots/${digestOf}`, {}, null)).text())).toEqual(body);
     }
   });
+  it('takes a closed line waiting on its release and naming its follow-up, and refuses either outside its contract', async () => {
+    const current = program();
+    Object.assign(current.lines[0], { waitingOn: ['Finance'], followUp: { key: 'SHFT-7690', merged: 1, total: 2, state: 'waiting' } });
+    current.program.attention.waiting = [{ party: 'Finance', rows: [1], since: '2026-12-03T03:00:00Z' }];
+    current.program.attention.needs = [{ rows: [2], text: 'Answer the release question', kind: 'question', since: null,
+      waitingOn: 'operator', entry: 12 }];
+    const publicId = id();
+    await session(publicId, { deliveryKey: 'program.admin' });
+    expect((await send(publicId, current, PROGRAM_RENDERER)).status).toBe(200);
+    const digestOf = ((await (await request(`/p/${publicId}/current`, {}, null)).json()) as Loose).digest;
+    expect(JSON.parse(await (await request(`/p/${publicId}/snapshots/${digestOf}`, {}, null)).text())).toEqual(current);
+    const refusals: ((cut: Loose) => void)[] = [(cut) => { cut.lines[0].followUp.state = 'lost'; },
+      (cut) => { cut.lines[0].followUp.total = 0; }, (cut) => { cut.lines[0].followUp.extra = true; },
+      (cut) => { cut.lines[0].followUp.key = 'not a key'; }, (cut) => { cut.program.attention.needs[0].entry = 'twelve'; },
+      (cut) => { cut.program.attention.needs[0].entry = 0; }];
+    for (const change of refusals) {
+      const body = structuredClone(current);
+      change(body);
+      const refused = id();
+      await session(refused, { deliveryKey: 'program.admin' });
+      expect((await send(refused, body, PROGRAM_RENDERER)).status).toBe(400);
+    }
+  });
   it('takes a cut carrying its release readiness, and refuses readiness outside its contract', async () => {
     const current = program();
     current.program.ready = { state: 'failing', base: 'integrate/admin-data', default: 'main', behind: 2,

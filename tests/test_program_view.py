@@ -120,6 +120,8 @@ class Repository:
         self.carded: list[tuple[str, str | None]] = []
         # The card the hub last read for each key, kept beside it.
         self.kept_cards: dict[str, dict] = {}
+        # Each member's follow-up, as its follow-up record says, by key.
+        self.follow_ups: dict[str, dict] = {}
 
     def facts(self, key: str, found: dict) -> dict:
         return self.records.get(key) or facts(live=found["source"] == "record", stops=[0, 1])
@@ -148,7 +150,7 @@ class Repository:
                              facts=self.facts, releases=self.releases, now=NOW, default="main",
                              check=lambda cut, branch: True, hosted=self.hosted, card=self.card,
                              kept_card=self.kept_cards.get, repository=repository, remote=remote, previous=previous,
-                             claims=claims or [], problems=problems or [])
+                             claims=claims or [], problems=problems or [], follow_up=self.follow_ups.get)
 
 
 def by_row(doc: dict) -> dict[int, dict]:
@@ -1336,6 +1338,37 @@ class WaitsAndNeedsTests(unittest.TestCase):
         self.assertEqual((line["state"], line["marks"], line["waitingOn"]), ("Closed", [], None))
         self.assertEqual(doc["program"]["attention"], {"needs": [], "waiting": []})
 
+    def test_a_closed_member_keeps_its_release_wait_until_it_reads_on_main(self) -> None:
+        journal = [{"id": 4, "kind": "wait.named", "at": "2026-12-03T03:00:00Z",
+                    "data": {"on": "Finance", "text": "Finance signs off the release", "holds": "release"}},
+                   {"id": 9, "kind": "delivery.closed", "at": "2026-12-03T05:00:00Z"}]
+        repo = self.repository()
+        repo.records = {"PH-1": program.program_state.record_facts({}, journal, None, live=True)}
+        doc = repo.build()
+        program.validate(copy.deepcopy(doc))
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["waitingOn"]), ("Closed", ["Finance"]))
+        self.assertEqual(doc["program"]["attention"]["waiting"],
+                         [{"party": "Finance", "rows": [1], "since": "2026-12-03T03:00:00Z"}])
+        repo.releases = {"PH-1": {"state": "On main", "branch": None, "waiting": False}}
+        doc = repo.build()
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["waitingOn"]), ("On main", None))
+        self.assertEqual(doc["program"]["attention"]["waiting"], [])
+
+    def test_a_closed_member_names_its_follow_up_s_progress(self) -> None:
+        repo = self.repository()
+        repo.records = {"PH-1": facts(closed=True), "PH-2": facts()}
+        repo.follow_ups = {"PH-1": {"key": "PH-9", "merged": 1, "total": 2, "state": "waiting"},
+                           "PH-2": {"key": "PH-8", "merged": 0, "total": 1, "state": "waiting"}}
+        doc = repo.build()
+        program.validate(copy.deepcopy(doc))
+        lines = by_row(doc)
+        self.assertEqual(lines[1]["followUp"], {"key": "PH-9", "merged": 1, "total": 2, "state": "waiting"})
+        # A line still running draws none: its follow-up comes after its close.
+        self.assertNotIn("followUp", lines[2])
+        self.assertNotIn("followUp", lines[3])
+
 
 class ContractTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -1442,16 +1475,53 @@ class ContractTests(unittest.TestCase):
             with self.subTest(said=said):
                 self.refused(change, said, doc)
 
-    def test_only_a_line_that_has_not_closed_waits_on_a_party(self) -> None:
+    def test_a_closed_line_waits_on_its_release_s_parties_until_it_reads_on_main(self) -> None:
         for state, release in (("Closed", None), ("Ended", None),
-                               ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False}),
-                               ("On main", {"state": "On main", "branch": None, "waiting": False})):
+                               ("In QA", {"state": "In QA", "branch": "dev-alt-8", "waiting": False})):
             with self.subTest(state=state):
-                self.refused(lambda d: d["lines"][1].update(state=state, release=release, waitingOn=["Finance"]),
-                             "$.lines[1].waitingOn: a closed line waits on nobody")
+                doc = copy.deepcopy(self.doc)
+                doc["lines"][1].update(state=state, release=release, waitingOn=["Finance"])
+                doc["program"]["closed"] = [1, 4]
+                program.validate(doc)
+        self.refused(lambda d: (d["lines"][1].update(state="On main", waitingOn=["Finance"],
+                                                     release={"state": "On main", "branch": None, "waiting": False}),
+                                d["program"].update(closed=[1, 4])),
+                     "$.lines[1].waitingOn: a line on main waits on nobody")
         doc = copy.deepcopy(self.doc)
         doc["lines"][1].update(state="Building", waitingOn=["Finance"])
         program.validate(doc)
+
+    def test_only_a_closed_line_names_its_follow_up_as_the_contract_holds_it(self) -> None:
+        follow = {"key": "PH-9", "merged": 1, "total": 2, "state": "waiting"}
+        doc = copy.deepcopy(self.doc)
+        doc["lines"][1].update(state="Closed", followUp=dict(follow))
+        doc["program"]["closed"] = [1, 4]
+        program.validate(doc)
+        closed = lambda d: (d["lines"][1].update(state="Closed"), d["program"].update(closed=[1, 4]))
+        for change, said in (
+                (lambda d: d["lines"][1].update(followUp=dict(follow)), "$.lines[1].followUp: only a closed line"),
+                (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "key": SECRET})),
+                 "$.lines[1].followUp.key"),
+                (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "merged": 3})),
+                 "$.lines[1].followUp.merged"),
+                (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "total": True})),
+                 "$.lines[1].followUp.total"),
+                (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "state": SECRET})),
+                 "$.lines[1].followUp.state"),
+                (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "extra": 1})),
+                 "$.lines[1].followUp: has unknown member extra")):
+            with self.subTest(said=said):
+                self.refused(change, said)
+
+    def test_an_attention_need_names_its_journal_entry_as_a_whole_number(self) -> None:
+        need = {"rows": [2], "text": "Answer.", "kind": "question", "since": None, "waitingOn": "operator"}
+        doc = copy.deepcopy(self.doc)
+        doc["program"]["attention"]["needs"].append({**need, "entry": 12})
+        program.validate(doc)
+        for entry in ("12", True, 0, -1):
+            with self.subTest(entry=entry):
+                self.refused(lambda d: d["program"]["attention"]["needs"].append({**need, "entry": entry}),
+                             "$.program.attention.needs[0].entry")
 
 
 class ProgramCoverageTests(unittest.TestCase):
@@ -1887,16 +1957,45 @@ class ProgramWaitTests(unittest.TestCase):
             "2@question@2026-12-03T09:00:00Z@operator", "3@stopped@2026-12-03T08:00:00Z@lead",
             "1@listener@@mark", f"1@page@{AT}@mark"]))
         self.assertEqual(tokens["3@stopped@2026-12-03T08:00:00Z@lead"],
-                         {"row": 3, "key": "PH-3", "what": self.ESCALATED["text"], "since": "2026-12-03T08:00:00Z",
-                          "waitingOn": "lead", "token": "3@stopped@2026-12-03T08:00:00Z@lead"})
-        self.assertEqual(tokens[f"1@page@{AT}@mark"]["waitingOn"], "lead")
+                         [{"row": 3, "key": "PH-3", "what": self.ESCALATED["text"], "since": "2026-12-03T08:00:00Z",
+                           "waitingOn": "lead", "token": "3@stopped@2026-12-03T08:00:00Z@lead"}])
+        # A mark item is its whole dict, its token included.
+        self.assertEqual(tokens[f"1@page@{AT}@mark"],
+                         [{"row": 1, "key": "PH-1", "what": "Its hosted page is out of date (failed)", "since": AT,
+                           "waitingOn": "lead", "token": f"1@page@{AT}@mark"}])
+
+    def test_two_needs_under_one_token_are_two_items_told_apart_by_their_entry(self) -> None:
+        twice = [{**self.QUESTION, "entry": 12}, {**self.QUESTION, "text": "Approve the second merge", "entry": 19}]
+        tokens = flow().attention_tokens(self.doc(**{"PH-2": {"needs": twice}}))
+        token = "2@question@2026-12-03T09:00:00Z@operator"
+        self.assertEqual(sorted(tokens), [token])
+        self.assertEqual([(item["what"], item["token"], item["entry"]) for item in tokens[token]],
+                         [("Approve the base merge", token, 12), ("Approve the second merge", token, 19)])
+        received = self.notifier(0)
+        code, said = self.wait([self.doc(**{"PH-2": {"needs": twice}})] * 3)
+        [wake] = self.logged()
+        self.assertEqual((code, [item["entry"] for item in wake["items"]]), (0, [12, 19]))
+        digest = json.loads(received.read_text())
+        self.assertEqual([(item["token"], item["entry"]) for item in digest["items"]], [(token, 12), (token, 19)])
+        # What the wait has seen is still the set of tokens.
+        self.assertEqual(json.loads((self.hub / "program-attention.json").read_text())["seen"], [token])
+
+    def test_an_item_from_no_journal_entry_names_none(self) -> None:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
+                           f"{FOLDER}/PH-3-infinite.md": "# Three\n"},
+                          {key: {"source": "record", "path": f"/r/{key}"} for key in ("PH-1", "PH-2", "PH-3")})
+        repo.records = {"PH-1": facts(live=True, closed=True)}
+        repo.releases = {"PH-1": {"state": None, "branch": None, "waiting": True}}
+        [items] = flow().attention_tokens(repo.build()).values()
+        self.assertEqual([item["what"] for item in items], ["Merge its ship pull request"])
+        self.assertNotIn("entry", items[0])
 
     def test_a_member_not_seen_yet_and_a_line_no_row_names_are_mark_items_on_the_lead_with_their_why(self) -> None:
         unlinked, removed = flow().attention_tokens(membership("unlinked")), flow().attention_tokens(membership("removed"))
-        self.assertEqual(unlinked["2@unfound@@mark"], {
+        self.assertEqual(unlinked["2@unfound@@mark"], [{
             "row": 2, "key": "PH-2", "waitingOn": "lead", "since": None, "token": "2@unfound@@mark",
-            "what": "Not seen yet (row 2 names PH-2 but links no plan; PH-2's record claims it for this program)"})
-        self.assertEqual(removed["2@unlisted@@mark"]["what"],
+            "what": "Not seen yet (row 2 names PH-2 but links no plan; PH-2's record claims it for this program)"}])
+        self.assertEqual(removed["2@unlisted@@mark"][0]["what"],
                          f"Not in the program's Epics table (PH-2's record claims {PLAN} but no Epics row names PH-2)")
         self.assertEqual(flow().MARK_WORDS, {
             "listener": "The lead isn't listening", "page": "Its hosted page is out of date",
@@ -1973,6 +2072,10 @@ class ProgramWaitTests(unittest.TestCase):
         self.assertEqual([(item["row"], item["key"], item["waitingOn"]) for item in digest["items"]],
                          [(2, "PH-2", "operator"), (3, "PH-3", "lead")])
         self.assertEqual(set(digest["items"][1]), {"row", "key", "what", "since", "waitingOn", "token"})
+        # A mark item reaches the digest with its token.
+        self.wait([self.doc(**{"PH-3": {"listener": True, "page": {"kind": "page", "since": AT, "why": "failed"}}})])
+        marks = json.loads(received.read_text())["items"]
+        self.assertEqual([item["token"] for item in marks], ["3@listener@@mark", f"3@page@{AT}@mark"])
         # Each row carries the token the wait compares, so a notice matches its item across wakes.
         self.assertEqual([item["token"] for item in digest["items"]],
                          ["2@question@2026-12-03T09:00:00Z@operator", "3@stopped@2026-12-03T08:00:00Z@lead"])
@@ -1998,6 +2101,45 @@ class ProgramWaitTests(unittest.TestCase):
         said: list[str] = []
         flow().program_wake(self.c, PLAN, say=said.append)
         self.assertIn("the notifier exited 1: sent to the operator", "\n".join(said))
+
+
+class FollowUpRecordTests(unittest.TestCase):
+    """Where the hub finds a member's follow-up: a record under the work directory's deliveries/*/ whose
+    meta.followUp.of names the member, the one still under way, else the last by key."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.c = types.SimpleNamespace(main=self.root, work=".work", state_rel=".orchestration/state",
+                                       release=PRODUCT_ROOT)
+
+    def follow(self, key: str, of: str, *states: str) -> None:
+        folder = self.root / ".work" / "deliveries" / key / ".orchestration" / "state"
+        folder.mkdir(parents=True)
+        (folder / "state.json").write_text(json.dumps({"meta": {"followUp": {"of": of, "base": "main", "prs": [
+            {"url": f"https://example.test/pr/{n}", "order": n, "state": state} for n, state in enumerate(states, 1)]}}}))
+
+    def test_the_member_s_follow_up_under_way_else_its_last(self) -> None:
+        self.assertIsNone(flow().program_follow_up(self.c, "PH-1"))
+        self.follow("PH-7", "PH-1", "merged")
+        self.follow("PH-8", "PH-1", "merged", "waiting")
+        self.follow("PH-9", "PH-2", "waiting")
+        self.assertEqual(flow().program_follow_up(self.c, "PH-1"),
+                         {"key": "PH-8", "merged": 1, "total": 2, "state": "waiting"})
+        self.assertEqual(flow().program_follow_up(self.c, "PH-2")["key"], "PH-9")
+        self.follow("PH-6", "PH-3", "merged")
+        self.follow("PH-5", "PH-3", "merged", "merged")
+        self.assertEqual(flow().program_follow_up(self.c, "PH-3"),
+                         {"key": "PH-6", "merged": 1, "total": 1, "state": "merged"})
+        # A member's own record, unreadable, isn't one.
+        (self.root / ".work/deliveries/PH-4/.orchestration/state").mkdir(parents=True)
+        (self.root / ".work/deliveries/PH-4/.orchestration/state/state.json").write_text("{")
+        self.assertIsNone(flow().program_follow_up(self.c, "PH-4"))
+
+    def test_with_one_state_folder_for_every_delivery_there_is_none(self) -> None:
+        self.c.state_rel = str(self.root / "state")
+        self.assertIsNone(flow().program_follow_up(self.c, "PH-1"))
 
 
 class HubFolderTests(unittest.TestCase):

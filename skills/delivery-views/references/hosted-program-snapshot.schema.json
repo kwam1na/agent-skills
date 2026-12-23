@@ -99,7 +99,7 @@
             "needs",
             "waiting"
           ],
-          "description": "What needs the operator. needs: every operator item of a running line and each lead's item overdue at the operator's level, in line order, and a closed line's open ship pull request (kind shipPullRequest). waiting: one row per named party the lines wait on, with every row it holds and its earliest since, longest wait first.",
+          "description": "What needs the operator. needs: every operator item of a running line and each lead's item overdue at the operator's level, in line order, and a closed line's open ship pull request (kind shipPullRequest). Each need names the journal entry it came from when it has one. waiting: one row per named party the lines wait on, a closed line's release waits among them, with every row it holds and its earliest since, longest wait first.",
           "properties": {
             "needs": {
               "type": "array",
@@ -151,6 +151,11 @@
                       "operator"
                     ],
                     "description": "Whom the item waits on: the operator, or the lead, for a lead's item that stood past the operator's limit."
+                  },
+                  "entry": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The journal entry the need came from, in its member's record: with the member's key, a question's identity. The wait's key stays its token."
                   }
                 }
               }
@@ -653,7 +658,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "The parties a line that hasn't closed waits on, each once, longest wait first: whom its lanes are held on and whom its story holds name, as its record names them; null for none."
+            "description": "The parties a line waits on, each once, longest wait first: whom its lanes are held on, whom its story holds and its standing named waits name, as its record names them, and on a closed line that doesn't read On main, whom its standing release waits name; null for none."
           },
           "asks": {
             "type": [
@@ -677,6 +682,40 @@
               ]
             },
             "description": "What an earlier build set beside a line's state; a new document leaves it out."
+          },
+          "followUp": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "merged",
+              "total",
+              "state"
+            ],
+            "description": "A closed line's follow-up, as the follow-up's own record says: its key, how many of its pull requests merged of how many, and its state, stopped when one stopped, merged once every one merged, else waiting. Only on a closed line.",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+              },
+              "merged": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "state": {
+                "enum": [
+                  "waiting",
+                  "merged",
+                  "stopped"
+                ]
+              }
+            }
           }
         }
       }

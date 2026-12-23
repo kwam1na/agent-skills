@@ -1042,3 +1042,30 @@ test("readiness's words are text, never markup", async () => {
   expect(shown.app.querySelectorAll(".program-ready b, .program-ready img, .program-ready i")).toHaveLength(0);
   expect(readiness(shown.app).items).toEqual([["build", "build <img src=x onerror=alert(1)> failed: <i>why</i>"]]);
 });
+
+test("a closed line names whom its release still waits on and how far its follow-up has come", async () => {
+  const closedLine = line(1, "Closed", { stops: [2, 2], dashed: false, waitingOn: ["Finance"],
+    followUp: { key: "PH-9", merged: 1, total: 2, state: "waiting" } });
+  // Its record, read afresh, holds a standing release wait on Finance from before its close.
+  const held = recordFor({ ...closedLine, waitingOn: null });
+  held.journal.splice(held.journal.length - 1, 0, { id: 90, at: "2026-12-03T03:00:00Z", kind: "wait.named", subject: null,
+    data: { on: "Finance", text: "Finance signs off the release", holds: "release" } });
+  const doc = program([closedLine, line(2, "In review", { stops: [1, 3], dashed: false })],
+    { state: "Underway", headline: "Line 2 is running: 1 of 3 stops." });
+  const [shown] = await open(renderProgram(doc, { records: { 1: held } }));
+  expect(rows(shown.app)).toEqual([["1", "Epic 1", "Closed · waiting on Finance"], ["2", "Epic 2", "In review"]]);
+  const closed = shown.app.querySelector('.program-line[data-row="1"]');
+  expect(closed.querySelector(".line-follow-up").textContent).toBe("follow-up PH-9: 1 of 2 merged");
+  expect(closed.querySelector(".line-facts").classList.contains("wait")).toBe(true);
+  expect(shown.app.querySelector('.program-line[data-row="2"] .line-follow-up')).toBe(null);
+  // A follow-up that stopped says so, on main too.
+  const later = program([
+    line(1, "On main", { stops: [2, 2], dashed: false, followUp: { key: "PH-9", merged: 1, total: 2, state: "stopped" } }),
+    line(2, "Building", { stops: [1, 3], dashed: false })],
+    { state: "Underway", headline: "Line 2 is running: 1 of 3 stops." });
+  const [again] = await open(renderProgram(later));
+  expect(rows(again.app)).toEqual([["1", "Epic 1", "On main"], ["2", "Epic 2", "Building"]]);
+  expect(again.app.querySelector('.program-line[data-row="1"] .line-follow-up').textContent)
+    .toBe("follow-up PH-9: 1 of 2 merged, stopped");
+  expect(again.app.querySelector('.program-line[data-row="2"] .line-follow-up')).toBe(null);
+});

@@ -159,6 +159,8 @@
 /* A running line's health marks, faint words after its key: they never change its state. */
 .line-health { margin-left: 8px; }
 .line-health::before { content: "· "; }
+.line-follow-up { margin-left: 8px; }
+.line-follow-up::before { content: "· "; }
 /* A line no Epics row names, drawn after the table's from a delivery that claims the program. */
 .program-line.mark-unlisted .line-name { font-style: italic; }
 /* A line's stories as thick ticks in its colour, as the map draws them: merged solid, handed off faint, to come short. */

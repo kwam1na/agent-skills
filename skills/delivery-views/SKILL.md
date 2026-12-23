@@ -531,13 +531,16 @@ line stays a line. A row has four columns:
 - its mark, which picks the line to trace it alone on the map;
 - its number and title, with its key, the repository it delivers from and its
   health marks as faint words under them ("lead not listening", "stale since
-  14:02", "quiet 7 h");
+  14:02", "quiet 7 h"), and on a closed line its follow-up's progress
+  ("follow-up PH-9: 1 of 2 merged", with ", stopped" once one stopped);
 - its stories as ticks in its colour, as the map draws them, with one count
   under them: "3 of 5", "5 merged" once closed, or, for a line not started,
   what it comes after ("after 4, 9");
 - one phrase for its state, with nothing under it: "Needs you", "Waiting on
   Finance" or "Waiting on 2 people", "Merging", "In review", "Building", "Idle",
   "Closed", "In QA", "On main", "Ended", "Ready", "Planning" or "Not planned".
+  A closed line that doesn't read On main and whose release still waits on a
+  party says so after its state: "Closed · waiting on Finance".
 
 The whole row opens the delivery's live view, its plan preview, or the hosted
 page of a member from another repository.
@@ -599,9 +602,23 @@ operator can move a lead who isn't acting. Any other item for the lead or a
 lane, or one with no `who`, is not. A need says whom it waits on, `waitingOn`:
 the operator, or the lead. A list a stopped supervisor wrote gives no items. A party is what the
 record names: a lane `waiting` or `blocked` on someone who isn't one of the
-delivery's own stories or lanes, the lead or the operator, and a standing
-story hold whose `on` names one. A party is named once, with the earliest time
-it was named. The hub never infers a wait.
+delivery's own stories or lanes, the lead or the operator, a standing
+story hold whose `on` names one, and a standing named wait (`lead-wait-on`'s
+`wait.named` that no `wait.cleared` answers), from its entry's time. A party is
+named once, with the earliest time it was named. The hub never infers a wait.
+A named wait's `namedWait` item is never a need: the line waits on its party,
+so it reads Waiting on Finance, not Needs you, and a candidate a standing merge
+wait holds isn't Merging. A need keeps the journal entry it came from as
+`entry`, the member's own entry id, when its item names one.
+
+A closed line keeps the parties its standing release waits name as `waitingOn`
+while it reads Closed, Ended or In QA, and on the attention list's waiting
+rows, and drops them once it reads On main. No command clears a wait in an
+archive. A closed member's line names its follow-up as `followUp`, `{key,
+merged, total, state}`: the follow-up record under the work directory's
+`deliveries/*/` whose `meta.followUp.of` is the member's key, the one still
+under way, else the last by key, `stopped` once one of its pull requests
+stopped, `merged` once every one merged, else `waiting`.
 
 A running line also carries health marks, which never change its state or reach
 the attention list:

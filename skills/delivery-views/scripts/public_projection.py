@@ -255,6 +255,7 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                       'stops': line['stops'], 'release': line['release'], 'from': line['from'], 'dashed': line['dashed'],
                       'repository': line.get('repository'), 'group': line.get('group'),
                       'waitingOn': line.get('waitingOn'),
+                      **({'followUp': dict(line['followUp'])} if isinstance(line.get('followUp'), dict) else {}),
                       'stories': [{**{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')},
                                    'handed': story.get('handed') is True} for story in stories],
                       'href': (hosted.get(line['key']) or card_page(line) or line.get('hosted')) if line['key']
