@@ -4738,7 +4738,8 @@
             {
               "expectedSeconds": 68,
               "label": "tests.test_linear_qualification",
-              "state": "pending"
+              "startedAt": "2026-12-23T15:07:02.263236Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 3,
@@ -61487,7 +61488,8 @@
         },
         {
           "id": "tests.test_linear_qualification",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_program_state",
