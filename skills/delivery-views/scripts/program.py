@@ -52,6 +52,10 @@ TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$")
 REPOSITORY = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?"
 NAMED = re.compile(rf"^(?P<title>.*?)\s*\((?:\[(?P<linked>{REPOSITORY})\]\((?P<href>[^()\s]+)\)|(?P<name>{REPOSITORY}))\)$")
 HOSTED_PAGE = re.compile(r"^https://[^/?#@:\s]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$")
+# A closed card's archive locator: opaque, so a card on a remote names no machine, user or folder.
+LOCATOR = re.compile(r"^[a-f0-9]{16}$")
+# A path a card may not carry: absolute, or from a home directory, on any operating system.
+ABSOLUTE = re.compile(r"^(?:[/\\~]|[A-Za-z]:)")
 # A forge link: a file in a forge's repository, `https://host/owner/name/<file route>/...`, which names the repository
 # and links the epic's plan. Any other link names no repository, so a tracker's, an issue's or a document's page,
 # `https://host/browse/KEY-1`, `https://host/projects/KEY/issues/KEY-1` or `https://host/team/Plan`, is never read as one.
@@ -413,8 +417,9 @@ def validate_card(value: object) -> dict:
     _need(card["key"] is None or isinstance(card["key"], str) and bool(KEY.match(card["key"])), "$.key",
           "must be null or an issue key")
     _text(card["plan"], "$.plan", 600)
-    _need(card["program"] is None or isinstance(card["program"], str) and 0 < len(card["program"]) <= 600,
-          "$.program", "must be null or the program plan's path")
+    _need(not ABSOLUTE.match(card["plan"]), "$.plan", "must be repository-relative")
+    _need(card["program"] is None or isinstance(card["program"], str) and 0 < len(card["program"]) <= 600
+          and not ABSOLUTE.match(card["program"]), "$.program", "must be null or the program plan's relative path")
     _need(isinstance(card["slug"], str) and bool(CARD_SLUG.match(card["slug"])), "$.slug", "must be a review slug")
     _need(card["phase"] in CARD_PHASES, "$.phase", f"must be one of {', '.join(CARD_PHASES)}")
     _need(card["key"] is not None or card["phase"] == "planning", "$.key", "only a planning card has no key")
@@ -434,9 +439,9 @@ def validate_card(value: object) -> dict:
     _need(card.get("integration") is None or isinstance(card["integration"], str)
           and 0 < len(card["integration"]) <= 255, "$.integration", "must be null or a branch name")
     if card.get("archive") is not None:
-        archive = _keys(card["archive"], "$.archive", ("machine", "path"))
-        _text(archive["machine"], "$.archive.machine", 255)
-        _text(archive["path"], "$.archive.path", 4096)
+        archive = _keys(card["archive"], "$.archive", ("locator",))
+        _need(isinstance(archive["locator"], str) and bool(LOCATOR.match(archive["locator"])), "$.archive.locator",
+              "must be 16 lowercase hex digits, naming no machine or path")
     size = len(json.dumps(card).encode("utf-8"))
     _need(size <= 16 * 1024, "$", "a card holds at most 16 KiB")
     return card
@@ -475,6 +480,7 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
           branch: Callable[[str], str | None] = lambda key: None,
           hosted: Callable[[str, str], dict | None] = lambda key, page: None,
           card: Callable[[str, str | None, str], dict | None] = lambda key, link, repository: None,
+          kept_card: Callable[[str], object] = lambda key: None,
           repository: str | None = None, remote: str | None = None, previous: object = None,
           claims: Iterable[dict] = (), problems: Iterable[dict] = ()) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
@@ -503,10 +509,11 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     clock; `default` is the program's default branch; `check` answers stacking's git question; `branch(key)` names a
     member's integration branch when its record names none (None while it has none).
 
-    `previous` is the hub's document as last built, if any. A member whose line there was found in its record or
-    archive, and whose folder now gives nothing (found no longer, or a record that can't be read), keeps that line
-    (`kept_line`): a folder cleaned after close is no delivery under way. With no such line, a member whose record
-    can't be read is plan-side, with the `stale` mark.
+    `previous` is the hub's document as last built, if any. A member whose line there was found in its record,
+    archive or card, and whose folder now gives nothing (found no longer, or a record that can't be read), keeps that
+    line (`kept_line`): a folder cleaned after close is no delivery under way, and a card read once stays read. A kept
+    card line is a warning naming where the card said it closed, from `kept_card(key)`, the card the hub last read for
+    it. With no such line, a member whose record can't be read is plan-side, with the `stale` mark.
 
     `claims` are the deliveries that name this program plan as theirs (`program_claims`), each {key, plan, slug,
     source, path} with a card's phase and page, matched to a row by key, else by plan: one no row names is a line after
@@ -604,8 +611,7 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     for entry in lines:
         is_delivered = delivered(entry["found"])
         held = facts(entry["key"], entry["found"]) if is_delivered else None
-        before = built.get(entry["key"]) if entry["key"] and entry["plan"] is not None \
-            and entry.get("listed") is not False else None
+        before = built.get(entry["key"]) if entry["key"] and entry.get("listed") is not False else None
         release = (releases or {}).get(entry["key"]) if entry["key"] else None
         release = ({"state": release.get("state"), "branch": release.get("branch"),
                     "waiting": release.get("waiting") is True} if release else None)
@@ -614,6 +620,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
             kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"],
                                         release=release)
             entry.update(kept)
+            if kept["found"].get("source") == "card":
+                warnings.append(kept_card_warning(entry, kept_card(entry["key"])))
             sheet.append(read_line)
             members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
                             "dependsOn": entry["dependsOn"], "state": entry["state"],
@@ -749,9 +757,22 @@ def unfound_why(line: dict, remote: str | None, claim: dict | None = None) -> st
             f"{line['plan']}")
 
 
+def kept_card_warning(line: dict, card: object) -> str:
+    """What the hub says of a line kept from a card it can't read now: the locator of the archive that card said the
+    delivery closed into, when the card it kept says so. Only the machine it closed on maps a locator to its folder."""
+    said = f"row {line['row']}: {line['key']}'s card can't be read now, so its line is kept as last built"
+    try:
+        validate_card(card)
+    except ProgramError:
+        return said
+    archive = card.get("archive")
+    return short(f"{said}; its archive is locator {archive['locator']}, which the machine it closed on maps to its "
+                 "folder", MAX_TEXT) if archive else said
+
+
 def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:
-    """The lines of the hub's last build that a record or an archive drew, by key, and when it was built. A previous
-    document that isn't one gives none."""
+    """The lines of the hub's last build that a record, an archive or a card drew, by key, and when it was built. A
+    previous document that isn't one gives none."""
     if not isinstance(previous, dict) or not isinstance(previous.get("program"), dict) \
             or not isinstance(previous.get("lines"), list):
         return {}, None
@@ -759,7 +780,8 @@ def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:
     built = {}
     for line in previous["lines"]:
         found = line.get("found") if isinstance(line, dict) else None
-        if isinstance(found, dict) and found.get("source") in ("record", "archive") and isinstance(line.get("key"), str) \
+        if isinstance(found, dict) and found.get("source") in ("record", "archive", "card") \
+                and isinstance(line.get("key"), str) \
                 and line.get("state") in DELIVERED_STATES:
             built[line["key"]] = line
     return built, since

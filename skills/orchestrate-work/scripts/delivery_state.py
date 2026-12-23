@@ -1174,8 +1174,10 @@ def _with_writer_generation(current: dict, running: dict, expected: str) -> dict
 
 
 def complete_base_move_locked(directory: Path, *, from_head: str, to_head: str, default_head: str,
-                              expected_base: str | None, expected_writer: str, reason: str) -> dict:
-    """Reconcile a published base and its writer once. The caller holds the queue lock."""
+                              expected_base: str | None, expected_writer: str, reason: str,
+                              plans_resolved: list[str] | None = None) -> dict:
+    """Reconcile a published base and its writer once. The caller holds the queue lock. `plans_resolved`, the plan
+    files the move's merge took from their home's side, rides the base.moved entry."""
     running = writer_generation()
     if running is None or not reason.strip():
         raise StateError("base_move_invalid", "use the applied generation and give the base move's reason")
@@ -1186,7 +1188,8 @@ def complete_base_move_locked(directory: Path, *, from_head: str, to_head: str, 
         # Its writer pin moves here, so only the seat is checked: an unseated, unadmitted or split checkout moves nothing.
         require_seat(directory, current)
         entries = read_journal(directory)
-        facts = {"from": from_head, "to": to_head, "merged": default_head, "why": reason}
+        facts = {"from": from_head, "to": to_head, "merged": default_head, "why": reason,
+                 **({"plansResolved": list(plans_resolved)} if plans_resolved else {})}
         entry = {"id": len(entries) + 1, "at": now(), "kind": "base.moved", "subject": None,
                  "lane": None, "data": facts}
         entry = _originate(directory, current, entries, [entry])[0]

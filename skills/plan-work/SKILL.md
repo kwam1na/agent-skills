@@ -282,6 +282,17 @@ Membership:
   belongs to a program plan in its repository, or when that repository's
   `.agents/run-delivery.json` sets `program.cards`, as one whose deliveries are
   members of another repository's program does.
+- A member closed anywhere reads Closed, or Ended with a finish line unmet,
+  from its card, though this machine holds no record or archive of it, and
+  over a record here that hasn't closed. Once read, the line of a member with
+  no record or archive here is kept: when its card can't be read later, the
+  hub keeps the line as last built and warns,
+  naming its archive's locator. A card names no machine, user or absolute
+  path: the closing machine maps the locator to its archive folder in its own
+  `agent-skills/archive-locators.json` under `$XDG_STATE_HOME`, else
+  `~/.local/state`, which never leaves it. A close whose map can't be written
+  says so and pushes its card with no archive, and a later close or card step
+  tries again.
 - A keyed row whose plan sits elsewhere and that names no repository is no
   member: the hub leaves it out and says so in a warning.
 - A row naming a key must link its plan. A row whose key links no plan, such as
@@ -343,6 +354,11 @@ Where the repository tracks plans, commit the saved plan under its rules before
 plan review or removing the checkout: an untracked plan goes with its checkout,
 and a tool that needs a clean checkout refuses it. Whether plans are tracked stays
 the repository's call.
+
+Where the configuration sets `plans.home`, save and edit a plan only on its home:
+the default branch under `default`; under `integration`, a delivery's own plan on
+its integration base and every other plan on the default branch. The other
+branch's copy is never edited; a sync brings it.
 
 Return the normalized scope, non-goals, finish line, dependencies, scenarios,
 posture, sensors, approval handoffs, and any unavailable optional operations.

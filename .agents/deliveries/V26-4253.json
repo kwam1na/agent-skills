@@ -473,6 +473,36 @@
           "text": "A blocking verdict stops that PR and leaves the others waiting."
         }
       ]
+    },
+    "V26-4408": {
+      "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape",
+      "lane": "lane-2",
+      "why": "The operator-experience lead's consumer trial (#743 op-037) found approvals_current answers True for these three cases; a corrective story on V26-4215's reader, which epic 7 doesn't integrate without.",
+      "criteria": [
+        {
+          "id": "v26-4408-1",
+          "text": "A wait.named whose holds doesn't match its approval, a plan.json with no approvals shape, and approvals false each make approvals_current answer False, and doctor's approvals row names why"
+        },
+        {
+          "id": "v26-4408-2",
+          "text": "The op-021 controls fixture refuses each of those cases, and a current well-formed plan with matching holds still answers True"
+        }
+      ],
+      "after": [
+        "V26-4215",
+        "V26-4247"
+      ]
+    },
+    "V26-4409": {
+      "title": "Repair the program-lifecycle base: list the member card's files in the skill-text test",
+      "lane": "lane-3",
+      "why": "The base at 300c0682 fails SkillTextTests for the two card file names V26-4234 added to the skill page's Input table; the queue named it broken (entry 843). A one-line test repair on idle lane 3.",
+      "criteria": [
+        {
+          "id": "v26-4409-1",
+          "text": "tests.test_orchestration_state passes, with card.json and {key}.card.json in ADOPTER_FILES"
+        }
+      ]
     }
   },
   "finish": [

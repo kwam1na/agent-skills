@@ -1367,7 +1367,7 @@ class CardStepTests(unittest.TestCase):
         for name,value in (('cards_wanted',lambda c,plan:True),('publish_card',push)):
             patcher=mock.patch.object(flow,name,value);patcher.start();self.addCleanup(patcher.stop)
     def step(self,phase,page):
-        with mock.patch.object(flow,'member_card',return_value={'key':'PH-1','phase':phase,'page':page,'at':'2026-12-03T12:00:00Z'}):
+        with mock.patch.object(flow,'member_card',return_value={'key':'PH-1','program':None,'phase':phase,'page':page,'at':'2026-12-03T12:00:00Z'}):
             return flow.card_step(self.c)
     def test_it_pushes_a_card_only_when_its_page_or_phase_moved(self):
         self.assertEqual(self.step('running',self.PAGE),'member card: running')
