@@ -39907,16 +39907,16 @@
         "seq": 747
       },
       "path": "queue[subject=V26-4327]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 662
+        "seq": 747
       },
       "path": "queue[subject=V26-4327]/syncedHead",
-      "value": "811bf5ff3a331e69575009c73a71a18cb04c56f9"
+      "value": "cfbf0e5673ee0d4cbaed9ba8fee6fdcc47ea0f60"
     },
     {
       "origin": {
