@@ -3131,23 +3131,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1340
+        "seq": 1344
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1334
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
         {
           "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
           "check": "tests.test_run_delivery_hosted",
@@ -3230,6 +3217,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4404",
           "tests": [
             ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
+          ]
+        },
+        {
+          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 1344
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
+          "tests": [
+            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
           ]
         }
       ]
@@ -49942,5 +49942,5 @@
       "removed": true
     }
   ],
-  "through": 1343
+  "through": 1344
 }
