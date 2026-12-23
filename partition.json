@@ -5085,7 +5085,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1351
+        "seq": 1354
       },
       "path": "meta/checking",
       "value": {
@@ -5100,7 +5100,8 @@
             {
               "expectedSeconds": 1122,
               "label": "tests.test_run_delivery",
-              "state": "pending"
+              "startedAt": "2026-12-23T09:03:23.501452Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 124,
@@ -5149,9 +5150,10 @@
             },
             {
               "expectedSeconds": 1293,
+              "finishedAt": "2026-12-23T09:03:16.165104Z",
               "label": "tests.test_run_delivery_supervisor",
               "startedAt": "2026-12-23T08:44:33.484573Z",
-              "state": "running"
+              "state": "passed"
             },
             {
               "expectedSeconds": 47,
@@ -47303,13 +47305,14 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1351
+        "seq": 1354
       },
       "path": "queue[subject=V26-4213]/checks",
       "value": [
         {
           "id": "tests.test_run_delivery",
-          "state": "pending"
+          "limitSeconds": 5400,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_plan_preview",
@@ -47348,9 +47351,41 @@
           "state": "pending"
         },
         {
+          "environment": {
+            "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
+            "names": [
+              "GIT_AUTHOR_EMAIL",
+              "GIT_AUTHOR_NAME",
+              "GIT_COMMITTER_EMAIL",
+              "GIT_COMMITTER_NAME",
+              "GIT_CONFIG_COUNT",
+              "GIT_CONFIG_KEY_0",
+              "GIT_CONFIG_VALUE_0",
+              "GIT_TERMINAL_PROMPT",
+              "HOME",
+              "LC_CTYPE",
+              "LOGNAME",
+              "PATH",
+              "PYTHONDONTWRITEBYTECODE",
+              "SHELL",
+              "TMPDIR",
+              "USER"
+            ]
+          },
+          "host": {
+            "platform": "Darwin 25.5.0 arm64",
+            "tools": {
+              ".venv/bin/python": "sha256:2dbdd6e2fd14df61c675551e8409243fbfbf3910d48cc5c1617a697c81ff6b9a",
+              "git": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+              "node": "sha256:b6fb419f0f43bb2fbca273700294dd2f3b685a64b60e8417c295f47646a70e4a",
+              "npm": "sha256:8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7",
+              "python3": "sha256:cebfcc4ac431ff7a2179bc6eff7e5c6bdae48b564eeab2d504bef6173a2cfc13"
+            }
+          },
           "id": "tests.test_run_delivery_supervisor",
           "limitSeconds": 3600,
-          "state": "running"
+          "node": "24.22.2",
+          "state": "passed"
         },
         {
           "id": "tests.test_collab_partitions",
