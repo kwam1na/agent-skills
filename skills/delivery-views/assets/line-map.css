@@ -624,7 +624,8 @@ svg.d-stage-icon.is-merged { width: 16px; height: 16px; border: 0; border-radius
 .line-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: var(--faint); }
 .line-legend span { display: inline-flex; align-items: center; gap: 8px; }
 .line-legend i { position: relative; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--ink); display: inline-block; }
-.line-legend i.f { background: var(--ink); border: 0; transform: scale(.86); }
+/* Landed is the bar a row's landed stories fold into, not a stop. */
+.line-legend i.f { width: 16px; height: 7px; border: 0; border-radius: 3px; background: var(--ink); }
 .line-legend i.d { border-style: dotted; border-color: var(--edge); }
 /* The legend shows one still frame of the pulse: the ring, and the ripple partway out from it. */
 .line-legend i.a::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--ink); opacity: .3; }
