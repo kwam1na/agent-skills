@@ -3361,7 +3361,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 735
+        "seq": 736
       },
       "path": "meta/checking",
       "value": {
@@ -3374,8 +3374,28 @@
           "startedAt": "2026-12-23T07:48:09.253330Z",
           "steps": [
             {
-              "label": "selecting checks",
-              "state": "running"
+              "label": "tests.test_run_delivery_peers",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_own_deliveries",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_linear_qualification",
+              "state": "pending"
+            },
+            {
+              "label": "tests.test_registry",
+              "state": "pending"
+            },
+            {
+              "label": "validate-registry",
+              "state": "pending"
+            },
+            {
+              "label": "plan-record-fixtures",
+              "state": "pending"
             }
           ],
           "subject": "V26-4273",
@@ -41542,10 +41562,48 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 731
+        "seq": 736
+      },
+      "path": "queue[subject=V26-4273]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "885a1655ccecae9e7db190c2982363eaed8f819d",
+        "reason": "Repair of the base break at entry 707: the peers integration-lead row now drives lead-wait with a pressure reading it controls; red at the base under load, green at the head at load5 28-81; two aligned rounds"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 736
       },
       "path": "queue[subject=V26-4273]/checks",
-      "value": []
+      "value": [
+        {
+          "id": "tests.test_run_delivery_peers",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_own_deliveries",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_linear_qualification",
+          "state": "pending"
+        },
+        {
+          "id": "tests.test_registry",
+          "state": "pending"
+        },
+        {
+          "id": "validate-registry",
+          "state": "pending"
+        },
+        {
+          "id": "plan-record-fixtures",
+          "state": "pending"
+        }
+      ]
     },
     {
       "origin": {
@@ -42339,5 +42397,5 @@
       "removed": true
     }
   ],
-  "through": 736
+  "through": 737
 }
