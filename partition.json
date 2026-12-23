@@ -3091,12 +3091,22 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 531
+        "seq": 582
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T00:25:43.434222Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4244",
+          "title": "Refuse a compounding decision over an unwritten friction note, and pre-fill it from the record"
+        }
       }
     },
     {
@@ -34474,10 +34484,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 578
+        "seq": 582
       },
       "path": "queue[subject=V26-4244]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
