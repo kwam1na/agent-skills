@@ -4870,7 +4870,8 @@
             {
               "expectedSeconds": 59,
               "label": "tests.test_region_grants",
-              "state": "pending"
+              "startedAt": "2026-12-23T22:32:14.706484Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 53,
@@ -70865,7 +70866,8 @@
         },
         {
           "id": "tests.test_region_grants",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_plan_review",
