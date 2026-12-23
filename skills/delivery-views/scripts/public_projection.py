@@ -225,10 +225,18 @@ def validate_program(value: object, *, secret_values=()) -> None:
         raise ProjectionError('snapshot.structure') from error
 
 
+def card_page(line: dict) -> str | None:
+    """The hosted page a line read from a member's card names: the preview's while it is planning, the delivery's
+    after. A card's page is public, as the page itself is."""
+    found = line.get('found') or {}
+    return found.get('page') if found.get('source') == 'card' and isinstance(found.get('page'), str) else None
+
+
 def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint: str, secret_values=()) -> dict:
     """A program hub's public cut from its document as the hub reads it (`render.refreshed_program`), what each line
     draws (`render.program_lines`), and `hosted`, {member key: its hosted delivery page}, holding only the members
-    whose hosted identity this publisher holds. A member from another repository opens the hosted page its row in the
+    whose hosted identity this publisher holds. A member read from its card opens the page its card names, which is
+    newer than its row's link; a member from another repository otherwise opens the hosted page its row in the
     program plan links. Where each member was found stays as its kind alone, and no local address reaches the cut: a
     line opens a member's hosted page or nothing. Each line carries its health marks, and the program its closed count
     and attention list: a document an earlier build wrote, without them, gives its closed count and an empty list."""
@@ -245,7 +253,8 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                       'waitingOn': line.get('waitingOn'),
                       'stories': [{**{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')},
                                    'handed': story.get('handed') is True} for story in stories],
-                      'href': (hosted.get(line['key']) or line.get('hosted')) if line['key'] else None})
+                      'href': (hosted.get(line['key']) or card_page(line) or line.get('hosted')) if line['key']
+                      else None})
     program = doc['program']
     value = copy.deepcopy({'schemaVersion': PROGRAM_SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint,

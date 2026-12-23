@@ -1267,6 +1267,34 @@ class ProgramLinkTests(unittest.TestCase):
         published=len(self.snapshots(self.archive))
         said,call=self.links()
         self.assertEqual(said,[]);call.assert_not_called();self.assertEqual(len(self.snapshots(self.archive)),published)
+    def test_an_archived_members_one_republish_holds_when_a_neighbour_later_gains_a_page(self):
+        """One republish per hub link, whatever a neighbour later becomes: the archive's crumb beside the record
+        names the new page, but its hosted page isn't cut again; the hub, which is current, covers that neighbour."""
+        self.lines[2]=('record',self.unheld);self.write_program()  # a live neighbour, not yet published
+        hub=hosted.Publisher(self.hub,self.member,'program.admin',FakeAPI())
+        cut=lambda fingerprint:{**json.loads((ROOT/'tests/fixtures/delivery-views/hosted/program/valid-releasing.json').read_text()),
+                                'sourceFingerprint':fingerprint*64}
+        hub.step(lambda:cut('c'))
+        link=flow.hub_link(self.c,self.PLAN,hosted,self.member)
+        self.links()
+        self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))
+        said,call=self.links()
+        self.assertEqual(said,['hosted hub: archive links to its hub'])
+        marker=(self.archive/flow.HUB_REPUBLISH).read_bytes()
+        published=len(self.snapshots(self.archive))
+        self.assertEqual(hosted.program_link(self.archive,self.member)['next'],{'name':'PH-3: Unheld','href':None})
+        # The archive's next neighbour gains a hosted page; the hub's next cut, which carries it, is accepted with a
+        # new receipt; and the hub's pass runs again.
+        hosted.Publisher(self.unheld,self.member,'APP-3',FakeAPI()).step(lambda:copy.deepcopy(VALID))
+        hub.step(lambda:cut('d'))
+        self.assertNotEqual(flow.hub_link(self.c,self.PLAN,hosted,self.member)['receipt'],link['receipt'])
+        said,call=self.links()
+        self.assertEqual(said,[]);call.assert_not_called()
+        self.assertEqual((self.archive/flow.HUB_REPUBLISH).read_bytes(),marker)
+        self.assertEqual(len(self.snapshots(self.archive)),published)
+        self.assertEqual(hosted.program_link(self.archive,self.member)['href'],link['href'])
+        self.assertEqual(hosted.program_link(self.archive,self.member)['next']['href'],
+                         'https://deliveries.example.com/d/'+hosted.read_json(self.unheld/hosted.IDENTITY)['publicId'])
     def test_the_hubs_pass_retries_its_archived_members_pending_final_and_leaves_a_published_one(self):
         link=self.publish_hub();self.links();self.finish(self.archive,'APP-2',hosted.program_link(self.archive,self.member))
         said,call=self.links()
@@ -1321,6 +1349,53 @@ class ProgramLinkTests(unittest.TestCase):
         self.assertEqual(collections.Counter(outcomes),collections.Counter([
             'hosted hub: republishing archive with its hub link (final-published)','hosted hub: archive links to its hub']))
         self.assertTrue((self.archive/flow.HUB_REPUBLISH).exists())
+
+
+class CardStepTests(unittest.TestCase):
+    """The supervisor's `card` step pushes the delivery's card when its page or phase moved since the last one written,
+    and nothing else. In-process, with the card and its push stood in for."""
+    PREVIEW='https://deliveries.example.com/d/'+'c'*64
+    PAGE='https://deliveries.example.com/d/'+'d'*64
+    def setUp(self):
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+        self.c=SimpleNamespace(delivery='PH-1',plan=Path('docs/plans/hub/PH-1.md'),flow_log=Path(temporary.name))
+        self.kept=self.c.flow_log/'PH-1.card.json'
+        self.kept.write_text(json.dumps({'key':'PH-1','phase':'running','page':self.PREVIEW}))
+        self.pushed=[]
+        def push(c,card,kept):
+            self.pushed.append(dict(card));kept.write_text(json.dumps(card));return f"member card: {card['phase']}"
+        for name,value in (('cards_wanted',lambda c,plan:True),('publish_card',push)):
+            patcher=mock.patch.object(flow,name,value);patcher.start();self.addCleanup(patcher.stop)
+    def step(self,phase,page):
+        with mock.patch.object(flow,'member_card',return_value={'key':'PH-1','phase':phase,'page':page,'at':'2026-12-03T12:00:00Z'}):
+            return flow.card_step(self.c)
+    def test_it_pushes_a_card_only_when_its_page_or_phase_moved(self):
+        self.assertEqual(self.step('running',self.PAGE),'member card: running')
+        self.assertEqual([(card['phase'],card['page']) for card in self.pushed],[('running',self.PAGE)])
+        self.assertEqual(self.step('running',self.PAGE),'card unchanged')
+        self.assertEqual(len(self.pushed),1)
+        self.assertEqual(self.step('closed',self.PAGE),'member card: closed')
+        self.assertEqual([card['phase'] for card in self.pushed],['running','closed'])
+    def test_lead_init_and_lead_close_push_the_card_before_the_hub_is_kicked(self):
+        order=[]
+        for command in ('lead-init','lead-close'):
+            with self.subTest(command=command), mock.patch.object(flow,'cfg',return_value=self.c), \
+                    mock.patch.object(flow,'member_card',return_value={'key':'PH-1','phase':'running','page':self.PAGE}), \
+                    mock.patch.object(flow,'kick_hub',side_effect=lambda c,plan:order.append('hub')), \
+                    mock.patch.object(flow,'hubs_registered',return_value=False), mock.patch('sys.stdout',io.StringIO()):
+                self.kept.unlink(missing_ok=True)
+                order.clear()
+                flow.hub_after(SimpleNamespace(command=command))
+                self.assertEqual([card['page'] for card in self.pushed][-1:],[self.PAGE])
+                self.assertEqual(order,['hub'])
+        self.assertEqual(len(self.pushed),2)
+    def test_a_delivery_no_program_reads_pushes_no_card(self):
+        with mock.patch.object(flow,'cards_wanted',lambda c,plan:False):
+            self.assertEqual(self.step('running',self.PAGE),"no program reads this delivery's card")
+        # A configuration naming no plan, as a supervisor pass may hold, pushes none and never fails the pass.
+        del self.c.plan
+        self.assertEqual(self.step('running',self.PAGE),"no program reads this delivery's card")
+        self.assertEqual(self.pushed,[])
 
 
 class HubTriggerTests(unittest.TestCase):

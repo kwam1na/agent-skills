@@ -266,17 +266,42 @@ Membership:
 - A delivery is a member when the table names its key and its link names a plan
   file in the program plan's own folder, not a subfolder or another folder.
 - An epic from another repository is a member when its row names the
-  repository. Its state is read from the hosted page its row links, when that
-  page can be read, or from the copy the hub kept from its last read. Without
-  one it is plan-side: Planning when its key links its plan, by a path or its
-  file on a forge, else Proposed. Its
+  repository. It is found by its member card on that repository's remote: by
+  its key, else, while it is being planned, by the plan path its key's forge
+  link names, so link the plan's file, not a folder or a tracker page. Its state
+  is read from the page its card names, else from the hosted page its row links,
+  when that page can be read, or from the copy the hub kept from its last read.
+  Without one it is plan-side: Planning when its key links its plan, by a path
+  or its file on a forge, else Proposed. Its
   dependencies draw like any other line's.
+- A member's link moves by itself: once its card names a delivery page, the hub
+  follows that page and warns that the row's own link is older. The table is
+  never edited for it.
+- A member card is written where a program reads it: when the member's plan
+  belongs to a program plan in its repository, or when that repository's
+  `.agents/run-delivery.json` sets `program.cards`, as one whose deliveries are
+  members of another repository's program does.
+- A member closed anywhere reads Closed, or Ended with a finish line unmet,
+  from its card, though this machine holds no record or archive of it, and
+  over a record here that hasn't closed. Once read, the line of a member with
+  no record or archive here is kept: when its card can't be read later, the
+  hub keeps the line as last built and warns,
+  naming its archive's locator. A card names no machine, user or absolute
+  path: the closing machine maps the locator to its archive folder in its own
+  `agent-skills/archive-locators.json` under `$XDG_STATE_HOME`, else
+  `~/.local/state`, which never leaves it. A close whose map can't be written
+  says so and pushes its card with no archive, and a later close or card step
+  tries again.
 - A keyed row whose plan sits elsewhere and that names no repository is no
   member: the hub leaves it out and says so in a warning.
-- A member with no record or archive is Proposed while its plan file is
+- A member with no record, archive or card is Proposed while its plan file is
   missing, Planning while it has one, and Ready once its review record,
-  `<plan>.review.json`, says every lens aligned. Once it has a record or an
-  archive, its state comes from that.
+  `<plan>.review.json`, says every lens aligned. Its preview, found by its plan
+  path, or its planning card makes it Planning though its plan file is still in
+  a lead's worktree. Once it has a record, an archive or a card past planning,
+  its state comes from that.
+- A keyed member found nowhere is Proposed and marked `unfound`, with why: what
+  the hub looked for and where. It means not seen yet, never not a member.
 - A key that two program plans in one folder both name belongs to neither, and
   a build of either plan is refused, naming both.
 - The program plan's folder name names its hub. Keep one program plan per
@@ -310,6 +335,11 @@ Where the repository tracks plans, commit the saved plan under its rules before
 plan review or removing the checkout: an untracked plan goes with its checkout,
 and a tool that needs a clean checkout refuses it. Whether plans are tracked stays
 the repository's call.
+
+Where the configuration sets `plans.home`, save and edit a plan only on its home:
+the default branch under `default`; under `integration`, a delivery's own plan on
+its integration base and every other plan on the default branch. The other
+branch's copy is never edited; a sync brings it.
 
 Return the normalized scope, non-goals, finish line, dependencies, scenarios,
 posture, sensors, approval handoffs, and any unavailable optional operations.

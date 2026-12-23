@@ -1107,7 +1107,7 @@ an unshared record every step runs, as before. run-delivery's
 
 | Step | Runs on |
 | --- | --- |
-| `reconcile`, `assignments`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `starts`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried` | the machine whose seat holds `delivery` |
+| `reconcile`, `assignments`, `regions`, `peers`, `target`, `grants`, `planView`, `finish`, `starts`, `publish`, `cleanupBeforeClose`, `friction`, `closeOut`, `carried`, `card` | the machine whose seat holds `delivery` |
 | `fullHealth` | the machine whose seat holds `queue` |
 | `lenses`, `cleanup`, `deferrals` | every machine, for the stories of the lanes its seat holds, whose checkouts and review rounds are there |
 | `blockers` | every machine, journalling only blockers about its own supervisor's children |
@@ -1160,7 +1160,7 @@ replaced, by the journal.
 | `closed.json` | local to the closer, whose partition carries the closing entry's origin once its archive lands; a peer counts the delivery closed only then |
 | `evidence-page.json`, `evidence-notes.json` | written only by `delivery`'s holder, which carries the notes when it passes delivery on; the seat taking it sets its own earlier page and merged-base recordings aside |
 | `friction.md` | carried by `delivery`'s holder |
-| `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
+| `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.restart`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
 | `assignments/{key}.md` | local to `delivery`'s holder, whose `assignments` step writes a queued assignment's message there when it gives it; the record's `lane.assigned` entry, which answers the `assignment.queued` one, is what reaches peers |
 | flow log `resolutions` | carried by the resolving seat, keyed by the resolved entry's origin |
 | flow log `targets`, `target-quiet.json`, `target-settle.lock` | local to `delivery`'s holder, whose `target` step alone reads them and who alone sets the window; a settle and a delivery handover hold the lock in turn, so the handover carries every settle made before it and none follows it; what it settles reaches peers as the record's `target.settled` entries. Passing delivery on carries the window and, for each target peer, the head of the last merge it settled: the seat taking it marks the merge its own reading of that peer's journal gives the head, and starts its quiet window at the take |
@@ -1168,6 +1168,7 @@ replaced, by the journal.
 | flow log `peers` | local to `delivery`'s holder, how far it has read each peer; the record's `peer.merged` entries, whatever their origin, stop a merge being journalled twice |
 | flow log `plan-changes`, `plan.json` | carried by `delivery`'s holder, whose built `plan.json` other seats use |
 | `hosted-identity.json`, `hosted-status.json`, `hosted-owner.json`, `hosted-retry.json`, `hosted-terminal.json` | carried by `delivery`'s holder: the identity; the owner, status, retry and terminal files are rebuilt by the publisher of the seat taking delivery |
+| `card.json` | local: the last member card this machine pushed (`{key}.card.json` beside the flow logs, a preview's in its folder), kept so an unchanged card pushes nothing; the card itself is on the member's remote, where every machine reads it |
 
 No reader orders entries written on different machines by their `at`: a
 tracker position is carried by origin, never by time.

@@ -189,6 +189,8 @@ INVENTORY = {
     "collab.py": Counter({
         _key("open_record", {"record.started"}): 1,
         _key("open_record", {"seat.admitted"}): 1,
+        _key("share_record", {"record.shared"}): 1,
+        _key("share_record", {"seat.admitted"}): 1,
         _key("request_seat", {"seat.requested"}): 1,
         _key("admit_seat", {"seat.admitted"}): 1,
         _key("label_seat", {"seat.labeled"}): 1,

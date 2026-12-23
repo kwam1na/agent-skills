@@ -179,6 +179,16 @@ checks may need no file at all.
                                               // that a rule matches, lead-setup notes, and doctor's story files row
                                               // warns of, each alsoTouches path the story neither names nor its lane
                                               // owns. Neither refuses; without the key nothing is reached
+  "plans": { "folder": "docs/plans",          // optional: where a program's plans live (folder, default docs/plans)
+             "home": "default" },             // and the one branch they are edited on: `default`, the default
+                                              // branch, or `integration`, where a delivery's own plan is edited on
+                                              // its integration base and every other plan on the default branch.
+                                              // lead-push and a lane's handoff refuse a change under the folder on
+                                              // a base that isn't its home, but for the delivery's own lead-plan and
+                                              // lead-add-lane commits and a byte-for-byte copy of the default
+                                              // branch's plan; lead-sync --merge takes each conflicted plan from its
+                                              // home's side. Save and edit a plan only on its home; a sync brings the
+                                              // other branch's copy. Without the key there is no rule
   "format": {                                 // optional: formatting through the delivery ("Formatting" below)
     "check": "format",                        // the binding check that is formatting: one of selection.guards
     "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],
@@ -226,6 +236,8 @@ checks may need no file at all.
                                               // longer is its `listenerDeaf` item
   },
   "program": {                                // optional: the program session's wait (program-wait)
+    "cards": true,                            // write member cards though no program plan here claims the plan: set
+                                              // where deliveries are members of another repository's program
     "notify": ["./scripts/notify-operator"]   // an argv run once a wake that holds new items, from the main checkout,
                                               // with a `program-digest/1` document on standard input, under 30 s:
                                               // {spec, program, hub (the hosted hub's link, or null), items: [{row,

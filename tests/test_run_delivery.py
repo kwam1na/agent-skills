@@ -13594,6 +13594,116 @@ tool.main(sys.argv[2:])
         sh(*writer, "--check", cwd=fx.main)
         self.assertIn("start from", out)
 
+    def plans_on_both_sides(self, fx, *, home: str = "default", ours: dict, theirs: dict,
+                            brought: str | None = None, amendment: dict | None = None) -> None:
+        """The plans folder `docs` homed on `home`. The default branch first holds `brought` as the delivery's plan when
+        given, which the integration base then brings byte for byte; then each side commits its files, the integration
+        base's `amendment` after `ours` as this delivery's lead-plan commit, and publishes them, the record's base
+        following its own."""
+        default = fx.tmp / "default"
+
+        def write(root, files):
+            for path, words in files.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(words)
+
+        def on_default(files, message):
+            write(default, files)
+            commit(default, message)
+            sh("git", "push", "-q", "origin", "main", cwd=default)
+
+        def on_integration(files, message):
+            write(fx.main, files)
+            commit(fx.main, message)
+            sh("git", "push", "-q", "origin", "integrate/fixture", cwd=fx.main)
+            path = fx.record / "state.json"
+            state = json.loads(path.read_text())
+            state["meta"]["baseHead"] = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+            path.write_text(json.dumps(state, indent=2) + "\n")
+
+        config = json.loads((fx.main / ".agents/run-delivery.json").read_text())
+        config["plans"] = {"folder": "docs", "home": home}
+        on_integration({".agents/run-delivery.json": json.dumps(config, indent=2) + "\n"}, "Plans live on " + home)
+        if brought is not None:
+            on_default({"docs/plan.md": brought}, "The delivery's plan on the default branch")
+            on_integration({"docs/plan.md": brought}, "Bring the plan")
+        if ours:
+            on_integration(ours, "Integration plans")
+        if amendment:
+            on_integration(amendment, "FX-1: plan change c1 (an amendment)")
+        on_default(theirs, "Default plans")
+
+    def plans_resolved(self, fx) -> list | None:
+        moved = [json.loads(line) for line in (fx.record / "journal.jsonl").read_text().splitlines()
+                 if json.loads(line)["kind"] == "base.moved"]
+        return moved[-1]["data"].get("plansResolved") if moved else None
+
+    def test_a_sync_takes_each_conflicted_plan_from_the_default_home_lists_it_and_a_brought_copy_holds_nothing(self) -> None:
+        fx, old = self.fixture()
+        self.plans_on_both_sides(fx, brought="the plan as the default branch had it\n",
+                                 ours={"docs/program.md": "the program, as integration has it\n"},
+                                 theirs={"docs/program.md": "the program, as the default branch has it\n",
+                                         "docs/plan.md": "the plan, edited on the default branch\n"})
+        code, out = self.move(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn("plans resolved to main's side, their home (plans.home: default): docs/plan.md, docs/program.md", out)
+        self.assertEqual((fx.main / "docs/program.md").read_text(), "the program, as the default branch has it\n")
+        self.assertEqual((fx.main / "docs/plan.md").read_text(), "the plan, edited on the default branch\n")
+        self.assertEqual(self.plans_resolved(fx), ["docs/plan.md", "docs/program.md"])
+
+    def test_with_another_conflict_the_sync_stops_for_the_lead_with_the_plans_already_resolved(self) -> None:
+        fx, old = self.fixture()
+        self.plans_on_both_sides(fx, ours={"docs/plan.md": "the plan, edited by hand on integration\n",
+                                           "docs/program.md": "the program, as integration has it\n",
+                                           "src/other.txt": "integration other\n"},
+                                 theirs={"docs/program.md": "the program, as the default branch has it\n"})
+        # The default branch deleted the delivery's plan: its home's side is the deletion.
+        sh("git", "rm", "-q", "docs/plan.md", cwd=fx.tmp / "default")
+        commit(fx.tmp / "default", "Drop the plan on the default branch")
+        sh("git", "push", "-q", "origin", "main", cwd=fx.tmp / "default")
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn("plans resolved to main's side, their home (plans.home: default): docs/plan.md, docs/program.md", out)
+        self.assertIn("resolve and stage these conflicts: src/other.txt.", out)
+        self.assertFalse((fx.main / "docs/plan.md").exists())
+        self.assertEqual((fx.main / "docs/program.md").read_text(), "the program, as the default branch has it\n")
+        self.assertEqual(sh("git", "diff", "--name-only", "--diff-filter=U", cwd=fx.main).stdout.split(), ["src/other.txt"])
+        self.assertEqual(self.published(fx), sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+        # Resumed once the lead resolves the rest, the move journals the plans it took before the stop.
+        (fx.main / "src/other.txt").write_text("integration and default other\n")
+        sh("git", "add", "src/other.txt", cwd=fx.main)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.plans_resolved(fx), ["docs/plan.md", "docs/program.md"])
+
+    def test_under_an_integration_home_a_sync_takes_each_conflicted_plan_from_the_integration_base(self) -> None:
+        fx, old = self.fixture()
+        self.plans_on_both_sides(fx, home="integration", ours={"docs/program.md": "the program, as integration has it\n"},
+                                 amendment={"docs/plan.md": "the plan, amended by lead-plan\n"},
+                                 theirs={"docs/program.md": "the program, as the default branch has it\n",
+                                         "docs/plan.md": "the plan, edited on the default branch\n"})
+        code, out = self.move(fx)
+        self.assertEqual(code, 0, out)
+        # Its home is the integration base, so the amended plan is taken from there, not held.
+        self.assertIn("plans resolved to integrate/fixture's side, their home (plans.home: integration): docs/plan.md, "
+                      "docs/program.md", out)
+        self.assertEqual((fx.main / "docs/program.md").read_text(), "the program, as integration has it\n")
+        self.assertEqual((fx.main / "docs/plan.md").read_text(), "the plan, amended by lead-plan\n")
+        self.assertEqual(self.plans_resolved(fx), ["docs/plan.md", "docs/program.md"])
+
+    def test_a_sync_stops_rather_than_drop_the_workflows_amendment_to_the_deliverys_own_plan(self) -> None:
+        fx, old = self.fixture()
+        self.plans_on_both_sides(fx, ours={}, amendment={"docs/plan.md": "the plan, amended by lead-plan\n"},
+                                 theirs={"docs/plan.md": "the plan, edited on the default branch\n"})
+        amendment = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"resolve and stage docs/plan.md, which {amendment[:12]} (FX-1: plan change c1 (an amendment)) "
+                      "amended on integrate/fixture: taking main's side would drop that amendment", out)
+        self.assertNotIn("plans resolved", out)
+        self.assertEqual(sh("git", "diff", "--name-only", "--diff-filter=U", cwd=fx.main).stdout.split(), ["docs/plan.md"])
+        self.assertIn("the plan, amended by lead-plan", (fx.main / "docs/plan.md").read_text())
+
     def test_a_substantive_conflict_names_the_path_and_resumes_the_existing_merge(self) -> None:
         fx, old = self.fixture(conflict=True)
         code, out = self.move(fx)
@@ -20051,7 +20161,8 @@ class LiveDeliveryOutOfReachTests(unittest.TestCase):
         # setting()'s earlier names, from the tool's own table of them.
         legacy = re.search(r"^LEGACY_NAMES = \((.*?)^\)", source, re.MULTILINE | re.DOTALL).group(1)
         read |= {name for pair in re.findall(r"\(" + quoted + r"\s*," + quoted + r"\s*\)", legacy) for name in pair}
-        read -= {"PATH"}  # the runner's own, which every case needs
+        # the runner's own, which every case needs, and where this machine keeps its private archive-locator map
+        read -= {"PATH", "XDG_STATE_HOME"}
         self.assertLessEqual(read, set(TOOL_SETTINGS), "the tool reads a setting this list doesn't name")
         probe = ("os.getenv('A_ONE')\nos.environ.get(\"A_TWO\")\nos.environ['A_THREE']\nif 'A_FOUR' in os.environ: pass\n"
                  "os.environ.pop(\"A_FIVE\", None)\nsetting('A_SIX')\n")
@@ -22242,7 +22353,8 @@ class FactReaderTests(unittest.TestCase):
     def test_the_skill_names_lead_decide_and_lead_block_as_the_way_to_record_a_decision_or_a_blocker(self) -> None:
         normal = lambda path: " ".join((ROOT / path).read_text(encoding="utf-8").split())
         skill = normal("skills/run-delivery/SKILL.md")
-        for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY] [--carries FINDING --into KEY]` |",
+        for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY] [--carries FINDING --into KEY] "
+                       "[--supersedes HEADING]...` |",
                        "once `KEY` merges, the close files no follow-up for it, and the friction note lists it under "
                        "\"Carried, not filed\"",
                        "It is the way to record a decision. It refuses a reason that is absent, empty or only spaces",

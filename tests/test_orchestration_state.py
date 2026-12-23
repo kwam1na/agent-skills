@@ -6307,7 +6307,10 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "wait.json", "lead-wait.json", "lead-woke.json", "wakes.jsonl", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
                            "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json",
                            # the supervisor's mark beside the record that the delivery is parked, which serve reads
-                           "parked.json"})
+                           "parked.json",
+                           # the last member card this machine pushed, kept beside the flow logs and in a preview's
+                           # folder, which the skill page's input table names
+                           "card.json", "{key}.card.json"})
 
 
 def review_round(number: int, candidate: str, *, finding: bool = False, resolved: bool = False) -> dict:

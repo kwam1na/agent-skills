@@ -49,19 +49,29 @@ TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$")
 REPOSITORY = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,99})?"
 NAMED = re.compile(rf"^(?P<title>.*?)\s*\((?:\[(?P<linked>{REPOSITORY})\]\((?P<href>[^()\s]+)\)|(?P<name>{REPOSITORY}))\)$")
 HOSTED_PAGE = re.compile(r"^https://[^/?#@:\s]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$")
+# A closed card's archive locator: opaque, so a card on a remote names no machine, user or folder.
+LOCATOR = re.compile(r"^[a-f0-9]{16}$")
+# A path a card may not carry: absolute, or from a home directory, on any operating system.
+ABSOLUTE = re.compile(r"^(?:[/\\~]|[A-Za-z]:)")
 # A forge link: a file in a forge's repository, `https://host/owner/name/<file route>/...`, which names the repository
 # and links the epic's plan. Any other link names no repository, so a tracker's, an issue's or a document's page,
 # `https://host/browse/KEY-1`, `https://host/projects/KEY/issues/KEY-1` or `https://host/team/Plan`, is never read as one.
 FORGE = re.compile(r"^https://[^/?#@\s]+/[A-Za-z0-9._-]+/(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*?)(?:\.git)?"
                    r"/(?:blob|tree|src|raw|browse|-/(?:blob|tree|raw))(?:[/?#].*)?$")
 FILE_NAME = re.compile(r"\.(?:md|markdown|html?|txt|json)$", re.I)
+# A forge link's file route, and the path after it: the ref and the file, as one text, never split, since a ref may hold
+# a slash. A folder route (`tree/`) names no file.
+FORGE_FILE = re.compile(r"^https://[^/?#@\s]+/[A-Za-z0-9._-]+/[A-Za-z0-9][A-Za-z0-9._-]*"
+                        r"/(?:blob|src|raw|browse|-/(?:blob|raw))/(?P<path>[^?#]+)")
 MAX_GROUP = 100
 MAX_WHO = 200
 MAX_WAITING = 20
 # Where a member's delivery is found, first match wins, then what is left when none is. A member from another
-# repository is found on its hosted page, `hosted`, or not at all.
-SOURCES = ("record", "archive", "hosted", "preview", "plan", "none")
-DELIVERED_SOURCES = ("record", "archive", "hosted")
+# repository is found by its card or on its hosted page, `hosted`, or not at all. A card (`member-card/1`, on the
+# member's own remote) says the member's phase and page; a planning card is plan-side.
+SOURCES = ("record", "archive", "hosted", "card", "preview", "plan", "none")
+DELIVERED_SOURCES = ("record", "archive", "hosted", "card")
+CARD_PHASES = ("planning", "running", "closed", "ended")
 # The states a member with no record or archive is in; one with either takes its state from what that holds.
 PLAN_STATES = ("Proposed", "Planning", "Ready")
 DELIVERED_STATES = program_state.CLOSED_STATES + program_state.RUNNING_STATES + program_state.LEGACY_STATES
@@ -332,6 +342,98 @@ def program_of(delivery_plan: str, key: str, plans: dict[str, str]) -> str | Non
 
 # -- the hub's document --------------------------------------------------------------------------------------------
 
+def forge_plan_path(link: str | None) -> str | None:
+    """Everything after a forge link's file route (`blob/`, `-/blob/`, `src/`, `raw/`, `-/raw/` or `browse/`): the ref
+    and the plan's path, as the text a planning card's `plan` is matched against. None for a folder route, a link
+    that names no forge file, or none."""
+    if not link or FORGE.match(link) is None:
+        return None
+    found = FORGE_FILE.match(link)
+    return found.group("path").rstrip("/") or None if found else None
+
+
+def forge_repository(link: str | None) -> str | None:
+    """The `owner/name` a forge link names, as a member repository's remote is derived from it; None for a link that
+    is no forge's."""
+    found = FORGE.match(link) if link else None
+    if found is None:
+        return None
+    owner = link.split("://", 1)[1].split("/")[1]
+    return f"{owner}/{found.group('name')}"
+
+
+def card_for(cards: Iterable[dict], key: str, link: str | None) -> dict | None:
+    """A cross-repository member's card among `cards` (each `member-card/1`): the one with its key, else the planning
+    card the row's forge `link` names, whose `plan` is a suffix of the link's path text on a path segment boundary: the
+    longest such `plan` when several are, as the most specific. None when neither is there."""
+    cards = [card for card in cards if isinstance(card, dict)]
+    keyed = next((card for card in cards if card.get("key") == key), None)
+    if keyed is not None:
+        return keyed
+    text = forge_plan_path(link)
+    if text is None:
+        return None
+    matched = [card for card in cards if card.get("key") is None and isinstance(card.get("plan"), str) and card["plan"]
+               and (text == card["plan"] or text.endswith("/" + card["plan"]))]
+    return max(matched, key=lambda card: len(card["plan"]), default=None)
+
+
+CARD_SPEC = "member-card/1"
+CARD_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def validate_card(value: object) -> dict:
+    """Refuse a member card (`member-card/1`) the hub can't trust, naming the key path and never echoing a value: its
+    key (null while planning), plan, the program plan it claims, slug, phase, page and when it was written, and once
+    closed when, whether every finish line was met, its stops, integration branch and where its archive is."""
+    card = _keys(value, "$", ("spec", "key", "plan", "program", "slug", "phase", "page", "at"),
+                 ("closedAt", "finishMet", "stops", "integration", "archive"))
+    _need(card["spec"] == CARD_SPEC, "$.spec", f"must be {CARD_SPEC}")
+    _need(card["key"] is None or isinstance(card["key"], str) and bool(KEY.match(card["key"])), "$.key",
+          "must be null or an issue key")
+    _text(card["plan"], "$.plan", 600)
+    _need(not ABSOLUTE.match(card["plan"]), "$.plan", "must be repository-relative")
+    _need(card["program"] is None or isinstance(card["program"], str) and 0 < len(card["program"]) <= 600
+          and not ABSOLUTE.match(card["program"]), "$.program", "must be null or the program plan's relative path")
+    _need(isinstance(card["slug"], str) and bool(CARD_SLUG.match(card["slug"])), "$.slug", "must be a review slug")
+    _need(card["phase"] in CARD_PHASES, "$.phase", f"must be one of {', '.join(CARD_PHASES)}")
+    _need(card["key"] is not None or card["phase"] == "planning", "$.key", "only a planning card has no key")
+    _need(card["page"] is None or isinstance(card["page"], str) and len(card["page"]) <= 2048
+          and bool(HOSTED_PAGE.match(card["page"])), "$.page", "must be null or a hosted page")
+    _need(isinstance(card["at"], str) and bool(TIMESTAMP.match(card["at"])), "$.at", "must be a UTC timestamp")
+    closed = card["phase"] in ("closed", "ended")
+    _need(closed == ("closedAt" in card), "$", "a closed or ended card says when it closed, and only then")
+    if closed:
+        _need(isinstance(card["closedAt"], str) and bool(TIMESTAMP.match(card["closedAt"])), "$.closedAt",
+              "must be a UTC timestamp")
+        _need(card.get("finishMet") is (card["phase"] == "closed"), "$.finishMet",
+              "is true for a closed card and false for an ended one")
+    stops = card.get("stops")
+    _need(stops is None or isinstance(stops, list) and len(stops) == 2 and all(
+        type(n) is int and n >= 0 for n in stops) and stops[0] <= stops[1], "$.stops", "must be [done, planned]")
+    _need(card.get("integration") is None or isinstance(card["integration"], str)
+          and 0 < len(card["integration"]) <= 255, "$.integration", "must be null or a branch name")
+    if card.get("archive") is not None:
+        archive = _keys(card["archive"], "$.archive", ("locator",))
+        _need(isinstance(archive["locator"], str) and bool(LOCATOR.match(archive["locator"])), "$.archive.locator",
+              "must be 16 lowercase hex digits, naming no machine or path")
+    size = len(json.dumps(card).encode("utf-8"))
+    _need(size <= 16 * 1024, "$", "a card holds at most 16 KiB")
+    return card
+
+
+def delivered(found: dict) -> bool:
+    """Whether a line's found holds its delivery: a record, an archive, a hosted copy or a card, but a planning card,
+    which is plan-side."""
+    return found.get("source") in DELIVERED_SOURCES and not (
+        found.get("source") == "card" and found.get("phase") == "planning")
+
+
+def planning(found: dict) -> bool:
+    """Whether a line's found says it is being planned without its plan file here: a preview, or a planning card."""
+    return found.get("source") == "preview" or found.get("source") == "card" and found.get("phase") == "planning"
+
+
 def aligned(review: object) -> bool:
     """Whether a plan's review record (`<stem>.review.json`, plan-review-evidence/1) says every lens aligned."""
     return isinstance(review, dict) and review.get("schemaVersion") == "plan-review-evidence/1" \
@@ -352,30 +454,40 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
           now: datetime.datetime, default: str, check: Callable[[str, str], bool | None],
           branch: Callable[[str], str | None] = lambda key: None,
           hosted: Callable[[str, str], dict | None] = lambda key, page: None,
-          repository: str | None = None, previous: object = None) -> dict:
+          card: Callable[[str, str | None, str], dict | None] = lambda key, link, repository: None,
+          kept_card: Callable[[str], object] = lambda key: None,
+          repository: str | None = None, remote: str | None = None, previous: object = None) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
 
     `others` holds the folder's other plans (path to text), to refuse a delivery two programs name. `find(key, plan)`
     returns where the member's delivery is, first match wins: {"source": "record" | "archive" | "preview", "path": ...},
-    or {"source": "plan"} / {"source": "none"} when none of those exists. `read(path)` returns a repository-relative
-    file's text from the working tree that holds the program plan, or None when it is absent there.
+    its card, {"source": "card", "phase", "page", "path"?}, or {"source": "plan"} / {"source": "none"} when none of
+    those exists; `plan` is the row's plan path whether or not its file is here, so a preview is found by it. `read(path)`
+    returns a repository-relative file's text from the working tree that holds the program plan, or None when it is
+    absent there. A preview or a planning card reads Planning though the plan file is absent.
 
     Lines are the table's rows that make members and the title-only rows; a keyed row whose plan sits outside the
     folder and that names no repository is no member and is named in `warnings` instead. A member from another
     repository is found through `hosted(key, page)` when its row links its hosted page: {"source": "hosted", "path":
     ...}, the folder holding a copy of what that page publishes, as a record's folder holds it; or None when the page
-    can't be read, and the line is plan-side then: Planning when its row links its plan, else Proposed. `repository`
-    names the repository the program plan sits in, for the page to name beside a member's key.
+    can't be read, and the line is plan-side then: Planning when its row links its plan, else Proposed. Before that, its
+    card: `card(key, link, repository)`, from the remote of the repository the row names, matched by key, else, for a
+    planning card, by the plan path the row's forge `link` names;
+    a card found is read before the row's own hosted link, and a page that differs from the row's is a warning: the
+    link moves by itself. `repository` names the repository the program plan sits in, for the page to name beside a
+    member's key, and `remote` the remote whose cards were read, for the reason a member found nowhere gives (its
+    `unfound` mark).
 
     Then the state sheet (program_state.py): `facts(key, found)` reads a record or archive line's record
     (program_state.record_facts); `releases` maps a key to its release from its ship pull requests; `now` is the
     clock; `default` is the program's default branch; `check` answers stacking's git question; `branch(key)` names a
     member's integration branch when its record names none (None while it has none).
 
-    `previous` is the hub's document as last built, if any. A member whose line there was found in its record or
-    archive, and whose folder now gives nothing (found no longer, or a record that can't be read), keeps that line
-    (`kept_line`): a folder cleaned after close is no delivery under way. With no such line, a member whose record
-    can't be read is plan-side, with the `stale` mark."""
+    `previous` is the hub's document as last built, if any. A member whose line there was found in its record,
+    archive or card, and whose folder now gives nothing (found no longer, or a record that can't be read), keeps that
+    line (`kept_line`): a folder cleaned after close is no delivery under way, and a card read once stays read. A kept
+    card line is a warning naming where the card said it closed, from `kept_card(key)`, the card the hub last read for
+    it. With no such line, a member whose record can't be read is plan-side, with the `stale` mark."""
     if not epics_rows(text):
         raise ProgramError(f"{plan} has no Epics table, so it is no program plan")
     rows = program_rows(plan, text)
@@ -404,14 +516,25 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
             lines.append({**line, "hosted": None, "key": None, "plan": None, "member": False,
                           "found": {"source": "none"}, "state": "Proposed"})
             continue
-        if row["plan"] is None:  # a member from another repository: its hosted page, else its row
+        if row["plan"] is None:  # a member from another repository: its card, its hosted page, else its row
             linked = row["planLink"]
-            found = hosted(row["key"], row["hosted"]) if row["hosted"] else None
-            if found is not None and (found.get("source") != "hosted" or not isinstance(found.get("path"), str)):
-                raise ProgramError(f"row {row['row']}: hosted returned something other than a hosted copy")
-            lines.append({**line, "key": row["key"], "plan": None, "member": True,
-                          "found": found or {"source": "plan" if linked else "none"},
-                          "planFile": linked, "reviewAligned": False, "state": plan_state(linked, False)})
+            found = card(row["key"], row["link"], row["repository"])
+            if found is not None and not delivered(found) and row["hosted"]:
+                found = None  # a planning card never outranks the delivery page its row links
+            if found is not None:
+                if found.get("source") != "card" or found.get("phase") not in CARD_PHASES:
+                    raise ProgramError(f"row {row['row']}: card returned something other than a card")
+                if row["hosted"] and found.get("page") and found["page"] != row["hosted"]:
+                    warnings.append(f"row {row['row']} links {row['hosted']}, but {row['key']}'s card names a newer "
+                                    f"page, {found['page']}, so its line is drawn from the card")
+            else:
+                found = hosted(row["key"], row["hosted"]) if row["hosted"] else None
+                if found is not None and (found.get("source") != "hosted" or not isinstance(found.get("path"), str)):
+                    raise ProgramError(f"row {row['row']}: hosted returned something other than a hosted copy")
+            found = found or {"source": "plan" if linked else "none"}
+            lines.append({**line, "key": row["key"], "plan": None, "member": True, "found": found,
+                          "planFile": linked, "reviewAligned": False,
+                          "state": plan_state(linked or planning(found), False)})
             continue
         planned = read(row["plan"])
         review_path = posixpath.splitext(row["plan"])[0] + ".review.json"
@@ -421,43 +544,47 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         except ValueError:
             review = None
             warnings.append(f"row {row['row']}: {review_path} isn't JSON, so its review counts as not aligned")
-        found = find(row["key"], row["plan"] if planned is not None else None)
+        found = find(row["key"], row["plan"])
         source = found.get("source")
-        if source not in SOURCES or source == "hosted":
+        if source not in SOURCES or source == "hosted" or source == "card" and found.get("phase") not in CARD_PHASES:
             raise ProgramError(f"row {row['row']}: find returned an unknown source")
         if source == "plan" and planned is None:
             found = {"source": "none"}
         entry = {**line, "key": row["key"], "plan": row["plan"], "member": True, "found": found,
                  "planFile": planned is not None, "reviewAligned": aligned(review),
-                 "state": plan_state(planned is not None, aligned(review))}
+                 "state": plan_state(planned is not None or planning(found), aligned(review))}
         lines.append(entry)
     sheet, members = [], []
     built, since = previous_lines(previous)
     for entry in lines:
-        delivered = entry["found"]["source"] in DELIVERED_SOURCES
-        held = facts(entry["key"], entry["found"]) if delivered else None
-        before = built.get(entry["key"]) if entry["key"] and entry["plan"] is not None else None
+        is_delivered = delivered(entry["found"])
+        held = facts(entry["key"], entry["found"]) if is_delivered else None
+        before = built.get(entry["key"]) if entry["key"] else None
         release = (releases or {}).get(entry["key"]) if entry["key"] else None
         release = ({"state": release.get("state"), "branch": release.get("branch"),
                     "waiting": release.get("waiting") is True} if release else None)
-        if before is not None and (not delivered or held is None):
+        if before is not None and (not is_delivered or held is None):
             # Its folder gives nothing now: it keeps the line its last build drew, with its release as the forge says.
             kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"],
                                         release=release)
             entry.update(kept)
+            if kept["found"].get("source") == "card":
+                warnings.append(kept_card_warning(entry, kept_card(entry["key"])))
             sheet.append(read_line)
             members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
                             "dependsOn": entry["dependsOn"], "state": entry["state"],
                             "integration": branch(entry["key"])})
             continue
-        unread = delivered and held is None
+        unread = is_delivered and held is None
         if unread:  # a record that can't be read, never built: plan-side, and behind
             entry.update(found={"source": "plan"} if entry.get("planFile") else {"source": "none"})
-            delivered = False
+            is_delivered = False
         read_line = program_state.line(entry["row"], entry["state"], held, release, now)
         if unread:
             read_line["marks"] = [{"kind": "stale"}]
-        entry.update(sheet_line(read_line, delivered), release=release)
+        elif entry["member"] and entry["found"]["source"] == "none":  # looked for, and not seen yet
+            read_line["marks"] = [{"kind": "unfound", "why": unfound_why(entry, remote)}]
+        entry.update(sheet_line(read_line, is_delivered), release=release)
         sheet.append(read_line)
         members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
                         "dependsOn": entry["dependsOn"], "state": entry["state"],
@@ -477,9 +604,31 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     return doc
 
 
+def unfound_why(line: dict, remote: str | None) -> str:
+    """Why a member reads `unfound`: what the hub looked for and where, as not seen yet, never as no member."""
+    if line["plan"] is None:
+        return (f"not seen yet: no card on {line['repository']}'s remote, and its row links no hosted page or plan "
+                "that reads")
+    return (f"not seen yet: no record, archive or preview here, no card on {remote or 'the remote'}, and no plan at "
+            f"{line['plan']}")
+
+
+def kept_card_warning(line: dict, card: object) -> str:
+    """What the hub says of a line kept from a card it can't read now: the locator of the archive that card said the
+    delivery closed into, when the card it kept says so. Only the machine it closed on maps a locator to its folder."""
+    said = f"row {line['row']}: {line['key']}'s card can't be read now, so its line is kept as last built"
+    try:
+        validate_card(card)
+    except ProgramError:
+        return said
+    archive = card.get("archive")
+    return short(f"{said}; its archive is locator {archive['locator']}, which the machine it closed on maps to its "
+                 "folder", MAX_TEXT) if archive else said
+
+
 def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:
-    """The lines of the hub's last build that a record or an archive drew, by key, and when it was built. A previous
-    document that isn't one gives none."""
+    """The lines of the hub's last build that a record, an archive or a card drew, by key, and when it was built. A
+    previous document that isn't one gives none."""
     if not isinstance(previous, dict) or not isinstance(previous.get("program"), dict) \
             or not isinstance(previous.get("lines"), list):
         return {}, None
@@ -487,7 +636,8 @@ def previous_lines(previous: object) -> tuple[dict[str, dict], str | None]:
     built = {}
     for line in previous["lines"]:
         found = line.get("found") if isinstance(line, dict) else None
-        if isinstance(found, dict) and found.get("source") in ("record", "archive") and isinstance(line.get("key"), str) \
+        if isinstance(found, dict) and found.get("source") in ("record", "archive", "card") \
+                and isinstance(line.get("key"), str) \
                 and line.get("state") in DELIVERED_STATES:
             built[line["key"]] = line
     return built, since
@@ -632,19 +782,25 @@ def validate(value: object) -> dict:
         marks = line.get("marks")
         _need(marks is None or isinstance(marks, list) and all(
             isinstance(mark, dict) and mark.get("kind") in program_state.MARKS
-            and set(mark) <= ({"kind", "since", "why"} if mark.get("kind") == "page" else {"kind", "since"})
+            and set(mark) <= ({"kind", "since", "why"} if mark.get("kind") == "page" else
+                              {"kind", "why"} if mark.get("kind") == "unfound" else {"kind", "since"})
             and (mark.get("since") is None and "since" not in mark or isinstance(mark.get("since"), str)
                  and 0 < len(mark["since"]) <= MAX_SINCE)
-            and ("why" not in mark or isinstance(mark["why"], str) and 0 < len(mark["why"]) <= MAX_KIND)
+            and ("why" not in mark or isinstance(mark["why"], str) and 0 < len(mark["why"]) <= (
+                MAX_TEXT if mark.get("kind") == "unfound" else MAX_KIND))
+            and (mark.get("kind") != "unfound" or "why" in mark)
             for mark in marks)
               and [mark["kind"] for mark in marks] == sorted({mark["kind"] for mark in marks},
                                                              key=program_state.MARKS.index),
-              f"{where}.marks", "must list marks from listener, stale, quiet and page, each once, in that order")
-        _need(not marks or line["state"] in program_state.RUNNING_STATES
-              or line["state"] in PLAN_STATES and [mark["kind"] for mark in marks] == ["stale"]
-              or line["state"] in program_state.CLOSED_STATES and [mark["kind"] for mark in marks] == ["page"],
+              f"{where}.marks", f"must list marks from {', '.join(program_state.MARKS[:-1])} and "
+                                f"{program_state.MARKS[-1]}, each once, in that order")
+        kinds = [mark["kind"] for mark in marks or []]
+        _need(not marks or line["state"] in program_state.RUNNING_STATES and "unfound" not in kinds
+              or line["state"] in PLAN_STATES and kinds in (["stale"], ["unfound"])
+              or line["state"] in program_state.CLOSED_STATES and kinds == ["page"],
               f"{where}.marks", "only a running line carries health marks, but for a plan-side line whose record "
-              "can't be read, stale, and a closed line whose final cut isn't published, page")
+              "can't be read, stale, a plan-side member not seen yet, unfound, and a closed line whose final cut "
+              "isn't published, page")
         # What an earlier build wrote beside a line's state, read and never written.
         flags = line.get("flags")
         _need(flags is None or isinstance(flags, list) and all(flag in program_state.LEGACY_FLAGS for flag in flags)
@@ -688,8 +844,17 @@ def validate(value: object) -> dict:
         if found["source"] in ("record", "archive", "hosted", "preview"):
             _keys(found, f"{where}.found", ("source", "path"))
             _text(found["path"], f"{where}.found.path", 4096)
+        elif found["source"] == "card":
+            _keys(found, f"{where}.found", ("source", "phase", "page"), ("path",))
+            _need(found["phase"] in CARD_PHASES, f"{where}.found.phase", f"must be one of {', '.join(CARD_PHASES)}")
+            _need(found["page"] is None or isinstance(found["page"], str) and len(found["page"]) <= 2048
+                  and bool(HOSTED_PAGE.match(found["page"])), f"{where}.found.page", "must be null or a hosted page")
+            if "path" in found:
+                _text(found["path"], f"{where}.found.path", 4096)
         else:
             _keys(found, f"{where}.found", ("source",))
+        _need("unfound" not in kinds or found["source"] == "none" and line["member"] is True, f"{where}.marks",
+              "only a member found nowhere is unfound")
         if line["key"] is None:
             _need(line["plan"] is None and line["member"] is False and found["source"] == "none"
                   and line.get("state") == "Proposed" and "planFile" not in line and "reviewAligned" not in line
@@ -703,8 +868,8 @@ def validate(value: object) -> dict:
         _need(isinstance(line.get("planFile"), bool) and isinstance(line.get("reviewAligned"), bool), where,
               "a member says whether its plan file exists and whether its review record is aligned")
         if repository is not None and line["plan"] is None:  # a member from another repository
-            _need(found["source"] in ("hosted", "plan", "none"), f"{where}.found",
-                  "a member from another repository is found on its hosted page or not at all")
+            _need(found["source"] in ("hosted", "card", "plan", "none"), f"{where}.found",
+                  "a member from another repository is found by its card, on its hosted page, or not at all")
             _need(found["source"] != "hosted" or page is not None, f"{where}.found",
                   "a hosted copy needs the hosted page it was read from")
             _need(line["reviewAligned"] is False, f"{where}.reviewAligned",
@@ -715,14 +880,14 @@ def validate(value: object) -> dict:
                   "must sit in the program plan's folder, or the line names its repository")
             _need(found["source"] != "hosted" and page is None, f"{where}.found",
                   "only a member from another repository is found on a hosted page")
-        delivered = found["source"] in DELIVERED_SOURCES
-        _need((line["state"] in DELIVERED_STATES) == delivered and (stops is not None) == delivered, f"{where}.state",
-              "a record, an archive or a hosted copy decides the state of its line, which alone counts stops")
-        if not delivered:
-            _need(line["state"] == plan_state(line["planFile"], line["reviewAligned"]), f"{where}.state",
-                  "must follow from the plan file and its review record")
-        _need(not (found["source"] in ("plan", "preview") and not line["planFile"]), f"{where}.found",
-              "a plan or preview source needs the plan file")
+        held = delivered(found)
+        _need((line["state"] in DELIVERED_STATES) == held and (stops is not None) == held, f"{where}.state",
+              "a record, an archive, a hosted copy or a card decides the state of its line, which alone counts stops")
+        if not held:
+            _need(line["state"] == plan_state(line["planFile"] or planning(found), line["reviewAligned"]),
+                  f"{where}.state", "must follow from the plan file, a preview or planning card, and its review record")
+        _need(not (found["source"] == "plan" and not line["planFile"]), f"{where}.found",
+              "a plan source needs the plan file")
     for i, line in enumerate(lines):
         _need(all(n in rows for n in line["dependsOn"]), f"$.lines[{i}].dependsOn", "must name rows among the lines")
         _need(line["from"] is None or line["from"] in rows, f"$.lines[{i}].from", "must name a row among the lines")

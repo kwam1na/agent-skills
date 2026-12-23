@@ -29,7 +29,8 @@ STATES = CLOSED_STATES + RUNNING_STATES + PLAN_STATES
 LEGACY_STATES = ("Running",)
 LEGACY_FLAGS = ("Needs you", "Waiting", "Quiet", "Out of date")
 # A line's health marks, in the order it carries them. A mark never changes the state or reaches the attention list.
-MARKS = ("listener", "stale", "quiet", "page")
+# `unfound` is a plan-side line's: a member the hub looked for and hasn't seen yet, with why.
+MARKS = ("listener", "stale", "quiet", "page", "unfound")
 PROGRAM_STATES = ("Needs you", "Underway", "Releasing", "Drafting", "Complete")
 QUIET_SECONDS = 6 * 3600
 STALE_SECONDS = 3600
@@ -165,6 +166,24 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
             "building": building, "waits": [] if closed else named_waits(
                 state, entries, {entry.get("subject") for entry in planned} | {entry.get("subject") for entry in queue}),
             "integration": integration if isinstance(integration, str) and integration else None}
+
+
+def card_facts(card: dict, now: datetime.datetime) -> dict:
+    """`record_facts` from a member card (`member-card/1`) alone, for a member whose page can't be read: closed when its
+    phase is closed or ended, every finish line met when closed, its stops and integration branch as it says, and no
+    needs or waits. Its `at` is when it was last heard from, so a running card older than an hour draws `stale`; an `at`
+    after `now` reads as `now`."""
+    phase = card.get("phase")
+    at = parse_time(card.get("at"))
+    heard = (min(at, now).strftime("%Y-%m-%dT%H:%M:%SZ") if at is not None else None)
+    stops = card.get("stops")
+    stops = (list(stops) if isinstance(stops, list) and len(stops) == 2 and all(
+        type(n) is int and n >= 0 for n in stops) and stops[0] <= stops[1] else [0, 0])
+    integration = card.get("integration")
+    return {"live": False, "closed": phase in ("closed", "ended"), "finishMet": phase == "closed", "needs": [],
+            "listener": False, "lastEntry": heard, "listAt": heard, "readAt": heard, "stops": stops, "queued": False,
+            "review": False, "building": False, "waits": [],
+            "integration": integration if isinstance(integration, str) and integration else None, "page": None}
 
 
 def named_waits(state: dict, journal: list[dict], subjects: set) -> list[dict]:

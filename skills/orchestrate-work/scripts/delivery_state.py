@@ -1174,8 +1174,10 @@ def _with_writer_generation(current: dict, running: dict, expected: str) -> dict
 
 
 def complete_base_move_locked(directory: Path, *, from_head: str, to_head: str, default_head: str,
-                              expected_base: str | None, expected_writer: str, reason: str) -> dict:
-    """Reconcile a published base and its writer once. The caller holds the queue lock."""
+                              expected_base: str | None, expected_writer: str, reason: str,
+                              plans_resolved: list[str] | None = None) -> dict:
+    """Reconcile a published base and its writer once. The caller holds the queue lock. `plans_resolved`, the plan
+    files the move's merge took from their home's side, rides the base.moved entry."""
     running = writer_generation()
     if running is None or not reason.strip():
         raise StateError("base_move_invalid", "use the applied generation and give the base move's reason")
@@ -1186,7 +1188,8 @@ def complete_base_move_locked(directory: Path, *, from_head: str, to_head: str, 
         # Its writer pin moves here, so only the seat is checked: an unseated, unadmitted or split checkout moves nothing.
         require_seat(directory, current)
         entries = read_journal(directory)
-        facts = {"from": from_head, "to": to_head, "merged": default_head, "why": reason}
+        facts = {"from": from_head, "to": to_head, "merged": default_head, "why": reason,
+                 **({"plansResolved": list(plans_resolved)} if plans_resolved else {})}
         entry = {"id": len(entries) + 1, "at": now(), "kind": "base.moved", "subject": None,
                  "lane": None, "data": facts}
         entry = _originate(directory, current, entries, [entry])[0]
@@ -8069,6 +8072,10 @@ def main(argv: list[str] | None = None) -> int:
     asked.add_argument("--reason", required=True, help="why, in the person's words")
     kept = scope_action.add_parser("decline", help="the holder keeps a scope another seat asked for")
     kept.add_argument("--request", type=int, required=True, help="the scope.requested entry's id")
+    sharing = commands.add_parser("share", help="share an unshared running record in place, this checkout's seat "
+                                  "first and holding every scope")
+    sharing.add_argument("--key", required=True, help="the shared record's key: the delivery's")
+    sharing.add_argument("--label", help="the seat's label; git's user.name by default")
     seated = commands.add_parser("seat", help="on a shared record: the delivery holder admits a seat")
     seat_action = seated.add_subparsers(dest="seat_action", required=True)
     admitted = seat_action.add_parser("admit", help="admit a requested seat, or change whether it approves the plan")
@@ -8120,6 +8127,8 @@ def main(argv: list[str] | None = None) -> int:
                      else module.request_scope(args.dir, args.scope, args.reason) if args.scope_action == "request"
                      else module.decline_request(args.dir, args.request))
             result = {"ok": True, "entry": entry}
+        elif args.command == "share":
+            result = {"ok": True, "state": _collab().share_record(args.dir, key=args.key, label=args.label)}
         elif args.command == "seat":
             result = {"ok": True, "entry": _collab().admit_seat(args.dir, args.seat, approver=not args.no_approver)}
         elif args.command == "collab-push":

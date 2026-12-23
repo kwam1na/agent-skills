@@ -124,3 +124,48 @@ test("a link the crumb may not follow is drawn as a name alone", async () => {
   expect(goTo.find((row) => row.title === "Elsewhere")).toEqual({ title: "Elsewhere", here: false, detail: "No page to open here" });
   expect(goTo.some((row) => row.title === "Admin data layer")).toBe(false);
 });
+
+/** Where the page asks to go when the reader chooses the Go to row titled `title`: Go to opened, the row reached with
+ * the arrow keys, Enter pressed; the addresses the page set its location to. */
+async function choose(program, title) {
+  const result = await openPage(page(program), { now: NOW, store: false, locations: true, steps: [{ run(window) {
+    const { document } = window;
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+    const input = document.querySelector(".launcher input");
+    const titles = [...document.querySelectorAll(".launcher-item .launcher-title")].map((node) => node.textContent);
+    expect(titles).toContain(title);
+    const key = (name) => input.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true }));
+    for (let turns = 0; turns < titles.length; turns += 1) {
+      const selected = document.querySelector(".launcher-item[aria-selected='true'] .launcher-title");
+      if (selected && selected.textContent === title) break;
+      key("ArrowDown");
+    }
+    expect(document.querySelector(".launcher-item[aria-selected='true'] .launcher-title").textContent).toBe(title);
+    key("Enter");
+  } }] });
+  return result.locations;
+}
+
+test("choosing a member with no page to open in Go to opens the program's hub", async () => {
+  expect(await choose(PROGRAM, "SHFT-7750: Reports")).toEqual([HUB]);
+  const hub = "https://deliveries.example.com/p/" + "c".repeat(64);
+  expect(await choose({ ...PROGRAM, href: hub }, "SHFT-7750: Reports")).toEqual([hub]);
+});
+
+test("with a hub link the crumb may not follow, choosing that member goes nowhere", async () => {
+  expect(await choose({ ...PROGRAM, href: "javascript:alert(1)" }, "SHFT-7750: Reports")).toEqual([]);
+});
+
+test("choosing a held member in Go to opens that member's own page, locally its live view and hosted its /d/ page", async () => {
+  expect(await choose(PROGRAM, "SHFT-7683: Read models")).toEqual(["http://127.0.0.1:8411/"]);
+  expect(await choose(PROGRAM, "SHFT-7807: Exports")).toEqual(["http://127.0.0.1:8412/"]);
+  const origin = "https://deliveries.example.com";
+  const held = origin + "/d/" + "d".repeat(64), hub = origin + "/p/" + "c".repeat(64);
+  const hosted = { ...PROGRAM, href: hub, previous: { name: "SHFT-7683: Read models", href: held },
+    members: [{ name: "SHFT-7683: Read models", href: held, current: false }, ...PROGRAM.members.slice(1)] };
+  expect(await choose(hosted, "SHFT-7683: Read models")).toEqual([held]);
+  // The row of the delivery the reader is on leaves for nowhere, even when its member entry links its own page.
+  expect(await choose(PROGRAM, "SHFT-7691: Write path")).toEqual([]);
+  const own = { ...hosted, members: hosted.members.map((member) => member.current ? { ...member, href: origin + "/d/" + "e".repeat(64) } : member) };
+  expect(await choose(own, "SHFT-7691: Write path")).toEqual([]);
+});

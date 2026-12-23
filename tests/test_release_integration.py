@@ -191,6 +191,7 @@ class ReleaseIntegrationTests(unittest.TestCase):
             "skills/delivery-views/references/delivery-plan.schema.json",
             "skills/delivery-views/scripts/program.py",
             "skills/delivery-views/scripts/program_state.py",
+            "skills/delivery-views/references/member-card.schema.json",
             "skills/delivery-views/references/program.schema.json",
             "skills/delivery-views/references/quiet-signal.md",
             "skills/create-linear-ticket/SKILL.md",

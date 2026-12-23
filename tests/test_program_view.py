@@ -115,6 +115,11 @@ class Repository:
         self.releases: dict[str, dict] = {}
         # The hosted copy of each member from another repository whose hosted page reads, by key.
         self.copies: dict[str, dict] = {}
+        # The member cards on the other repositories' remotes, and each card asked for, as (key, link).
+        self.cards: list[dict] = []
+        self.carded: list[tuple[str, str | None]] = []
+        # The card the hub last read for each key, kept beside it.
+        self.kept_cards: dict[str, dict] = {}
 
     def facts(self, key: str, found: dict) -> dict:
         return self.records.get(key) or facts(live=found["source"] == "record", stops=[0, 1])
@@ -130,12 +135,18 @@ class Repository:
         self.asked.append((key, page))
         return self.copies.get(key)
 
+    def card(self, key: str, link: str | None, repository: str) -> dict | None:
+        self.carded.append((key, link))
+        found = program.card_for(self.cards, key, link)
+        return {"source": "card", "phase": found["phase"], "page": found["page"]} if found else None
+
     def build(self, text: str = ADMIN, plan: str = PLAN, others: dict[str, str] | None = None,
-              repository: str | None = None, previous: dict | None = None, updated: str = AT) -> dict:
+              repository: str | None = None, previous: dict | None = None, updated: str = AT,
+              remote: str | None = None) -> dict:
         return program.build(plan, text, others=others or {}, updated=updated, find=self.find, read=self.read,
                              facts=self.facts, releases=self.releases, now=NOW, default="main",
-                             check=lambda cut, branch: True, hosted=self.hosted, repository=repository,
-                             previous=previous)
+                             check=lambda cut, branch: True, hosted=self.hosted, card=self.card,
+                             kept_card=self.kept_cards.get, repository=repository, remote=remote, previous=previous)
 
 
 def by_row(doc: dict) -> dict[int, dict]:
@@ -278,13 +289,46 @@ class MembershipTests(unittest.TestCase):
                          ("Ready", {"source": "plan"}, True))
         # A review record that ended without alignment leaves it Planning.
         self.assertEqual((lines[2]["state"], lines[2]["reviewAligned"]), ("Planning", False))
-        # The plan file is absent from the tree: Proposed, whatever review record is left beside where it would be.
+        # The plan file is absent from the tree: Proposed, whatever review record is left beside where it would be,
+        # and not seen yet. Its plan path is still asked for, so a preview is found by it.
         self.assertEqual((lines[3]["state"], lines[3]["found"], lines[3]["planFile"], lines[3]["reviewAligned"]),
                          ("Proposed", {"source": "none"}, False, False))
-        self.assertIn(("PH-3", None), repo.asked)
+        self.assertEqual(lines[3]["marks"], [{"kind": "unfound", "why": (
+            f"not seen yet: no record, archive or preview here, no card on the remote, and no plan at "
+            f"{FOLDER}/PH-3-infinite.md")}])
+        self.assertIn(("PH-3", f"{FOLDER}/PH-3-infinite.md"), repo.asked)
         # A finder that says "plan" for a plan the tree doesn't hold is read as finding nothing.
         repo.found["PH-3"] = {"source": "plan"}
         self.assertEqual(by_row(repo.build())[3]["found"], {"source": "none"})
+
+    def test_a_plan_absent_from_the_tree_reads_planning_by_its_preview_or_its_planning_card(self) -> None:
+        """A plan written in a lead's worktree, not yet here: its preview, found by its plan path, or its planning card
+        says it is being planned. A running card is the member's delivery, read as its facts say."""
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                          {"PH-2": {"source": "preview", "path": "/w/plan-preview/data-layer-rest"},
+                           "PH-3": {"source": "card", "phase": "planning", "page": HOSTED}})
+        doc = repo.build(remote="origin")
+        program.validate(copy.deepcopy(doc))
+        lines = by_row(doc)
+        self.assertEqual({n: (lines[n]["state"], lines[n]["found"], lines[n]["planFile"], lines[n]["marks"])
+                          for n in (2, 3)}, {
+            2: ("Planning", {"source": "preview", "path": "/w/plan-preview/data-layer-rest"}, False, []),
+            3: ("Planning", {"source": "card", "phase": "planning", "page": HOSTED}, False, [])})
+        self.assertIn(("PH-2", f"{FOLDER}/PH-2-rest.md"), repo.asked)
+        repo.found["PH-3"] = {"source": "card", "phase": "running", "page": HOSTED}
+        repo.records["PH-3"] = facts(stops=[1, 2], building=True)
+        line = by_row(repo.build())[3]
+        self.assertEqual((line["state"], line["stops"]), ("Building", [1, 2]))
+        repo.found["PH-3"] = {"source": "card", "phase": SECRET, "page": None}
+        with self.assertRaises(program.ProgramError) as caught:
+            repo.build()
+        self.assertEqual(str(caught.exception), "row 3: find returned an unknown source")
+
+    def test_a_keyed_member_found_nowhere_reads_proposed_and_unfound_with_what_was_looked_for(self) -> None:
+        line = by_row(Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(remote="origin"))[2]
+        self.assertEqual((line["state"], line["found"], line["marks"]), ("Proposed", {"source": "none"}, [{
+            "kind": "unfound", "why": "not seen yet: no record, archive or preview here, no card on origin, and no "
+                                      f"plan at {FOLDER}/PH-2-rest.md"}]))
 
     def test_a_record_or_archive_decides_the_state_and_a_preview_does_not(self) -> None:
         repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
@@ -419,6 +463,8 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(doc["program"]["attention"]["waiting"],
                          [{"party": "Finance", "rows": [2], "since": "2026-12-03T08:00:00Z"}])
         self.assertEqual(doc["program"]["closed"], [1, 3])
+        # A line kept from a record or an archive is no card's, so no card warning is given for it.
+        self.assertEqual([said for said in doc["warnings"] if "card can't be read" in said], [])
         # Built again from that, it is kept the same way.
         again = repo.build(text, previous=doc, updated="2026-12-03T14:00:00Z")
         self.assertEqual(by_row(again)[2]["marks"], [{"kind": "stale", "since": "2026-12-03T13:00:00Z"}])
@@ -553,6 +599,47 @@ class MembershipTests(unittest.TestCase):
                          list(program.program_state.PROGRAM_STATES))
 
 
+    def test_a_member_closed_on_another_machine_reads_closed_from_its_card_with_no_stale_mark(self) -> None:
+        for phase, finish_met, state in (("closed", True, "Closed"), ("ended", False, "Ended")):
+            with self.subTest(phase=phase):
+                repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                                  {"PH-1": {"source": "card", "phase": phase, "page": None, "path": "/hub/members/PH-1"}})
+                repo.records = {"PH-1": facts(closed=True, finishMet=finish_met, stops=[3, 3])}
+                doc = repo.build(table("| 1 | [PH-1](PH-1-lists.md): One | s | none |"))
+                program.validate(copy.deepcopy(doc))
+                line = by_row(doc)[1]
+                self.assertEqual((line["state"], line["marks"], line["stops"]), (state, [], [3, 3]))
+
+    def test_a_line_built_from_a_card_is_kept_when_nothing_reads_and_names_where_it_closed(self) -> None:
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |")
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                          {"PH-1": {"source": "card", "phase": "closed", "page": None, "path": "/hub/members/PH-1"}})
+        repo.records = {"PH-1": facts(closed=True, stops=[3, 3])}
+        first = repo.build(text)
+        self.assertEqual(first["warnings"], [])
+        # The card is gone from the remote: find falls to the plan, and the card the hub kept says where it closed.
+        repo.found, repo.records = {}, {}
+        repo.kept_cards = {"PH-1": closed_card("PH-1", "docs/plans/data-layer/PH-1-lists.md")}
+        doc = repo.build(text, previous=first, updated="2026-12-03T13:00:00Z")
+        program.validate(copy.deepcopy(doc))
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["found"], line["marks"], line["stops"]),
+                         ("Closed", first["lines"][0]["found"], [], [3, 3]))
+        self.assertEqual(doc["warnings"], [
+            "row 1: PH-1's card can't be read now, so its line is kept as last built; its archive is locator "
+            "0f1e2d3c4b5a6978, which the machine it closed on maps to its folder"])
+        # A kept card that isn't one, none at all, or one whose close recorded no locator still keeps the line, and the
+        # warning names no archive.
+        unlocated = {name: value for name, value in closed_card("PH-1", "docs/plans/data-layer/PH-1-lists.md").items()
+                     if name != "archive"}
+        for kept in ({}, {"PH-1": {"spec": "member-card/1"}}, {"PH-1": unlocated}):
+            with self.subTest(kept=kept):
+                repo.kept_cards = kept
+                again = repo.build(text, previous=doc)
+                self.assertEqual(by_row(again)[1]["state"], "Closed")
+                self.assertEqual(again["warnings"], [
+                    "row 1: PH-1's card can't be read now, so its line is kept as last built"])
+
 class ReleaseContractTests(unittest.TestCase):
     """A line's `release` as program.schema.json and program.validate both read it: the same keys, the same states,
     and an In QA release naming its dev-alt branch."""
@@ -631,6 +718,13 @@ def facts(**given) -> dict:
     return {"live": False, "closed": False, "finishMet": True, "needs": [], "listener": False, "lastEntry": AT,
             "listAt": AT, "readAt": None, "stops": [1, 3], "queued": False, "review": False, "building": False,
             "waits": [], "integration": None, **given}
+
+
+def closed_card(key: str | None, plan: str, phase: str = "closed") -> dict:
+    """A card written by the close of `key` on another machine, whose archive is there under its locator."""
+    return {"spec": "member-card/1", "key": key, "plan": plan, "program": None, "slug": "x", "phase": phase,
+            "page": None, "at": AT, "closedAt": AT, "finishMet": phase == "closed", "stops": [3, 3],
+            "integration": None, "archive": {"locator": "0f1e2d3c4b5a6978"}}
 
 
 class CrossRepositoryTests(unittest.TestCase):
@@ -769,6 +863,166 @@ class CrossRepositoryTests(unittest.TestCase):
         program.validate(earlier)
 
 
+    def test_a_cross_repository_line_built_from_a_closed_card_is_kept_and_one_from_its_row_alone_is_not(self) -> None:
+        repo = self.repository()
+        card = closed_card("PH-11", "docs/plans/invoices.md")
+        repo.cards = [card]
+        repo.records["PH-11"] = facts(closed=True, stops=[3, 3])
+        first = repo.build(CROSS, repository="admin")
+        self.assertEqual((by_row(first)[2]["state"], by_row(first)[2]["found"]["source"]), ("Closed", "card"))
+        self.assertEqual(by_row(first)[3]["found"]["source"], "hosted")
+        # Nothing reads now: no card on billing's remote, and payroll's hosted page is gone.
+        repo.cards, repo.copies, repo.kept_cards = [], {}, {"PH-11": card}
+        doc = repo.build(CROSS, repository="admin", previous=first, updated="2026-12-03T13:00:00Z")
+        program.validate(copy.deepcopy(doc))
+        lines = by_row(doc)
+        self.assertEqual((lines[2]["state"], lines[2]["found"], lines[2]["marks"]),
+                         ("Closed", by_row(first)[2]["found"], []))
+        self.assertIn("row 2: PH-11's card can't be read now, so its line is kept as last built; its archive is "
+                      "locator 0f1e2d3c4b5a6978, which the machine it closed on maps to its folder", doc["warnings"])
+        # PH-12 was drawn from its row's hosted page alone: it is not kept, as before.
+        self.assertEqual((lines[3]["found"], lines[3]["state"]), ({"source": "none"}, "Proposed"))
+
+class MemberCardTests(unittest.TestCase):
+    """A member from another repository found by its card: by key, else, while planning, by the plan path its row's
+    forge link names. Its card is read before its row's own hosted link, and the link moves by itself."""
+
+    PREVIEW = "https://views.example/d/" + "c" * 64
+    PAGE = "https://views.example/d/" + "e" * 64
+
+    def card(self, key: str | None, plan: str, phase: str, page: str | None) -> dict:
+        return {"spec": "member-card/1", "key": key, "plan": plan, "program": None, "slug": "x", "phase": phase,
+                "page": page, "at": AT}
+
+    def repository(self) -> Repository:
+        repo = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"},
+                          {"PH-1": {"source": "record", "path": "/r/PH-1/state"}})
+        repo.records = {"PH-1": facts(live=True), "PH-12": facts(stops=[2, 5], building=True)}
+        return repo
+
+    def test_a_keyless_planning_card_is_found_by_the_plan_its_rows_forge_link_names_and_never_read_as_a_cut(self):
+        repo = self.repository()
+        repo.cards = [self.card(None, "docs/plans/invoices.md", "planning", self.PREVIEW)]
+        doc = repo.build(CROSS, repository="admin")
+        program.validate(copy.deepcopy(doc))
+        line = by_row(doc)[2]
+        self.assertEqual((line["state"], line["found"], line["hosted"], line["marks"]),
+                         ("Planning", {"source": "card", "phase": "planning", "page": self.PREVIEW}, None, []))
+        self.assertIn(("PH-11", "https://github.com/acme/billing/blob/main/docs/plans/invoices.md"), repo.carded)
+        self.assertNotIn("PH-11", [asked[0] for asked in repo.asked])
+        self.assertEqual(doc["warnings"], [])
+
+    def test_a_card_naming_a_delivery_page_is_read_before_the_rows_own_link_with_a_warning(self) -> None:
+        repo = self.repository()
+        repo.cards = [self.card("PH-12", "docs/plans/payroll.md", "running", self.PAGE)]
+        doc = repo.build(CROSS, repository="admin")
+        program.validate(copy.deepcopy(doc))
+        line = by_row(doc)[3]
+        self.assertEqual((line["state"], line["found"], line["hosted"], line["stops"]),
+                         ("Building", {"source": "card", "phase": "running", "page": self.PAGE}, HOSTED, [2, 5]))
+        # The row's own link is never read: the card is newer.
+        self.assertNotIn(("PH-12", HOSTED), repo.asked)
+        self.assertEqual(doc["warnings"], [f"row 3 links {HOSTED}, but PH-12's card names a newer page, {self.PAGE}, "
+                                           "so its line is drawn from the card"])
+
+    def test_a_planning_card_never_outranks_the_delivery_page_its_row_links(self) -> None:
+        repo = self.repository()
+        repo.copies = {"PH-12": {"source": "hosted", "path": "/hub/members/PH-12"}}
+        repo.cards = [self.card(None, "docs/plans/payroll.md", "planning", self.PREVIEW)]
+        text = table(f"| 1 | [PH-12](https://github.com/acme/payroll/blob/main/docs/plans/payroll.md): Payroll "
+                     f"([payroll]({HOSTED})) | s | none |")
+        doc = repo.build(text, repository="admin")
+        self.assertEqual((by_row(doc)[1]["found"], by_row(doc)[1]["state"]),
+                         ({"source": "hosted", "path": "/hub/members/PH-12"}, "Building"))
+        self.assertIn(("PH-12", HOSTED), repo.asked)
+        self.assertEqual(doc["warnings"], [])
+
+    def test_both_views_open_the_page_a_card_names_over_the_rows_own_link(self) -> None:
+        """The local hub's lines and the hosted cut each open a card line's page: the delivery's, over the row's older
+        link, and a planning card's preview where the row links none."""
+        from tests.delivery_views_fixtures import render
+        import public_projection
+        repo = self.repository()
+        repo.cards = [self.card("PH-12", "docs/plans/payroll.md", "running", self.PAGE),
+                      self.card(None, "docs/plans/invoices.md", "planning", self.PREVIEW)]
+        doc = repo.build(CROSS, repository="admin")
+        drawn = render.program_lines(doc, {})
+        self.assertEqual({row: (drawn[row]["live"], drawn[row]["opens"]) for row in ("2", "3")},
+                         {"2": (self.PREVIEW, "hosted"), "3": (self.PAGE, "hosted")})
+        cut = public_projection.project_program(doc, drawn, {}, source_fingerprint="a" * 64)
+        self.assertEqual({line["row"]: line["href"] for line in cut["lines"] if line["row"] in (2, 3)},
+                         {2: self.PREVIEW, 3: self.PAGE})
+
+    def test_a_card_the_hub_cannot_trust_is_refused_without_echoing_a_value(self) -> None:
+        good = {**self.card("PH-1", "docs/plans/x.md", "running", self.PAGE), "slug": "hub-one"}
+        self.assertEqual(program.validate_card(good), good)
+        for change, said in ((dict(key=None), "$.key: only a planning card has no key"),
+                             (dict(phase=SECRET), "$.phase"), (dict(page="https://evil.example/x"), "$.page"),
+                             (dict(phase="closed"), "$: a closed or ended card says when it closed"),
+                             (dict(phase="ended", closedAt=AT, finishMet=True), "$.finishMet"),
+                             (dict(stops=[3, 1]), "$.stops"), (dict(extra=SECRET), "$: has unknown member extra"),
+                             (dict(plan="/Users/" + SECRET), "$.plan: must be repository-relative"),
+                             (dict(plan="~/" + SECRET), "$.plan"), (dict(plan="C:\\" + SECRET), "$.plan"),
+                             (dict(program="/home/" + SECRET), "$.program"),
+                             (dict(phase="closed", closedAt=AT, finishMet=True,
+                                   archive={"machine": SECRET, "path": "/Users/" + SECRET}), "$.archive"),
+                             (dict(phase="closed", closedAt=AT, finishMet=True, archive={"locator": "/Users/" + SECRET}),
+                              "$.archive.locator: must be 16 lowercase hex digits")):
+            with self.subTest(said=said), self.assertRaises(program.ProgramError) as caught:
+                program.validate_card({**good, **change})
+            self.assertIn(said, str(caught.exception))
+            self.assertNotIn(SECRET, str(caught.exception))
+
+    def test_a_forge_link_names_the_owner_and_name_its_cards_are_read_from(self) -> None:
+        for link, named in (("https://github.com/partner/billing/blob/main/docs/plans/x.md", "partner/billing"),
+                            ("https://gitlab.example/acme/pay.git/-/blob/main/x.md", "acme/pay"),
+                            ("https://acme.atlassian.net/browse/PH-1", None), (None, None)):
+            with self.subTest(link=link):
+                self.assertEqual(program.forge_repository(link), named)
+
+    def test_a_row_whose_key_links_a_tracker_page_matches_no_planning_card_and_is_unfound(self) -> None:
+        repo = self.repository()
+        repo.cards = [self.card(None, "docs/plans/tracked.md", "planning", self.PREVIEW)]
+        text = table("| 1 | [PH-20](https://acme.atlassian.net/browse/PH-20): Tracked (billing) | s | none |")
+        doc = repo.build(text, repository="admin")
+        program.validate(copy.deepcopy(doc))
+        line = by_row(doc)[1]
+        self.assertEqual((line["state"], line["found"], line["marks"]), ("Proposed", {"source": "none"}, [{
+            "kind": "unfound", "why": "not seen yet: no card on billing's remote, and its row links no hosted page "
+                                      "or plan that reads"}]))
+        # Once a card with its key exists, it is found by it.
+        repo.cards.append(self.card("PH-20", "docs/plans/tracked.md", "running", self.PAGE))
+        self.assertEqual(by_row(repo.build(text, repository="admin"))[1]["found"],
+                         {"source": "card", "phase": "running", "page": self.PAGE})
+
+    def test_a_forge_links_file_route_names_the_plan_a_card_is_matched_by(self) -> None:
+        card = self.card(None, "docs/plans/x.md", "planning", None)
+        for link in ("https://github.com/acme/billing/blob/main/docs/plans/x.md",
+                     "https://gitlab.example/acme/billing/-/blob/main/docs/plans/x.md",
+                     "https://bitbucket.org/acme/billing/src/main/docs/plans/x.md",
+                     "https://github.com/acme/billing/raw/main/docs/plans/x.md",
+                     "https://gitlab.example/acme/billing/-/raw/main/docs/plans/x.md",
+                     "https://stash.example/acme/billing/browse/docs/plans/x.md",
+                     "https://github.com/acme/billing/blob/integrate/x/docs/plans/x.md"):
+            with self.subTest(link=link):
+                self.assertEqual(program.card_for([card], "PH-1", link), card)
+        for link in ("https://github.com/acme/billing/tree/main/docs/plans", "https://acme.atlassian.net/browse/PH-1",
+                     "../billing/docs/plans/x.md", None):
+            with self.subTest(link=link):
+                self.assertIsNone(program.forge_plan_path(link))
+                self.assertIsNone(program.card_for([card], "PH-1", link))
+        # A match ends on a path segment boundary, and the longest matching plan wins.
+        self.assertIsNone(program.card_for([self.card(None, "plans/x.md", "planning", None)], "PH-1",
+                                           "https://github.com/acme/billing/blob/main/docs/myplans/x.md"))
+        short, long = self.card(None, "x.md", "planning", None), card
+        self.assertEqual(program.card_for([short, long], "PH-1",
+                                          "https://github.com/acme/billing/blob/main/docs/plans/x.md"), long)
+        # A card with a key is found by it alone, never by a plan path.
+        keyed = self.card("PH-9", "docs/plans/x.md", "running", None)
+        self.assertIsNone(program.card_for([keyed], "PH-1", "https://github.com/acme/billing/blob/main/docs/plans/x.md"))
+        self.assertEqual(program.card_for([keyed], "PH-9", None), keyed)
+
+
 class WaitsAndNeedsTests(unittest.TestCase):
     def repository(self) -> Repository:
         return Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n",
@@ -863,9 +1117,9 @@ class ContractTests(unittest.TestCase):
             (lambda d: line(1)(d).update(found={"source": SECRET}), "$.lines[0].found.source"),
             (lambda d: line(1)(d).update(state="Running"), "$.lines[0].state"),
             (lambda d: line(1)(d).update(state="Proposed"), "$.lines[0].state: must follow"),
-            (lambda d: line(2)(d).update(state="Ready"), "$.lines[1].state: a record, an archive or a hosted copy decides"),
-            (lambda d: line(1)(d).update(state="Running"), "$.lines[0].state: a record, an archive or a hosted copy decides"),
-            (lambda d: line(1)(d).update(stops=[0, 1]), "$.lines[0].state: a record, an archive or a hosted copy decides"),
+            (lambda d: line(2)(d).update(state="Ready"), "$.lines[1].state: a record, an archive, a hosted copy or a card decides"),
+            (lambda d: line(1)(d).update(state="Running"), "$.lines[0].state: a record, an archive, a hosted copy or a card decides"),
+            (lambda d: line(1)(d).update(stops=[0, 1]), "$.lines[0].state: a record, an archive, a hosted copy or a card decides"),
             (lambda d: line(2)(d).update(stops=[2, 1]), "$.lines[1].stops"),
             (lambda d: line(1)(d).pop("state"), "$.lines[0]: is missing state"),
             (lambda d: line(2)(d).update(flags=["Waiting", "Waiting"]), "$.lines[1].flags: must list"),
@@ -901,7 +1155,15 @@ class ContractTests(unittest.TestCase):
             (lambda d: d["program"].update(note=""), "$.program.note"),
             (lambda d: line(4)(d).update(member=True), "$.lines[3]: a row without a key"),
             (lambda d: line(1)(d).update(dependsOn=[9]), "$.lines[0].dependsOn"),
-            (lambda d: line(3)(d).update(found={"source": "preview", "path": "/p"}), "$.lines[2].found"),
+            # A preview without the plan file reads Planning, never Proposed; only a member found nowhere is unfound,
+            # and says why.
+            (lambda d: line(3)(d).update(found={"source": "preview", "path": "/p"}, marks=[]),
+             "$.lines[2].state: must follow"),
+            (lambda d: line(3)(d).update(found={"source": "plan"}, marks=[]), "$.lines[2].found: a plan source needs"),
+            (lambda d: line(3)(d).update(found={"source": "preview", "path": "/p"}, state="Planning"),
+             "$.lines[2].marks: only a member found nowhere is unfound"),
+            (lambda d: line(3)(d).update(marks=[{"kind": "unfound"}]), "$.lines[2].marks: must list"),
+            (lambda d: line(2)(d).update(marks=[{"kind": "unfound", "why": "x"}]), "$.lines[1].marks: only a running line"),
             (lambda d: d["warnings"].append(""), "$.warnings[0]"),
         ]
         for change, said in cases:
