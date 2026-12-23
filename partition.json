@@ -3463,7 +3463,8 @@
             {
               "expectedSeconds": 24,
               "label": "tests.test_program_view",
-              "state": "pending"
+              "startedAt": "2026-12-23T09:13:06.514163Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 144,
@@ -37400,7 +37401,8 @@
         },
         {
           "id": "tests.test_program_view",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
