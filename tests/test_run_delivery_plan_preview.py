@@ -2188,9 +2188,10 @@ class ProgramViewTests(unittest.TestCase):
             return member["slug"], member["revision"], [problem for problem in read["problems"]
                                                          if problem.get("key") == "PH-4"]
 
-        def complete() -> tuple:
+        def complete(home: str) -> tuple:
             """program-members' own completeness, with the hub's membership taken as complete: this fixture's is
             not, for reasons of its own, so only a plan the member's source lacks can make it incomplete here."""
+            config.write_text(json.dumps({**settings, "plans": {"home": home}}, indent=2) + "\n")
             flow = HostedMemberTests.load()
             real = flow.build_program_view
 
@@ -2217,7 +2218,6 @@ class ProgramViewTests(unittest.TestCase):
         # The commit pushed, read in the clone that pushed it: main sees the branch only once ph4 fetches.
         branch = sh("git", "rev-parse", "HEAD", cwd=self.fx.tmp / "pusher").stdout.strip()
         self.assertEqual(ph4("integration"), ("hub-branch", branch, []))
-        self.assertEqual(complete(), (True, []))
         # A branch that lacks the plan can't give its slug or revision: the membership is incomplete, saying where.
         other = self.fx.tmp / "pusher"
         sh("git", "rm", "-q", ready, cwd=other)
@@ -2226,7 +2226,15 @@ class ProgramViewTests(unittest.TestCase):
         slug, revision, problems = ph4("integration")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn(f"origin/integration-PH-4:{ready} can't be read", problems[0]["cause"])
-        self.assertEqual(complete(), (False, ["PH-4"]))
+        # program-members' own completeness: complete with every member's plan on the home, and incomplete, naming
+        # PH-4, once its plan is gone from there.
+        self.assertEqual(complete("default"), (True, []))
+        sh("git", "fetch", "-q", "origin", cwd=other)
+        sh("git", "checkout", "-q", "--detach", "origin/main", cwd=other)
+        sh("git", "rm", "-q", ready, cwd=other)
+        commit(other, "main: without PH-4's plan")
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=other)
+        self.assertEqual(complete("default"), (False, ["PH-4"]))
 
     def pushed(self, branch: str, files: dict[str, str]) -> None:
         """Push `files`, on origin/main's tip, to origin's `branch` from another clone, and put origin and the main
