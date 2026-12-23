@@ -23837,6 +23837,13 @@ class IntegrationStepTests(unittest.TestCase):
         return fx.flow("lead-integrate", "requested", "--change-request", "https://forge.test/pull/7", "--head", head,
                        cwd=fx.main)
 
+    def compounding_items(self, fx: Fixture) -> list[dict]:
+        """The record's `compounding` needs-you items, as the supervisor's pass lists them."""
+        probe = ("import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import run_delivery as f; "
+                 "f.CFG = c = f.Config(Path.cwd(), 'FX-1'); print(json.dumps(f.needs_you(c, f.record_of(c))))")
+        listed = sh(sys.executable, "-B", "-c", probe, fx.tool.parent, cwd=fx.main, env=fx.env).stdout.splitlines()[-1]
+        return [item for item in json.loads(listed) if item["kind"] == "compounding"]
+
     def test_the_change_request_waits_on_the_decision_and_on_the_note_its_head_holds(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -23896,6 +23903,10 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = self.integration(fx, "prepare", 1)
         self.assertEqual(code, 0, out)
         self.assertIn("next: the compound-learning decision", out)
+        # Work landed: the decision item names the change request it holds.
+        [item] = self.compounding_items(fx)
+        self.assertTrue(item["text"].endswith("; the change request into main waits on it, and a note it keeps rides that "
+                                              "request"), item["text"])
         note = self.note_committed(fx)
         nothing_was_hard(fx.tmp / "flow-log")
         reduce_1, prepare_2 = "lead-integrate review-reduce --round 1", "lead-integrate review-prepare --round 2"
@@ -23943,6 +23954,24 @@ class IntegrationStepTests(unittest.TestCase):
         code, out = self.requested(fx, note)
         self.assertEqual(code, 0, out)
         self.assertNotIn("has had no integration review", out)
+        # Reviewed by round 2: --note has nothing left to review, and the decision's line names no round.
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", "skipped on a ruling")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"a reduced integration round's candidate already holds the note {self.NOTE}: it has had its "
+                      "integration review", out)
+        self.assertNotIn("review-prepare --round", out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        code, out = fx.flow("lead-compound", "--required", "--ref", self.NOTE, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"next: commit {self.NOTE} on feature/FX-1 if it isn't there yet; the change request into main "
+                      "must hold it", out)
+        self.assertNotIn("review-prepare", out)
+        self.assertNotIn("review-reduce", out)
+        # A reference that is no file names no note to commit.
+        code, out = fx.flow("lead-compound", "--required", "--ref", "V26-1 follow-up", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next: commit", out)
 
     def bounded_review(self, fx: Fixture, rounds: int) -> list:
         """A review bound of 1 and `rounds` integration rounds reduced, each over a lead commit without the note, the
@@ -23957,6 +23986,7 @@ class IntegrationStepTests(unittest.TestCase):
             write_results(self.folder(fx), n, "FX-1", lenses)
             code, out = self.integration(fx, "reduce", n)
             self.assertEqual(code, 0, out)
+            self.assertIn("next: the compound-learning decision", out)
         return lenses
 
     def test_a_note_after_the_bound_is_sent_to_the_grace_round_as_it_must_be_run(self) -> None:
@@ -24029,6 +24059,11 @@ class IntegrationStepTests(unittest.TestCase):
         started = self.journal(fx, "review.started")[-1]
         self.assertEqual((started["data"]["round"], started["data"]["lenses"], started["data"]["why"]), (1, [lens], ruling))
         self.validates(fx, started)
+        # Restarting the note round keeps it narrowed to the note.
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", ruling, "--restart")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((folder / "round-1.meta.json").read_text())["note"], self.NOTE)
+        self.assertEqual(sorted(p.name for p in folder.glob("brief-r1-*.md")), [f"brief-r1-{short}.md"])
         write_results(folder, 1, "FX-1", lenses[:1])
         code, out = self.integration(fx, "reduce", 1)
         self.assertEqual(code, 0, out)

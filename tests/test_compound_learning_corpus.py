@@ -52,13 +52,13 @@ MACHINERY = re.compile(
     re.IGNORECASE,
 )
 # The withdrawn fallback, found by meaning, sentence by sentence: a sentence naming a follow-up item together with an
-# exhausted or reached bound, a skipped review, or no round remaining, unless it also names no change request open.
-# "follow-up item" and not "follow-up" alone: other pages name a follow-up beside a reached bound or a skipped step,
-# and they are not this fallback.
-FOLLOW_UP_ITEM = re.compile(r"\bfollow-up items?\b", re.IGNORECASE)
+# exhausted or reached bound, a skipped review, rounds run out or no round remaining, unless it also names no change
+# request open. A follow-up item, ticket or issue, or a tracked item, and not "follow-up" alone: other pages name a
+# follow-up beside a reached bound or a skipped step, and they are not this fallback.
+FOLLOW_UP_ITEM = re.compile(r"\bfollow-up (?:item|ticket|issue)s?\b|\btracked items?\b", re.IGNORECASE)
 FALLBACK_TRIGGERS = (
     re.compile(r"\bbound\b.*\b(?:exhausted|reached)\b|\b(?:exhausted|reached)\b.*\bbound\b", re.IGNORECASE),
-    re.compile(r"\bskipped\b", re.IGNORECASE),
+    re.compile(r"\bskipped\b|\bruns? out\b|\bpast the last round\b", re.IGNORECASE),
     re.compile(r"\bno\b.*\b(?:remaining|remains|left)\b", re.IGNORECASE),
 )
 ROUND = re.compile(r"\bround\b", re.IGNORECASE)
@@ -243,7 +243,11 @@ class CompoundLearningCorpusTests(unittest.TestCase):
                        "When the review was skipped, the learning goes to a follow-up item.",
                        "When the review bound is reached, the learning goes to a follow-up item.",
                        "With no review round remaining, the note goes to a follow-up item.",
-                       "With no round left, it goes to a follow-up item."):
+                       "With no round left, it goes to a follow-up item.",
+                       "When the review was skipped, the learning goes to a follow-up ticket.",
+                       "When the review was skipped, the learning goes to a tracked item.",
+                       "When the review rounds run out, the learning goes to a follow-up item.",
+                       "Past the last round, the note goes to a follow-up item."):
             with self.subTest(mutant=mutant):
                 self.assertEqual(_fallbacks(f"{corpus[SKILL]}\n{mutant}"), [mutant])
         mutated = {**corpus, KERNEL: corpus[KERNEL] + "\nWhen the review was skipped, the learning goes to a follow-up item."}

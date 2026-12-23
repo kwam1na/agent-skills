@@ -457,6 +457,23 @@ class DecisionReadsTests(unittest.TestCase):
         self.assertEqual(rejoining, f"{alone}; the change request into main waits on it, and a note it keeps rides "
                          "that request")
 
+    def test_only_a_note_the_delivery_changed_since_its_base_head_is_said_to_want_a_review(self) -> None:
+        note = "docs/solutions/a/b.md"
+        journal = [{"id": 1, "kind": "compounding.recorded", "data": {"outcome": "required", "reference": note}}]
+        doc = lambda base: {"journal": journal, "state": {"meta": {"baseHead": base}}}
+        diffs = []
+        changed = lambda *argv, check=True: diffs.append(argv) or (note if argv[2] == "changed" else "")
+        with mock.patch.object(self.tool, "git", changed), \
+                mock.patch.object(self.tool, "note_reviewed", lambda c, path: False), \
+                mock.patch.object(self.tool, "note_review_command", lambda c, folder: "REVIEW"), \
+                mock.patch.object(self.tool, "integration_folder", lambda c: Path("/review")):
+            self.assertIsNone(self.tool.note_unreviewed_line(None, doc("unchanged"), "head"))
+            self.assertEqual(diffs, [("diff", "--name-only", "unchanged", "head", "--", note)])
+            said = f"the note {note} has had no integration review: REVIEW"
+            self.assertEqual(self.tool.note_unreviewed_line(None, doc("changed"), "head"), said)
+            # A record with no base head to read from says it.
+            self.assertEqual(self.tool.note_unreviewed_line(None, doc(None), "head"), said)
+
     def test_a_delivery_reopened_twice_needs_a_decision_after_each_reopening(self) -> None:
         decided = lambda *kinds: self.tool.compounding_decision(self.journal(*kinds))
         self.assertIsNone(decided())

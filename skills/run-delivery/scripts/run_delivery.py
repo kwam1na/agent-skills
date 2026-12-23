@@ -24735,8 +24735,8 @@ def integration_command(action: str, n: int) -> str:
 
 def integration_note(args, c, doc: dict, n: int) -> str:
     """The note `--note` narrows round 1 to: the standing `required` decision's, a file at HEAD. Refused past round 1,
-    beside --since, without --why, with no such decision or note, and once round 1 ran without --note, naming what
-    reviews the note instead."""
+    beside --since, without --why, with no such decision or note, once a reduced round's candidate holds the note, and
+    once round 1 ran without --note, naming what reviews the note instead."""
     if args.why is None:
         raise Stop("--note needs --why: say why the integration review was skipped, the ruling the note's review runs on")
     if n != 1:
@@ -24750,6 +24750,9 @@ def integration_note(args, c, doc: dict, n: int) -> str:
                    f"{flow_command()} lead-compound --required --ref PATH")
     if not note_held("HEAD", note):
         raise Stop(f"HEAD doesn't hold the note {note}: commit it, then prepare the round")
+    if note_reviewed(c, note):
+        raise Stop(f"a reduced integration round's candidate already holds the note {note}: it has had its integration "
+                   "review, and no round needs --note")
     folder = integration_folder(c)
     first = load_json(folder / "round-1.meta.json") if (folder / "round-1.meta.json").exists() else None
     if (first is not None and not first.get("note")) or (first is None and (folder / "round-1.json").exists()):
