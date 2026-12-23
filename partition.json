@@ -2368,37 +2368,37 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 572
+        "seq": 574
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4244: waiting on a region in tests/test_orchestration_state.py (ADOPTER_FILES) to fix the last check failure"
+      "value": "V26-4244 review round 4"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 572
+        "seq": 574
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-23T00:16:08.449664Z"
+      "value": "2026-12-23T00:19:45.814950Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 572
+        "seq": 574
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-23T00:16:08.449367Z"
+      "value": "2026-12-23T00:19:45.814673Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 572
+        "seq": 574
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "blocked"
+      "value": "reviewing"
     },
     {
       "origin": {
@@ -30700,5 +30700,5 @@
       "removed": true
     }
   ],
-  "through": 573
+  "through": 574
 }
