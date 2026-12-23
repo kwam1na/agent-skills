@@ -436,6 +436,7 @@ class CoreBoundaryTests(unittest.TestCase):
         )
         # A two-word name split by a hard wrap is still the name.
         self.assertIsNotNone(names.search("merges the pull\nrequest through the forge"))
+        self.assertIsNotNone(names.search("the merge\nrequest"))
         identifiers = re.compile(r"\b(?:V26-\d+|U\d+|A\d+|C\d+)\b")
         for relative in (
             "skills/orchestrate-work/SKILL.md",
