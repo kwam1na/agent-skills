@@ -4692,12 +4692,26 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1621
+        "seq": 1624
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-23T15:05:12.243732Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4245",
+          "title": "Give follow-up pull requests after an epic closes a delivery path"
+        }
       }
     },
     {
@@ -65811,10 +65825,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1621
+        "seq": 1622
       },
       "path": "queue[subject=V26-4245]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
@@ -66439,5 +66453,5 @@
       "removed": true
     }
   ],
-  "through": 1621
+  "through": 1624
 }
