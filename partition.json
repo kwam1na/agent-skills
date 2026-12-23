@@ -4785,6 +4785,42 @@
     {
       "origin": {
         "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1676
+      },
+      "path": "planned[subject=V26-4417]",
+      "value": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1676
+      },
+      "path": "planned[subject=V26-4417]/lane",
+      "value": "lane-3"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1676
+      },
+      "path": "planned[subject=V26-4417]/stage",
+      "value": "planned"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1676
+      },
+      "path": "planned[subject=V26-4417]/title",
+      "value": "Word the guide's follow-up section in core terms, so the core boundary test passes"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
         "seq": 1
       },
       "path": "queue[]",
@@ -73475,5 +73511,5 @@
       "removed": true
     }
   ],
-  "through": 1676
+  "through": 1678
 }
