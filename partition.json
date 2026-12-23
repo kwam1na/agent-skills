@@ -3230,97 +3230,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1579
+        "seq": 1640
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "check": "tests.test_run_delivery_peers",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1573
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
-          "tests": [
-            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
-          ]
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "check": "tests.test_run_delivery_hosted",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1574
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4. Also V26-4405 (InstalledLifecycleTests) and V26-4407 (terminal-deadline pid marker); one declaration per check, so both are named here.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4297",
-          "tests": [
-            ".*OwnedProcessTests\\.test_close_success_delay_unavailable_are_bounded_and_lost_ack_archive_retry_keeps_identity.*",
-            ".*OwnedProcessTests\\.test_a_member_closed_after_its_hub_carries_the_link_in_its_final_cut_with_no_extra_republish.*",
-            ".*OwnedProcessTests\\.test_terminal_deadline_cancels_hanging_collection_and_upload_processes.*",
-            ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
-          ]
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "check": "tests.test_lead_wait",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1575
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
-          "tests": [
-            ".*EventTests\\..*",
-            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
-            ".*QuietLaneTests\\..*",
-            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
-          ]
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1576
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "check": "tests.test_run_delivery_supervisor",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1577
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
-          "tests": [
-            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*",
-            ".*NoSupervisorOutlivesItsCaseTests\\.test_a_supervisor_whose_install_is_removed_exits_on_its_own_and_writes_nothing_back.*"
-          ]
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1578
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
-        {
-          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
+          "baseHead": "1f5e86825a076ac68c81b05027d10806d2230ff5",
           "check": "tests.test_collab_two_machines",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3818,19 +3733,40 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1519
+        "seq": 1640
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4245 review round 4"
+      "value": "V26-4245 merged"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1519
+        "seq": 1640
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-23T13:13:40.045547Z"
+      "value": "2026-12-23T16:49:53.366227Z"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1640
+      },
+      "path": "lanes[id=lane-3]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1640
+      },
+      "path": "lanes[id=lane-3]/restedFrom",
+      "value": {
+        "at": "2026-12-23T13:13:40.045547Z",
+        "state": "idle"
+      }
     },
     {
       "origin": {
@@ -3863,10 +3799,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1619
+        "seq": 1640
       },
       "path": "lanes[id=lane-3]/waitingOn",
-      "value": "V26-4245"
+      "value": null
     },
     {
       "origin": {
@@ -3880,10 +3816,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1621
+        "seq": 1640
       },
       "path": "meta/baseHead",
-      "value": "1973142e0d557dc691cbdcc697e0d1974b552ea4"
+      "value": "1f5e86825a076ac68c81b05027d10806d2230ff5"
     },
     {
       "origin": {
@@ -66116,6 +66052,15 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1640
+      },
+      "path": "queue[subject=V26-4245]/landedSha",
+      "value": "1f5e86825a076ac68c81b05027d10806d2230ff5"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 1611
       },
       "path": "queue[subject=V26-4245]/lane",
@@ -68140,10 +68085,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1637
+        "seq": 1640
       },
       "path": "queue[subject=V26-4245]/stage",
-      "value": "merging"
+      "value": "merged"
     },
     {
       "origin": {
@@ -69639,24 +69584,6 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 990
-      },
-      "path": "lanes[id=lane-3]/focusBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 990
-      },
-      "path": "lanes[id=lane-3]/restedFrom",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
         "seq": 246
       },
       "path": "planned[subject=V26-3944]",
@@ -70086,5 +70013,5 @@
       "removed": true
     }
   ],
-  "through": 1640
+  "through": 1641
 }
