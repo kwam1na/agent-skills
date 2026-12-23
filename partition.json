@@ -4654,7 +4654,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1715
+        "seq": 1716
       },
       "path": "meta/checking",
       "value": {
@@ -4663,12 +4663,6 @@
           "base": {
             "head": "821d9c83964f1ad5f42bc26274c1372cbac8d499",
             "ref": "integrate/program-lifecycle"
-          },
-          "baseRerun": {
-            "checks": [
-              "tests.test_core_boundary"
-            ],
-            "startedAt": "2026-12-23T21:22:43.526926Z"
           },
           "startedAt": "2026-12-23T19:47:52.057274Z",
           "steps": [
@@ -79794,5 +79788,5 @@
       "removed": true
     }
   ],
-  "through": 1716
+  "through": 1718
 }
