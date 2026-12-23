@@ -2,8 +2,7 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3947",
-        "V26-4255"
+        "V26-3947"
       ],
       "closedEntry": null,
       "logs": {
@@ -3197,7 +3196,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1062
+        "seq": 1063
       },
       "path": "laneRegions",
       "value": [
@@ -3783,6 +3782,14 @@
           "lane": "lane-3",
           "path": "skills/delivery-views/scripts/program.py",
           "start": 459,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "29d70e0d0bb66b8f73a883a89423c54cdd5e7831",
+          "end": 384,
+          "lane": "lane-3",
+          "path": "skills/delivery-views/scripts/program.py",
+          "start": 382,
           "story": "V26-4403"
         }
       ]
