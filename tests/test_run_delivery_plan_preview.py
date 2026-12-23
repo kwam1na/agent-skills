@@ -2187,6 +2187,22 @@ class ProgramViewTests(unittest.TestCase):
             member = next(member for member in read["members"] if member["key"] == "PH-4")
             return member["slug"], member["revision"], [problem for problem in read["problems"]
                                                          if problem.get("key") == "PH-4"]
+
+        def complete() -> tuple:
+            """program-members' own completeness, with the hub's membership taken as complete: this fixture's is
+            not, for reasons of its own, so only a plan the member's source lacks can make it incomplete here."""
+            flow = HostedMemberTests.load()
+            real = flow.build_program_view
+
+            def build(*args, **kwargs):
+                doc, where, wrote = real(*args, **kwargs)
+                doc["program"]["membership"].update(complete=True, problems=[])
+                return doc, where, wrote
+            with unittest.mock.patch.object(flow, "build_program_view", build), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                flow.program_members_command(types.SimpleNamespace(plan=str(main / self.PLAN)))
+            built = json.loads(out.getvalue())
+            return built["complete"], [problem["key"] for problem in built["problems"]]
         planned = sh("git", "log", "-1", "--format=%H", "--", ready, cwd=main).stdout.strip()
         self.assertEqual(ph4("default"), ("hub-ready", planned, []))
         self.pushed("main", {ready: MEMBER.format(slug="hub-new", title="Ready") + "One more line.\n"})
@@ -2194,11 +2210,14 @@ class ProgramViewTests(unittest.TestCase):
         home = sh("git", "rev-parse", "origin/main", cwd=main).stdout.strip()
         self.assertEqual(ph4("default"), ("hub-new", home, []))
         self.assertEqual((main / ready).read_text(), MEMBER.format(slug="hub-ready", title="Ready"))
-        # Under integration, PH-4's plan is read from integration-PH-4 once the remote has it.
+        # Under integration, PH-4's plan is read from the home's tip while the remote has no integration-PH-4, and
+        # from integration-PH-4 once it has.
+        self.assertEqual(ph4("integration"), ("hub-new", home, []))
         self.pushed("integration-PH-4", {ready: MEMBER.format(slug="hub-branch", title="Ready")})
         # The commit pushed, read in the clone that pushed it: main sees the branch only once ph4 fetches.
         branch = sh("git", "rev-parse", "HEAD", cwd=self.fx.tmp / "pusher").stdout.strip()
         self.assertEqual(ph4("integration"), ("hub-branch", branch, []))
+        self.assertEqual(complete(), (True, []))
         # A branch that lacks the plan can't give its slug or revision: the membership is incomplete, saying where.
         other = self.fx.tmp / "pusher"
         sh("git", "rm", "-q", ready, cwd=other)
@@ -2207,7 +2226,7 @@ class ProgramViewTests(unittest.TestCase):
         slug, revision, problems = ph4("integration")
         self.assertEqual(len(problems), 1, problems)
         self.assertIn(f"origin/integration-PH-4:{ready} can't be read", problems[0]["cause"])
-        self.assertFalse(self.model.current_members(main, self.PLAN)["complete"])
+        self.assertEqual(complete(), (False, ["PH-4"]))
 
     def pushed(self, branch: str, files: dict[str, str]) -> None:
         """Push `files`, on origin/main's tip, to origin's `branch` from another clone, and put origin and the main
