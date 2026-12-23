@@ -3280,18 +3280,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1383
+        "seq": 1384
       },
       "path": "laneRegions",
       "value": [
-        {
-          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
-          "end": 3104,
-          "lane": "lane-3",
-          "path": "tests/fixtures/journal-kinds/vectors.json",
-          "start": 3102,
-          "story": "V26-4403"
-        },
         {
           "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
           "end": 21,
@@ -4090,6 +4082,22 @@
           "lane": "lane-3",
           "path": "skills/run-delivery/SKILL.md",
           "start": 532,
+          "story": "V26-4245"
+        },
+        {
+          "baseHead": "300c0682ba6c609545b16a32b068bbc5dd08eaea",
+          "end": 3104,
+          "lane": "lane-3",
+          "path": "tests/fixtures/journal-kinds/vectors.json",
+          "start": 3102,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "e3359b6b41b80e7e4a08afc6723a7e3dceac98e3",
+          "end": 3934,
+          "lane": "lane-3",
+          "path": "tests/fixtures/journal-kinds/vectors.json",
+          "start": 3926,
           "story": "V26-4245"
         }
       ]
@@ -51151,5 +51159,5 @@
       "removed": true
     }
   ],
-  "through": 1384
+  "through": 1385
 }
