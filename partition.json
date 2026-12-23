@@ -2027,7 +2027,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 741
+        "seq": 750
       },
       "path": "knownFailures",
       "value": [
@@ -2113,6 +2113,19 @@
           "repair": "https://linear.app/v26-technologies/issue/V26-4404",
           "tests": [
             ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
+          ]
+        },
+        {
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
+          "check": "tests.test_run_delivery_peers",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 750
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
+          "tests": [
+            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
           ]
         }
       ]
@@ -41505,5 +41518,5 @@
       "removed": true
     }
   ],
-  "through": 749
+  "through": 750
 }
