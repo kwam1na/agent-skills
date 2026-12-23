@@ -2009,14 +2009,13 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 311
+        "seq": 618
       },
       "path": "laneOwnership",
       "value": {
         "lane-1": [
           "skills/plan-work/SKILL.md",
           "skills/plan-work/references/*",
-          "skills/compound-delivery-kernel/SKILL.md",
           "skills/execute-work/SKILL.md",
           "skills/orchestrate-work/references/journal-kinds.json",
           "skills/orchestrate-work/references/wait-words.json",
@@ -36731,5 +36730,5 @@
       "removed": true
     }
   ],
-  "through": 618
+  "through": 619
 }
