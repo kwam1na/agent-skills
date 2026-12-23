@@ -4891,7 +4891,8 @@
             {
               "expectedSeconds": 46,
               "label": "tests.test_collab_partitions",
-              "state": "pending"
+              "startedAt": "2026-12-23T20:56:41.997593Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 22,
@@ -71172,7 +71173,8 @@
         },
         {
           "id": "tests.test_collab_partitions",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_merge_check",
