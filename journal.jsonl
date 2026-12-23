@@ -987,3 +987,4 @@
 {"at":"2026-12-23T02:08:48.508194Z","data":{"peers":["V26-4254"],"seconds":600.0,"stories":["V26-4244"],"target":"main"},"kind":"target.settled","lane":null,"origin":{"seat":"s-8858c5832b25","seen":{},"seq":987},"subject":"V26-4253"}
 {"at":"2026-12-23T02:26:16.612675Z","because":[{"seat":"s-8858c5832b25","seq":983}],"data":{"batch":["V26-4247","V26-4255"]},"kind":"check.finished","lane":"lane-2","origin":{"seat":"s-8858c5832b25","seen":{},"seq":988},"subject":"V26-4247"}
 {"at":"2026-12-23T02:26:20.758498Z","because":[{"seat":"s-8858c5832b25","seq":984}],"data":{"batch":["V26-4247","V26-4255"]},"kind":"check.finished","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":989},"subject":"V26-4255"}
+{"at":"2026-12-23T02:28:04.754049Z","data":{"head":"d92341b0c44f413af240523e99089af246eb9b8b"},"kind":"candidate.merged","lane":"lane-2","origin":{"seat":"s-8858c5832b25","seen":{},"seq":990},"subject":"V26-4247"}
