@@ -4783,7 +4783,8 @@
             {
               "expectedSeconds": 114,
               "label": "tests.test_run_delivery_peers",
-              "state": "pending"
+              "startedAt": "2026-12-23T20:43:17.422064Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 35,
@@ -70622,7 +70623,8 @@
         },
         {
           "id": "tests.test_run_delivery_peers",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_questions",
