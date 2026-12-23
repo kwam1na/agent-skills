@@ -5381,7 +5381,8 @@
             {
               "expectedSeconds": 12,
               "label": "tests.test_waits",
-              "state": "pending"
+              "startedAt": "2026-12-23T00:17:15.297326Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 3,
@@ -23196,7 +23197,8 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_program_state",
