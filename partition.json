@@ -4500,7 +4500,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "0f7e2ef8e743232accc6261d706cd15881f93436",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-23T13:40:40.806593Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4096",
+          "title": "Read a hub's plans from their home, print the local hub's address, and keep forge credentials from the hub's request child"
+        }
       }
     },
     {
@@ -59673,7 +59687,7 @@
         "seq": 1531
       },
       "path": "queue[subject=V26-4096]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
