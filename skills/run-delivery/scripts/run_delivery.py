@@ -10849,29 +10849,48 @@ def program_members_command(args) -> None:
         forge = load_json_quietly(hub_folder(c, plan) / PROGRAM_FORGE_FILE)
         releases = program_releases(c, program_keys(c, plan), forge if isinstance(forge, dict) else None)
         doc, _, _ = build_program_view(c, plan, releases, write=False)
-        said = {"spec": MEMBERS_SPEC, "complete": doc["program"]["membership"]["complete"],
-                "members": [program_member(c, line) for line in doc["lines"] if line["member"]],
-                "problems": doc["program"]["membership"]["problems"]}
+        home, members, unread = program_home(c), [], []
+        for line in doc["lines"]:
+            if not line["member"]:
+                continue
+            source = member_source(c, home, line["key"]) if home and line.get("plan") else None
+            if source and source.text(line["plan"]) is None:
+                unread.append({"key": line["key"], "plan": line["plan"],
+                               "cause": f"{source.where(line['plan'])} can't be read, so its slug and plan revision "
+                                        f"can't be read where the hub reads its plan"})
+            members.append(program_member(c, line, source))
+        said = {"spec": MEMBERS_SPEC, "complete": doc["program"]["membership"]["complete"] and not unread,
+                "members": members, "problems": doc["program"]["membership"]["problems"] + unread}
     except Exception as error:  # noqa: BLE001 - a read that fails says so in its document
         said = {"spec": MEMBERS_SPEC, "complete": False, "members": [],
                 "problems": [{"cause": f"{type(error).__name__}: {' '.join(str(error).split())[:400]}"}]}
     print(json.dumps(said, indent=2))
 
 
-def member_slug(c, plan: str) -> str:
-    """The member slug of the plan at `plan`, by program.py's one rule: its review slug where it has one the operator
-    desk can pin, else one from its path."""
+def member_source(c, home: Shelf | None, key: str | None) -> Shelf | None:
+    """Where the hub reads a member's plan: under `plans.home: integration`, the tip of its integration branch once the
+    remote has it; else the home's tip; None, the working tree, while no home is set."""
+    if home and key and plans_home(c)["home"] == "integration" and (tip := program_member_tip(c, key)):
+        return Shelf(c.root, tip)
+    return home
+
+
+def member_slug(c, plan: str, source: Shelf | None = None) -> str:
+    """The member slug of the plan at `plan`, read from `source` (member_source's) or else the working tree, by
+    program.py's one rule: its review slug where it has one the operator desk can pin, else one from its path."""
+    text = source.text(plan) if source else program_read(c.root, plan)
     try:
-        review = review_slug(Path(plan), (c.root / plan).read_text(encoding="utf-8"))
-    except (Stop, OSError, ValueError):
+        review = review_slug(Path(plan), text) if text is not None else None
+    except (Stop, ValueError):
         review = None
     return program_model(c).member_slug(plan, review)
 
 
-def program_member(c, line: dict) -> dict:
+def program_member(c, line: dict, source: Shelf | None = None) -> dict:
     """A member line as `program-members/1` gives it: its key, plan, slug, stage, the revision of the source it was
     read from, that source, and its unfound, stale and unlisted marks, each with why; a stale mark's says how old its
-    evidence is."""
+    evidence is. Its slug and plan revision are read from `source`, where the hub read its plan, else the working
+    tree."""
     found = line["found"]
     sheet = program_model(c).program_state
     stage = MEMBER_STAGES.get(line["state"]) or (
@@ -10884,15 +10903,15 @@ def program_member(c, line: dict) -> dict:
                           else "evidence that can't be read"})
         elif mark.get("kind") in ("unfound", "unlisted"):
             marks.append({"kind": mark["kind"], "why": mark["why"]})
-    return {"key": line["key"], "plan": plan, "slug": member_slug(c, plan) if plan else None, "stage": stage,
-            "revision": member_revision(c, line), "source": found["source"], "marks": marks}
+    return {"key": line["key"], "plan": plan, "slug": member_slug(c, plan, source) if plan else None, "stage": stage,
+            "revision": member_revision(c, line, source), "source": found["source"], "marks": marks}
 
 
-def member_revision(c, line: dict) -> str:
+def member_revision(c, line: dict, source: Shelf | None = None) -> str:
     """The revision of what a member line was read from, never empty: a record's or copy's last journal entry,
     `entry:<id>`, after its `meta.baseHead` as `<baseHead>/entry:<id>` when it has one; an archive's close, as its
     `meta.releasedHead` or base head with its last entry; a card's ref commit; a preview's commit; the plan file's last
-    commit; else `unseen`."""
+    commit on `source`'s ref, where the hub read it, else in the working tree's history; else `unseen`."""
     found = line["found"]
     path = Path(found["path"]) if isinstance(found.get("path"), str) else None
     if found["source"] in ("record", "archive", "hosted") and path is not None:
@@ -10911,7 +10930,8 @@ def member_revision(c, line: dict) -> str:
         if isinstance(commit, str) and commit:
             return commit
     if line.get("plan"):
-        shown = run(["git", "log", "-1", "--format=%H", "--", line["plan"]], cwd=c.root, check=False)
+        ref = [source.ref] if source and source.ref else []
+        shown = run(["git", "log", "-1", "--format=%H", *ref, "--", line["plan"]], cwd=c.root, check=False)
         if shown.returncode == 0 and shown.stdout.strip():
             return shown.stdout.strip()
     return "unseen"
