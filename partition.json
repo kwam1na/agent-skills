@@ -4592,7 +4592,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 978
+        "seq": 987
       },
       "path": "meta/checkHistory",
       "value": {
@@ -4600,11 +4600,11 @@
           "hosted.browser": {
             "flakes": 0,
             "seconds": [
-              401,
               430,
               385,
               397,
-              362
+              362,
+              361
             ]
           },
           "hosted.browser-install": {
@@ -4622,38 +4622,38 @@
             "seconds": [
               3,
               3,
-              3,
               5,
-              2
+              2,
+              4
             ]
           },
           "hosted.conformance": {
             "flakes": 0,
             "seconds": [
-              23,
               20,
               21,
               45,
-              19
+              19,
+              21
             ]
           },
           "hosted.conformance-node": {
             "flakes": 0,
             "seconds": [
-              6,
               9,
               6,
               14,
+              5,
               5
             ]
           },
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              2,
               3,
               2,
               6,
+              2,
               2
             ]
           },
@@ -4661,40 +4661,40 @@
             "flakes": 0,
             "seconds": [
               9,
-              9,
               10,
               14,
-              8
+              8,
+              9
             ]
           },
           "hosted.test": {
             "flakes": 0,
             "seconds": [
-              36,
               32,
               27,
               51,
+              27,
               27
             ]
           },
           "hosted.typecheck": {
             "flakes": 0,
             "seconds": [
-              4,
               3,
               3,
               6,
-              3
+              3,
+              2
             ]
           },
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              11,
               10,
               12,
               16,
-              9
+              9,
+              7
             ]
           },
           "tests.test_collab_colead": {
@@ -4702,7 +4702,8 @@
             "seconds": [
               35,
               41,
-              39
+              39,
+              34
             ]
           },
           "tests.test_collab_colead_runtime": {
@@ -4711,13 +4712,15 @@
               87,
               71,
               89,
-              105
+              105,
+              66
             ]
           },
           "tests.test_collab_join": {
             "flakes": 0,
             "seconds": [
               34,
+              29,
               29
             ]
           },
@@ -4726,7 +4729,8 @@
             "seconds": [
               57,
               56,
-              39
+              39,
+              35
             ]
           },
           "tests.test_collab_scopes": {
@@ -4734,7 +4738,8 @@
             "seconds": [
               43,
               53,
-              36
+              36,
+              28
             ]
           },
           "tests.test_collab_two_machines": {
@@ -4757,9 +4762,9 @@
             "flakes": 0,
             "seconds": [
               3,
-              3,
               2,
               3,
+              2,
               2
             ]
           },
@@ -4767,12 +4772,20 @@
             "flakes": 0,
             "seconds": [
               22,
+              19,
               19
+            ]
+          },
+          "tests.test_delivery_posture_vectors": {
+            "flakes": 0,
+            "seconds": [
+              44
             ]
           },
           "tests.test_delivery_views_hosted": {
             "flakes": 0,
             "seconds": [
+              11,
               11,
               11
             ]
@@ -4783,17 +4796,18 @@
               5,
               4,
               7,
+              4,
               4
             ]
           },
           "tests.test_delivery_views_page": {
             "flakes": 0,
             "seconds": [
-              306,
               285,
               207,
               219,
-              202
+              202,
+              203
             ]
           },
           "tests.test_delivery_views_plan": {
@@ -4817,7 +4831,8 @@
               30,
               31,
               39,
-              31
+              31,
+              30
             ]
           },
           "tests.test_delivery_views_review_projection": {
@@ -4833,6 +4848,7 @@
               4,
               4,
               7,
+              4,
               4
             ]
           },
@@ -4840,16 +4856,17 @@
             "flakes": 0,
             "seconds": [
               2,
-              2
+              2,
+              1
             ]
           },
           "tests.test_journal_shape": {
             "flakes": 0,
             "seconds": [
-              6,
               7,
               6,
               11,
+              5,
               5
             ]
           },
@@ -4858,14 +4875,16 @@
             "seconds": [
               8,
               17,
-              8
+              8,
+              7
             ]
           },
           "tests.test_lane_rows": {
             "flakes": 0,
             "seconds": [
               81,
-              95
+              95,
+              57
             ]
           },
           "tests.test_lane_ruling_corpus": {
@@ -4874,14 +4893,15 @@
               1,
               1,
               1,
-              1,
-              0
+              0,
+              1
             ]
           },
           "tests.test_lead_add_lane": {
             "flakes": 0,
             "seconds": [
               38,
+              26,
               26
             ]
           },
@@ -4889,31 +4909,34 @@
             "flakes": 0,
             "seconds": [
               65,
-              59
+              59,
+              74
             ]
           },
           "tests.test_lead_wait": {
             "flakes": 0,
             "seconds": [
               56,
-              61
+              61,
+              43
             ]
           },
           "tests.test_linear_profile": {
             "flakes": 0,
             "seconds": [
               12,
+              8,
               8
             ]
           },
           "tests.test_linear_qualification": {
             "flakes": 0,
             "seconds": [
-              112,
               83,
               73,
               106,
-              70
+              70,
+              53
             ]
           },
           "tests.test_live_address_corpus": {
@@ -4936,17 +4959,18 @@
             "flakes": 0,
             "seconds": [
               27,
+              21,
               21
             ]
           },
           "tests.test_merge_queue": {
             "flakes": 0,
             "seconds": [
-              762,
               1086,
               876,
               957,
-              986
+              986,
+              689
             ]
           },
           "tests.test_narrator": {
@@ -4976,7 +5000,8 @@
             "seconds": [
               46,
               69,
-              48
+              48,
+              43
             ]
           },
           "tests.test_orchestration_state": {
@@ -4985,17 +5010,24 @@
               72,
               62,
               68,
-              60
+              60,
+              45
             ]
           },
           "tests.test_own_deliveries": {
             "flakes": 0,
             "seconds": [
-              70,
               48,
               42,
               47,
-              46
+              46,
+              38
+            ]
+          },
+          "tests.test_plan_sync": {
+            "flakes": 0,
+            "seconds": [
+              44
             ]
           },
           "tests.test_planning_record": {
@@ -5003,12 +5035,14 @@
             "seconds": [
               37,
               56,
-              47
+              47,
+              34
             ]
           },
           "tests.test_program_hub_docs": {
             "flakes": 0,
             "seconds": [
+              0,
               0
             ]
           },
@@ -5017,7 +5051,8 @@
             "seconds": [
               2,
               4,
-              2
+              2,
+              3
             ]
           },
           "tests.test_program_view": {
@@ -5026,6 +5061,7 @@
               33,
               16,
               29,
+              16,
               16
             ]
           },
@@ -5034,23 +5070,25 @@
             "seconds": [
               113,
               148,
-              144
+              144,
+              120
             ]
           },
           "tests.test_region_grants": {
             "flakes": 0,
             "seconds": [
-              59
+              59,
+              55
             ]
           },
           "tests.test_registry": {
             "flakes": 0,
             "seconds": [
-              59,
               56,
               40,
               45,
-              55
+              55,
+              39
             ]
           },
           "tests.test_release_integration": {
@@ -5073,9 +5111,9 @@
           "tests.test_round_brief_template_corpus": {
             "flakes": 0,
             "seconds": [
+              3,
+              3,
               2,
-              3,
-              3,
               2,
               2
             ]
@@ -5083,16 +5121,17 @@
           "tests.test_run_delivery": {
             "flakes": 0,
             "seconds": [
-              1331,
               1269,
               1114,
               1409,
-              1323
+              1323,
+              844
             ]
           },
           "tests.test_run_delivery_format": {
             "flakes": 0,
             "seconds": [
+              3,
               3
             ]
           },
@@ -5101,7 +5140,8 @@
             "seconds": [
               28,
               44,
-              28
+              28,
+              27
             ]
           },
           "tests.test_run_delivery_hooks": {
@@ -5109,17 +5149,18 @@
             "seconds": [
               69,
               98,
-              110
+              110,
+              79
             ]
           },
           "tests.test_run_delivery_hosted": {
             "flakes": 0,
             "seconds": [
-              62,
               81,
               56,
               64,
-              67
+              67,
+              55
             ]
           },
           "tests.test_run_delivery_messaging": {
@@ -5127,6 +5168,7 @@
             "seconds": [
               16,
               24,
+              16,
               16
             ]
           },
@@ -5139,25 +5181,27 @@
           "tests.test_run_delivery_plan_preview": {
             "flakes": 0,
             "seconds": [
-              156,
               139,
               111,
               124,
-              164
+              164,
+              106
             ]
           },
           "tests.test_run_delivery_plan_review": {
             "flakes": 0,
             "seconds": [
               67,
-              80
+              80,
+              53
             ]
           },
           "tests.test_run_delivery_pr_review": {
             "flakes": 0,
             "seconds": [
               252,
-              196
+              196,
+              175
             ]
           },
           "tests.test_run_delivery_questions": {
@@ -5165,7 +5209,8 @@
             "seconds": [
               29,
               52,
-              31
+              31,
+              29
             ]
           },
           "tests.test_run_delivery_review_wait": {
@@ -5181,14 +5226,16 @@
               1264,
               1430,
               1400,
-              1293
+              1293,
+              1013
             ]
           },
           "tests.test_run_delivery_tool_commits": {
             "flakes": 0,
             "seconds": [
               41,
-              38
+              38,
+              32
             ]
           },
           "tests.test_run_delivery_tracker": {
@@ -5196,16 +5243,17 @@
             "seconds": [
               216,
               239,
-              236
+              236,
+              207
             ]
           },
           "tests.test_run_event_emission_corpus": {
             "flakes": 0,
             "seconds": [
-              5,
               6,
               4,
               7,
+              4,
               4
             ]
           },
@@ -5214,7 +5262,8 @@
             "seconds": [
               34,
               38,
-              35
+              35,
+              32
             ]
           },
           "tests.test_waits": {
@@ -5223,6 +5272,7 @@
               12,
               10,
               13,
+              8,
               8
             ]
           },
@@ -5237,20 +5287,20 @@
           "validate-registry": {
             "flakes": 0,
             "seconds": [
-              1,
               0,
               0,
               1,
+              0,
               0
             ]
           }
         },
         "runs": [
-          529,
           3863,
           5723,
           7848,
-          7305
+          7305,
+          5755
         ]
       }
     },
@@ -49417,5 +49467,5 @@
       "removed": true
     }
   ],
-  "through": 987
+  "through": 989
 }
