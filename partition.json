@@ -2027,36 +2027,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 754
+        "seq": 755
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 715
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
-        {
-          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
-          "check": "tests.test_collab_two_machines",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 716
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
-          "tests": [
-            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
-          ]
-        },
         {
           "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
           "check": "tests.test_run_delivery_peers",
@@ -2127,6 +2101,28 @@
           "tests": [
             ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*",
             ".*NoSupervisorOutlivesItsCaseTests\\.test_a_supervisor_whose_install_is_removed_exits_on_its_own_and_writes_nothing_back.*"
+          ]
+        },
+        {
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
+          "check": "hosted.node-test",
+          "decision": {
+            "seat": "s-e92c04690492",
+            "seq": 755
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
+          "tests": [
+            "refuses a second instance on the data directory an idle first one holds"
+          ]
+        },
+        {
+          "baseHead": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
+          "check": "tests.test_collab_two_machines",
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4404",
+          "tests": [
+            ".*TwoMachinesTests\\.test_a_delivery_two_machines_share_from_its_first_draft.*"
           ]
         }
       ]
@@ -3342,7 +3338,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 754
+        "seq": 755
       },
       "path": "meta/checking",
       "value": {
@@ -3522,7 +3518,8 @@
             {
               "expectedSeconds": 255,
               "label": "tests.test_run_delivery_pr_review",
-              "state": "pending"
+              "startedAt": "2026-12-23T08:43:52.419766Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 35,
@@ -36994,7 +36991,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 754
+        "seq": 755
       },
       "path": "queue[subject=V26-4327]/checks",
       "value": [
@@ -37227,7 +37224,8 @@
         },
         {
           "id": "tests.test_run_delivery_pr_review",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_questions",
@@ -41552,5 +41550,5 @@
       "removed": true
     }
   ],
-  "through": 754
+  "through": 755
 }
