@@ -993,8 +993,8 @@ It journals `followup.opened`, `followup.reviewed`, `followup.merged` and
 the forge refuses stops that change request, and the ones after it keep
 waiting. It never pushes to a change request's branch, and it merges only this
 repository's. When another repository's change request must land first, follow
-that one up from its own repository, and name it here with `--after`. The skill
-page's commands table gives each flag.
+that one up from its own repository, and name it here with `--after`.
+run-delivery's commands table gives each flag.
 
 ### Reviewing an integration base for the default branch
 

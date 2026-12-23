@@ -431,9 +431,11 @@ class CoreBoundaryTests(unittest.TestCase):
         # Names in any case or spelling; identifiers exactly as they are written.
         names = re.compile(
             r"\b(?:Athena|Linear|Jira|GitHub|GitLab|Gitea|Bitbucket|Claude|Codex|Cursor|"
-            r"Slack|MCP|gh|pull requests?|merge requests?|PRs?)\b",
+            r"Slack|MCP|gh|pull\s+requests?|merge\s+requests?|PRs?)\b",
             re.IGNORECASE,
         )
+        # A two-word name split by a hard wrap is still the name.
+        self.assertIsNotNone(names.search("merges the pull\nrequest through the forge"))
         identifiers = re.compile(r"\b(?:V26-\d+|U\d+|A\d+|C\d+)\b")
         for relative in (
             "skills/orchestrate-work/SKILL.md",
