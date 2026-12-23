@@ -5107,7 +5107,8 @@
             {
               "expectedSeconds": 124,
               "label": "tests.test_run_delivery_plan_preview",
-              "state": "pending"
+              "startedAt": "2026-12-23T09:27:50.590610Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 87,
@@ -47351,7 +47352,8 @@
         },
         {
           "id": "tests.test_run_delivery_plan_preview",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_collab_colead_runtime",
