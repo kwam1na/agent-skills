@@ -5215,7 +5215,8 @@
             {
               "expectedSeconds": 898,
               "label": "tests.test_merge_queue",
-              "state": "pending"
+              "startedAt": "2026-12-23T11:18:27.933003Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 47,
@@ -51027,7 +51028,8 @@
         },
         {
           "id": "tests.test_merge_queue",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_own_deliveries",
