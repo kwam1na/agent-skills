@@ -2196,7 +2196,8 @@ class ProgramViewTests(unittest.TestCase):
         self.assertEqual((main / ready).read_text(), MEMBER.format(slug="hub-ready", title="Ready"))
         # Under integration, PH-4's plan is read from integration-PH-4 once the remote has it.
         self.pushed("integration-PH-4", {ready: MEMBER.format(slug="hub-branch", title="Ready")})
-        branch = sh("git", "rev-parse", "origin/integration-PH-4", cwd=main).stdout.strip()
+        # The commit pushed, read in the clone that pushed it: main sees the branch only once ph4 fetches.
+        branch = sh("git", "rev-parse", "HEAD", cwd=self.fx.tmp / "pusher").stdout.strip()
         self.assertEqual(ph4("integration"), ("hub-branch", branch, []))
         # A branch that lacks the plan can't give its slug or revision: the membership is incomplete, saying where.
         other = self.fx.tmp / "pusher"
