@@ -5308,7 +5308,8 @@
             {
               "expectedSeconds": 32,
               "label": "hosted.test",
-              "state": "pending"
+              "startedAt": "2026-12-23T02:14:56.259047Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 3,
@@ -36774,7 +36775,8 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "limitSeconds": 1200,
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
@@ -43293,7 +43295,8 @@
         },
         {
           "id": "hosted.test",
-          "state": "pending"
+          "limitSeconds": 1200,
+          "state": "running"
         },
         {
           "id": "hosted.typecheck",
