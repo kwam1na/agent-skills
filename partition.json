@@ -3380,7 +3380,8 @@
             {
               "expectedSeconds": 28,
               "label": "tests.test_delivery_key_collision",
-              "state": "pending"
+              "startedAt": "2026-12-23T09:12:33.228665Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 6,
@@ -37117,7 +37118,8 @@
         },
         {
           "id": "tests.test_delivery_key_collision",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_delivery_views_hosted_projection",
