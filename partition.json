@@ -5411,7 +5411,8 @@
             {
               "expectedSeconds": 33,
               "label": "tests.test_waits_review",
-              "state": "pending"
+              "startedAt": "2026-12-23T11:59:26.570228Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 21,
@@ -51884,7 +51885,8 @@
         },
         {
           "id": "tests.test_waits_review",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_merge_check",
