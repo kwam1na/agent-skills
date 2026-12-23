@@ -1608,7 +1608,9 @@ class ProgramViewTests(unittest.TestCase):
             "note": "Line 7 is out of date: nothing new from it for over an hour.", "closed": [1, 8],
             "attention": {"needs": [{"rows": [8], "text": "Answer PH-8's question.", "kind": "question", "since": None,
                                      "waitingOn": "operator"}],
-                          "waiting": []}})
+                          "waiting": []},
+            "ready": {"state": "unchecked", "base": None, "default": None, "behind": None, "at": None, "items": [],
+                      "resolved": []}})
         self.assertIn("program-view: Needs you: Line 8 needs you: Answer PH-8's question.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
@@ -2123,6 +2125,156 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn("has no Epics table, so it is no program plan", out)
         out = self.program_view("docs/plans/hub/missing.md", code=2)
         self.assertIn("no program plan at", out)
+
+    def ready_push(self, branch: str, *commits: dict[str, str], onto: str = "main",
+                   subject: str | None = None) -> None:
+        """Push to origin's `branch` one commit per mapping of files, on origin's `onto` as it is now, from another
+        clone, and put origin and the main checkout's view of `branch` back once the test ends."""
+        other, main = self.fx.tmp / "pusher", self.fx.main
+        sh("git", "fetch", "-q", "origin", cwd=other)
+        before = sh("git", "rev-parse", "--verify", "--quiet", f"origin/{branch}", cwd=other, check=False).stdout.strip()
+        sh("git", "checkout", "-q", "--detach", f"origin/{onto}", cwd=other)
+        for n, files in enumerate(commits):
+            for name, text in files.items():
+                (other / name).parent.mkdir(parents=True, exist_ok=True)
+                (other / name).write_text(text)
+            commit(other, subject or f"{branch}: change {n + 1}")
+        sh("git", "push", "-q", "--force", "origin", f"HEAD:refs/heads/{branch}", cwd=other)
+        if before:
+            self.addCleanup(sh, "git", "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
+                            cwd=main)
+            self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{before}:refs/heads/{branch}", cwd=other)
+
+    def ready_setup(self, builds: list[dict], health: list[str], home: str | None = None) -> Path:
+        """Declare `program.builds` and the binding's `fullHealth` for this test, and `plans.home` when given; returns
+        the file each build and the suite append a line to when they run."""
+        main, ran = self.fx.main, self.fx.tmp / f"ran-{self.id().rsplit('.', 1)[-1]}.log"
+        config, binding = main / ".agents/run-delivery.json", main / ".agents/orchestration.json"
+        for path in (config, binding):
+            self.addCleanup(path.write_bytes, path.read_bytes())
+        hub = main.resolve() / ".orchestration/program/hub"
+        self.addCleanup(lambda: [(hub / name).unlink(missing_ok=True) for name in ("ready.json",)])
+        self.addCleanup(shutil.rmtree, hub / "ready-logs", ignore_errors=True)
+        settings = json.loads(config.read_text())
+        builds = [{**build, "timeoutSeconds": 60} for build in builds]
+        config.write_text(json.dumps({**settings, "program": {"builds": builds},
+                                      **({"plans": {"home": home}} if home else {})}, indent=2) + "\n")
+        binding.write_text(json.dumps({**json.loads(binding.read_text()), "fullHealth": health}, indent=2) + "\n")
+        return ran
+
+    def ready(self, *argv: str, code: int) -> tuple[str, dict, dict]:
+        """program-ready on the hub's plan: what it printed, its ready.json and the hub's program.ready."""
+        done, out = self.fx.flow("program-ready", "--plan", self.PLAN, *argv, cwd=self.fx.main)
+        self.assertEqual(done, code, out)
+        record = json.loads((self.fx.main.resolve() / ".orchestration/program/hub/ready.json").read_text())
+        return out, record, self.document()["program"]["ready"]
+
+    def test_program_ready_on_a_base_behind_with_a_conflict_lists_it_and_runs_no_build_or_suite(self) -> None:
+        ran = self.fx.tmp / "ran-behind.log"
+        self.ready_setup([{"id": "compile", "argv": ["sh", "-c", f"echo build >> {ran}"]}], ["sh", "-c", f"echo suite >> {ran}"])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        self.ready_push("main", {"src/a.txt": "main\n"}, {"src/b.txt": "b\n"})
+        out, record, ready = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual((record["spec"], record["base"], record["default"], record["behind"], record["conflicts"],
+                          record["builds"], record["suite"]),
+                         ("program-ready/1", "integration-PH-1", "main", 2, ["src/a.txt"], [], None))
+        self.assertFalse(ran.exists())
+        self.assertEqual((ready["state"], ready["base"], ready["behind"], ready["items"]),
+                         ("failing", "integration-PH-1", 2, [{"kind": "conflict", "name": "src/a.txt", "why": None}]))
+        self.assertIn("integration-PH-1 is 2 commits behind main", out)
+        self.assertEqual(list((self.fx.main.resolve() / ".orchestration/program-ready").glob("*")), [])
+
+    def test_program_ready_names_a_failing_build_with_its_last_line_and_still_runs_the_suite(self) -> None:
+        ran = self.fx.tmp / "ran-build.log"
+        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", f"echo fine >> {ran}"]},
+                          {"id": "broken", "argv": ["sh", "-c", "echo first; echo 'error: it broke' >&2; exit 1"]}],
+                         ["sh", "-c", f"echo suite >> {ran}"])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        self.ready_push("main", {"src/b.txt": "b\n"})
+        out, record, ready = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual(ran.read_text(), "fine\nsuite\n")
+        self.assertEqual([(build["id"], build["exit"]) for build in record["builds"]], [("fine", 0), ("broken", 1)])
+        self.assertEqual(record["suite"]["exit"], 0)
+        self.assertEqual((ready["state"], ready["items"]),
+                         ("failing", [{"kind": "build", "name": "broken", "why": "error: it broke"}]))
+        log = self.fx.main.resolve() / ".orchestration/program/hub" / record["builds"][1]["log"]
+        self.assertEqual(log.read_text(), "first\nerror: it broke\n")
+        self.assertIn("error: it broke", record["builds"][1]["tail"])
+
+    def test_program_ready_names_the_suite_when_every_build_passes_and_it_fails(self) -> None:
+        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", "exit 0"]}], ["sh", "-c", "echo 'suite: 3 failed'; exit 1"])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        _, record, ready = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual(record["suite"]["exit"], 1)
+        self.assertEqual((ready["state"], ready["items"]),
+                         ("failing", [{"kind": "suite", "name": "fullHealth", "why": "suite: 3 failed"}]))
+
+    def test_a_ready_base_reads_stale_once_either_remote_head_moves(self) -> None:
+        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", "exit 0"]}], ["sh", "-c", "exit 0"])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        out, record, ready = self.ready("--base", "integration-PH-1", code=0)
+        self.assertEqual((ready["state"], ready["items"], record["conflicts"]), ("ready", [], []))
+        self.assertIn("program-ready: ready for release", out)
+        for branch in ("main", "integration-PH-1"):
+            self.ready_push(branch, {f"src/{branch}.txt": "moved\n"}, onto=branch)
+            self.program_view()
+            self.assertEqual(self.document()["program"]["ready"]["state"], "stale")
+            self.ready("--base", "integration-PH-1", code=0)
+
+    def test_program_ready_resolves_a_plan_conflict_to_its_home_and_goes_on(self) -> None:
+        ran = self.fx.tmp / "ran-plans.log"
+        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", f"echo fine >> {ran}"]}], ["sh", "-c", "exit 0"],
+                         home="default")
+        plan = "docs/plans/hub/PH-4-ready.md"
+        self.ready_push("integration-PH-1", {plan: "# Ready, on the base\n"})
+        self.ready_push("main", {plan: "# Ready, at home\n"})
+        _, record, ready = self.ready("--base", "integration-PH-1", code=0)
+        self.assertEqual((record["conflicts"], record["resolved"], ready["state"], ready["resolved"]),
+                         ([], [plan], "ready", [plan]))
+        self.assertEqual(ran.read_text(), "fine\n")
+
+    def test_program_ready_lists_a_members_own_plan_its_base_amended_as_a_conflict(self) -> None:
+        ran = self.fx.tmp / "ran-amended.log"
+        self.ready_setup([{"id": "compile", "argv": ["sh", "-c", f"echo build >> {ran}"]}],
+                         ["sh", "-c", f"echo suite >> {ran}"], home="default")
+        plan = "docs/plans/hub/PH-1-live.md"
+        self.ready_push("integration-PH-1", {plan: "# Live, amended\n"}, subject="PH-1: plan change amend the plan")
+        self.ready_push("main", {plan: "# Live, at home\n"})
+        _, record, ready = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual((record["conflicts"], record["builds"], record["suite"]), ([plan], [], None))
+        self.assertEqual(ready["items"], [{"kind": "conflict", "name": plan, "why": None}])
+        self.assertFalse(ran.exists())
+
+    def test_a_program_ready_checkout_its_run_left_is_removed_as_a_suite_checkout_is(self) -> None:
+        flow = HostedMemberTests.load()
+        c, _ = flow.program_config(str(self.fx.main / self.PLAN))
+        folder = flow.ready_folder(c)
+        self.assertEqual(folder, self.fx.main.resolve() / ".orchestration/program-ready")
+        head = sh("git", "rev-parse", "HEAD", cwd=self.fx.main).stdout.strip()
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        made = {}
+        for name, pid in (("left", ended.pid), ("running", os.getpid())):
+            (folder / f"hub-{name}").mkdir(parents=True)
+            self.addCleanup(shutil.rmtree, folder / f"hub-{name}", ignore_errors=True)
+            made[name] = folder / f"hub-{name}" / "checkout"
+            sh("git", "worktree", "add", "--detach", "-q", str(made[name]), head, cwd=self.fx.main)
+            self.addCleanup(subprocess.run, ["git", "worktree", "remove", "--force", str(made[name])], cwd=self.fx.main,
+                            capture_output=True)
+            (folder / f"hub-{name}" / flow.SUITE_OWNER).write_text(json.dumps({"pid": pid, "commit": head}))
+        removed, kept = flow.clear_suite_checkouts(c)
+        self.assertEqual(removed, [f"removed the program-ready checkout of {head[:12]} that a run left at {made['left']}"])
+        self.assertFalse(made["left"].parent.exists())
+        self.assertIn(f"its run (pid {os.getpid()}) is still going", kept[str(made["running"])])
+        self.assertTrue(made["running"].exists())
+
+    def test_program_ready_with_no_base_given_is_refused_naming_the_members_branches(self) -> None:
+        self.ready_setup([], ["sh", "-c", "exit 0"])
+        done, out = self.fx.flow("program-ready", "--plan", self.PLAN, cwd=self.fx.main)
+        self.assertEqual(done, 2, out)
+        self.assertIn("integration-PH-1", out)
+        self.assertIn("integration-PH-2", out)
+        self.assertIn("--base", out)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

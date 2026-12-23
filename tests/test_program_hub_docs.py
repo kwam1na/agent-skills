@@ -79,6 +79,9 @@ class ProgramHubDocsTests(unittest.TestCase):
             "refused, naming both.",
             "When a plan follows a design input, such as a canvas, a mock or a style sheet, write the decisions it "
             "settles into the plan itself: its palette, where each colour is used, and its type",
+            "A program plan's Finish line names its integration base as ready for release. Only a `ready` reading of "
+            "`program-ready --plan <program plan>` that isn't stale meets it",
+            "Nothing else reads a program's finish line.",
         )
 
     def test_run_delivery_documents_program_view_and_its_decisions(self) -> None:
@@ -92,6 +95,14 @@ class ProgramHubDocsTests(unittest.TestCase):
             "operator's item, a lead's item overdue at the operator's level, and each line's `listener`, `page`, "
             "`unfound` and `unlisted` marks.",
             "| Any | `program-members --plan P` |",
+            # The program's readiness for release (decision 18).
+            "| Any | `program-ready --plan P [--base B]` |",
+            "`--base` defaults to the one integration branch every member that names one shares, and is refused, "
+            "naming them, when they differ.",
+            "any other conflict, or a member's own plan the base amended with its own `lead-plan` commit, lists its "
+            "files and ends the run there.",
+            "The hub's \"Ready for release\" line reads `ready`, `failing` with each conflict, build and the suite that "
+            "failed, `stale` once either remote head moves past the one checked, or `unchecked`.",
             "writes nothing in the hub's folder and publishes nothing.",
             "It holds no lease and no delivery's stop. A host that can't keep a background command running runs it "
             "without `--follow`, as it does `lead-wait`.",
@@ -140,6 +151,18 @@ class ProgramHubDocsTests(unittest.TestCase):
             "question's identity (two can share one; an escalation changes it). Its",
             "exit and last line of output go into the wake; a failure is said,",
             "never retried, and the item comes again only if its level changes.")
+        self.assertPinned(
+            ROOT / "skills/run-delivery/references/config.md",
+            '"builds": [ // optional: what program-ready builds at the merged tree, in order,',
+            '{ "id": "web", "argv": ["npm", "run", "build"], "cwd": "web", "timeoutSeconds": 900 }')
+
+    def test_delivery_views_documents_the_readiness_line(self) -> None:
+        self.assertPinned(
+            DELIVERY_VIEWS,
+            "The program holds `ready`: whether its integration base is ready for release, as run-delivery's "
+            "`program-ready` last found it in the hub folder's `ready.json`.",
+            "The page draws it as one line that reads \"Ready for release\" in full in every state, with each failing "
+            "item under it; a bare \"Ready\" on the page always means a reviewed plan.")
 
     def test_delivery_views_documents_the_hub_page(self) -> None:
         quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.STALE_SECONDS

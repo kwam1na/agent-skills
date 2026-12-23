@@ -269,6 +269,111 @@
             }
           },
           "description": "The program's membership as the build reconciled its Epics table with the deliveries that claim it."
+        },
+        "ready": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "base",
+            "default",
+            "behind",
+            "at",
+            "items",
+            "resolved"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "ready",
+                "failing",
+                "stale",
+                "unchecked"
+              ],
+              "description": "Ready with nothing failing, failing with at least one item, stale when the check is older than either remote head, unchecked before any check ran."
+            },
+            "base": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The integration branch checked; null when unchecked."
+            },
+            "default": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The default branch it was merged with; null when unchecked."
+            },
+            "behind": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "The commits the base lacks from the default branch; null when unchecked."
+            },
+            "at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "description": "When the check ran, in UTC; null when unchecked."
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "name",
+                  "why"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "conflict",
+                      "build",
+                      "suite"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 600
+                  },
+                  "why": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 600
+                  }
+                }
+              },
+              "description": "What failed: a conflicting file, a build and its error's last line, or the full suite and its last line."
+            },
+            "resolved": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "description": "The plan files the check resolved to their home's side."
+            }
+          },
+          "description": "Whether the program's integration base is ready for release, as its last check found it."
         }
       }
     },

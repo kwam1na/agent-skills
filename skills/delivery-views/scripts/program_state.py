@@ -467,6 +467,49 @@ def closed_count(lines: list[dict]) -> list[int]:
     return [sum(1 for entry in lines if entry["state"] in CLOSED_STATES), len(lines)]
 
 
+READY_STATES = ("ready", "failing", "stale", "unchecked")
+READY_ITEMS = 200
+READY_WORDS = 600
+
+
+def _ready_words(value: object) -> str | None:
+    """A failure's last line as the hub keeps it: one line, at most READY_WORDS characters, or None."""
+    said = " ".join(str(value).split()) if isinstance(value, str) else ""
+    return said[-READY_WORDS:] or None
+
+
+def readiness(record: object, head: Callable[[str], str | None]) -> dict:
+    """The program's `ready`, from program-ready's `program-ready/1` record and `head(branch)`, the remote's head of a
+    branch now (None when it has none): `ready` when nothing failed, `failing` naming each conflict, build and the
+    suite that failed, `stale` once either head differs from the one the record names, and `unchecked` with no record
+    or one that can't be read."""
+    unchecked = {"state": "unchecked", "base": None, "default": None, "behind": None, "at": None, "items": [],
+                 "resolved": []}
+    if not isinstance(record, dict) or record.get("spec") != "program-ready/1":
+        return unchecked
+    base, default = record.get("base"), record.get("default")
+    if not all(isinstance(name, str) and name for name in (base, default, record.get("baseHead"),
+                                                           record.get("defaultHead"))):
+        return unchecked
+    items = [{"kind": "conflict", "name": str(path)[:READY_WORDS], "why": None}
+             for path in record.get("conflicts") or [] if isinstance(path, str) and path]
+    for build in record.get("builds") or []:
+        if isinstance(build, dict) and build.get("exit") != 0:
+            items.append({"kind": "build", "name": str(build.get("id"))[:READY_WORDS],
+                          "why": _ready_words((build.get("tail") or [None])[-1])})
+    suite = record.get("suite")
+    if isinstance(suite, dict) and suite.get("exit") != 0:
+        items.append({"kind": "suite", "name": "fullHealth", "why": _ready_words((suite.get("tail") or [None])[-1])})
+    stale = head(base) != record["baseHead"] or head(default) != record["defaultHead"]
+    behind = record.get("behind")
+    at = record.get("at")
+    return {"state": "stale" if stale else "failing" if items else "ready", "base": base[:255], "default": default[:255],
+            "behind": behind if type(behind) is int and behind >= 0 else None,
+            "at": at if isinstance(at, str) and parse_time(at) else None, "items": items[:READY_ITEMS],
+            "resolved": [path[:READY_WORDS] for path in record.get("resolved") or [] if isinstance(path, str)
+                         and path][:READY_ITEMS]}
+
+
 def attention(lines: list[dict]) -> dict:
     """What needs the operator, from the lines in table order. `needs`: every operator item of a running line, and each
     lead's item overdue at the operator's level, each {rows, text, kind, since, waitingOn}, in line order, and a closed line's open ship pull request, which only the operator

@@ -579,6 +579,57 @@
     return box;
   }
 
+  // The plan files a readiness line names before "and N more".
+  var RESOLVED = 5;
+  var READY_SAID = { ready: "yes", failing: "no", stale: "out of date", unchecked: "not checked yet" };
+  /** What failed, as a readiness item says it: a conflicting file, a build and its error's last line, or the suite. */
+  function readyItemOf(item) {
+    var why = typeof item.why === "string" && item.why ? ": " + item.why : "";
+    if (item.kind === "conflict") { return "conflict in " + item.name; }
+    if (item.kind === "build") { return "build " + item.name + " failed" + why; }
+    return "the full suite failed" + why;
+  }
+  /**
+   * Whether the program's integration base is ready for release, under the attention list: "Ready for release: yes",
+   * "no" with each failing item under it, "out of date, checked <when>" or "not checked yet", always in full, never a
+   * bare "Ready". It names the base it checked and how far behind the default branch it is, and the plan files the
+   * check resolved to their home's side. A document without readiness draws nothing.
+   */
+  function drawReadiness(doc) {
+    var said = doc.program.ready;
+    if (!isObject(said) || !Object.prototype.hasOwnProperty.call(READY_SAID, said.state)) { return null; }
+    var box = el("section", "program-ready program-ready-" + said.state);
+    box.setAttribute("aria-label", "Ready for release");
+    box.setAttribute("data-state", said.state);
+    var at = typeof said.at === "string" && said.at ? when(said.at) : null;
+    var head = READY_SAID[said.state] + (said.state === "stale" && at ? ", checked " + at : "");
+    var line = add(el("p", "program-ready-line"), el("span", "program-ready-said", "Ready for release: " + head));
+    if (said.state !== "unchecked" && typeof said.base === "string" && said.base) {
+      var behind = typeof said.behind === "number" && said.behind > 0 ? Math.floor(said.behind) : 0;
+      var onto = typeof said["default"] === "string" && said["default"] ? said["default"] : "the default branch";
+      var base = behind ? said.base + " is " + plural(behind, "commit", "commits") + " behind " + onto
+        : said.base + ", merged with " + onto;
+      line.appendChild(el("span", "program-ready-base", base + (said.state !== "stale" && at ? " · checked " + at : "")));
+    }
+    box.appendChild(line);
+    var items = list(said.items).filter(function (item) { return isObject(item) && typeof item.name === "string"; });
+    if (items.length) {
+      var listed = el("ul", "program-ready-items");
+      items.forEach(function (item) {
+        var row = el("li", "program-ready-item", readyItemOf(item));
+        row.setAttribute("data-kind", String(item.kind));
+        listed.appendChild(row);
+      });
+      box.appendChild(listed);
+    }
+    var resolved = list(said.resolved).filter(function (path) { return typeof path === "string" && path; });
+    if (resolved.length) {
+      box.appendChild(el("p", "program-ready-resolved", "Plan files resolved to their home's side: " +
+        resolved.slice(0, RESOLVED).join(", ") + (resolved.length > RESOLVED ? " and " + (resolved.length - RESOLVED) + " more" : "")));
+    }
+    return box;
+  }
+
   /** The repository a line delivers from: its own, for a member from another repository, else the program's. */
   function repositoryOf(doc, line) {
     return typeof line.repository === "string" && line.repository ? line.repository
@@ -810,6 +861,7 @@
       el("h1", "title program-name", titled.name),
       titled.tagline ? el("p", "program-tagline", titled.tagline) : null,
       drawAttention(doc));
+    add(inner, drawReadiness(doc));
     var held = add(el("div", "program-map-holder"), drawMap(doc), tip);
     add(inner, held);
     add(top, inner);

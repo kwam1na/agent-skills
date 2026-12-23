@@ -248,6 +248,11 @@ checks may need no file at all.
                                               // exit and last line of output go into the wake; a failure is said,
                                               // never retried, and the item comes again only if its level changes.
                                               // Without it nothing runs; no messaging adapter ships with run-delivery
+    "builds": [                               // optional: what program-ready builds at the merged tree, in order,
+                                              // before the binding's fullHealth. A build that fails is named with its
+                                              // error's last line, and the suite still runs
+      { "id": "web", "argv": ["npm", "run", "build"], "cwd": "web", "timeoutSeconds": 900 }
+    ]                                         // cwd optional, relative to the checkout's top
   },
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2

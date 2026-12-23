@@ -961,3 +961,84 @@ test("a row naming its key but linking no plan says Not found and why, and a lin
   expect(rows.map((node) => node.getAttribute("data-row"))).toEqual(["1", "2", "3", "4"]);
   expect(rows.map((node) => node.classList.contains("mark-unlisted"))).toEqual([false, false, true, true]);
 });
+
+/** A rendered hub whose program document carries `ready`, as program-view writes it beside the rest. */
+function withReady(ready, doc = BOARDS.releasing()) {
+  doc.program.ready = ready;
+  return renderProgram(doc);
+}
+const CHECKED = { base: "integrate/admin-data", default: "main", behind: 0, at: "2026-12-03T11:00:00Z", items: [], resolved: [] };
+/** The readiness line: its state's class, what it says, the base it names, each item and the resolved plan files. */
+function readiness(app) {
+  const box = app.querySelector(".program-ready");
+  if (!box) return null;
+  return { state: [...box.classList].find((name) => name.startsWith("program-ready-")) ?? null,
+    said: box.querySelector(".program-ready-said").textContent,
+    base: box.querySelector(".program-ready-base")?.textContent ?? null,
+    items: [...box.querySelectorAll(".program-ready-item")].map((item) => [item.getAttribute("data-kind"), item.textContent]),
+    resolved: box.querySelector(".program-ready-resolved")?.textContent ?? null };
+}
+/** No part of the readiness line says Ready on its own: every element's words that name it say Ready for release. */
+function neverBareReady(app) {
+  const box = app.querySelector(".program-ready");
+  for (const node of [box, ...box.querySelectorAll("*")]) {
+    const text = node.textContent.trim();
+    expect(text === "Ready").toBe(false);
+    if (/\bReady\b/.test(text)) expect(text.includes("Ready for release")).toBe(true);
+  }
+}
+
+test("readiness ready: \"Ready for release: yes\", naming the base it checked and when, with nothing listed", async () => {
+  const [shown] = await open(withReady({ state: "ready", ...CHECKED }));
+  expect(readiness(shown.app)).toEqual({ state: "program-ready-ready", said: "Ready for release: yes",
+    base: "integrate/admin-data, merged with main · checked 3 Dec 11:00 UTC", items: [], resolved: null });
+  neverBareReady(shown.app);
+  // It stands under the attention list, before the map.
+  expect(shown.app.querySelector(".program-attention + .program-ready + .program-map-holder")).toBeTruthy();
+});
+
+test("readiness failing: \"Ready for release: no\", each failing item listed under it, and how far the base is behind", async () => {
+  const ready = { ...CHECKED, state: "failing", behind: 3, items: [
+    { kind: "conflict", name: "skills/delivery-views/assets/program.js", why: null },
+    { kind: "build", name: "linear", why: "release.source_validation: source corpus is invalid" },
+    { kind: "suite", name: "fullHealth", why: "FAILED (failures=2)" }],
+  resolved: ["docs/plans/program/epic-1.md", "docs/plans/program/epic-2.md"] };
+  const [shown] = await open(withReady(ready));
+  expect(readiness(shown.app)).toEqual({ state: "program-ready-failing", said: "Ready for release: no",
+    base: "integrate/admin-data is 3 commits behind main · checked 3 Dec 11:00 UTC",
+    items: [["conflict", "conflict in skills/delivery-views/assets/program.js"],
+      ["build", "build linear failed: release.source_validation: source corpus is invalid"],
+      ["suite", "the full suite failed: FAILED (failures=2)"]],
+    resolved: "Plan files resolved to their home's side: docs/plans/program/epic-1.md, docs/plans/program/epic-2.md" });
+  neverBareReady(shown.app);
+  // One commit is said in the singular, and an item with no line says only what failed.
+  const [one] = await open(withReady({ ...ready, behind: 1, items: [{ kind: "build", name: "linear", why: null },
+    { kind: "suite", name: "fullHealth", why: null }], resolved: [] }));
+  expect(readiness(one.app).base).toBe("integrate/admin-data is 1 commit behind main · checked 3 Dec 11:00 UTC");
+  expect(readiness(one.app).items).toEqual([["build", "build linear failed"], ["suite", "the full suite failed"]]);
+  expect(readiness(one.app).resolved).toBeNull();
+});
+
+test("readiness stale: \"Ready for release: out of date\" with when it was checked, keeping the last run's items", async () => {
+  const [shown] = await open(withReady({ ...CHECKED, state: "stale", behind: 2,
+    items: [{ kind: "conflict", name: "README.md", why: null }] }));
+  expect(readiness(shown.app)).toEqual({ state: "program-ready-stale", said: "Ready for release: out of date, checked 3 Dec 11:00 UTC",
+    base: "integrate/admin-data is 2 commits behind main", items: [["conflict", "conflict in README.md"]], resolved: null });
+  neverBareReady(shown.app);
+});
+
+test("readiness unchecked: \"Ready for release: not checked yet\", naming no base; a document without readiness draws none", async () => {
+  const [shown] = await open(withReady({ state: "unchecked", base: null, default: null, behind: null, at: null, items: [], resolved: [] }));
+  expect(readiness(shown.app)).toEqual({ state: "program-ready-unchecked", said: "Ready for release: not checked yet",
+    base: null, items: [], resolved: null });
+  neverBareReady(shown.app);
+  const [older] = await open(renderProgram(BOARDS.releasing()));
+  expect(readiness(older.app)).toBeNull();
+});
+
+test("readiness's words are text, never markup", async () => {
+  const [shown] = await open(withReady({ ...CHECKED, state: "failing", base: "<b>base</b>",
+    items: [{ kind: "build", name: "<img src=x onerror=alert(1)>", why: "<i>why</i>" }] }));
+  expect(shown.app.querySelectorAll(".program-ready b, .program-ready img, .program-ready i")).toHaveLength(0);
+  expect(readiness(shown.app).items).toEqual([["build", "build <img src=x onerror=alert(1)> failed: <i>why</i>"]]);
+});
