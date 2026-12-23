@@ -3388,7 +3388,8 @@
             {
               "expectedSeconds": 27,
               "label": "tests.test_run_delivery_review_wait",
-              "state": "pending"
+              "startedAt": "2026-12-23T01:33:53.417943Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 327,
@@ -31715,7 +31716,8 @@
         },
         {
           "id": "tests.test_run_delivery_review_wait",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
