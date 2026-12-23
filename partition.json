@@ -4874,7 +4874,8 @@
             {
               "expectedSeconds": 31,
               "label": "tests.test_lead_add_lane",
-              "state": "pending"
+              "startedAt": "2026-12-23T22:45:32.023696Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 120,
@@ -71120,7 +71121,8 @@
         },
         {
           "id": "tests.test_lead_add_lane",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
