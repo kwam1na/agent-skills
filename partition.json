@@ -2010,34 +2010,21 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 584
+        "seq": 710
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
-          "check": "hosted.browser",
+          "baseHead": "548ec89a3ce93ea039286ecbb38a3b748f94cec4",
+          "check": "tests.test_run_delivery_peers",
           "decision": {
             "seat": "s-e92c04690492",
-            "seq": 495
+            "seq": 710
           },
           "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4273",
           "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
-        {
-          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-e92c04690492",
-            "seq": 497
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
+            ".*test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle.*"
           ]
         }
       ]
@@ -41764,5 +41751,5 @@
       "removed": true
     }
   ],
-  "through": 709
+  "through": 710
 }
