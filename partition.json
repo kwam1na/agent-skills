@@ -41512,10 +41512,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 757
+        "seq": 758
       },
       "path": "queue[subject=V26-4327]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
