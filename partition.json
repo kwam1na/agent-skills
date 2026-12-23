@@ -5263,7 +5263,8 @@
             {
               "expectedSeconds": 47,
               "label": "tests.test_orchestration_render",
-              "state": "pending"
+              "startedAt": "2026-12-23T11:56:05.909299Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 3,
@@ -51318,7 +51319,8 @@
         },
         {
           "id": "tests.test_orchestration_render",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_format",
