@@ -2050,7 +2050,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 624
+        "seq": 626
       },
       "path": "laneRegions",
       "value": [
@@ -2100,6 +2100,22 @@
           "lane": "lane-2",
           "path": "skills/run-delivery/SKILL.md",
           "start": 546,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 748,
+          "lane": "lane-2",
+          "path": "skills/run-delivery/SKILL.md",
+          "start": 747,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 779,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 778,
           "story": "V26-4327"
         }
       ]
@@ -36779,5 +36795,5 @@
       "removed": true
     }
   ],
-  "through": 625
+  "through": 626
 }
