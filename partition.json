@@ -5074,12 +5074,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1326
+        "seq": 1343
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T08:40:43.881903Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4213",
+          "title": "Join an existing integration base by command, with no checkout of the base"
+        }
       }
     },
     {
@@ -49376,10 +49386,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1332
+        "seq": 1343
       },
       "path": "queue[subject=V26-4213]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
