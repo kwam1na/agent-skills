@@ -166,6 +166,10 @@ TABLE = {
     "message.received": ("S", "note", "sender senderRef messageRef replyTo *text?* withheld? truncated question? choice?", "", "-"),
     "message.sent": ("S", "note", "*text* inReplyTo auto?", "", "-"),
     "delivery.closed": ("H", "landed", "skipped?", "", "epic: Delivery closed"),
+    "followup.opened": ("S", "note", "of base prs", "", "-"),
+    "followup.reviewed": ("S", "note", "url head movedFrom? verdict?", "", "-"),
+    "followup.merged": ("H", "landed", "url head?", "", "-"),
+    "followup.stopped": ("H", "problem", "url head? *why*", "", "-"),
 }
 # What posts to a messaging channel, and where: these kinds and no other. root is a post of its own, home a reply under
 # the delivery's home post, question one under its question's post, and inReplyTo one where the entry it names landed.

@@ -4584,6 +4584,126 @@
         "posts": "home",
         "amends": "home"
       }
+    },
+    "followup.opened": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Follow-up opened",
+      "data": {
+        "of": {
+          "type": "name"
+        },
+        "base": {
+          "type": "name"
+        },
+        "prs": {
+          "type": "count"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A follow-up of {of} opened",
+        "line": "{prs:count:pull request} to merge into {base}, in order"
+      },
+      "explain": "`followup start` opened a follow-up's record: pull requests after a closed delivery, merged in order through a story's gates.",
+      "tracker": null,
+      "instruction": "None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step.",
+      "messaging": null
+    },
+    "followup.reviewed": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Follow-up pull request read",
+      "data": {
+        "url": {
+          "type": "changeRequest"
+        },
+        "head": {
+          "type": "commit"
+        },
+        "movedFrom": {
+          "type": "commit",
+          "optional": true
+        },
+        "verdict": {
+          "type": "statement",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A follow-up's pull request was read",
+        "line": "{url} at {head:commit}[, pushed to since {movedFrom:commit}, so waited on again][: {verdict}]"
+      },
+      "explain": "`followup run` read a pull request's pipeline and required reviews at its head, or found it pushed to and waited again.",
+      "tracker": null,
+      "instruction": "None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step.",
+      "messaging": null
+    },
+    "followup.merged": {
+      "altitude": "headline",
+      "tone": "landed",
+      "label": "Follow-up pull request merged",
+      "data": {
+        "url": {
+          "type": "changeRequest"
+        },
+        "head": {
+          "type": "commit",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A follow-up's pull request merged",
+        "line": "{url}[ at {head:commit}]"
+      },
+      "explain": "`followup run` merged a pull request at the head its gates passed at, or read it merged already.",
+      "tracker": null,
+      "instruction": "None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step.",
+      "messaging": null
+    },
+    "followup.stopped": {
+      "altitude": "headline",
+      "tone": "problem",
+      "label": "Follow-up pull request stopped",
+      "data": {
+        "url": {
+          "type": "changeRequest"
+        },
+        "head": {
+          "type": "commit",
+          "optional": true
+        },
+        "why": {
+          "type": "prose"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A follow-up's pull request stopped",
+        "line": "{url}[ at {head:commit}]: {why}"
+      },
+      "explain": "`followup run` stopped a pull request with the forge's or the reviewer's words. The ones after it keep waiting.",
+      "tracker": null,
+      "instruction": "None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step.",
+      "messaging": null
     }
   }
 }

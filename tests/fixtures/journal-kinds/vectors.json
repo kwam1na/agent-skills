@@ -3930,6 +3930,98 @@
       "data": {},
       "head": "The lead withdrew APP-34's queued assignment",
       "line": ""
+    },
+    {
+      "kind": "followup.opened",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "of": "APP-12",
+        "base": "integrate/delivery-story",
+        "prs": 2
+      },
+      "head": "A follow-up of APP-12 opened",
+      "line": "2 pull requests to merge into integrate/delivery-story, in order"
+    },
+    {
+      "kind": "followup.opened",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "of": "APP-12",
+        "base": "main",
+        "prs": 1
+      },
+      "head": "A follow-up of APP-12 opened",
+      "line": "1 pull request to merge into main, in order"
+    },
+    {
+      "kind": "followup.reviewed",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "url": "https://forge.test/acme/app/pull/12",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "verdict": "PR reviews of 4e66a0571b are current (primary at 2026-11-18T10:20:00): pipe passed"
+      },
+      "head": "A follow-up's pull request was read",
+      "line": "https://forge.test/acme/app/pull/12 at 4e66a05: PR reviews of 4e66a0571b are current (primary at 2026-11-18T10:20:00): pipe passed"
+    },
+    {
+      "kind": "followup.reviewed",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "url": "https://forge.test/acme/app/pull/12",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "movedFrom": "9f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+      },
+      "head": "A follow-up's pull request was read",
+      "line": "https://forge.test/acme/app/pull/12 at 4e66a05, pushed to since 9f3c2b1, so waited on again"
+    },
+    {
+      "kind": "followup.merged",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "url": "https://forge.test/acme/app/pull/12",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901"
+      },
+      "head": "A follow-up's pull request merged",
+      "line": "https://forge.test/acme/app/pull/12 at 4e66a05"
+    },
+    {
+      "kind": "followup.merged",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "url": "https://forge.test/acme/app/pull/12"
+      },
+      "head": "A follow-up's pull request merged",
+      "line": "https://forge.test/acme/app/pull/12"
+    },
+    {
+      "kind": "followup.stopped",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "url": "https://forge.test/acme/app/pull/12",
+        "head": "4e66a0571b2c3d4e5f60718293a4b5c6d7e8f901",
+        "why": "PR reviewer primary's verdict gate is unmet at 4e66a0571b: Request changes"
+      },
+      "head": "A follow-up's pull request stopped",
+      "line": "https://forge.test/acme/app/pull/12 at 4e66a05: PR reviewer primary's verdict gate is unmet at 4e66a0571b: Request changes"
+    },
+    {
+      "kind": "followup.stopped",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "url": "https://forge.test/acme/app/pull/12",
+        "why": "https://forge.test/acme/lib/pull/4, which it merges after, reads closed"
+      },
+      "head": "A follow-up's pull request stopped",
+      "line": "https://forge.test/acme/app/pull/12: https://forge.test/acme/lib/pull/4, which it merges after, reads closed"
     }
   ]
 }
