@@ -78620,6 +78620,17 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1720
+      },
+      "path": "queue[subject=V26-4417]/repair",
+      "value": {
+        "namedAt": "2026-12-23T21:24:44.322012Z"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 1710
       },
       "path": "queue[subject=V26-4417]/reportedRounds",
@@ -79302,5 +79313,5 @@
       "removed": true
     }
   ],
-  "through": 1719
+  "through": 1720
 }
