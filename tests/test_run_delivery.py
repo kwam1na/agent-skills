@@ -8543,6 +8543,12 @@ def plan_format_example() -> str:
     return found[0]
 
 
+def joined_plan(first: int) -> str:
+    """The fixture's plan for a delivery joining a base: its two stories keyed FX-<first> and the next, each in lane 1."""
+    return (PLAN.replace("(FX-2)", f"(FX-{first})").replace("(FX-3)", f"(FX-{first + 1})")
+            .replace("\n\n- Scenarios:", "\n\nLane 1, tier 1, not blocked.\n\n- Scenarios:"))
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class RunDeliveryPlanFormatTests(unittest.TestCase):
     """lead-setup drafts each story's lane, criteria and order and the lanes' owns from a plan in plan-work's
@@ -9791,6 +9797,148 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(code, 2, out)
             self.assertIn("FX-3 (Compounding Opportunity)", out)
             cut_nothing("FX-8", "integrate/eight")
+
+    def test_a_delivery_joins_another_deliverys_integration_base_by_command_with_no_checkout_of_it(self) -> None:
+        """lead-setup KEY --base B, B a served base another delivery cut and published, makes lead/KEY at B's remote tip
+        in KEY's own checkout while B stays checked out where it is, and every lead command reads that checkout's
+        delivery file; under plans.home default, a base cut before the plan reached the default branch gets the default
+        branch's bytes of it with the join."""
+        fx = self.fixture()
+        m = fx.main
+        binding = doctor_binding()
+        binding["bases"] = ["integrate/*"]
+        del binding["state"]["trackerSnapshot"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        conf["plans"] = {"home": "default"}
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        (m / "docs/plans").mkdir(parents=True)
+
+        def plan(key: str, first: int) -> str:
+            path = f"docs/plans/join-{key}.md"
+            (m / path).write_text(joined_plan(first))
+            return path
+
+        joining = plan("FX-21", 24)
+        commit(m, "The standing binding serves integration bases, and a plan to join one")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+
+        def setup(key: str, path: str, *how: str, cwd: Path = m) -> tuple[int, str]:
+            return fx.flow("lead-setup", key, "--plan", path, *how, "--base-chosen-by", "the operator", "--pattern",
+                           PATTERN, "--no-authority", cwd=cwd)
+
+        def lead(key: str, *command: str) -> tuple[int, str]:
+            return fx.flow("--delivery", key, *command, cwd=m / "lanes" / key)
+
+        def on_base(path: str) -> str | None:
+            shown = sh("git", "show", f"origin/integrate/x:{path}", cwd=m, check=False)
+            return shown.stdout if shown.returncode == 0 else None
+
+        # FX-1 cuts integrate/x and publishes it: its own checkout holds the base.
+        code, out = setup("FX-1", "docs/plan.md", "--integration", "integrate/x")
+        self.assertEqual(code, 0, out)
+        first = m / "lanes/FX-1"
+        commit(first, "FX-1: draft the delivery")
+        code, out = lead("FX-1", "lead-push")
+        self.assertEqual(code, 0, out)
+        sh("git", "fetch", "-q", "origin", cwd=m)
+        # Default-branch work after the cut: FX-22's plan reaches main, which integrate/x lacks.
+        late = "docs/plans/join-FX-22.md"
+        sh("git", "checkout", "-q", "main", cwd=m)
+        (m / "docs/plans").mkdir(parents=True, exist_ok=True)
+        (m / late).write_text(joined_plan(28))
+        commit(m, "FX-22: the plan, on the default branch")
+        sh("git", "push", "-q", "origin", "main", cwd=m)
+        sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
+
+        with self.subTest("a joiner, while another checkout holds the base"):
+            code, out = setup("FX-21", joining, "--base", "integrate/x")
+            self.assertEqual(code, 0, out)
+            own = m / "lanes/FX-21"
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=own).stdout.strip(), "lead/FX-21")
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=first).stdout.strip(), "integrate/x")
+            self.assertIn(f"integrate/x is checked out in {first.resolve()}", out)
+            # Its base: its delivery file's baseBranch, or the binding the base carries, which names it.
+            drafted = json.loads((own / ".agents/deliveries/FX-21.json").read_text())
+            carried = json.loads((own / ".agents/orchestration.json").read_text())["base"]["ref"]
+            self.assertEqual(drafted.get("baseBranch") or carried, "integrate/x")
+            self.assertEqual({ident: (item["madeBy"], item["role"]) for ident, item in ledger_of(m, "FX-21").items()},
+                             {("checkout", str(own.resolve())): ("lead-setup", "lead"),
+                              ("branch", "lead/FX-21"): ("lead-setup", "lead")})
+            commit(own, "FX-21: draft the delivery")
+            head = sh("git", "rev-parse", "HEAD", cwd=own).stdout.strip()
+            for command in (("lead-push",), ("lead-init",), ("lead-brief",)):
+                code, out = lead("FX-21", *command)
+                self.assertEqual(code, 0, (command, out))
+            self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/integrate/x", cwd=m).stdout.split()[0], head)
+            sh("git", "fetch", "-q", "origin", cwd=m)
+            self.assertIsNotNone(on_base(".agents/deliveries/FX-21.json"))
+        with self.subTest("plans.home default: a base that lacks the plan gets the default branch's bytes of it"):
+            self.assertIsNone(on_base(late))
+            code, out = setup("FX-22", late, "--base", "integrate/x")
+            self.assertEqual(code, 0, out)
+            joined = m / "lanes/FX-22"
+            self.assertEqual(sh("git", "log", "-1", "--format=%s", "HEAD", cwd=joined).stdout.strip(),
+                             f"FX-22: bring {late} from main")
+            commit(joined, "FX-22: draft the delivery")
+            code, out = lead("FX-22", "lead-push")
+            self.assertEqual(code, 0, out)
+            sh("git", "fetch", "-q", "origin", cwd=m)
+            self.assertEqual(on_base(late), sh("git", "show", f"origin/main:{late}", cwd=m).stdout)
+
+    def test_two_joiners_cut_at_one_tip_publish_in_turn_the_second_once_rebased(self) -> None:
+        """Two deliveries join integrate/x at the same tip; the first publishes, the second is refused as behind, and
+        publishes once it rebases onto the base."""
+        fx = self.fixture()
+        m = fx.main
+        binding = doctor_binding()
+        binding["bases"] = ["integrate/*"]
+        del binding["state"]["trackerSnapshot"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        (m / "docs/plans").mkdir(parents=True)
+        plans = {}
+        for key, first in (("FX-21", 24), ("FX-23", 26)):
+            plans[key] = f"docs/plans/join-{key}.md"
+            (m / plans[key]).write_text(joined_plan(first))
+        commit(m, "The standing binding serves integration bases, and two plans to join one")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+
+        def flow(*args: str, cwd: Path = m) -> tuple[int, str]:
+            return fx.flow(*args, cwd=cwd)
+
+        code, out = flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--integration", "integrate/x",
+                         "--base-chosen-by", "the operator", "--pattern", PATTERN, "--no-authority")
+        self.assertEqual(code, 0, out)
+        commit(m / "lanes/FX-1", "FX-1: draft the delivery")
+        code, out = flow("--delivery", "FX-1", "lead-push", cwd=m / "lanes/FX-1")
+        self.assertEqual(code, 0, out)
+        for key in ("FX-21", "FX-23"):
+            code, out = flow("lead-setup", key, "--plan", plans[key], "--base", "integrate/x", "--base-chosen-by",
+                             "the operator", "--pattern", PATTERN, "--no-authority")
+            self.assertEqual(code, 0, out)
+            commit(m / "lanes" / key, f"{key}: draft the delivery")
+        code, out = flow("--delivery", "FX-21", "lead-push", cwd=m / "lanes/FX-21")
+        self.assertEqual(code, 0, out)
+        behind = m / "lanes/FX-23"
+        code, out = flow("--delivery", "FX-23", "lead-push", cwd=behind)
+        self.assertEqual(code, 2, out)
+        self.assertIn("cannot fast-forward origin/integrate/x", out)
+        sh("git", "fetch", "-q", "origin", "integrate/x", cwd=behind)
+        sh("git", "rebase", "-q", "origin/integrate/x", cwd=behind)
+        code, out = flow("--delivery", "FX-23", "lead-push", cwd=behind)
+        self.assertEqual(code, 0, out)
+        published = sh("git", "ls-remote", "origin", "refs/heads/integrate/x", cwd=m).stdout.split()[0]
+        self.assertEqual(published, sh("git", "rev-parse", "HEAD", cwd=behind).stdout.strip())
+        sh("git", "fetch", "-q", "origin", cwd=m)
+        for key in ("FX-1", "FX-21", "FX-23"):
+            self.assertEqual(sh("git", "cat-file", "-t", f"origin/integrate/x:.agents/deliveries/{key}.json",
+                                cwd=m).stdout.strip(), "blob")
 
     def test_integration_setup_merges_named_work_into_the_base(self) -> None:
         """lead-setup --integration --merge REF merges each named branch or open change request into the start, in
@@ -14965,6 +15113,36 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         code, out = fx.flow("lead-retire", cwd=m)
         self.assertEqual(code, 0, out)
         self.assertIn("the lead has no checkout of its own to remove", out)
+
+    def closed_on_its_base(self, merged: bool) -> tuple[Fixture, str]:
+        """The fixture's delivery closed from its own lead checkout on its base, feature/FX-1, with that base's tip
+        merged into the default branch, main, or not: what lead-close said."""
+        fx, _, _ = self.fixture()
+        m = fx.main
+        sh("git", "checkout", "-q", "main", cwd=m)
+        lead = m / "lanes/FX-1"
+        sh("git", "worktree", "add", "-q", lead, "feature/FX-1", cwd=m)
+        if merged:
+            sh("git", "push", "-q", "origin", "origin/feature/FX-1:refs/heads/main", cwd=m)
+        state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "delivery.closed",
+           "--data", "{}", cwd=m)
+        code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=lead)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"removed the lead's checkout {lead.resolve()}", out)
+        return fx, out
+
+    def test_the_close_keeps_a_local_base_branch_not_yet_merged_into_the_target_and_says_so(self) -> None:
+        fx, out = self.closed_on_its_base(merged=False)
+        tip = sh("git", "rev-parse", "origin/feature/FX-1", cwd=fx.main).stdout.strip()
+        self.assertIn(f"kept the local feature/FX-1: its tip {tip[:12]} isn't merged into main yet", out)
+        self.assertNotIn("deleted the local feature/FX-1", out)
+        self.assertEqual(sh("git", "rev-parse", "feature/FX-1", cwd=fx.main).stdout.strip(), tip)
+
+    def test_the_close_deletes_a_local_base_branch_merged_into_the_target_and_says_so(self) -> None:
+        fx, out = self.closed_on_its_base(merged=True)
+        self.assertIn("deleted the local feature/FX-1 (merged into main; origin/feature/FX-1 is kept)", out)
+        self.assertEqual(sh("git", "branch", "--list", "feature/FX-1", cwd=fx.main).stdout.strip(), "")
 
     def test_lead_made_records_a_hand_made_branch_and_checkout_for_lead_retire_and_refuses_what_isnt_the_deliverys(self) -> None:
         fx, _, _ = self.fixture()
