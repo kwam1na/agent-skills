@@ -4548,7 +4548,8 @@
             {
               "expectedSeconds": 21,
               "label": "tests.test_program_view",
-              "state": "pending"
+              "startedAt": "2026-12-23T17:19:13.992338Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 2,
@@ -68236,7 +68237,8 @@
         },
         {
           "id": "tests.test_program_view",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_declared_mechanics_corpus",
