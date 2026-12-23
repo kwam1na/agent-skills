@@ -5505,7 +5505,8 @@
             },
             {
               "label": "tests.test_plan_sync",
-              "state": "pending"
+              "startedAt": "2026-12-23T02:25:19.050807Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 47,
@@ -37966,7 +37967,8 @@
         },
         {
           "id": "tests.test_plan_sync",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
@@ -45040,7 +45042,8 @@
         },
         {
           "id": "tests.test_plan_sync",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
