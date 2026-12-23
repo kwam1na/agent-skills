@@ -77716,6 +77716,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1721
+      },
+      "path": "queue[subject=V26-4417]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "8029de5926bda522551ce751bf72a995c8a033cb",
+        "reason": "Repairs tests.test_core_boundary at the base: the guide's follow-up section reworded to core terms (red at 821d9c83, green at the head), with the boundary pattern hardened against line-split terms; three rounds, the last aligned with no findings"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 1710
       },
       "path": "queue[subject=V26-4417]/checks",
@@ -79327,5 +79340,5 @@
       "removed": true
     }
   ],
-  "through": 1720
+  "through": 1721
 }
