@@ -1662,10 +1662,12 @@ class HubTriggerTests(unittest.TestCase):
         with mock.patch.object(flow,'program_config',return_value=(self.c,'docs/plans/admin/plan.md')), \
                 mock.patch.object(flow,'program_refresh',return_value=({'program':{'name':'Hub','state':'Drafting','headline':'Planning line 1.','note':None},'lines':[],'warnings':[]},self.root/'program.json',True,None)), \
                 mock.patch.object(flow,'publish_hub',return_value=['hosted hub: https://deliveries.example.com/p/'+'d'*64]) as publish, \
+                mock.patch.object(flow,'program_local_hub',return_value='local hub: http://127.0.0.1:1/program/admin/'), \
                 mock.patch('builtins.print',side_effect=lambda *a,**k:printed_lines.append(' '.join(map(str,a)))) if (printed_lines:=[]) is not None else None:
             flow.program_view_command(SimpleNamespace(plan='docs/plans/admin/plan.md'))
         self.assertEqual(publish.call_args.args[:2],(self.c,'docs/plans/admin/plan.md'))
         self.assertIn('program-view: hosted hub: https://deliveries.example.com/p/'+'d'*64,printed_lines)
+        self.assertEqual(printed_lines[-1],'program-view: local hub: http://127.0.0.1:1/program/admin/')
     def test_a_member_command_whose_configuration_names_no_plan_or_fails_still_ends_as_it_would(self):
         """hub_after never fails the command, and an error it swallows is said on stderr, never lost."""
         member=SimpleNamespace(plan=Path('docs/plans/admin/epic-1.md'),root=self.root)

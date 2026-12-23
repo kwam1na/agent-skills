@@ -1492,6 +1492,10 @@ Lane 2, tier 1, after V26-4215 and V26-4247. Added mid-delivery: The operator-ex
 
 Lane 3, tier 1, not blocked. Added mid-delivery: The base at 300c0682 fails SkillTextTests for the two card file names V26-4234 added to the skill page's Input table; the queue named it broken (entry 843). A one-line test repair on idle lane 3.
 
+### V26-4412. Read a hub member's slug and plan revision from the source the hub was built from
+
+Lane 2, tier 1, not blocked. Added mid-delivery: The operator-experience lead's op-046 and op-047 on #743: with plans.home set, member_slug reads the working checkout and member_revision logs without the home ref, so plan drift between preview and confirmation goes unseen. They hold the v4.16.0 candidate for this correction.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
