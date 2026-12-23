@@ -1498,3 +1498,6 @@
 {"at":"2026-12-23T12:29:36.651841Z","data":{"movedFrom":"lane-3","path":"skills/delivery-views/scripts/public_projection.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1498},"subject":null}
 {"at":"2026-12-23T12:29:42.638812Z","data":{"movedFrom":"lane-3","path":"skills/delivery-views/scripts/render.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1499},"subject":null}
 {"at":"2026-12-23T12:29:48.062626Z","data":{"movedFrom":"lane-3","path":"tests/delivery_views_page/program-page.test.mjs"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1500},"subject":null}
+{"at":"2026-12-23T12:29:54.952049Z","data":{"movedFrom":"lane-3","path":"tests/test_program_hub_docs.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1501},"subject":null}
+{"at":"2026-12-23T12:29:59.882269Z","data":{"movedFrom":"lane-3","path":"tests/test_program_state.py"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1502},"subject":null}
+{"at":"2026-12-23T12:30:05.083454Z","data":{"movedFrom":"lane-3","path":"hosted/delivery-viewer/*"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1503},"subject":null}
