@@ -4656,12 +4656,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1636
+        "seq": 1641
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T16:50:52.599422Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4412",
+          "title": "Read a hub member's slug and plan revision from the source the hub was built from"
+        }
       }
     },
     {
@@ -69385,10 +69395,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1625
+        "seq": 1641
       },
       "path": "queue[subject=V26-4412]/stage",
-      "value": "queued"
+      "value": "syncing"
     },
     {
       "origin": {
