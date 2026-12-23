@@ -3356,17 +3356,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T07:47:15.626274Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4273",
-          "title": "Give test_run_delivery_peers' integration-lead row a pressure reading it controls"
-        }
+        "now": null
       }
     },
     {
