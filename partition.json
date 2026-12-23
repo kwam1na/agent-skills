@@ -3096,7 +3096,21 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "17d6c9837668de50a7d290537fd0a3aed7491374",
+            "ref": "integrate/plans-docs"
+          },
+          "startedAt": "2026-12-23T00:26:38.076397Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4244",
+          "title": "Refuse a compounding decision over an unwritten friction note, and pre-fill it from the record"
+        }
       }
     },
     {
@@ -34477,7 +34491,7 @@
         "seq": 582
       },
       "path": "queue[subject=V26-4244]/stage",
-      "value": "synced"
+      "value": "checking"
     },
     {
       "origin": {
@@ -34838,5 +34852,5 @@
       "removed": true
     }
   ],
-  "through": 582
+  "through": 583
 }
