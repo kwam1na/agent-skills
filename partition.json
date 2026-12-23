@@ -2050,7 +2050,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 628
+        "seq": 630
       },
       "path": "laneRegions",
       "value": [
@@ -2132,6 +2132,22 @@
           "lane": "lane-2",
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
           "start": 942,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 980,
+          "lane": "lane-2",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 979,
+          "story": "V26-4327"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "end": 52,
+          "lane": "lane-2",
+          "path": "skills/compound-learning/SKILL.md",
+          "start": 49,
           "story": "V26-4327"
         }
       ]
@@ -36811,5 +36827,5 @@
       "removed": true
     }
   ],
-  "through": 629
+  "through": 631
 }
