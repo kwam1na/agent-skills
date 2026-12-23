@@ -17614,8 +17614,15 @@ def lead_close(args) -> None:
     # Read before the copy, so it names exactly what the archive's ledger lacks. The renders after the archive may post
     # some of it: their markers keep tracker-retry from posting those again.
     tracker = tracker_left(c, load_state())
+    stub = friction_stub_path(c)
+    note = friction_said(stub) if stub.exists() else None
     archive, archived = archive_delivery(c)
     done += archived
+    if note is None:
+        done.append("friction note: none was written")
+    else:
+        kept = archive / c.flow_log.name / stub.name
+        done.append(f"friction note: {kept if kept.exists() else stub}: {note}")
     done += finish_close(c, closed, archive)
     left += tracker_words(tracker, archive)
     if tracker:
@@ -22913,24 +22920,99 @@ def friction_stub_path(c) -> Path:
     return lead_file(c, "friction.md")
 
 
+PLACEHOLDER = "- (yours: what was hard, and why)"
+TO_CONFIRM = "- (to confirm) "
+# The prompts each source gives at most, then how many more.
+PROMPTS_PER_SOURCE = 10
+
+
+def friction_prompts(c, doc: dict) -> list[str]:
+    """What the record knows was hard, one line to confirm each: queue stops, checks and full runs run again, refused
+    tracker posts, files the lead gave and a broken base, at most ten per source with how many more after."""
+    journal = doc["journal"]
+
+    def of(kind: str) -> list[dict]:
+        return [e for e in journal if e["kind"] == kind]
+
+    refused = [line for line in tracker_publisher.read_ledger(c.state) if line["outcome"] == "failed"]
+    if refused:
+        # This record's lines only, as the tracker's "Needs you" reads them.
+        init = tracker_publisher.init_id(sorted(journal, key=lambda e: e["id"]))
+        refused = [line for line in refused if line.get("init") == init]
+    sources = [
+        ("stops", [f"{e.get('subject')} was stopped in the queue ({e['data'].get('reason')}): {e['data'].get('detail')}"
+                   for e in of("candidate.stopped")]),
+        ("checks run again", [f"{e['data'].get('check')} ran again"
+                              + (" on the base" if e["data"].get("onBase") else "")
+                              + (f" for {e['subject']}" if e.get("subject") else "") for e in of("check.retried")]),
+        ("full runs run again", [f"the full run ran again at {str(e['data'].get('head'))[:10]}: {e['data'].get('why')}"
+                                 for e in of("fullhealth.rerun")]),
+        ("refused tracker updates", [f"the tracker refused the update for journal entry {line['journal']}: "
+                                     f"{line.get('error')}" for line in refused]),
+        ("files given", [f"{e.get('lane')} was given {e['data'].get('path')}" for e in of("ownership.granted")]),
+        ("base breaks", ["the base broke" + (f" at {e['data']['head'][:10]}" if e["data"].get("head") else "")
+                         + f": {e['data'].get('why') or e['data'].get('detail') or e['data'].get('reason')}"
+                         for e in of("base.broken")]),
+    ]
+    prompts = []
+    for name, lines in sources:
+        prompts += [f"{TO_CONFIRM}{line}" for line in lines[:PROMPTS_PER_SOURCE]]
+        if len(lines) > PROMPTS_PER_SOURCE:
+            prompts.append(f"{TO_CONFIRM}and {len(lines) - PROMPTS_PER_SOURCE} more {name}")
+    return prompts
+
+
+def friction_section(stub: Path) -> list[str] | None:
+    """What the stub holds under "What was hard", to the first generated section, or None without that section."""
+    lines = stub.read_text().splitlines()
+    if HARD not in lines:
+        return None
+    body = lines[lines.index(HARD) + 1:]
+    # The lead's text runs to the first generated section, its own "## " sections included.
+    return body[:next((n for n, line in enumerate(body) if line in GENERATED), len(body))]
+
+
+def friction_unwritten(stub: Path) -> list[str]:
+    """The lines under "What was hard" that say it isn't written yet, the placeholder and each prompt left to confirm,
+    or the heading itself when the section is gone; nothing once the lead has written it."""
+    section = friction_section(stub)
+    if section is None:
+        return [HARD]
+    return [line for line in section if line.strip() == PLACEHOLDER or line.startswith(TO_CONFIRM)]
+
+
+def friction_said(stub: Path) -> str:
+    """The friction note's state as lead-close says it."""
+    unwritten = friction_unwritten(stub)
+    if unwritten == [HARD]:
+        return f"has no \"{HARD[3:]}\" section"
+    prompts = [line for line in unwritten if line.startswith(TO_CONFIRM)]
+    if prompts:
+        return f"has {len(prompts)} unconfirmed prompt{'s' if len(prompts) != 1 else ''}"
+    return "still holds its placeholder" if unwritten else "written"
+
+
 def write_friction_stub(c, shown: list[str], found: list[dict]) -> Path:
-    """Write the friction stub's generated sections, "Shown, never holding" and "Gaps noted", as known now, keeping
-    whatever the lead wrote under "What was hard". The supervisor writes it once nothing but the compound-learning
-    decision holds the close, and again on each later pass until the close-out archives it."""
+    """Write the friction stub's generated sections, "Shown, never holding" and "Gaps noted", as known now. "What was
+    hard" holds the prompts from the record and the placeholder until the lead edits it, even by deleting one prompt:
+    while it equals the default last written, kept beside the stub, it is written again from the record; after, what
+    the lead wrote is kept. The supervisor writes it once nothing but the compound-learning decision holds the close,
+    and again on each later pass until the close-out archives it."""
     stub = friction_stub_path(c)
-    hard = ["- (yours: what was hard, and why)", ""]
-    if stub.exists():
-        lines = stub.read_text().splitlines()
-        if HARD in lines:
-            body = lines[lines.index(HARD) + 1:]
-            # The lead's text runs to the first generated section, its own "## " sections included.
-            end = next((n for n, line in enumerate(body) if line in GENERATED), len(body))
-            kept = body[:end]
-            while kept and not kept[0].strip():
-                kept = kept[1:]
-            hard = [*kept] if kept else hard
-            if hard[-1].strip():
-                hard.append("")
+    default_path = lead_file(c, "friction-default.md")
+    default = [*friction_prompts(c, load_state()), PLACEHOLDER, ""]
+    hard = default
+    section = friction_section(stub) if stub.exists() else None
+    if section is not None:
+        kept = list(section)
+        while kept and not kept[0].strip():
+            kept = kept[1:]
+        last = default_path.read_text() if default_path.exists() else PLACEHOLDER
+        if kept and "\n".join(kept).rstrip("\n") != last.rstrip("\n"):
+            hard = kept if not kept[-1].strip() else [*kept, ""]
+    if hard is default:
+        default_path.parent.mkdir(parents=True, exist_ok=True)
+        default_path.write_text("\n".join(default))
     lines = [f"# {c.delivery}: friction", "", "Written by the supervisor once the work was done. Write what was hard, "
              "and why, under \"What was hard\", run compound-learning on this note, and record its decision with "
              f"{flow_command()} lead-compound. The other sections are rewritten on each pass until the close-out "
@@ -24855,8 +24937,10 @@ def lead_decide(args) -> None:
 
 def lead_compound(args) -> None:
     """Record the delivery's compound-learning decision, which its close waits on: a learning preserved, with where it
-    is, or none needed, with why. Refused, with nothing journalled, for a missing or empty reference or reason, and
-    while work stands open, read as the close condition reads it, so the decision follows the work."""
+    is, or none needed, with why. Refused, with nothing journalled, for a missing or empty reference or reason, while
+    work stands open, read as the close condition reads it, so the decision follows the work, and while the friction
+    note's "What was hard" holds its placeholder or a prompt left to confirm, writing the note first when no pass has,
+    so the decision follows the write-up it is made on."""
     c = cfg()
     if args.required:
         data = {"outcome": "required", "reference": worded(args.ref, "--ref").strip()}
@@ -24867,6 +24951,17 @@ def lead_compound(args) -> None:
     if standing:
         raise Stop(f"work is still open ({'; '.join(standing)}): record {DECISION_HOLD} once it is done, with every "
                    "gap noted")
+    stub = friction_stub_path(c)
+    if not stub.exists():
+        # Written as the supervisor writes it, so the refusal below names a note the lead can open.
+        write_friction_stub(c, [item["text"] for item in needs_you(c, doc) if not item["holding"]],
+                            gaps.gaps(doc["journal"], REOPENING))
+    unwritten = friction_unwritten(stub)
+    if unwritten:
+        raise Stop(f"the friction note {stub} is not written: \"What was hard\" still holds:\n"
+                   + "".join(f"  {line}\n" for line in unwritten)
+                   + "Write what was hard there, and why, confirming or deleting each prompt, or "
+                   f"\"Nothing was hard.\"; then record {DECISION_HOLD}")
     done = state_tool("journal", "--kind", COMPOUNDING_KIND, "--data", json.dumps(data))
     print(f"recorded {DECISION_HOLD}, {data['outcome']} (journal entry {journal_id(done)})")
 
