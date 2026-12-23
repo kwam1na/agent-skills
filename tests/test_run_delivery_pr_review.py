@@ -1419,6 +1419,17 @@ class FollowUpTests(PrReviewCase):
                 ("followup.reviewed", c, sha("d"), sha("c")), ("followup.reviewed", c, sha("d"), None),
                 ("followup.merged", c, sha("d"), None)])
             self.assertEqual([call for call in self.forged() if call[0] == "merge"], [("merge", c, sha("d"))])
+        with self.subTest("a merge refused for a push after its gates passed waits again at the new head"):
+            p = self.pr(16, sha("e"))
+            self.scripted(**{f"get {p}": [self.reading(p, head=sha("d"), source="fix/16")] * 3 + [{"pass": True}]})
+            folder = self.opened("FU-30", "--pr", p)
+            code, out = self.run_followup("FU-30")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.entries(folder)[1:], [
+                ("followup.reviewed", p, sha("d"), None), ("followup.reviewed", p, sha("e"), sha("d")),
+                ("followup.reviewed", p, sha("e"), None), ("followup.merged", p, sha("e"), None)])
+            self.assertEqual([call for call in self.forged() if call[0] == "merge"],
+                             [("merge", p, sha("d")), ("merge", p, sha("e"))])
         with self.subTest("run again after the first merged, it starts at the second"):
             d, e = self.pr(14, sha("e")), self.pr(15, sha("f"))
             self.scripted(**{f"get {e}": [{"exit": 1, "stderr": "github: the forge is down"}, {"pass": True}]})
@@ -1496,6 +1507,13 @@ class FollowUpTests(PrReviewCase):
             self.assertNotIn("merge", self.forge_calls())
             self.assertIn("verdict gate is unmet", self.recorded(folder)[0]["why"])
         self.answer([PASSED], [by_primary(body=APPROVE)])
+        with self.subTest("run again at the same head, it is marked waiting, its why cleared, before its wait"):
+            self.scripted(**{f"get {a}": [{"exit": 1, "stderr": "github: the forge is down"}, {"pass": True}]})
+            code, out = self.run_followup("FU-4")
+            self.assertNotEqual(code, 0, out)
+            self.assertIn("the forge is down", out)
+            self.assertEqual(self.prs(folder), [(a, "waiting", sha("a")), (b, "waiting", None)])
+            self.assertNotIn("why", self.recorded(folder)[0])
         with self.subTest("run again after the block, at a new head: the stopped one merges, then the second"):
             self.pr(21, sha("c"))
             code, out = self.run_followup("FU-4")
