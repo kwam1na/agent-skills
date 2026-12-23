@@ -3449,7 +3449,8 @@
             {
               "expectedSeconds": 47,
               "label": "tests.test_registry",
-              "state": "pending"
+              "startedAt": "2026-12-23T07:57:22.950224Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -37095,7 +37096,8 @@
         },
         {
           "id": "tests.test_registry",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_review_bound_corpus",
