@@ -928,8 +928,9 @@ class Shelf:
 
 
 def shelf_for(root: Path) -> Shelf:
-    """The lead (on a base the binding serves) and explicit overrides read the working tree; a lane reads its base
-    on the remote: the one it names (lane_base), checked against the binding, or else the binding's base.ref."""
+    """The lead (on a base the binding serves, or on `lead/<KEY>` joining one, before its delivery file is on that
+    base on the remote) and explicit overrides read the working tree; a lane reads its base on the remote: the one it
+    names (lane_base), checked against the binding, or else the binding's base.ref."""
     binding = load_json(root / ".agents/orchestration.json") or {}
     own = load_json(root / config_rel(Shelf(root))) or {}
     base = binding.get("base", {}).get("ref")
@@ -948,6 +949,15 @@ def shelf_for(root: Path) -> Shelf:
         run(["git", "fetch", "-q", remote, base], cwd=root, check=False)
     if run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=root, check=False).returncode != 0:
         return Shelf(root)  # no such ref yet (a fresh repository): nothing shared to read
+    if branch.startswith("lead/") and not named:
+        # A delivery joining a base, before its first lead-push: its own delivery file is here, naming a base the
+        # binding serves (or the binding here names it), and not yet on that base on the remote.
+        rel = Path(own.get("deliveries") or ".agents/deliveries") / f"{branch[len('lead/'):]}.json"
+        joined = load_json(root / rel)
+        onto = joined.get("baseBranch") or base if isinstance(joined, dict) else None
+        if (onto and serves(binding, onto) and run(["git", "cat-file", "-e", f"{remote}/{onto}:{rel.as_posix()}"],
+                                                    cwd=root, check=False).returncode != 0):
+            return Shelf(root)
     return Shelf(root, ref, base, bool(named))
 
 
@@ -13076,6 +13086,14 @@ def lead_setup(args) -> None:
         raise Stop("--merge needs --integration: only an integration setup cuts a base to merge into")
     if args.stacked_on and not args.integration:
         raise Stop("--stacked-on needs --integration: only an integration setup cuts a base")
+    if not args.integration and joins(c, args.base):
+        root = join_checkout(c, args.key, args.base, args.plan)
+        draft_delivery(Config(root, need_delivery=False, pick=False), args)
+        print(f"lead checkout: {root} on lead/{args.key}; review the draft and commit the delivery file there. Run these "
+              f"commands there; lead-push publishes to {args.base} on {c.remote}:")
+        for command in ("lead-push", "lead-init", "lead-brief"):
+            print(f"  {flow_command()} --delivery {args.key} {command}")
+        return
     if not args.integration:
         draft_delivery(c, args)
         return
@@ -13114,6 +13132,66 @@ def lead_setup(args) -> None:
     for command in ("lead-push", "lead-init", "lead-brief"):
         print(f"  {flow_command()} --delivery {args.key} {command}")
     print(f"Integrate into {target} at close-out.")
+
+
+def joins(c, base: str | None) -> bool:
+    """Whether `lead-setup --base base` joins a base another delivery cut: a served base other than the binding's own,
+    on the remote, and not the branch this checkout is on."""
+    if not base or not c.binding_base or base == c.binding_base or not serves(c.binding, base):
+        return False
+    if git("rev-parse", "--abbrev-ref", "HEAD", cwd=c.root, check=False) == base:
+        return False
+    return bool(git("ls-remote", "--heads", c.remote, f"refs/heads/{base}", cwd=c.root, check=False).strip())
+
+
+def join_checkout(c, key: str, base: str, plan: str) -> Path:
+    """The lead checkout of `key` joining `base`: `lane_checkout(key)` on a new `lead/<key>` at `<remote>/<base>`'s
+    tip, recorded in the resource ledger; one that exists on `lead/<key>` is used as it is. A worktree that holds
+    `base` keeps it, and is named. When the base's tip lacks the plan and the default branch's tip has it, the default
+    branch's bytes of the plan, and of its review record when there is one, are committed on `lead/<key>` first, a
+    commit plans.home exempts, so the draft reads the plan and the push carries it. A plan on neither is refused
+    before anything is made, so the same command joins once the plan is committed."""
+    if not re.fullmatch(PLAN_KEY, key):
+        raise Stop("joining a base needs a delivery key such as WORK-123")
+    if Path(plan).is_absolute() or ".." in Path(plan).parts:
+        raise Stop("name a committed repository-relative plan")
+    root, branch = c.lane_checkout(key).resolve(), f"lead/{key}"
+    if root.exists():
+        held = git("rev-parse", "--abbrev-ref", "HEAD", cwd=root, check=False)
+        if held != branch:
+            raise Stop(f"{root} is on {held or 'no branch'}, not {branch}: it is not {key}'s checkout joining {base}")
+        return root
+    if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=c.root, check=False):
+        raise Stop(f"{branch} exists here with no checkout at {root}; remove it, or check it out there, and rerun")
+    git("fetch", "-q", c.remote, f"+refs/heads/{base}:refs/remotes/{c.remote}/{base}", cwd=c.root)
+    # Whether the plan is there to read is settled before anything is made, so a refusal leaves nothing to undo.
+    default = default_branch(c)
+    home = f"{c.remote}/{default}" if default else None
+    has = lambda ref, path: ref is not None and run(["git", "cat-file", "-e", f"{ref}:{path}"], cwd=c.root,
+                                                    check=False).returncode == 0
+    lacks = not has(f"{c.remote}/{base}", plan)
+    if lacks:
+        if home:
+            run(["git", "fetch", "-q", c.remote, default], cwd=c.root, check=False)
+        if not has(home, plan):
+            raise Stop(f"{plan} is on neither {base}'s tip nor {c.remote}'s default branch; commit it there first")
+    worktrees = git("worktree", "list", "--porcelain", cwd=c.root).split("\n\n")
+    for held in worktrees:
+        lines = held.splitlines()
+        if f"branch refs/heads/{base}" in lines:
+            where = Path(lines[0][len("worktree "):]).resolve()
+            print(f"{base} is checked out in {where}; it stays there, and {key} joins it from its own checkout")
+    git("worktree", "add", "-q", "--no-track", "-b", branch, str(root), f"{c.remote}/{base}", cwd=c.root)
+    facts = {"remote": c.remote, "base": base}
+    record_resource(c.root, key, "checkout", str(root), "lead-setup", facts, role="lead")
+    record_resource(c.root, key, "branch", branch, "lead-setup", facts, role="lead")
+    if lacks:
+        review = PurePosixPath(plan).with_name(PurePosixPath(plan).stem + ".review.json").as_posix()
+        brought = [plan] + ([review] if has(home, review) and not (root / review).exists() else [])
+        git("checkout", home, "--", *brought, cwd=root)
+        tool_commit("commit", "-q", "-m", f"{key}: bring {plan} from {default}", cwd=root)
+        print(f"brought {', '.join(brought)} from {home}, which {base}'s tip lacked")
+    return root
 
 
 def draft_delivery(c, args, integration_target: str | None = None, recorded: dict | None = None,
@@ -23010,7 +23088,17 @@ def retire_lead(c) -> tuple[list[str], list[str]]:
         return [], [f"{lead} kept: git worktree remove failed: {(removed.stderr or removed.stdout).strip()[-300:]}"]
     done = [f"removed the lead's checkout {lead} (its record is in {archive}, the files written after the archive in "
             f"{retired})"]
-    if pushed_tip == head:
+    if branch == c.base_branch:
+        # The base's local branch goes only once its tip is in the target: until then it is the work still to land.
+        target = c.raw.get("integrationTarget") or default_branch(c)
+        if target and not OFFLINE:
+            run(["git", "fetch", "-q", c.remote, target], cwd=c.main, check=False)
+        if target and is_ancestor(head, f"{c.remote}/{target}"):
+            run(["git", "branch", "-D", branch], cwd=c.main, check=False)
+            done.append(f"deleted the local {branch} (merged into {target}; {c.remote}/{branch} is kept)")
+        else:
+            done.append(f"kept the local {branch}: its tip {head[:12]} isn't merged into {target or 'the target'} yet")
+    elif pushed_tip == head:
         run(["git", "branch", "-D", branch], cwd=c.main, check=False)
         done.append(f"deleted the local {branch} ({c.remote}/{branch} is kept)")
     return done, []
