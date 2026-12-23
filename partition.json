@@ -3330,12 +3330,26 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 747
+        "seq": 748
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "aaf58f99e75b07bf946ec1bf2e181db801eb4e45",
+            "ref": "integrate/plans-docs"
+          },
+          "startedAt": "2026-12-23T07:54:29.891972Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4327",
+          "title": "Keep the compound-learning note on the integration branch when a lead expedites the merge"
+        }
       }
     },
     {
@@ -40977,5 +40991,5 @@
       "removed": true
     }
   ],
-  "through": 748
+  "through": 749
 }
