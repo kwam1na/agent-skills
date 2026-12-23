@@ -945,15 +945,19 @@ test("a member not seen yet says Not found and why, while a plan-side stale line
 test("a row naming its key but linking no plan says Not found and why, and a line no row names follows the table's", async () => {
   const unlinked = "row 1 names PH-1 but links no plan; PH-1's record claims it for this program";
   const unlisted = "PH-3's record claims docs/plans/program/plan.md but no Epics row names PH-3";
+  const closed = "PH-4's archive claims docs/plans/program/plan.md but no Epics row names PH-4";
   const doc = program([line(1, "Proposed", { plan: null, planFile: false, marks: [{ kind: "unfound", why: unlinked }] }),
     line(2, "Planning"),
-    line(3, "Idle", { listed: false, marks: [{ kind: "unlisted", why: unlisted }] })],
+    line(3, "Idle", { listed: false, marks: [{ kind: "unlisted", why: unlisted }] }),
+    line(4, "Closed", { stops: [2, 2], listed: false, marks: [{ kind: "unlisted", why: closed }] })],
   { state: "Underway", headline: "Line 3 is running." });
   const [shown] = await open(renderProgram(doc));
   const rows = [...shown.app.querySelectorAll(".program-line")];
   const health = (row) => [...shown.app.querySelectorAll(`.program-line[data-row="${row}"] .line-health`)].map((node) => node.textContent);
-  expect([1, 2, 3].map(health)).toEqual([[`Not found: ${unlinked}`], [], [`Not in the Epics table: ${unlisted}`]]);
-  // The line no Epics row names is drawn after the table's lines, marked as such.
-  expect(rows.map((node) => node.getAttribute("data-row"))).toEqual(["1", "2", "3"]);
-  expect(rows.map((node) => node.classList.contains("mark-unlisted"))).toEqual([false, false, true]);
+  // A closed line says it too: a line no Epics row names says so whatever its state.
+  expect([1, 2, 3, 4].map(health)).toEqual([[`Not found: ${unlinked}`], [], [`Not in the Epics table: ${unlisted}`],
+    [`Not in the Epics table: ${closed}`]]);
+  // The lines no Epics row names are drawn after the table's lines, marked as such.
+  expect(rows.map((node) => node.getAttribute("data-row"))).toEqual(["1", "2", "3", "4"]);
+  expect(rows.map((node) => node.classList.contains("mark-unlisted"))).toEqual([false, false, true, true]);
 });

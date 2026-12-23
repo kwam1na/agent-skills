@@ -394,6 +394,34 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(program.keep_unlisted(by_row(membership("linked"))[2], []), [])
         self.assertEqual(program.recounted({"name": "no membership"}, lines), {"name": "no membership"})
 
+    def test_the_hub_read_again_and_its_hosted_cut_keep_a_line_no_row_names_unlisted(self) -> None:
+        """The live page's reading of the hub's document, each record read again, and the hosted cut of it."""
+        from jsonschema import Draft202012Validator
+        from tests.delivery_views_fixtures import render
+        import public_projection
+        doc = membership("removed")
+        with unittest.mock.patch.object(render, "program_facts", lambda found, now: facts(live=True)):
+            again = render.refreshed_program(copy.deepcopy(doc), NOW)
+        self.assertEqual(by_row(again)[2]["marks"][-1], by_row(doc)[2]["marks"][-1])
+        self.assertEqual(by_row(again)[2]["marks"][-1]["kind"], "unlisted")
+        self.assertEqual((again["program"]["membership"]["unlisted"], again["program"]["membership"]["listed"]), (1, 1))
+        cut = public_projection.project_program(doc, render.program_lines(doc, {}), {}, source_fingerprint="a" * 64)
+        self.assertEqual([line.get("listed") for line in cut["lines"]], [None, False])
+        self.assertEqual(cut["program"]["membership"], doc["program"]["membership"])
+        Draft202012Validator(public_projection.PROGRAM_SCHEMA).validate(cut)
+
+    def test_a_line_no_row_names_is_read_from_its_claim_and_never_takes_the_line_a_last_build_drew(self) -> None:
+        """Row 2 is gone, and PH-2's record, which claims the program, can't be read now: its line is read from the
+        claim, plan-side and stale, not the line the last build drew for PH-2 under row 2."""
+        before, read = membership("linked"), Repository.facts
+        with unittest.mock.patch.object(Repository, "facts",
+                                        lambda self, key, found: None if key == "PH-2" else read(self, key, found)):
+            doc = membership("removed", previous=before)
+        program.validate(copy.deepcopy(doc))
+        line = by_row(doc)[2]
+        self.assertEqual((line["listed"], line["found"], line["state"], [mark["kind"] for mark in line["marks"]]),
+                         (False, {"source": "plan"}, "Planning", ["stale", "unlisted"]))
+
     def test_every_membership_case_builds_a_document_the_contract_accepts(self) -> None:
         for case in MEMBERSHIP_CASES:
             with self.subTest(case=case):
@@ -1278,8 +1306,8 @@ class ContractTests(unittest.TestCase):
         self.doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n", f"{FOLDER}/PH-2-rest.md": "# Two\n"},
                               {"PH-2": {"source": "record", "path": "/r/PH-2/state"}}).build()
 
-    def refused(self, change, said: str) -> None:
-        doc = copy.deepcopy(self.doc)
+    def refused(self, change, said: str, doc: dict | None = None) -> None:
+        doc = copy.deepcopy(doc or self.doc)
         change(doc)
         with self.assertRaises(program.ProgramError) as caught:
             program.validate(doc)
@@ -1357,6 +1385,26 @@ class ContractTests(unittest.TestCase):
         for change, said in cases:
             with self.subTest(said=said):
                 self.refused(change, said)
+
+    def test_it_refuses_a_line_listed_otherwise_than_its_marks_say_and_a_membership_its_lines_do_not_count(self):
+        removed, linked = membership("removed"), membership("linked")
+        cases = [
+            # Only a line no Epics row names holds `listed`, always false, and it alone carries the unlisted mark.
+            (self.doc, lambda d: d["lines"][0].update(listed=True), "$.lines[0].listed"),
+            (self.doc, lambda d: d["lines"][1].update(marks=[{"kind": "unlisted", "why": "x"}]),
+             "$.lines[1].marks: a line no Epics row names is unlisted"),
+            (removed, lambda d: d["lines"][1].update(marks=[]), "$.lines[1].marks: a line no Epics row names is unlisted"),
+            # The membership counts its lines, and is complete only with nothing to settle.
+            (removed, lambda d: d["program"]["membership"].update(unfound=1),
+             "$.program.membership.unfound: must count the member lines"),
+            (linked, lambda d: d["program"]["membership"]["problems"].append({"cause": "a read failed"}),
+             "$.program.membership.complete"),
+            (removed, lambda d: d["program"]["membership"]["problems"].append({"cause": "x", "row": 2}),
+             "$.program.membership.problems[0]: has unknown member row"),
+        ]
+        for doc, change, said in cases:
+            with self.subTest(said=said):
+                self.refused(change, said, doc)
 
     def test_only_a_line_that_has_not_closed_waits_on_a_party(self) -> None:
         for state, release in (("Closed", None), ("Ended", None),
