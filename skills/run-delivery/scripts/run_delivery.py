@@ -62,6 +62,7 @@ import difflib
 import fcntl
 import collections
 import fnmatch
+import glob
 import hashlib
 import importlib.util
 import inspect
@@ -10106,7 +10107,7 @@ def cards_wanted(c, plan) -> bool:
     if (((getattr(c, "flow_raw", None) or {}).get("program") or {}).get("cards")) is True:
         return True
     try:
-        return program_plan_of(c, plan) is not None
+        return program_claim(c, plan) is not None
     except (Stop, OSError, ValueError):
         return False
 
@@ -10128,8 +10129,12 @@ def plan_card(c, plan: Path, slug: str, page: str | None) -> dict:
 
 
 def card_program(c, plan) -> str | None:
+    """The program a card claims: the plan's claim, or none in a repository whose cards a program elsewhere reads
+    (`program.cards`), where only its row binds a member."""
+    if (((getattr(c, "flow_raw", None) or {}).get("program") or {}).get("cards")) is True:
+        return None
     try:
-        return program_plan_of(c, plan)
+        return program_claim(c, plan)
     except (Stop, OSError, ValueError):
         return None
 
@@ -10142,12 +10147,13 @@ def member_card(c) -> dict:
     folder = record or archive or c.state
     model = program_model(c)
     facts = model.program_state.folder_facts(Path(folder), live=record is not None) or {}
-    try:
-        slug = review_slug(c.plan, (c.root / c.plan).read_text(encoding="utf-8"))
-    except (Stop, OSError, ValueError):
-        slug = None
-    card = {"spec": "member-card/1", "key": key, "plan": c.plan.as_posix(), "program": card_program(c, c.plan),
-            "slug": slug or key.lower(), "phase": "running", "page": record_page(Path(folder)), "at": now(),
+    # The record's own claim names its program, where a card claims one at all.
+    program = card_program(c, c.plan)
+    claimed = ((load_json_quietly(Path(folder) / "state.json") or {}).get("meta") or {}).get("program")
+    if program is not None and isinstance(claimed, str):
+        program = claimed
+    card = {"spec": "member-card/1", "key": key, "plan": c.plan.as_posix(), "program": program,
+            "slug": member_slug(c, c.plan.as_posix()), "phase": "running", "page": record_page(Path(folder)), "at": now(),
             "stops": list(facts.get("stops") or [0, 0]), "integration": facts.get("integration")}
     if facts.get("closed"):
         closed_at = next((entry.get("at") for entry in reversed(read_journal_quietly(Path(folder)))
@@ -10254,19 +10260,93 @@ def publish_card(c, card: dict, kept: Path) -> str | None:
         return f"member card: not pushed: {type(error).__name__}: {' '.join(str(error).split())[:200]}"
 
 
+# A member's progress rebuilds its program's hub at most this often, from the member's own supervisor pass.
+HUB_REBUILD_SECONDS = 60
+
+
 def card_step(c) -> str:
-    """The supervisor's card step: push the delivery's card when its page or phase moved since the last one written."""
+    """The supervisor's card step: claim the delivery's program for a record set up before claims, push its card when
+    its page or phase moved since the last one written, rebuild its program's hub when the hub is behind this member,
+    and say whether the hub places this delivery (`programMembership`)."""
     plan = getattr(c, "plan", None)
     if plan is None or not cards_wanted(c, plan):
         return "no program reads this delivery's card"
+    record_claim(c)
     card = member_card(c)
     kept = c.flow_log / f"{c.delivery}.card.json"
     before = load_json_quietly(kept) or {}
     # A closed card pushed with no archive, its locator unrecorded then, is pushed again once it has one.
-    if (before.get("page"), before.get("phase"), "archive" in before) \
-            == (card["page"], card["phase"], "archive" in card):
-        return "card unchanged"
-    return publish_card(c, card, kept) or "card unchanged"
+    said = [publish_card(c, card, kept) if (before.get("page"), before.get("phase"), "archive" in before)
+            != (card["page"], card["phase"], "archive" in card) else None]
+    program = card["program"]
+    if program is not None:
+        said.append(hub_rebuild(c, program))
+        membership_item(c, program)
+    return "; ".join(part for part in said if part) or "card unchanged"
+
+
+def program_membership_file(c) -> Path:
+    """Where the card step keeps what the hub says of this delivery's own line, for its "Needs you" item."""
+    return c.flow_log / f"{c.delivery}.program-membership.json"
+
+
+def hub_rebuild(c, program: str) -> str | None:
+    """Rebuild `program`'s hub here in the background, as program-view does, when this member's last journal entry is
+    later than the hub's `updated`, or the last rebuild started here, and both are over HUB_REBUILD_SECONDS old: a
+    rebuild that finds nothing new leaves `updated` as it was, and is not started again until a later entry. An absent
+    or unreadable program.json, with no rebuild started here, is older than any entry. What it started, or None."""
+    folder = hub_folder(c, program)
+    doc = load_json_quietly(folder / PROGRAM_FILE)
+    updated = stamp_seconds(doc.get("updated")) if isinstance(doc, dict) else None
+    with contextlib.suppress(OSError):  # hub_build_local appends to the log each time it starts one
+        started = (folder / HUB_LOG).stat().st_mtime
+        updated = started if updated is None else max(updated, started)
+    if updated is not None:
+        last = next((stamp_seconds(entry.get("at")) for entry in reversed(read_journal_quietly(Path(c.state)))
+                     if stamp_seconds(entry.get("at")) is not None), None)
+        if last is None or last <= updated or time.time() - updated <= HUB_REBUILD_SECONDS:
+            return None
+    return hub_build_local(c, program)
+
+
+def hub_build_local(c, program: str) -> str | None:
+    """Start one program-view of `program` in the background, with no publishing token in its environment, so it
+    rebuilds the hub's program.json and publishes nothing; its output goes to `HUB_LOG`."""
+    environment = dict(os.environ)
+    with contextlib.suppress(Stop, OSError, ValueError):
+        settings = hosted_settings(c)
+        if settings is not None:
+            environment.pop(settings[1]["tokenEnv"], None)
+    home, command = hub_home(c, program)
+    log = hub_folder(c, program) / HUB_LOG
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("ab") as sink:
+            subprocess.Popen(command, cwd=home, env=environment, stdin=subprocess.DEVNULL, stdout=sink,
+                             stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as error:
+        return f"program hub: not rebuilt: program-view for {program} could not start ({type(error).__name__})"
+    return f"program hub: rebuilding {program}'s hub here; its output goes to {log}"
+
+
+def membership_item(c, program: str) -> None:
+    """Keep or clear this delivery's `programMembership` item from the hub as last built: its own line `unlisted` or
+    `unfound`, or its claim answered by no line, keeps one naming the program and why; its line read with neither
+    mark clears it. A hub that can't be read changes nothing."""
+    doc = load_json_quietly(hub_folder(c, program) / PROGRAM_FILE)
+    if not isinstance(doc, dict) or not isinstance(doc.get("lines"), list):
+        return
+    path = program_membership_file(c)
+    line = next((line for line in doc["lines"] if isinstance(line, dict) and line.get("key") == c.delivery), None)
+    marks = [mark for mark in (line or {}).get("marks") or []
+             if isinstance(mark, dict) and mark.get("kind") in ("unlisted", "unfound")]
+    why = (marks[0].get("why") or MARK_WORDS[marks[0]["kind"]]) if marks else None if line is not None \
+        else f"the hub has no line for {c.delivery}, though this delivery claims {program}"
+    if why is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    replace_file(path, json.dumps({"program": program, "why": why}, indent=2) + "\n")
 
 
 def cards_at(root: Path, prefix: str) -> list[dict]:
@@ -10326,6 +10406,106 @@ def program_card(c, hub: Path, key: str, plan: str | None, repository: str | Non
     return {"source": "card", "phase": card["phase"], "page": card["page"], "path": str(folder)}, warning
 
 
+def placed(template: str, name: str) -> list[tuple[str, Path]]:
+    """Each existing path a template names with any value for its one `{name}` placeholder, with the value it took."""
+    marker = "\0"
+    said = expand(template, **{name: marker})
+    shape = re.compile(re.escape(said).replace(re.escape(marker), "([^/]+)"))
+    found = []
+    for path in sorted(glob.glob(glob.escape(said).replace(marker, "*"))):
+        matched = shape.fullmatch(path)
+        if matched:
+            found.append((matched.group(1), Path(path)))
+    return found
+
+
+def program_claims(c, hub: Path, plan: str, rows: dict[str, int], *, fetch: bool = True) -> list[dict]:
+    """The deliveries that claim `plan` as their program, each {key, plan, slug, source, path} and a card's phase and
+    page, read from every place `program_record` reads a record from: each `<work>/deliveries/<key>/` record, each lead
+    checkout the binding's lane pattern names, each delivery file's stateDirectory (an absolute state directory being
+    one folder); then each archive under the binding's `cleanup.archive`; then each card on the refs the hub fetched.
+    A key's record outranks its archive, and either its card. `rows` maps this plan's row keys, and the plans its rows
+    link, to their rows: a record, archive or card claiming another program for a key a row names, or a plan one links,
+    is returned flagged `foreign`, with that row and its `program`, and flagged `gone` too when no program plan is at
+    that path any more. A card claiming nothing, as one under `program.cards` does, is no claim."""
+    model = program_model(c)
+
+    def elsewhere(found: dict, program: str) -> None:
+        row = rows.get(found["key"]) if found["key"] is not None else None
+        row = row if row is not None else rows.get(found["plan"])
+        if row is not None:
+            gone = not model.is_program(program_read(c.root, program) or "")
+            claims.append({**found, "foreign": True, **({"gone": True} if gone else {}), "row": row,
+                           "program": program})
+    places: list[tuple[str | None, Path]] = []
+    if Path(c.state_rel).is_absolute():
+        places.append((None, Path(c.state_rel)))
+    else:
+        places += placed(str(c.main / c.work / "deliveries" / "{key}" / c.state_rel), "key")
+        places += placed(str(c.main / expand(c.lane_pattern, key="{key}") / c.state_rel), "key")
+    for path in sorted((c.main / c.deliveries_rel).glob("*.json")):
+        named = (load_json_quietly(path) or {}).get("stateDirectory")
+        if isinstance(named, str):
+            places.append((path.stem, c.main / named))
+    claims, seen, keys = [], set(), set()
+
+    def claim(key: str | None, folder: Path, source: str) -> None:
+        state = load_json_quietly(folder / "state.json") or {}
+        meta = state.get("meta") if isinstance(state.get("meta"), dict) else {}
+        program = meta.get("program")
+        key = key or ((meta.get("collab") or {}).get("key") if isinstance(meta.get("collab"), dict) else None)
+        if not isinstance(program, str) or not isinstance(key, str):
+            return
+        planned = meta.get("planFile") or (c.shelf.json(f"{c.deliveries_rel}/{key}.json") or {}).get("plan")
+        if not isinstance(planned, str):
+            return
+        found = {"key": key, "plan": planned, "slug": member_slug(c, planned), "source": source, "path": str(folder)}
+        if program != plan:
+            elsewhere(found, program)
+            keys.add(key)
+            return
+        claims.append(found)
+        keys.add(key)
+    for key, folder in places:
+        resolved = folder.resolve()
+        if resolved in seen or not (folder / "state.json").is_file():
+            continue
+        seen.add(resolved)
+        claim(key, folder, "record")
+    archive = (c.flow_raw.get("cleanup") or {}).get("archive", DEFAULT_ARCHIVE)
+    for key, folder in placed(str(Path(expand(archive, repo=c.main.name, delivery="{delivery}")) / "latest"),
+                              "delivery"):
+        if key in keys:
+            continue
+        named = folder / Path(c.state_rel).name
+        copy_folder = named if (named / "state.json").is_file() else next(
+            (child for child in sorted(folder.iterdir()) if (child / "state.json").is_file()), None) \
+            if folder.is_dir() else None
+        if copy_folder is not None:
+            claim(key, copy_folder, "archive")
+    for card in cards_at(c.root, f"{CARD_REFS}/") + cards_at(c.root, f"{PEER_CARD_REFS}/"):
+        try:
+            model.validate_card(card)
+        except model.ProgramError:
+            continue
+        if card["program"] is None or card["key"] in keys and card["key"] is not None:
+            continue
+        found = {"key": card["key"], "plan": card["plan"], "slug": card["slug"], "source": "card",
+                 "phase": card["phase"], "page": card["page"]}
+        if card["program"] != plan:
+            elsewhere(found, card["program"])
+            continue
+        folder = hub / HOSTED_MEMBERS / (card["key"] or card["slug"])
+        folder.mkdir(parents=True, exist_ok=True)
+        replace_file(folder / CARD_FILE, json.dumps(card, indent=2) + "\n")
+        if card["phase"] != "planning" and card["page"]:
+            program_hosted(hub, card["key"] or card["slug"], card["page"], fetch=fetch)
+        claims.append({**found, "path": str(folder)})
+        if card["key"]:
+            keys.add(card["key"])
+    return claims
+
+
 def program_repository(c) -> str | None:
     """The repository's name, as the hub names it beside a member's key: the remote's last path part, else the main
     checkout's folder."""
@@ -10374,10 +10554,29 @@ def program_read(root: Path, path: str) -> str | None:
 
 
 def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
-                       fetch: bool = True) -> tuple[dict, Path, bool]:
+                       fetch: bool = True, write: bool = True) -> tuple[dict, Path, bool]:
     """Build the hub's document, with each member's release by key, write it when anything but `updated` changed, and
     return it, where it is, and whether this build wrote it. A member from another repository is read afresh from its
-    hosted page when `fetch`; a page that can't be read is said on stderr and never fails the build."""
+    hosted page when `fetch`; a page that can't be read is said on stderr and never fails the build. Without `write`
+    the hub's folder is left as it is: its members' copies are read and made in a scratch copy of it, and nothing is
+    written."""
+    real = hub_folder(c, plan)
+    if write:
+        return _build_program_view(c, plan, releases, fetch, real)
+    with tempfile.TemporaryDirectory(prefix="program-members-") as scratch:
+        apart = Path(scratch) / real.name
+        apart.mkdir()
+        if (real / PROGRAM_FILE).is_file():
+            shutil.copy2(real / PROGRAM_FILE, apart / PROGRAM_FILE)
+        if (real / HOSTED_MEMBERS).is_dir():
+            shutil.copytree(real / HOSTED_MEMBERS, apart / HOSTED_MEMBERS, symlinks=True)
+        doc, _, _ = _build_program_view(c, plan, releases, fetch, apart)
+    return doc, real / PROGRAM_FILE, False
+
+
+def _build_program_view(c, plan: str, releases: dict[str, dict] | None, fetch: bool,
+                        hub: Path) -> tuple[dict, Path, bool]:
+    """build_program_view's build, with the hub's folder given."""
     model = program_model(c)
     root = c.root
     text = program_read(root, plan)
@@ -10396,7 +10595,6 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
             run(["git", "fetch", "-q", "--no-tags", "--prune", c.remote, f"+{CARD_REFS}/*:{CARD_REFS}/*"], cwd=root,
                 check=False, timeout=120)
     default = program_default(c)
-    hub = hub_folder(c, plan)
     # The hub as last built: a member whose folder now gives nothing keeps the line it drew there.
     target = hub / PROGRAM_FILE
     try:
@@ -10404,18 +10602,25 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
     except ValueError:
         before = None
 
+    problems: list[dict] = []
+
     def hosted(key: str, page: str) -> dict | None:
         found, warning = program_hosted(hub, key, page, fetch=fetch)
         if warning:
             print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            problems.append({"key": key, "cause": warning})
         return found
 
     def card(key: str, member: str | None, repository: str | None, link: str | None = None) -> dict | None:
         found, warning = program_card(c, hub, key, member, repository, link, fetch=fetch)
         if warning:
             print(f"program-view: warning: {warning}", file=sys.stderr, flush=True)
+            problems.append({"key": key, "cause": warning})
         return found
     try:
+        rows = {name: row["row"] for row in reversed(model.program_rows(plan, text))
+                for name in (row["plan"], row["key"]) if name}
+        claims = program_claims(c, hub, plan, rows, fetch=fetch)
         doc = model.build(plan, text, others=others, updated=now(),
                           find=lambda key, member: program_found(c, root, key, member,
                                                                  card=lambda: card(key, member, None)),
@@ -10428,7 +10633,7 @@ def build_program_view(c, plan: str, releases: dict[str, dict] | None = None,
                           branch=lambda key: program_branch(c, key), hosted=hosted,
                           repository=program_repository(c),
                           previous=before if isinstance(before, dict) and (before.get("program") or {}).get("plan") == plan
-                          else None)
+                          else None, claims=claims, problems=problems)
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
@@ -10566,6 +10771,91 @@ def program_view_command(args) -> None:
         print(f"program-view: {said}")
 
 
+MEMBERS_SPEC = "program-members/1"
+# The stage a member is at, from its line's state.
+MEMBER_STAGES = {"Ended": "ended", "Closed": "closed", "On main": "closed", "In QA": "closed"}
+
+
+def program_members_command(args) -> None:
+    """`program-members --plan PATH`: the program's members as its hub reads them now, fetched afresh as program-view
+    fetches them, without writing the hub's folder or publishing: one `program-members/1` JSON document, each member
+    {key, plan, slug, stage, revision, source, marks}, with whether the membership is complete and the reads that
+    failed. A read that can't be made is that document with no member, never a failure."""
+    global CFG
+    try:
+        c, plan = program_config(args.plan)
+        CFG = c
+        forge = load_json_quietly(hub_folder(c, plan) / PROGRAM_FORGE_FILE)
+        releases = program_releases(c, program_keys(c, plan), forge if isinstance(forge, dict) else None)
+        doc, _, _ = build_program_view(c, plan, releases, write=False)
+        said = {"spec": MEMBERS_SPEC, "complete": doc["program"]["membership"]["complete"],
+                "members": [program_member(c, line) for line in doc["lines"] if line["member"]],
+                "problems": doc["program"]["membership"]["problems"]}
+    except Exception as error:  # noqa: BLE001 - a read that fails says so in its document
+        said = {"spec": MEMBERS_SPEC, "complete": False, "members": [],
+                "problems": [{"cause": f"{type(error).__name__}: {' '.join(str(error).split())[:400]}"}]}
+    print(json.dumps(said, indent=2))
+
+
+def member_slug(c, plan: str) -> str:
+    """The member slug of the plan at `plan`, by program.py's one rule: its review slug where it has one the operator
+    desk can pin, else one from its path."""
+    try:
+        review = review_slug(Path(plan), (c.root / plan).read_text(encoding="utf-8"))
+    except (Stop, OSError, ValueError):
+        review = None
+    return program_model(c).member_slug(plan, review)
+
+
+def program_member(c, line: dict) -> dict:
+    """A member line as `program-members/1` gives it: its key, plan, slug, stage, the revision of the source it was
+    read from, that source, and its unfound, stale and unlisted marks, each with why; a stale mark's says how old its
+    evidence is."""
+    found = line["found"]
+    sheet = program_model(c).program_state
+    stage = MEMBER_STAGES.get(line["state"]) or (
+        "running" if line["state"] in sheet.RUNNING_STATES + sheet.LEGACY_STATES else "planning")
+    plan = line.get("plan")
+    marks = []
+    for mark in line.get("marks") or []:
+        if mark.get("kind") == "stale":
+            marks.append({"kind": "stale", "why": f"evidence from {mark['since']}" if mark.get("since")
+                          else "evidence that can't be read"})
+        elif mark.get("kind") in ("unfound", "unlisted"):
+            marks.append({"kind": mark["kind"], "why": mark["why"]})
+    return {"key": line["key"], "plan": plan, "slug": member_slug(c, plan) if plan else None, "stage": stage,
+            "revision": member_revision(c, line), "source": found["source"], "marks": marks}
+
+
+def member_revision(c, line: dict) -> str:
+    """The revision of what a member line was read from, never empty: a record's or copy's last journal entry,
+    `entry:<id>`, after its `meta.baseHead` as `<baseHead>/entry:<id>` when it has one; an archive's close, as its
+    `meta.releasedHead` or base head with its last entry; a card's ref commit; a preview's commit; the plan file's last
+    commit; else `unseen`."""
+    found = line["found"]
+    path = Path(found["path"]) if isinstance(found.get("path"), str) else None
+    if found["source"] in ("record", "archive", "hosted") and path is not None:
+        meta = ((load_json_quietly(path / "state.json") or {}).get("meta") or {})
+        entries = read_journal_quietly(path)
+        entry = f"entry:{entries[-1].get('id', len(entries))}" if entries else "entry:0"
+        head = meta.get("releasedHead") if found["source"] == "archive" and meta.get("releasedHead") \
+            else meta.get("baseHead")
+        return f"{head}/{entry}" if isinstance(head, str) and head else entry
+    if found["source"] == "card" and line.get("key"):
+        shown = card_git(c.root, "rev-parse", "--verify", "--quiet", f"{CARD_REFS}/key/{line['key']}")
+        if shown.returncode == 0 and shown.stdout.strip():
+            return shown.stdout.strip()
+    if found["source"] == "preview" and path is not None:
+        commit = (load_json_quietly(path / PREVIEW_FILE) or {}).get("commit")
+        if isinstance(commit, str) and commit:
+            return commit
+    if line.get("plan"):
+        shown = run(["git", "log", "-1", "--format=%H", "--", line["plan"]], cwd=c.root, check=False)
+        if shown.returncode == 0 and shown.stdout.strip():
+            return shown.stdout.strip()
+    return "unseen"
+
+
 def program_refresh(c, plan: str, *, forge_after: float | None = None) -> tuple[dict, Path, bool, str | None]:
     """Build the hub's document from the members as they are now, and take the program's forge snapshot so each line
     reads its release: built first from the last snapshot, and again only when the new one changes a release. With
@@ -10599,14 +10889,15 @@ PROGRAM_SEEN = "program-attention.json"
 PROGRAM_WAIT_POLL = 60
 PROGRAM_WAIT_TIMEOUT = 3600
 NOTIFY_SECONDS = 30
-MARK_WORDS = {"listener": "The lead isn't listening", "page": "Its hosted page is out of date"}
+MARK_WORDS = {"listener": "The lead isn't listening", "page": "Its hosted page is out of date",
+              "unfound": "Not seen yet", "unlisted": "Not in the program's Epics table"}
 
 
 def attention_tokens(doc: dict) -> dict[str, dict]:
     """The hub's attention by token `row@kind@since@level`, each {row, key, what, since, waitingOn, token}: every need of its
     attention list, once for each row it names, at the level of whom it waits on (`lead` for a lead's item overdue at
-    the operator's level, else `operator`), and each line's `listener` and `page` marks, at `mark`, which wait on the
-    lead. Pure."""
+    the operator's level, else `operator`), and each line's `listener`, `page`, `unfound` and `unlisted` marks, at
+    `mark`, which wait on the lead, each followed by its why. Pure."""
     keys = {line.get("row"): line.get("key") for line in doc.get("lines") or [] if isinstance(line, dict)}
     attention = (doc.get("program") or {}).get("attention") if isinstance(doc.get("program"), dict) else None
     found: dict[str, dict] = {}
@@ -11038,6 +11329,47 @@ def program_plan_of(c, plan) -> str | None:
     return naming[0] if len(naming) == 1 else None
 
 
+def program_claim(c, plan) -> str | None:
+    """The program plan a delivery's plan claims, repository-relative: the one whose Epics table links it
+    (`program_plan_of`), else the one program plan in its own folder, which a row naming its key but linking no plan
+    still belongs to. None for a plan in a folder with no program plan, or with two that don't link it."""
+    named = program_plan_of(c, plan)
+    if named is not None:
+        return named
+    plan = Path(plan)
+    if plan.is_absolute():
+        try:
+            plan = plan.resolve().relative_to(c.root.resolve())
+        except ValueError:
+            return None
+    relative = plan.as_posix()
+    folder = posixpath.dirname(relative)
+    model = program_model(c)
+    programs = [other for path in sorted((c.root / folder).glob("*.md"))
+                if (other := path.relative_to(c.root).as_posix()) != relative
+                and model.is_program(program_read(c.root, other) or "")]
+    return programs[0] if len(programs) == 1 else None
+
+
+def record_claim(c, folder: Path | None = None, plan=None) -> str | None:
+    """Claim the delivery's program in its record, `meta.program` and one `program.claimed`, when `program_claim` finds
+    one the record doesn't claim already: what it claimed, or None. The record is `folder`, else the delivery's, and
+    the plan `plan`, else the delivery's. Never fails the command."""
+    plan = plan if plan is not None else getattr(c, "plan", None)
+    folder = Path(folder) if folder is not None else getattr(c, "state", None)
+    if plan is None or folder is None or not (Path(folder) / "state.json").is_file():
+        return None
+    try:
+        program = program_claim(c, plan)
+        tool = _validator(getattr(c, "release", None))
+        if program is None or tool.read_state(folder)["meta"].get("program") == program:
+            return None
+        tool.claim_program(Path(folder), program)
+    except Exception as error:  # noqa: BLE001 - the command stands; the reason is said, never lost
+        return f"program claim: not recorded: {type(error).__name__}: {' '.join(str(error).split())[:200]}"
+    return f"claimed {program} as this delivery's program"
+
+
 def hub_home(c, program: str) -> tuple[Path, list[str]]:
     """Where the hub publishes from, and the command that publishes it: the repository's main checkout when it holds
     the program plan and its installed generation, so the hub's watcher outlives any lead worktree a member's close
@@ -11058,9 +11390,10 @@ def hub_home(c, program: str) -> tuple[Path, list[str]]:
 
 def kick_hub(c, plan) -> str | None:
     """The workflows keep the hub current: when `plan` is a program plan or one of its members', rebuild and publish
-    its hub in the background, which starts its watcher or adopts the running one. Says nothing, and does nothing,
-    where the repository publishes no hosted view, its publishing credential isn't held, or the plan belongs to no
-    program; never fails the command. A hosted configuration or a plan it cannot read is said as not published, and the
+    its hub in the background, which starts its watcher or adopts the running one. Where the repository publishes no
+    hosted view, or its publishing credential isn't held, it rebuilds the hub here alone, as program-view does, with no
+    publishing token (`hub_build_local`). Says nothing, and does nothing, for a plan that belongs to no program; never
+    fails the command. A hosted configuration or a plan it cannot read is said as not published, and the
     background program-view's own output goes to `HUB_LOG` in the hub's folder."""
     try:
         program = program_plan_of(c, plan)
@@ -11068,14 +11401,16 @@ def kick_hub(c, plan) -> str | None:
         settings = hosted_settings(c) if program is not None else None
     except (Stop, OSError, ValueError) as error:
         return f"hosted hub: not published: {type(error).__name__}: {error}"
-    if program is None or settings is None:
+    if program is None:
         return None
+    if settings is None:
+        return hub_build_local(c, program)
     member = settings[1]
     environment = dict(os.environ)
     token = HOSTED_TOKENS.get((member["tokenEnv"], member["origin"], member["repositoryId"]))
     if token is None and not environment.get(member["tokenEnv"]):
-        # Without the publishing credential no hub can be published: the command says and does nothing more.
-        return None
+        # Without the publishing credential no hub can be published: it is rebuilt here alone.
+        return hub_build_local(c, program)
     if token is not None:
         environment[member["tokenEnv"]] = token
     home, command = hub_home(c, program)
@@ -13096,6 +13431,8 @@ def lead_setup(args) -> None:
         return
     if not args.integration:
         draft_delivery(c, args)
+        if (planning := planning_record_of(c, Path(args.plan))) and (claimed := record_claim(c, planning[1], args.plan)):
+            print(claimed)
         return
     # Validate the grant and heading pattern before creating a checkout.
     if not args.force:
@@ -13123,6 +13460,9 @@ def lead_setup(args) -> None:
     # Draft against the standing config first. Its served-base patterns are
     # the authority for this branch, including while the remote has no ref.
     draft_delivery(integration, args, integration_target=target, recorded=recorded, taken=snapshot_once())
+    if (planning := planning_record_of(integration, Path(args.plan))) \
+            and (claimed := record_claim(integration, planning[1], args.plan)):
+        print(claimed)
     stack = (load_json(existing) or {}).get("stackedOn") or {}
     if stack:
         print(f"stacked on {stack['branch']} at {stack['head'][:12]}: write {stack['branch']} in this delivery's row of "
@@ -14095,6 +14435,8 @@ def lead_init(args) -> None:
         if (key := seeded_story(planned, lane)) is not None:
             state_tool("journal", "--kind", "lane.assigned", "--lane", lane, "--subject", key,
                        "--data", json.dumps({"title": c.stories[key]["title"], "seeded": True}))
+    if (claimed := record_claim(c)):
+        print(claimed)
     for approval in c.raw.get("approvals") or []:  # setup_problems refused one with no id or naming a story it lacks
         if approval.get("gates") == "merge" and approval.get("state") == "waiting":
             for line in approval_wait_sync(c, approval):
@@ -20553,6 +20895,14 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           f"refuses drafts: {', '.join(drafts)}. Mark each ready, then lead-accept --requeue it if it "
                           "stopped", "clears": "marking each ready, then lead-accept --requeue for one that stopped",
                           "kind": "drafts", "who": "operator", "fields": {"subjects": drafts}})
+    placed_not = load_json_quietly(program_membership_file(c)) if getattr(c, "flow_log", None) else None
+    if isinstance(placed_not, dict) and isinstance(placed_not.get("program"), str) \
+            and isinstance(placed_not.get("why"), str):
+        # The supervisor's card step found this delivery's own line on its program's hub unlisted or unfound.
+        items.append({"holding": False, "source": str(program_membership_file(c)),
+                      "text": f"{placed_not['program']}'s hub can't place this delivery: {placed_not['why']}",
+                      "clears": "its line on the hub reads with neither mark", "kind": "programMembership",
+                      "who": "lead", "fields": {"program": placed_not["program"], "detail": placed_not["why"]}})
     if decision_owed(c, doc) and not open_work(c, doc):
         stub = friction_stub_path(c)
         items.append({"holding": True, "source": COMPOUNDING_SOURCE,
@@ -21104,7 +21454,7 @@ NEED_SCOPES = {
     "blocker": "lane:<lane>|seat:<origin.seat>",
     "peerHeld": "seat:<writer>", "generationDiffers": "seat:<writer>", "seatSplit": "seat:<writer>",
     "seatRequest": "delivery", "scopeRequest": "<scope>",
-    "question": "delivery", "unansweredMessage": "delivery", "namedWait": "delivery",
+    "question": "delivery", "unansweredMessage": "delivery", "namedWait": "delivery", "programMembership": "delivery",
 }
 
 
@@ -27991,6 +28341,8 @@ def plan_open(args) -> None:
         tool.patch(folder, writer="lead", version=state["version"], changes={"meta": {"planFile": plan.as_posix()}})
     except tool.StateError as error:
         raise Stop(f"{error.code}: {error}") from None
+    if (claimed := record_claim(c, folder, plan)):
+        print(claimed)
     seat = tool.local_seat(folder, args.key)
     label = tool.read_state(folder)["meta"]["collab"]["seats"][seat]["label"]
     print(f"opened the planning record of {args.key} at {folder}: seat {seat} ({label}) holds every scope; the plan "
@@ -28689,6 +29041,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--plan", required=True, help="the program plan; its Epics table, and its members' plan files and "
                    "review records, are read from the working tree that holds it")
     p.set_defaults(fn=program_view_command)
+    p = command(sub, "program-members", help="print the program's members as its hub reads them now, as one "
+                "program-members/1 JSON document, writing nothing and publishing nothing")
+    p.add_argument("--plan", required=True, help="the program plan, as program-view takes it")
+    p.set_defaults(fn=program_members_command)
     p = command(sub, "program-wait", help="wait on the program's hub, as program-view builds it, and wake once for each "
                 "new item of its attention: an operator's item, a lead's item past the operator's limit, a lead not "
                 "listening or a page out of date")
@@ -29317,7 +29673,7 @@ def main(argv: list[str] | None = None) -> None:
         if not (args.command=='view' and args.archive):quarantine_hosted_checkout()
         # Any command run in the repository brings back a hub whose watcher died; the hub's own commands are what it
         # runs, so they never do. lead-close does after it has decided whether its checkout stays, not before.
-        if args.command not in ("program-cut", "program-links", "program-view", "lead-close"):
+        if args.command not in ("program-cut", "program-links", "program-view", "program-members", "lead-close"):
             with contextlib.suppress(Exception):
                 if hubs_registered():
                     for said in restart_hubs(Config(repo(), need_delivery=False, pick=False)):

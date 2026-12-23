@@ -238,14 +238,16 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
     whose hosted identity this publisher holds. A member read from its card opens the page its card names, which is
     newer than its row's link; a member from another repository otherwise opens the hosted page its row in the
     program plan links. Where each member was found stays as its kind alone, and no local address reaches the cut: a
-    line opens a member's hosted page or nothing. Each line carries its health marks, and the program its closed count
-    and attention list: a document an earlier build wrote, without them, gives its closed count and an empty list."""
+    line opens a member's hosted page or nothing. Each line carries its health marks, and `listed: false` when no Epics
+    row names it, and the program its closed count, attention list and membership: a document an earlier build wrote,
+    without them, gives its closed count, an empty list and no membership."""
     sheet = render._program_model().program_state
     lines = []
     for line in doc['lines']:
         stories = (drawn.get(str(line['row'])) or {}).get('stories') or []
         lines.append({'row': line['row'], 'key': line['key'], 'title': line['title'], 'scope': line['scope'],
                       'dependsOn': list(line['dependsOn']), 'cutFrom': line['cutFrom'], 'member': line['member'],
+                      **({'listed': False} if line.get('listed') is False else {}),
                       'source': line['found']['source'], 'state': line['state'],
                       'marks': [dict(mark) for mark in line.get('marks') or []],
                       'stops': line['stops'], 'release': line['release'], 'from': line['from'], 'dashed': line['dashed'],
@@ -261,7 +263,8 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                            'program': {name: program[name] for name in ('name', 'folder', 'default', 'state', 'headline', 'note')}
                            | {'updated': doc['updated'], 'repository': program.get('repository'),
                               'closed': program.get('closed') or sheet.closed_count(doc['lines']),
-                              'attention': program.get('attention') or {'needs': [], 'waiting': []}},
+                              'attention': program.get('attention') or {'needs': [], 'waiting': []},
+                              **({'membership': program['membership']} if 'membership' in program else {})},
                            'lines': lines, 'warnings': list(doc['warnings'])})
     _public_program_attention(value['program'], value['lines'])
     validate_program(value, secret_values=secret_values)

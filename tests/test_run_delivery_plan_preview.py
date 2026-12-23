@@ -337,7 +337,20 @@ class PlanPreviewTests(unittest.TestCase):
 
     def test_a_program_plan_previews_as_any_plan_does_and_builds_no_program(self) -> None:
         self.write("docs/plans/hub/plan.md", PROGRAM.format(slug="hub-program"), "hub: the program plan")
-        self.view("docs/plans/hub/plan.md")
+        # With no publishing credential the preview rebuilds the program's hub here alone, in the background, as any
+        # workflow that kicks the hub does; it is waited out so nothing it writes reaches another test.
+        done, out = self.fx.flow("plan-view", "--plan", "docs/plans/hub/plan.md", cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        said = "program hub: rebuilding docs/plans/hub/plan.md's hub here; its output goes to "
+        first, second = out.splitlines()
+        self.assertEqual((first, second[:len(said)]), (UNPUBLISHED, said))
+        log = Path(second[len(said):])
+        roots, deadline = {str(self.fx.tmp), str(self.fx.tmp.resolve())}, time.monotonic() + 120
+        while any("program-view" in line and any(root in line for root in roots)
+                  for line in sh("ps", "-Ao", "command").stdout.splitlines()):
+            self.assertLess(time.monotonic(), deadline, "the hub's rebuild ends")
+            time.sleep(0.2)
+        self.assertTrue((log.parent / "program.json").exists(), log.read_text())
         plan, state, facts = self.built("hub-program")
         self.views.validate_plan(plan)
         # Today's output: no Stories section, so the other layout, with no units drawn from the Epics table.
@@ -345,7 +358,6 @@ class PlanPreviewTests(unittest.TestCase):
         self.assertEqual(plan["outcome"], {"summary": PREFIX + "A hub of epics",
                                            "text": "Every epic in one place."})
         self.assertEqual(facts["plan"], "docs/plans/hub/plan.md")
-        self.assertFalse((self.fx.main / ".orchestration/program").exists())
 
     def test_a_long_title_and_lists_past_the_caps_are_cut_and_said(self) -> None:
         title = "T" * 700
@@ -968,6 +980,108 @@ class MemberCardTests(unittest.TestCase):
                              {"source": "preview", "path": str(preview)})
             self.assertEqual(self.flow.program_found(c, main, "PH-2", "docs/plans/hub/PH-2.md"), {"source": "plan"})
 
+    def test_a_plan_claims_the_program_that_links_it_else_the_one_program_plan_in_its_folder(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        main = Path(temporary.name)
+        program_text = "# P\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n{rows}\n"
+        files = {"docs/plans/hub/plan.md": program_text.format(rows="| 1 | [PH-1](PH-1.md): One | a | none |"),
+                 "docs/plans/hub/PH-1.md": "# One\n", "docs/plans/hub/PH-2.md": "# Two, which no row names\n",
+                 "docs/plans/pair/one.md": program_text.format(rows="| 1 | Unnamed | a | none |"),
+                 "docs/plans/pair/two.md": program_text.format(rows="| 1 | Unnamed | a | none |"),
+                 "docs/plans/pair/PH-3.md": "# Three\n", "docs/plans/alone/PH-4.md": "# Four\n"}
+        for name, text in files.items():
+            (main / name).parent.mkdir(parents=True, exist_ok=True)
+            (main / name).write_text(text)
+        c = types.SimpleNamespace(main=main, work=".orchestration", release=ROOT, root=main)
+        for plan, expected in (("docs/plans/hub/PH-1.md", "docs/plans/hub/plan.md"),
+                               ("docs/plans/hub/PH-2.md", "docs/plans/hub/plan.md"),
+                               ("docs/plans/pair/PH-3.md", None), ("docs/plans/alone/PH-4.md", None)):
+            with self.subTest(plan=plan):
+                self.assertEqual(self.flow.program_claim(c, plan), expected)
+
+    def member(self) -> tuple[types.SimpleNamespace, Path]:
+        """A member delivery PH-1 in process: its record, started by the state tool, its flow log, and its program's
+        hub folder; (its config, the hub folder)."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        state, hub = root / "state", root / "hub"
+        hub.mkdir()
+        subprocess.run([sys.executable, "-B", str(ROOT / "skills/orchestrate-work/scripts/delivery_state.py"), "--dir",
+                        str(state), "init", "--headline", "One"], check=True, capture_output=True)
+        c = types.SimpleNamespace(main=root, root=root, release=ROOT, state=state, flow_log=root / "flow-log",
+                                  delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"))
+        self.patch("hub_folder", lambda c, program: hub)
+        return c, hub
+
+    def patch(self, name: str, value) -> None:
+        patcher = unittest.mock.patch.object(self.flow, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_card_step_rebuilds_a_hub_behind_its_member_and_none_that_is_fresh_or_ahead(self) -> None:
+        program = "docs/plans/hub/plan.md"
+        started = self.flow.time.time()
+        stamp = lambda seconds: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started - seconds))
+        for case, written, rebuilds in (
+                ("older than 60s and than the last entry", {"updated": stamp(120)}, True),
+                # Behind an entry 5 seconds old, but only 30 seconds old itself: the 60 seconds alone hold it back.
+                ("fresh", {"updated": stamp(30), "entry": 5}, False),
+                ("older than 60s, later than the last entry", {"updated": stamp(61)}, False),
+                ("absent", None, True), ("not JSON", "{not json", True),
+                # A rebuild started here since the last entry, which found nothing new, isn't started again.
+                ("behind, but a rebuild started after the last entry", {"updated": stamp(120), "log": 80}, False),
+                ("behind, and the last rebuild started before the last entry", {"updated": stamp(120), "log": 100},
+                 True),
+                ("absent, a rebuild started after the last entry", {"log": 80}, False)):
+            with self.subTest(case):
+                c, hub = self.member()
+                built = []
+                self.patch("hub_build_local", lambda c, program: built.append(program) or "rebuilt")
+                # The member's last entry is 90 seconds old, unless the case says otherwise.
+                entry = written.get("entry", 90) if isinstance(written, dict) else 90
+                (c.state / "journal.jsonl").write_text(json.dumps({"kind": "note", "at": stamp(entry)}) + "\n")
+                if isinstance(written, dict) and "log" in written:
+                    log = hub / self.flow.HUB_LOG
+                    log.write_text("program-view: unchanged\n")
+                    os.utime(log, (started - written["log"], started - written["log"]))
+                if isinstance(written, dict):
+                    written = {key: value for key, value in written.items() if key not in ("log", "entry")} or None
+                if written is not None:
+                    (hub / "program.json").write_text(written if isinstance(written, str) else json.dumps(written))
+                self.assertEqual(self.flow.hub_rebuild(c, program), "rebuilt" if rebuilds else None)
+                self.assertEqual(built, [program] if rebuilds else [])
+
+    def test_the_card_step_claims_for_a_record_set_up_before_claims_and_keeps_the_membership_item(self) -> None:
+        program = "docs/plans/hub/plan.md"
+        c, hub = self.member()
+        self.patch("program_claim", lambda c, plan: program)
+        self.assertEqual(self.flow.record_claim(c), f"claimed {program} as this delivery's program")
+        self.assertIsNone(self.flow.record_claim(c))
+        claimed = [json.loads(line) for line in (c.state / "journal.jsonl").read_text().splitlines()
+                   if json.loads(line)["kind"] == "program.claimed"]
+        self.assertEqual([entry["data"] for entry in claimed], [{"program": program}])
+        self.assertEqual(json.loads((c.state / "state.json").read_text())["meta"]["program"], program)
+        item = c.flow_log / "PH-1.program-membership.json"
+        def hub_with(*lines: dict) -> None:
+            (hub / "program.json").write_text(json.dumps({"lines": list(lines)}))
+        unlisted = {"kind": "unlisted", "why": f"PH-1's record claims {program} but no Epics row names PH-1"}
+        hub_with({"row": 3, "key": "PH-1", "marks": [unlisted]})
+        self.flow.membership_item(c, program)
+        self.assertEqual(json.loads(item.read_text()), {"program": program, "why": unlisted["why"]})
+        hub_with({"row": 1, "key": "PH-1", "marks": []})
+        self.flow.membership_item(c, program)
+        self.assertFalse(item.exists())
+        hub_with({"row": 1, "key": "PH-1", "marks": []},
+                 {"row": 2, "key": "PH-2", "marks": [{"kind": "unfound", "why": "row 2 names PH-2 but links no plan"}]})
+        self.flow.membership_item(c, program)
+        self.assertFalse(item.exists())
+        hub_with({"row": 2, "key": "PH-2", "marks": []})
+        self.flow.membership_item(c, program)
+        self.assertEqual(json.loads(item.read_text())["why"],
+                         f"the hub has no line for PH-1, though this delivery claims {program}")
+
     def repositories(self) -> tuple[Path, Path, Path]:
         """A bare remote and a clone of it, in a temporary folder: (folder, remote, clone)."""
         temporary = tempfile.TemporaryDirectory()
@@ -1012,6 +1126,13 @@ class MemberCardTests(unittest.TestCase):
             ended = self.flow.member_card(c)
             self.assertEqual((ended["phase"], ended["finishMet"]), ("ended", False))
             self.flow.program_model(c).validate_card(ended)
+            # The card names the program its record claims over the one its plan's folder holds, and none where a
+            # program elsewhere reads the repository's cards (`program.cards`).
+            (record / "state.json").write_text(json.dumps({"meta": {"program": "docs/plans/other/plan.md"}}))
+            with unittest.mock.patch.object(self.flow, "program_claim", return_value="docs/plans/hub/plan.md"):
+                self.assertEqual(self.flow.member_card(c)["program"], "docs/plans/other/plan.md")
+                self.assertIsNone(self.flow.member_card(types.SimpleNamespace(
+                    **{**vars(c), "flow_raw": {"program": {"cards": True}}}))["program"])
         # Cards are written where a program reads them: a plan in a program plan here, or `program.cards`.
         with unittest.mock.patch.object(self.flow, "program_plan_of", return_value=None):
             self.assertFalse(self.flow.cards_wanted(c, c.plan))
@@ -1221,6 +1342,206 @@ class ProgramViewTests(unittest.TestCase):
     def document(self) -> dict:
         return json.loads((self.fx.main.resolve() / ".orchestration/program/hub/program.json").read_text())
 
+    def card_ref(self, key: str, **given) -> tuple[str, str]:
+        """A running member card for `key` on the fixture's origin, removed from it and the main checkout once the test
+        ends: (its ref, its commit)."""
+        ref = f"refs/agent-skills/cards/key/{key}"
+        value = {"spec": "member-card/1", "key": key, "plan": f"docs/plans/hub/{key}.md", "program": None,
+                 "slug": key.lower(), "phase": "running", "page": None, "stops": [0, 1],
+                 "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **given}
+        commit = HostedMemberTests.load().card_commit(self.fx.origin, value, None)
+        sh("git", "-C", self.fx.origin, "update-ref", ref, commit)
+        self.addCleanup(lambda: [subprocess.run(["git", "-C", where, "update-ref", "-d", ref], capture_output=True)
+                                 for where in (self.fx.origin, self.fx.main)])
+        return ref, commit
+
+    def test_a_record_claiming_the_program_with_no_row_naming_it_is_drawn_unlisted_from_where_it_is(self) -> None:
+        """A record in a lead checkout, one where its delivery file's stateDirectory says, an archive and a card, each
+        claiming the program while no Epics row names its key: the hub draws each after the table's lines, unlisted,
+        read from where it is, its membership is incomplete, and program-members lists it as unlisted."""
+        main = self.fx.main.resolve()
+        hub = main / ".orchestration/program/hub"
+        for key, source, folder, delivery in (
+                ("PH-20", "record", main / "lanes/PH-20/.orchestration/state", None),
+                ("PH-21", "record", main / "records/PH-21", {"stateDirectory": "records/PH-21",
+                                                             "plan": "docs/plans/hub/PH-21.md"}),
+                ("PH-25", "archive", self.fx.tmp / "archive/PH-25/latest/state", None),
+                ("PH-26", "card", hub / "members/PH-26", None)):
+            path = main / ".agents/deliveries" / f"{key}.json"
+            with self.subTest(key=key):
+                try:
+                    if source == "card":
+                        self.card_ref(key, program=self.PLAN)
+                    else:
+                        folder.mkdir(parents=True)
+                        meta = {"program": self.PLAN, **({} if delivery else {"planFile": f"docs/plans/hub/{key}.md"})}
+                        (folder / "state.json").write_text(json.dumps({"meta": meta}) + "\n")
+                    if delivery:
+                        path.write_text(json.dumps(delivery) + "\n")
+                    self.program_view()
+                    doc = self.document()
+                    self.model.validate(doc)
+                    line = next(line for line in doc["lines"] if line["key"] == key)
+                    # A record never wrote its "Needs you" list, so the hub's copy of it is stale, as PH-7's is.
+                    self.assertEqual((line["listed"], line["found"], [mark["kind"] for mark in line["marks"]]), (
+                        False, {"source": "card", "phase": "running", "page": None, "path": str(folder)}
+                        if source == "card" else {"source": source, "path": str(folder)},
+                        ["stale", "unlisted"] if source == "record" else ["unlisted"]))
+                    self.assertGreater(line["row"], 9)
+                    self.assertEqual(doc["program"]["membership"]["unlisted"], 1)
+                    self.assertFalse(doc["program"]["membership"]["complete"])
+                    read = self.model.current_members(self.fx.main, self.PLAN)
+                    member = next(member for member in read["members"] if member["key"] == key)
+                    self.assertEqual((read["complete"], member["source"], member["marks"][-1]),
+                                     (False, source, {"kind": "unlisted", "why": line["marks"][-1]["why"]}))
+                    self.assertIn(f"{key}'s {source} claims", member["marks"][-1]["why"])
+                finally:
+                    shutil.rmtree(folder.parents[1] if source == "archive" else folder if delivery or source == "card"
+                                  else main / "lanes" / key, ignore_errors=True)
+                    path.unlink(missing_ok=True)
+
+    def test_members_whose_rows_link_no_plan_claim_their_program_and_one_pass_draws_and_tells_it(self) -> None:
+        """A program whose Epics rows name two keys and link no plan, as the hub of 2026-12-17 did: the record plan-open
+        opened before the program plan was written, which lead-setup of its plan finds, and the one lead-setup and
+        lead-init keep in the lead checkout each claim the program before any supervisor pass, and one card step of the
+        set-up member, its rebuild run to completion, draws both as members not seen yet, naming their records, puts
+        each on the lead's attention, and gives the set-up member a programMembership item."""
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        credit = fx.main / "docs/plans/credit"
+        credit.mkdir(parents=True)
+        program = "docs/plans/credit/plan.md"
+        # Each plan has stories, as lead-setup drafts a delivery from them.
+        (credit / "open.md").write_text(REHEARSAL_PLAN.replace("reviewSlug: customer-credit", "reviewSlug: credit-open"))
+        (credit / "setup.md").write_text(REHEARSAL_PLAN)
+        commit(fx.main, "credit: two plans")
+        fx.env.update(RUN_DELIVERY_LOCAL="1", RUN_DELIVERY_SUPERVISOR="off")
+        code, out = fx.flow("plan-open", "--plan", "docs/plans/credit/open.md", "--key", "SHOP-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        opened = Path(re.search(r"planning record of SHOP-1 at (\S+):", out).group(1))
+        self.assertNotIn("program", json.loads((opened / "state.json").read_text())["meta"])
+        (fx.main / program).write_text(
+            "# Credit\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+            "| 1 | [SHOP-1](https://tracker.example/browse/SHOP-1): Opened | a | none |\n"
+            "| 2 | [SHOP-10](https://tracker.example/browse/SHOP-10): Set up | b | none |\n")
+        commit(fx.main, "credit: a program whose rows link no plan")
+        code, out = fx.flow("lead-setup", "SHOP-1", "--plan", "docs/plans/credit/open.md", "--base", "feature/FX-1",
+                            "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"claimed {program} as this delivery's program", out)
+        code, out = fx.flow("lead-setup", "SHOP-10", "--plan", "docs/plans/credit/setup.md", "--base", "feature/FX-1",
+                            "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        commit(fx.main, "credit setup")
+        code, out = fx.flow("--delivery", "SHOP-10", "lead-init", "--no-supervisor", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        lead = fx.main / "lanes/SHOP-10/.orchestration/state"
+        for folder in (opened, lead):
+            with self.subTest(record=str(folder)):
+                self.assertEqual(json.loads((folder / "state.json").read_text())["meta"]["program"], program)
+                claims = [entry for entry in map(json.loads, (folder / "journal.jsonl").read_text().splitlines())
+                          if entry["kind"] == "program.claimed"]
+                self.assertEqual([entry["data"] for entry in claims], [{"program": program}])
+        # One supervisor pass of the set-up member: its card step in process, the hub's rebuild run to completion.
+        probe = ("import json, subprocess, sys, types; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                 "import run_delivery as f; "
+                 "f.subprocess = types.SimpleNamespace(**{n: getattr(subprocess, n) for n in dir(subprocess)}); "
+                 "f.subprocess.Popen = lambda argv, **kw: subprocess.run(argv, **{k: v for k, v in kw.items() "
+                 "if k != 'start_new_session'}); "
+                 "f.CFG = c = f.Config(Path.cwd(), 'SHOP-10'); f.card_step(c); "
+                 "print(json.dumps(f.needs_you(c, f.record_of(c))))")
+        done = sh(sys.executable, "-B", "-c", probe, fx.tool.parent, cwd=fx.main, env=fx.env)
+        needs = json.loads(done.stdout.splitlines()[-1])
+        doc = json.loads((fx.main.resolve() / ".orchestration/program/credit/program.json").read_text())
+        unfound = {line["key"]: line["marks"] for line in doc["lines"]}
+        self.assertEqual(unfound, {key: [{"kind": "unfound", "why": f"row {row} names {key} but links no plan; "
+                                                                    f"{key}'s record claims it for this program"}]
+                                   for row, key in ((1, "SHOP-1"), (2, "SHOP-10"))})
+        self.assertFalse(doc["program"]["membership"]["complete"])
+        tokens = HostedMemberTests.load().attention_tokens(doc)
+        self.assertEqual(sorted(token for token in tokens if "@unfound@" in token), ["1@unfound@@mark", "2@unfound@@mark"])
+        [item] = [item for item in needs if item["kind"] == "programMembership"]
+        self.assertEqual((item["text"], item["who"]),
+                         (f"{program}'s hub can't place this delivery: {unfound['SHOP-10'][0]['why']}", "lead"))
+
+    def test_current_members_reads_the_program_afresh_and_leaves_the_hub_as_it_is(self) -> None:
+        self.program_view()
+        hub = self.fx.main.resolve() / ".orchestration/program/hub"
+        before = {path: path.read_bytes() for path in sorted(hub.rglob("*")) if path.is_file()}
+        state = self.record / "state.json"
+        kept_state, journal = state.read_bytes(), self.record / "journal.jsonl"
+        kept_journal = journal.read_bytes()
+        self.addCleanup(state.write_bytes, kept_state)
+        self.addCleanup(journal.write_bytes, kept_journal)
+        head = sh("git", "rev-parse", "HEAD", cwd=self.fx.main).stdout.strip()
+        state.write_text(json.dumps({**json.loads(kept_state), "meta": {"baseHead": head}}))
+        # PH-2's archive names the head it released, PH-3's preview the commit it shows, and PH-26, which no row names,
+        # claims the program by its card.
+        released, shown = "d" * 40, "c" * 40
+        archived, preview = self.archives["PH-2"] / "state.json", self.previews["PH-3"] / "preview.json"
+        for path, change in ((archived, {"meta": {"releasedHead": released}}), (preview, {"commit": shown})):
+            self.addCleanup(path.write_bytes, path.read_bytes())
+            path.write_text(json.dumps({**json.loads(path.read_text()), **change}))
+        _, carded = self.card_ref("PH-26", program=self.PLAN)
+        first = self.model.current_members(self.fx.main, self.PLAN)
+        members = {member["key"]: member for member in first["members"]}
+        self.assertEqual({key: (members[key]["source"], members[key]["stage"]) for key in ("PH-1", "PH-2", "PH-3", "PH-4")},
+                         {"PH-1": ("record", "running"), "PH-2": ("archive", "closed"),
+                          "PH-3": ("preview", "planning"), "PH-4": ("plan", "planning")})
+        # Each member's revision is that of the source it was read from.
+        planned = sh("git", "log", "-1", "--format=%H", "--", "docs/plans/hub/PH-4-ready.md", cwd=self.fx.main).stdout
+        self.assertEqual({key: members[key]["revision"] for key in ("PH-1", "PH-2", "PH-3", "PH-4", "PH-26")},
+                         {"PH-1": f"{head}/entry:1", "PH-2": f"{released}/entry:1", "PH-3": shown,
+                          "PH-4": planned.strip(), "PH-26": carded})
+        self.assertEqual((members["PH-4"]["plan"], members["PH-4"]["slug"], members["PH-4"]["marks"]),
+                         ("docs/plans/hub/PH-4-ready.md", "hub-ready", []))
+        self.assertEqual(members["PH-7"]["marks"], [{"kind": "stale", "why": "evidence that can't be read"}])
+        self.assertEqual((first["complete"], first["problems"]), (False, []))
+        # One journal entry later, the base head unchanged, the record's revision moves.
+        journal.write_text(kept_journal.decode() + json.dumps({"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"})
+                           + "\n")
+        again = {member["key"]: member for member in self.model.current_members(self.fx.main, self.PLAN)["members"]}
+        self.assertEqual(again["PH-1"]["revision"], f"{head}/entry:2")
+        self.assertEqual({path: path.read_bytes() for path in sorted(hub.rglob("*")) if path.is_file()}, before)
+        # A read that can't be made says why, with no member, and raises nothing.
+        for root, plan in ((self.fx.tmp / "nowhere", self.PLAN), (self.fx.main, "docs/plans/hub/missing.md")):
+            with self.subTest(root=root.name, plan=plan):
+                failed = self.model.current_members(root, plan)
+                self.assertEqual((failed["complete"], failed["members"], len(failed["problems"])), (False, [], 1))
+                self.assertTrue(failed["problems"][0]["cause"])
+
+    def test_a_claim_on_a_program_plan_no_longer_there_is_a_problem_and_each_slug_follows_one_rule(self) -> None:
+        """PH-1's record claims a program plan moved away since, as a renamed program's deliveries do until they claim
+        again; PH-4's plan has a review slug the operator desk can't pin, so its member slug is its plan path's."""
+        state, ready = self.record / "state.json", self.fx.main / "docs/plans/hub/PH-4-ready.md"
+        kept_state, kept_ready = state.read_bytes(), ready.read_bytes()
+        self.addCleanup(state.write_bytes, kept_state)
+        self.addCleanup(ready.write_bytes, kept_ready)
+        gone = "docs/plans/hub/gone.md"
+        state.write_text(json.dumps({**json.loads(kept_state),
+                                     "meta": {"program": gone, "planFile": "docs/plans/hub/PH-1-live.md"}}))
+        ready.write_text(MEMBER.format(slug="4-ready", title="Ready"))
+        read = self.model.current_members(self.fx.main, self.PLAN)
+        said = f"row 1 names PH-1, but PH-1's record claims {gone}, a program plan that is no longer there"
+        self.assertEqual((read["complete"], [problem for problem in read["problems"] if problem.get("key") == "PH-1"]),
+                         (False, [{"key": "PH-1", "plan": "docs/plans/hub/PH-1-live.md", "cause": said}]))
+        slugs = {member["key"]: member["slug"] for member in read["members"]}
+        digest = hashlib.sha256(b'"docs/plans/hub/PH-4-ready.md"').hexdigest()[:20]
+        self.assertEqual((slugs["PH-1"], slugs["PH-3"], slugs["PH-4"]), ("hub-live", "hub-previewed", f"plan-{digest}"))
+        self.assertEqual(slugs["PH-4"], self.model.member_slug("docs/plans/hub/PH-4-ready.md", "4-ready"))
+        # A claim on another program plan that is still there is a problem naming both plans.
+        other = "docs/plans/other/plan.md"
+        (self.fx.main / other).parent.mkdir()
+        self.addCleanup(shutil.rmtree, (self.fx.main / other).parent, True)
+        (self.fx.main / other).write_text("# Other\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n"
+                                          "| --- | --- | --- | --- |\n| 1 | Unnamed | a | none |\n")
+        state.write_text(json.dumps({**json.loads(kept_state),
+                                     "meta": {"program": other, "planFile": "docs/plans/hub/PH-1-live.md"}}))
+        read = self.model.current_members(self.fx.main, self.PLAN)
+        said = f"row 1 names PH-1, but PH-1's record claims it for {other}, not {self.PLAN}"
+        self.assertEqual([problem for problem in read["problems"] if problem.get("key") == "PH-1"],
+                         [{"key": "PH-1", "plan": "docs/plans/hub/PH-1-live.md", "cause": said}])
+
     def test_the_hubs_cut_links_only_the_members_this_publisher_holds_and_no_local_path(self) -> None:
         """`program-cut`, the hub's watcher's collect: the program as its members are now, projected for the hosted
         viewer. PH-1's live record holds this publisher's hosted identity, so its line opens PH-1's hosted page; PH-2's
@@ -1279,7 +1600,8 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/ and names no "
                       "repository, so it is no member of this program: give its repository after its title, as "
                       "`Title (repository)`", out)
-        self.assertEqual(doc["program"], {
+        membership = doc["program"]["membership"]
+        self.assertEqual({name: value for name, value in doc["program"].items() if name != "membership"}, {
             "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main",
             "repository": REPOSITORY_NAME, "state": "Needs you",
             "headline": "Line 8 needs you: Answer PH-8's question.",
@@ -1290,6 +1612,11 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn("program-view: Needs you: Line 8 needs you: Answer PH-8's question.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
+        # No record here claims the program, so its membership is the table's: PH-7's copy is stale, and the members
+        # with neither a plan file nor anything delivered are not seen yet.
+        self.assertEqual({name: value for name, value in membership.items() if name != "oldest"},
+                         {"complete": False, "listed": 7, "unlisted": 0, "unfound": 0, "stale": 1, "problems": []})
+        self.assertIsInstance(membership["oldest"], str)
         self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
         # The live record wins over the archive; the archive over the preview.
         self.assertEqual(lines[1]["found"], {"source": "record", "path": str(self.record.resolve())})
