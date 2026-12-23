@@ -4099,19 +4099,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1206
+        "seq": 1288
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4213 review round 3"
+      "value": "V26-4403 review round 1"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1206
+        "seq": 1288
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-23T06:01:35.387724Z"
+      "value": "2026-12-23T07:05:53.952339Z"
     },
     {
       "origin": {
@@ -46178,5 +46178,5 @@
       "removed": true
     }
   ],
-  "through": 1287
+  "through": 1288
 }
