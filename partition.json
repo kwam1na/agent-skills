@@ -5449,7 +5449,8 @@
             {
               "expectedSeconds": 8,
               "label": "tests.test_linear_profile",
-              "state": "pending"
+              "startedAt": "2026-12-23T12:08:03.453694Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 70,
@@ -52384,7 +52385,8 @@
         },
         {
           "id": "tests.test_linear_profile",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
