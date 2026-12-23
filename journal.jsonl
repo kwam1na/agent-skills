@@ -1406,3 +1406,5 @@
 {"at":"2026-12-23T12:24:34.936991Z","because":[{"seat":"s-8858c5832b25","seq":1392}],"data":{},"kind":"check.finished","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1406},"subject":"V26-4403"}
 {"at":"2026-12-23T12:26:24.144022Z","data":{"head":"ed9b5fe27ca8233aecc1cf51bfb13c04e668957f"},"kind":"candidate.merged","lane":"lane-3","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1407},"subject":"V26-4403"}
 {"at":"2026-12-23T12:27:13.128887Z","data":{"movedFrom":"lane-3","path":"skills/delivery-views/SKILL.md"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1408},"subject":null}
+{"at":"2026-12-23T12:27:19.899703Z","data":{"movedFrom":"lane-3","path":"skills/delivery-views/assets/program.css"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1409},"subject":null}
+{"at":"2026-12-23T12:27:26.059701Z","data":{"movedFrom":"lane-3","path":"skills/delivery-views/assets/program.js"},"kind":"ownership.granted","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1410},"subject":null}
