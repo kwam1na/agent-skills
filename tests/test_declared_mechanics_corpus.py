@@ -52,6 +52,17 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "Where the repository tracks plans, commit the saved plan under its rules before plan review or removing the"
         " checkout",
         "Whether plans are tracked stays the repository's call",
+        "the docs response: `required`, with the docs that change and what carries them, or `not-required`, with why;",
+    ),
+    "skills/compound-delivery-kernel/SKILL.md": (
+        "Decide the docs response at the same time: name the behaviour the delivery changes for the people and agents"
+        " who rely on it, and either the docs that change and the story or tracked item that carries them, or why none"
+        " do.",
+        "Review against acceptance criteria, repository authority, sensor evidence, and the docs response.",
+        "compounding decision, docs response, and any blocked validation",
+    ),
+    "skills/plan-work/references/plan-template.md": (
+        "Plan review flags a plan without this section.",
     ),
     "README.md": (
         "On Windows, which is not validated (see below), use `.venv\\Scripts\\python.exe`",
@@ -139,6 +150,9 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "Stop only processes you started, by the pid you recorded, never by pattern",
     ),
     "skills/orchestrate-work/references/orchestration-guide.md": (
+        "Record the docs response with the compounding decision, as `docs.recorded`, with run-delivery's `lead-docs` or"
+        " by hand: `outcome` `required` with the `reference` that carries the docs, or `not-required` with `why`. It"
+        " doesn't hold the close:",
         # The runner's own queue fields, a stopped run's record among them.
         "Only the runner writes `stage`, `syncedHead`, `checks`, `checkSelection`, `stoppedRun`,",
         "`stoppedRun` holds the checks a run passed before a failed check stopped it, each with its definition and its"
@@ -180,6 +194,12 @@ REQUIRED_PHRASES: dict[str, tuple[str, ...]] = {
         "Nothing here reads a `.env`, this repository's or another's.",
     ),
     "AGENTS.md": (
+        "A plan's lane row for a story that adds a `tests/test_*.py` module also owns `.agents/orchestration.json` and"
+        " `tests/test_own_deliveries.py`, because the story catalogues the module in both, as `docs/own-deliveries.md`"
+        " says under \"Checks\".",
+        "An output of a `core` profile skill, such as `render_state.py` or a plan-work page, holds no `https` or"
+        " non-loopback `http` literal: `core.leakage` refuses one when the registry is validated, and `python3"
+        " scripts/check-core-leakage.py` lists each it finds.",
         "carrying its verified product archives, release files and records, and the hosted delivery service bundle"
         " with its `.sha256`",
         "`docs/solutions/` holds what past deliveries learned, one note per learning at"
@@ -456,6 +476,28 @@ def markdown_section(text: str, heading: str) -> str:
     return text[start:] if end == -1 else text[start:end]
 
 
+# plan-work's template: each `## ` section in order, with the kind its mark line opens with.
+PLAN_TEMPLATE_MARKS = [
+    ("Goal", "Required"), ("How it works today", "Optional"), ("Scope", "Required"),
+    ("Decisions recorded here", "Optional"), ("Out of scope", "Required"), ("Docs response", "Required"),
+    ("Finish line", "Required"), ("Units and order", "Read by run-delivery"), ("Stories", "Read by run-delivery"),
+    ("Tracker changes before setup", "Optional"), ("Shared resources", "Optional"),
+    ("Record shape and release", "Optional"), ("Sensors", "Required"), ("Approval handoffs", "Required"),
+    ("Risks", "Optional"),
+]
+
+
+def plan_template_marks(text: str) -> list[tuple[str, str | None]]:
+    """Each `## ` heading of a plan template, in order, with the kind its next line's italic mark opens with. An optional
+    section's mark counts only when it says when to include it."""
+    kind = re.compile(r"^\*(Required|Read by run-delivery):|^\*(Optional): include it when ")
+    marks = []
+    for heading, line in re.findall(r"^## (.+)\n\n(.*)$", text, re.MULTILINE):
+        found = kind.match(line)
+        marks.append((heading, (found.group(1) or found.group(2)) if found else None))
+    return marks
+
+
 class DeclaredMechanicsCorpusTests(unittest.TestCase):
     """Pin the declared mechanics in the repository's durable text."""
 
@@ -519,6 +561,22 @@ class DeclaredMechanicsCorpusTests(unittest.TestCase):
         text = (ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")
         section = " ".join(markdown_section(text, "Handoff").split())
         self.assertIn("Save the plan in the planning folder", section)
+
+    def test_plan_work_names_its_template_and_the_template_marks_every_section(self) -> None:
+        text = (ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")
+        for heading in ("Bound the Plan", "Plan Format for a Delivery"):
+            with self.subTest(heading=heading):
+                self.assertIn("`references/plan-template.md`", markdown_section(text, heading))
+        template = (ROOT / "skills/plan-work/references/plan-template.md").read_text(encoding="utf-8")
+        self.assertEqual(plan_template_marks(template), PLAN_TEMPLATE_MARKS)
+        # Deleting a section, adding one or changing a mark each fails the pin.
+        for changed in (template.replace("## Risks\n", "", 1),
+                        template.replace("## Sensors\n", "## Glossary\n\n*Optional: include it when terms need it.*\n\n"
+                                                          "## Sensors\n", 1),
+                        template.replace("## Scope\n\n*Required:", "## Scope\n\n*Optional:", 1),
+                        template.replace("## Risks\n\n*Optional: include it when", "## Risks\n\n*Optional: risks,", 1)):
+            self.assertNotEqual(changed, template)
+            self.assertNotEqual(plan_template_marks(changed), PLAN_TEMPLATE_MARKS)
 
     def test_host_convention_is_not_named_as_independence(self) -> None:
         text = (ROOT / "skills/obtain-review/SKILL.md").read_text(encoding="utf-8")

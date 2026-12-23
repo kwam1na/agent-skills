@@ -39,7 +39,7 @@ from tests.test_run_delivery import (PATTERN, POSIX_ONLY, Fixture, add_story, co
                                      node_environment, plan_delivery, setup_delivery, sh, stop_supervisors,
                                      write_results)
 from tests.test_run_delivery import stop_and_reap  # a process the case started: stopped, then waited for
-from tests.test_run_delivery import CACHED_MAIN, kept_fixture, watch_case
+from tests.test_run_delivery import CACHED_MAIN, kept_fixture, nothing_was_hard, watch_case
 from tests.test_run_delivery import case_machine, machine, set_capacity  # the case's own machine ledger
 from tests.quiet_git import quieten
 from tests.test_run_delivery_tracker import FileBackend, JiraBackend
@@ -392,7 +392,9 @@ REOPENING = {"lane.assigned": {"title": "more work"}, "candidate.handed": {"head
 
 
 def decided(fx: Fixture, why: str = "the fixture taught nothing new") -> None:
-    """The lead's compound-learning decision, which the close waits on, recorded once the work is done."""
+    """The lead's compound-learning decision, which the close waits on, recorded once the work is done, over the friction
+    note's write-up."""
+    nothing_was_hard(fx.tmp / "flow-log")
     code, out = fx.flow("lead-compound", "--not-required", "--why", why, cwd=fx.main)
     assert code == 0, out
 
@@ -7778,6 +7780,7 @@ class SupervisorPostMergeTests(unittest.TestCase):
         sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/merge_queue.py", "--repo", lead,
            "--state", directory, "--remote", "origin", "--base", "integrate/fixture", "run", "FX-2", cwd=lead,
            env=fx.env)
+        nothing_was_hard(directory.parent / "flow-log")
         flow("lead-compound", "--not-required", "--why", "the fixture taught nothing new", cwd=lead)
         flow("lead-run", "--once", cwd=lead)
         closed = json.loads((directory.parent / "flow-log/FX-1.closed.json").read_text())

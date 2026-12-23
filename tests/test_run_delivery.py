@@ -120,6 +120,25 @@ def commit(cwd: Path, message: str):
     sh("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message, cwd=cwd)
 
 
+def nothing_was_hard(flow_log: Path, key: str = "FX-1") -> Path:
+    """The lead's write-up of the friction note, "Nothing was hard." under "What was hard", which lead-compound needs
+    before it records a decision. The note is written with that section when no pass has written it yet."""
+    stub = flow_log / f"{key}.friction.md"
+    text = stub.read_text() if stub.exists() else f"# {key}: friction\n\n## What was hard\n\n"
+    head, _, rest = text.partition("## What was hard\n")
+    tail = rest[rest.find("\n## ") + 1:] if "\n## " in rest else ""
+    stub.parent.mkdir(parents=True, exist_ok=True)
+    stub.write_text(f"{head}## What was hard\n\nNothing was hard.\n\n{tail}")
+    return stub
+
+
+def compounding_recorded(release: Path, record: Path, data: dict) -> None:
+    """A compound-learning decision journalled through the state tool as lead-compound journals it, for a case that
+    records the change request into the target while work is open or with no friction note written."""
+    sh(sys.executable, "-B", release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", record, "journal",
+       "--kind", "compounding.recorded", "--data", json.dumps(data))
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -1385,7 +1404,7 @@ class CharacterizationCase(unittest.TestCase):
         """Step 2 of the focused lane profile, in the rendered brief and the guide's template, and the `check` and
         `handoff` rows, say to run each touched test module whole before hand-off, and that a `--tests` run is
         partial."""
-        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
+        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery FX-1"
         brief = " ".join((fx.main / "docs/lane-brief.md").read_text().split())
         step = brief[brief.index("2. Commit, then run the gates"):brief.index("3. Run the story's in-app checks")]
         self.assertIn(f"Before you hand off, run every test module the story touches whole through `{flow} check "
@@ -1402,6 +1421,33 @@ class CharacterizationCase(unittest.TestCase):
                       "a `--tests` run is for working.", check)
         self.assertIn("A `--checks` id whose only record is a `--tests` run counts as recorded, and shows as partial",
                       handoff)
+
+    def brief_names_the_delivery_in_every_command(self, fx: Fixture) -> None:
+        """With push, draft pull requests, a PR review and format all in the brief, every run-delivery command it names
+        carries `--delivery FX-1`, so it holds once a second delivery opens; the machine ledger's command doesn't."""
+        m = fx.main
+        conf_path, brief_path = m / ".agents/run-delivery.json", m / "docs/lane-brief.md"
+        conf = conf_path.read_text()
+        raw = json.loads(conf)
+        conf_path.write_text(json.dumps({**raw, "format": {"check": "lint", "fix": ["fmt", "{files}"]},
+                                         "review": {**raw.get("review", {}), "pr": {"author": "reviewer-bot"}}},
+                                        indent=2))
+        try:
+            code, out = fx.flow("lead-brief", cwd=m); expect(code == 0, out)
+            brief = " ".join(brief_path.read_text().split())
+        finally:
+            conf_path.write_text(conf)
+        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
+        machine = "python3 -B .agent-skills/current/skills/orchestrate-work/scripts/machine.py"
+        after = lambda command: [brief[at + len(command):][:17] for at in
+                                 (match.start() for match in re.finditer(re.escape(command), brief))]
+        self.assertTrue(after(flow) and all(rest == " --delivery FX-1 " for rest in after(flow)), after(flow))
+        self.assertTrue(after(machine) and not any("--delivery" in rest for rest in after(machine)), after(machine))
+        for command in ("push <key>", "open-pr", "pr-review <key> --wait", "format <key>", "check <key>",
+                        "handoff <key>"):
+            self.assertIn(f"`{flow} --delivery FX-1 {command}", brief)
+        self.assertIn("A lane starts only from its assignment message, which the lead hands it from `lead-assign` and "
+                      "which names its stories and this brief.", brief)
 
     def brief_names_format_only_when_declared(self, fx: Fixture) -> None:
         """With `format` declared, step 2 of the focused lane profile names `format <key>`; without it, the brief is
@@ -1420,7 +1466,7 @@ class CharacterizationCase(unittest.TestCase):
             brief = brief_path.read_text()
             step = brief[brief.index("2. Commit, then run the gates"):brief.index("3. Run the story's in-app checks")]
             self.assertIn("Format before you commit: `python3 -B .agent-skills/current/skills/run-delivery/scripts/"
-                          "run_delivery.py format <key>` runs the repository's formatter over your changed files.", step)
+                          "run_delivery.py --delivery FX-1 format <key>` runs the repository's formatter over your changed files.", step)
             self.assertIn("`lint` says the head isn't formatted, and names the same command.", step)
         finally:
             conf_path.write_text(conf)
@@ -6764,6 +6810,7 @@ class FlowShipAndCleanupTests(CharacterizationCase):
         self.brief_names_checks_only_with_a_catalogue(fx)
         self.brief_names_format_only_when_declared(fx)
         self.brief_says_to_run_each_touched_module_whole(fx)
+        self.brief_names_the_delivery_in_every_command(fx)
         wt = fx.lane("FX-2")
         (wt / "src/one.txt").write_text("one\n")
         commit(wt, "FX-2: one")
@@ -7858,7 +7905,7 @@ class RunDeliveryReleaseAndNamesTests(unittest.TestCase):
         code, out = fx.flow("lead-brief", cwd=fx.main, tool=paths["codex projection"])
         expect(code == 0, out)
         lane_brief = (fx.main / "docs/lane-brief.md").read_text()
-        self.assertIn(f"`python3 -B {STABLE_TOOL_PATH} <command>`", lane_brief)
+        self.assertIn(f"`python3 -B {STABLE_TOOL_PATH} --delivery FX-1 <command>`", lane_brief)
         self.assertNotIn("generations/", lane_brief)
         self.assertEqual(host_terms(lane_brief), [])
 
@@ -8596,6 +8643,40 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         commit(fx.main, "EX-1: the files a plan's paths reach")
         sh("git", "push", "-q", "origin", "HEAD:feature/FX-1", cwd=fx.main)
 
+    def test_a_filled_plan_template_drafts_its_lanes_owns_order_and_finish_line_with_no_note(self) -> None:
+        """plan-work's template, its one story and units row repeated and its placeholders filled, drafts through
+        lead-setup with nothing left for the lead to add."""
+        template = (ROOT / "skills/plan-work/references/plan-template.md").read_text(encoding="utf-8")
+        story = template[template.index("### <KEY>."):template.index("## Tracker changes before setup")]
+        row = next(line + "\n" for line in template.splitlines() if line.startswith("| <tier> |"))
+        first = {"<KEY>": "EX-2", "<story title>": "Serve the greeting", "<lane>": "1", "<tier>": "1",
+                 "<path>": "src/api/"}
+        second = {**first, "<KEY>": "EX-3", "<story title>": "Show the greeting", "<lane>": "2", "<path>": "src/web/"}
+        fill = lambda text, values: [text := text.replace(name, value) for name, value in values.items()][-1]
+        plan = template.replace(story, fill(story, first) + fill(story, second).replace("not blocked.", "after EX-2."))
+        plan = plan.replace(row, fill(row, first) + fill(row, second))
+        plan = fill(plan, {"<title>": "Greet visitors", "<slug>": "greet-visitors", "<outcome>": "Visitors are greeted.",
+                           "<in-scope item>": "The greeting.", "<decision>": "English only", "<reason>": "For now.",
+                           "<out-of-scope item>": "Translations.", "<docs response>": "not-required: no doc changes.",
+                           "<finish line>": "Every story is merged into the base.", "<criterion>": "It greets.",
+                           "<scenario>": "A visit shows it.", "<sensor>": "The unit tests.",
+                           "<approval>": "The operator approves the plan."})
+        self.assertIsNone(re.search(r"<[^<>\n]+>", plan), plan)
+        # The template asks for the plan's own words in place of each mark line, so the Goal's paragraph is the outcome.
+        plan = re.sub(r"^\*(?!\*).*?\*\n\n?", "", plan, flags=re.MULTILINE | re.DOTALL)
+        self.assertNotIn("\n*", plan)
+        fx = self.fixture()
+        code, out, drafted = self.setup(fx, plan, key="EX-1")
+        self.assertEqual(code, 0, out)
+        self.assertEqual({key: (story["lane"], story.get("after", [])) for key, story in drafted["stories"].items()},
+                         {"EX-2": ("lane-1", []), "EX-3": ("lane-2", ["EX-2"])})
+        self.assertEqual({lane: entry["owns"] for lane, entry in drafted["lanes"].items()},
+                         {"lane-1": ["src/api/*"], "lane-2": ["src/web/*"]})
+        self.assertEqual([line["text"] for line in drafted["finish"]], ["Every story is merged into the base."])
+        self.assertEqual(drafted["outcome"]["text"], "Visitors are greeted.")
+        for note in ("left it unassigned", "has stories but no row", "drafted no finish lines"):
+            self.assertNotIn(note, out)
+
     def test_lead_setup_notes_a_story_whose_tracker_item_is_done_or_canceled(self) -> None:
         fx = self.fixture()
         snapshot = fx.tmp / "tracker.json"
@@ -9111,7 +9192,7 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
     def test_a_ticket_without_a_template_section_stops_setup_unless_the_lead_says_why(self) -> None:
         fx = self.fixture()
         full = list(TICKET_SECTIONS_FOR_TESTS)
-        held = fx.main / "lanes/EX-1/.orchestration/flow-log/held-decisions.jsonl"
+        held = fx.main / ".orchestration/held-decisions/EX-1.jsonl"
         delivery = fx.main / ".agents/deliveries/EX-1.json"
         # Every section, in another order and with titles the template doesn't name: exactly as before, with nothing
         # new in the output.
@@ -9168,6 +9249,16 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         code, out = rerun("--tracker-snapshot", str(every))
         self.assertEqual(code, 0, out)
         self.assertEqual([json.loads(line) for line in held.read_text().splitlines()], [pushed])
+        # Setup's own decision an older generation held beside the record is replaced by a redraft too; another
+        # command's stays there.
+        older = fx.main / "lanes/EX-1/.orchestration/flow-log/held-decisions.jsonl"
+        older.parent.mkdir(parents=True, exist_ok=True)
+        older.write_text("".join(json.dumps(entry) + "\n" for entry in (
+            {"text": "set up past missing sections", "why": "withdrawn", "from": "lead-setup", "at": pushed["at"]},
+            pushed)))
+        code, out = rerun("--tracker-snapshot", str(every))
+        self.assertEqual(code, 0, out)
+        self.assertEqual([json.loads(line) for line in older.read_text().splitlines()], [pushed])
 
         # Only the plan's stories are checked: an item the plan doesn't name, or a canceled one, stops nothing.
         outside = fx.tmp / "outside.json"
@@ -11636,6 +11727,46 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         self.assertIn("can't tell which delivery this is", out)
         self.assertIn("FX-1, FX-5 aren't known to be closed, and no record of theirs is open here", out)
         self.assertIn("pass --delivery KEY", out)
+        # The refusal prints the command as given again, once for each delivery not known to be closed.
+        flow = "python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py"
+        self.assertIn(f"run it again with the delivery it is for:\n  {flow} --delivery FX-1 lead-hints\n"
+                      f"  {flow} --delivery FX-5 lead-hints", out)
+        code, out = fx.flow("lane-start", "FX-2", "--base", "feature/FX-1", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"  {flow} --delivery FX-1 lane-start FX-2 --base feature/FX-1\n"
+                      f"  {flow} --delivery FX-5 lane-start FX-2 --base feature/FX-1", out)
+        # A value with spaces is quoted as it must be typed.
+        code, out = fx.flow("lead-assign", "FX-2", "--lane", "lane-1", "--title", "Lane 1", cwd=fx.main)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"  {flow} --delivery FX-1 lead-assign FX-2 --lane lane-1 --title 'Lane 1'\n", out)
+        # Past five, the rest are counted; a delivery closed here is never offered.
+        m = fx.main
+        second = json.loads((m / ".agents/deliveries/FX-5.json").read_text())
+        for n in range(7, 13):
+            (m / f".agents/deliveries/FX-{n}.json").write_text(json.dumps(
+                {**second, "delivery": f"FX-{n}", "stateDirectory": str(fx.tmp / f"record-{n}"),
+                 "stories": {f"FX-{n}0": {"title": "Another", "lane": "lane-1"}}}, indent=2))
+        commit(m, "FX-7..12: more deliveries")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        self.closed_here(fx, "FX-10")
+        code, out, _ = self.picked(fx)
+        self.assertEqual(code, 2, out)
+        offered = [line.split(" --delivery ")[1].split()[0] for line in out.splitlines() if " --delivery FX-" in line]
+        self.assertEqual(offered, ["FX-1", "FX-11", "FX-12", "FX-5", "FX-7"], out)
+        self.assertIn("  and 2 more", out)
+        # A configured release is the command the refusal names, though no config is current while it is built.
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        (m / ".agents/run-delivery.json").write_text(json.dumps({**conf, "release": "~/tooling/.agent-skills/current"}))
+        commit(m, "FX-1: use the tooling installation")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+        home = fx.tmp / "home"
+        home.mkdir()
+        (home / "tooling").symlink_to(self.install)
+        fx.env["HOME"] = str(home)
+        code, out, _ = self.picked(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn("\n  python3 -B ~/tooling/.agent-skills/current/skills/run-delivery/scripts/run_delivery.py "
+                      "--delivery FX-1 lead-hints\n", out)
 
     def test_two_not_closed_with_one_record_open_here_selects_that_one(self) -> None:
         fx = self.fixture({"FX-1": "started", "FX-5": "started"})
@@ -11758,6 +11889,7 @@ class RunDeliveryDefaultDeliveryTests(unittest.TestCase):
         code, out, _ = self.picked(fx)
         self.assertEqual(code, 2, out)
         self.assertIn("deliveries FX-1, FX-5, none of them open", out)
+        self.assertNotIn("run it again", out)  # with no delivery left, there is no command to offer
 
     def test_a_snapshot_command_that_fails_leaves_its_delivery_not_known_to_be_closed(self) -> None:
         fx = self.fixture({"FX-1": "fail", "FX-5": "started"})
@@ -15281,7 +15413,7 @@ exec {git} "$@"
         self.assertEqual(code, 2, out)
         self.assertIn(f"the guard(s) guard didn't pass at {head[:12]}, so nothing was published", out)
         self.assertEqual(self.remote_tip(lead, "feature/FX-1"), published)
-        held = fx.tmp / "flow-log/held-decisions.jsonl"
+        held = fx.main / ".orchestration/held-decisions/FX-1.jsonl"
         self.assertFalse(held.exists())
         code, out = fx.flow("lead-push", "--delivery", "FX-1", "--skip-guards", "--why", "the guard is fixed next",
                             cwd=lead)
@@ -15952,6 +16084,46 @@ class RunDeliverySetupTests(unittest.TestCase):
         _, out = fx.flow("doctor", "--delivery", "FX-1", cwd=m)
         self.assertEqual(doctor_lines(out)["headline and outcome"], ("ok", "headline 'FX-1', with an outcome"))
 
+    def test_a_headline_change_carries_the_drafted_summary_at_any_length_and_bounds_the_new_one(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        path = plan_delivery(fx)
+        summary = lambda: json.loads(path.read_text())["outcome"]["summary"]
+        # A 700-character headline, its summary drafted by lead-setup's own drafting: cut to 600 with "…".
+        long = " ".join(["word"] * 140)[:700]
+        drafted = fx.call("setup_outcome", long, None, "# P\n\n## Goal\n\nThe goal.\n", cwd=m)["summary"]
+        self.assertEqual(drafted, long[:599] + "…")
+        # Its bound: 600 characters stay whole, 601 are cut to 600 ending "…".
+        self.assertEqual(fx.call("outcome_summary", "x" * 600, cwd=m), "x" * 600)
+        self.assertEqual(fx.call("outcome_summary", "x" * 601, cwd=m), "x" * 599 + "…")
+        d = json.loads(path.read_text())
+        d["headline"], d["outcome"]["summary"] = long, drafted
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: a long headline, drafted")
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things one and two", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), "Things one and two")
+        # A new headline over the bound writes its drafted form: 600 characters ending "…".
+        longer = " ".join(["more"] * 160)[:800]
+        code, out = fx.flow("lead-plan", "headline", "--text", longer, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(path.read_text())["headline"], longer)
+        self.assertEqual(summary(), longer[:599] + "…")
+        self.assertEqual(len(summary()), 600)
+        # And its drafted form follows the next headline too.
+        code, out = fx.flow("lead-plan", "headline", "--text", "Both things work", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), "Both things work")
+        # A summary the lead wrote by hand, as long as the drafted form, stays through a headline change.
+        own = long[:598] + "!…"
+        d = json.loads(path.read_text())
+        d["headline"], d["outcome"]["summary"] = long, own
+        path.write_text(json.dumps(d, indent=2))
+        commit(m, "FX-1: the lead's own summary")
+        code, out = fx.flow("lead-plan", "headline", "--text", "Things work", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(summary(), own)
+
     def test_a_decision_held_at_setup_is_journalled_once_by_lead_init_or_the_next_lead_command(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -15963,7 +16135,7 @@ class RunDeliverySetupTests(unittest.TestCase):
         # Setup holds the decision where the record will be, before the record exists.
         setup_delivery(fx, "--tracker-snapshot", str(snapshot), "--why", "fixed in the tracker after setup",
                        env={**fx.env, "DELIVERY_STATE": str(fx.tmp / "record")})
-        held = fx.tmp / "flow-log/held-decisions.jsonl"
+        held = m / ".orchestration/held-decisions/FX-1.jsonl"
         self.assertTrue(held.exists())
         decisions = lambda: [(e["data"]["text"], e["data"]["why"]) for e in self.record(fx)["journal"]
                              if e["kind"] == "decision.recorded"]
@@ -16009,7 +16181,78 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertFalse(held.exists())
         archived = list((fx.tmp / "archive").rglob("held-decisions.jsonl"))
         self.assertEqual(archived, [])
-        self.assertTrue(list((fx.tmp / "archive").rglob("flow-log")), "the flow log was archived")
+        self.assertTrue(list((fx.tmp / "archive").rglob("state.json")), "the record was archived")
+
+    def test_a_held_decision_is_journalled_wherever_the_record_ends_up_and_from_the_older_place_once(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        full = list(TICKET_SECTIONS_FOR_TESTS)
+        snapshot = fx.tmp / "tracker.json"
+        snapshot.write_text(json.dumps({"takenAt": "2026-11-09T00:00:00Z", "source": "tracker", "items": [
+            {"subject": "FX-2", "state": "backlog", "sections": [t for t in full if t != "Compounding Opportunity"]},
+            {"subject": "FX-3", "state": "backlog", "sections": full}]}))
+        # Setup holds the decision per delivery key in the work directory; the lead then sets stateDirectory, so the
+        # record is started somewhere setup never saw.
+        setup_delivery(fx, "--tracker-snapshot", str(snapshot), "--why", "fixed in the tracker after setup")
+        held = m / ".orchestration/held-decisions/FX-1.jsonl"
+        older = fx.tmp / "flow-log/held-decisions.jsonl"
+        self.assertTrue(held.exists())
+        self.assertEqual(json.loads((m / ".agents/deliveries/FX-1.json").read_text())["stateDirectory"],
+                         str(fx.tmp / "record"))
+        decisions = lambda: [(e["data"]["text"], e["data"]["why"]) for e in self.record(fx)["journal"]
+                             if e["kind"] == "decision.recorded"]
+        stepped = ("set up with stories whose tickets lack the ticket template's sections: FX-2 (Compounding "
+                   "Opportunity)", "fixed in the tracker after setup")
+        code, out = fx.flow("lead-init", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"journalled the decision held at setup: {stepped[0]}", out)
+        self.assertEqual(decisions(), [stepped])
+        self.assertFalse(held.exists())
+        self.assertFalse(older.exists())
+
+        # An older generation held its decisions beside the record: the next lead command journals them once, alone
+        # or with one the work directory holds too, and removes both files.
+        pushed = ("published abc without running the guards lint", "red for another delivery")
+        older.parent.mkdir(parents=True, exist_ok=True)
+        older.write_text("".join(json.dumps({"text": text, "why": why, "at": "2026-12-09T00:00:00Z"}) + "\n"
+                                 for text, why in (stepped, pushed)))
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, pushed])
+        self.assertFalse(older.exists())
+        later = ("published def without running the guards lint", "red again")
+        older.write_text(json.dumps({"text": pushed[0], "why": pushed[1], "at": "2026-12-09T00:00:00Z"}) + "\n")
+        held.write_text(json.dumps({"text": later[0], "why": later[1], "from": "lead-push",
+                                    "at": "2026-12-10T00:00:00Z"}) + "\n")
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, pushed, later])
+        self.assertFalse(held.exists())
+        self.assertFalse(older.exists())
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, pushed, later])
+        # One decision held in both files at once is journalled once.
+        both = ("published fed without running the guards lint", "held twice")
+        for path in (held, older):
+            path.write_text(json.dumps({"text": both[0], "why": both[1], "at": "2026-12-11T00:00:00Z"}) + "\n")
+        code, out = fx.flow("lead-hints", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, pushed, later, both])
+        self.assertFalse(held.exists())
+        self.assertFalse(older.exists())
+
+        # lead-init --replace: the work directory's held decisions stay where they are, and an older generation's in
+        # the archived flow log joins them first, so the fresh record journals each once.
+        older.write_text(json.dumps({"text": pushed[0], "why": pushed[1], "at": "2026-12-09T00:00:00Z"}) + "\n")
+        held.write_text(json.dumps({"text": stepped[0], "why": stepped[1], "from": "lead-setup",
+                                    "at": "2026-12-09T00:00:00Z"}) + "\n")
+        code, out = fx.flow("lead-init", "--replace", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(decisions(), [stepped, pushed])
+        self.assertFalse(held.exists())
+        self.assertFalse(older.exists())
+        self.assertEqual(list((fx.tmp / "archive").rglob("held-decisions.jsonl")), [])
 
     def test_a_snapshot_or_a_supervisor_lock_in_the_flow_log_counts_and_a_pre_init_change_does_not(self) -> None:
         fx = self.fixture()
@@ -17956,6 +18199,7 @@ class RunDeliveryAdoptionGuideTests(unittest.TestCase):
         log = repo / ".orchestration/flow-log/FX-1.supervisor.jsonl"
         self.assertTrue(stub.exists(), "the supervisor never wrote the friction stub: "
                         + (log.read_text()[-3000:] if log.exists() else "it never ran a pass"))
+        nothing_was_hard(stub.parent)
         decided = subprocess.run([sys.executable, "-B", ".agent-skills/current/skills/run-delivery/scripts/run_delivery.py",
                                   "lead-compound", "--not-required", "--why", "the guide's delivery taught nothing new"],
                                  cwd=repo, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
@@ -19513,7 +19757,7 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (lane-2 has no row in the "
                       "record), so lane-start made and recorded nothing", out)
-        self.assertIn("lead-assign FX-3 --lane lane-2 --title lane-2", out)
+        self.assertIn("run_delivery.py --delivery FX-1 lead-assign FX-3 --lane lane-2 --title lane-2", out)
         self.assertNotIn("lead-own --seed", out)  # the record holds ownership: lead-assign alone fixes it
         self.assertEqual(self.written(fx), before)
         self.assertFalse(path.exists())
@@ -19529,7 +19773,9 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertNotIn("lead-own --seed", said)
         code, out = fx.flow("lead-brief", cwd=fx.main)
         self.assertEqual(code, 0, out)
-        self.assertIn("  FX-2 (lane-1 has no row in the record): ", out)
+        self.assertIn("Hand each lane its assignment message from lead-assign; it names this brief\n", out)
+        self.assertIn("  FX-2 (lane-1 has no row in the record): python3 -B .agent-skills/current/skills/run-delivery/"
+                      "scripts/run_delivery.py --delivery FX-1 lead-assign FX-2 --lane lane-1 --title lane-1", out)
         self.assertNotIn("  FX-3 (", out)
         self.assertNotIn("lead-own --seed", out)
         # Once FX-2 settles, FX-3 is startable, and owed.
@@ -19554,8 +19800,8 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         self.assertEqual(code, 2, out)
         self.assertIn("lane.unassigned: the record doesn't show FX-3 assigned to lane-2 (it is planned on lane-1, not "
                       "lane-2)", out)
-        self.assertIn("lead-own --seed, then ", out)
-        self.assertIn("lead-assign FX-3 --lane lane-2 --title 'Lane 2'", out)
+        self.assertIn("run_delivery.py --delivery FX-1 lead-own --seed, then ", out)
+        self.assertIn("run_delivery.py --delivery FX-1 lead-assign FX-3 --lane lane-2 --title 'Lane 2'", out)
         self.assertEqual(self.written(fx), before)
         self.assertFalse(path.exists())
         self.doctor(fx, again=True)
@@ -19567,6 +19813,9 @@ class LaneStartAndReadinessTests(unittest.TestCase):
         for argv in (("lead-own", "--seed"), ("lead-assign", "FX-3", "--lane", "lane-2", "--title", "Lane 2")):
             code, out = fx.flow(*argv, cwd=fx.main)
             self.assertEqual(code, 0, out)
+        # The assignment message's start line names the delivery, as every lane command does.
+        self.assertIn("\n  python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery FX-1 "
+                      "lane-start FX-3 --base feature/FX-1\n", out)
         self.assertIn("lane-2 started it: now building", self.started(fx))
 
     def test_a_prepared_checkout_under_a_planned_story_is_a_needs_you_item_until_its_start_is_recorded(self) -> None:
@@ -20622,10 +20871,42 @@ class SquashCleanupWordingTests(unittest.TestCase):
     """The adoption guide's "Merge strategy" paragraph says what cleanup does for a squash-merged story, and no longer
     that it reports every squashed story unmerged."""
 
+    # The conditions the paragraph gives for cleanup reporting a story unmerged.
+    CONDITIONS = ("`get`", "recorded change request")
+    # Restatements of the old claim, which a check must refuse, and forms that name a condition, which it must allow.
+    MUTANTS = {"one": "Cleanup reports a squashed story unmerged when the forge squashes it.",
+               "split": "Cleanup handles a squashed story. It reports it unmerged."}
+    ALLOWED = ("Cleanup reports a squashed story unmerged when the adapter has no `get`.",
+               "Cleanup handles a squashed story. It reports it unmerged when the queue row has no recorded change request.",
+               "Cleanup handles a squashed story when the adapter has no `get`. It reports it unmerged.")
+
+    def guide(self) -> str:
+        return " ".join((ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8").split())
+
     def paragraph(self) -> str:
-        text = " ".join((ROOT / "skills/run-delivery/references/adopting.md").read_text(encoding="utf-8").split())
+        text = self.guide()
         start = text.index("- **Merge strategy.**")
         return text[start:text.index("- **", start + 1)]
+
+    def refused(self, text: str) -> list[tuple[str, str]]:
+        """Each sentence of normalized `text` that says cleanup reports a squashed story unmerged without naming a
+        condition, with the rule that refused it. The single-sentence rule: a sentence naming a squash and "unmerged"
+        names a condition. The two-sentence rule: a sentence naming "unmerged" after one naming a squash is refused
+        unless one of the two names a condition."""
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+        conditioned = lambda sentence: any(condition in sentence for condition in self.CONDITIONS)
+        found = []
+        for index, sentence in enumerate(sentences):
+            lowered = sentence.lower()
+            if "unmerged" not in lowered:
+                continue
+            if "squash" in lowered:
+                if not conditioned(sentence):
+                    found.append((sentence, "single-sentence"))
+            elif index and "squash" in sentences[index - 1].lower() and not (
+                    conditioned(sentence) or conditioned(sentences[index - 1])):
+                found.append((sentence, "two-sentence"))
+        return found
 
     def test_the_merge_strategy_paragraph_says_cleanup_takes_a_squash_merged_story(self) -> None:
         paragraph = self.paragraph()
@@ -20647,12 +20928,20 @@ class SquashCleanupWordingTests(unittest.TestCase):
                     "But a squashed story's branch never reaches the base, so the supervisor's cleanup reports it unmerged"):
             with self.subTest(old=old[:50]):
                 self.assertNotIn(old, text)
-        # No sentence of the guide joins a squash and "unmerged" without the condition, a "when", that makes it so.
-        for sentence in re.split(r"(?<=[.!?])\s+", text):
-            lowered = sentence.lower()
-            if "squash" in lowered and "unmerged" in lowered:
-                with self.subTest(sentence=sentence[:60]):
-                    self.assertRegex(lowered, r"\bwhen\b")
+        # No sentence of the guide says cleanup reports a squashed story unmerged without naming a condition.
+        self.assertEqual(self.refused(text), [])
+
+    def test_each_restatement_of_the_old_claim_is_refused_by_the_rule_that_names_it(self) -> None:
+        guide = self.guide()
+        self.assertEqual(self.refused(guide + " " + self.MUTANTS["one"]), [(self.MUTANTS["one"], "single-sentence")])
+        # The split restatement names no squash in its "unmerged" sentence, so only the two-sentence rule refuses it.
+        self.assertEqual(self.refused(guide + " " + self.MUTANTS["split"]),
+                         [("It reports it unmerged.", "two-sentence")])
+
+    def test_a_restatement_that_names_a_condition_is_allowed(self) -> None:
+        for allowed in self.ALLOWED:
+            with self.subTest(allowed=allowed[:50]):
+                self.assertEqual(self.refused(self.guide() + " " + allowed), [])
 
 
 class EvidenceNoteWordingTests(unittest.TestCase):
@@ -23426,6 +23715,7 @@ class IntegrationStepTests(unittest.TestCase):
         fx = self.fixture()
         m = fx.main
         merge, target = self.merge_of_target(fx)
+        self.decided(fx, {"outcome": "not-required", "why": "nothing new"})
         holds, lacks = "holds the work of epic/under", "does not hold the work of epic/under"
         code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", "a.py", "--conflict", "b.py", cwd=m)
         self.assertEqual(code, 0, out)
@@ -23520,6 +23810,10 @@ class IntegrationStepTests(unittest.TestCase):
                 code, out = fx.flow("lead-integrate", *argv, cwd=m)
                 self.assertEqual(code, 2, out)
                 self.assertIn(said, out)
+        # No compound-learning decision: the change request waits on it, after the head check.
+        code, out = fx.flow("lead-integrate", *argvs["requested"], "--head", merge, cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the compound-learning decision isn't recorded", out)
         self.without_integration(fx)
         for argv in argvs.values():
             with self.subTest(without=argv[0]):
@@ -23527,6 +23821,263 @@ class IntegrationStepTests(unittest.TestCase):
                 self.assertEqual(code, 2, out)
                 self.assertIn("the record has no integration step", out)
         self.assertEqual(self.record(fx)["journal"], before)
+
+    # -- the compound-learning decision before the change request ---------------------------------------------------
+
+    NOTE = "docs/solutions/x/note-2026-12-22.md"
+
+    def decided(self, fx: Fixture, data: dict) -> None:
+        compounding_recorded(fx.release, fx.tmp / "record", data)
+
+    def note_committed(self, fx: Fixture) -> str:
+        (fx.main / self.NOTE).parent.mkdir(parents=True, exist_ok=True)
+        return self.lead_commit(fx, self.NOTE, "# A learning\n")
+
+    def requested(self, fx: Fixture, head: str) -> tuple[int, str]:
+        return fx.flow("lead-integrate", "requested", "--change-request", "https://forge.test/pull/7", "--head", head,
+                       cwd=fx.main)
+
+    def compounding_items(self, fx: Fixture) -> list[dict]:
+        """The record's `compounding` needs-you items, as the supervisor's pass lists them."""
+        probe = ("import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import run_delivery as f; "
+                 "f.CFG = c = f.Config(Path.cwd(), 'FX-1'); print(json.dumps(f.needs_you(c, f.record_of(c))))")
+        listed = sh(sys.executable, "-B", "-c", probe, fx.tool.parent, cwd=fx.main, env=fx.env).stdout.splitlines()[-1]
+        return [item for item in json.loads(listed) if item["kind"] == "compounding"]
+
+    def test_the_change_request_waits_on_the_decision_and_on_the_note_its_head_holds(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        merge, _ = self.merge_of_target(fx)
+        asked = lambda: self.journal(fx, "integration.requested")
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"next: the compound-learning decision ({fx.tmp / 'flow-log/FX-1.friction.md'}), before "
+                      "lead-integrate requested; ", out)
+        self.assertIn("lead-compound records it", out)
+        code, out = self.requested(fx, merge)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the compound-learning decision isn't recorded: run $compound-learning on the friction stub", out)
+        self.assertIn("lead-compound before the change request into main; a note it keeps rides that request", out)
+        self.assertEqual(asked(), [])
+        self.decided(fx, {"outcome": "required", "reference": self.NOTE})
+        code, out = self.requested(fx, merge)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"the note {self.NOTE} the compound-learning decision names isn't in {merge[:10]}: commit it on "
+                      "feature/FX-1", out)
+        self.assertEqual(asked(), [])
+        note = self.note_committed(fx)
+        # On disk and at HEAD, but not at the head the request names: still refused.
+        code, out = self.requested(fx, merge)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"the note {self.NOTE} the compound-learning decision names isn't in", out)
+        self.assertEqual(asked(), [])
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"the note {self.NOTE} has had no integration review: ", out)
+        self.assertIn("lead-integrate review-prepare --round 1 --note --why TEXT reviews the note alone", out)
+        self.assertEqual(len(asked()), 1)
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next: the compound-learning decision", out)
+        # A reference naming a directory at the head is no note.
+        self.decided(fx, {"outcome": "required", "reference": "docs/solutions/x"})
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the note docs/solutions/x the compound-learning decision names isn't in", out)
+        self.assertEqual(len(asked()), 1)
+        for data in ({"outcome": "not-required", "why": "nothing new"}, {"outcome": "skipped", "why": "closed without"},
+                     {"outcome": "required", "reference": "V26-1 follow-up"}):
+            with self.subTest(data=data):
+                self.decided(fx, data)
+                code, out = self.requested(fx, merge)
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("has had no integration review", out)
+
+    def test_a_note_after_an_integration_round_is_sent_to_the_round_that_reviews_it(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        self.landed(fx)
+        self.lead_commit(fx, "src/app.txt", "lead change\n")
+        lenses = self.review_lenses(fx)
+        folder = self.folder(fx)
+        code, out = self.integration(fx, "prepare", 1)
+        self.assertEqual(code, 0, out)
+        self.assertIn("next: the compound-learning decision", out)
+        # Work landed: the decision item names the change request it holds.
+        [item] = self.compounding_items(fx)
+        self.assertTrue(item["text"].endswith("; the change request into main waits on it, and a note it keeps rides that "
+                                              "request"), item["text"])
+        note = self.note_committed(fx)
+        nothing_was_hard(fx.tmp / "flow-log")
+        reduce_1, prepare_2 = "lead-integrate review-reduce --round 1", "lead-integrate review-prepare --round 2"
+        code, out = fx.flow("lead-compound", "--required", "--ref", self.NOTE, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"next: commit {self.NOTE} on feature/FX-1 if it isn't there yet; the change request into main "
+                      "must hold it; ", out)
+        self.assertIn(f"{reduce_1}, then ", out)
+        self.assertIn(prepare_2, out)
+        # Round 1 prepared and unreduced, its candidate without the note: reduce it, then the next round.
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", "skipped on a ruling")
+        self.assertEqual(code, 2, out)
+        self.assertIn(reduce_1, out)
+        self.assertIn(prepare_2, out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn(reduce_1, out)
+        self.assertIn(prepare_2, out)
+        self.assertNotIn("--note", out)
+        write_results(folder, 1, "FX-1", lenses)
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next: the compound-learning decision", out)
+        # Round 1 reduced: the next round reviews the note with the delta.
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"{prepare_2} reviews the delta from round 1's candidate", out)
+        self.assertNotIn(reduce_1, out)
+        self.assertNotIn("--note", out)
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", "skipped on a ruling")
+        self.assertEqual(code, 2, out)
+        self.assertIn(prepare_2, out)
+        # Round 2 prepared over the note and unreduced: reducing it reviews the note.
+        code, out = self.integration(fx, "prepare", 2)
+        self.assertEqual(code, 0, out)
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn("lead-integrate review-reduce --round 2 reviews it", out)
+        self.assertNotIn("review-prepare", out)
+        write_results(folder, 2, "FX-1", lenses)
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 0, out)
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("has had no integration review", out)
+        # Reviewed by round 2: --note has nothing left to review, and the decision's line names no round.
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", "skipped on a ruling")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"a reduced integration round's candidate already holds the note {self.NOTE}: it has had its "
+                      "integration review", out)
+        self.assertNotIn("review-prepare --round", out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        code, out = fx.flow("lead-compound", "--required", "--ref", self.NOTE, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"next: commit {self.NOTE} on feature/FX-1 if it isn't there yet; the change request into main "
+                      "must hold it", out)
+        self.assertNotIn("review-prepare", out)
+        self.assertNotIn("review-reduce", out)
+        # A reference that is no file names no note to commit.
+        code, out = fx.flow("lead-compound", "--required", "--ref", "V26-1 follow-up", cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next: commit", out)
+
+    def bounded_review(self, fx: Fixture, rounds: int) -> list:
+        """A review bound of 1 and `rounds` integration rounds reduced, each over a lead commit without the note, the
+        second being the grace round. Returns the review's lenses."""
+        self.own_config(fx, lambda conf: conf["review"].update(bound=1))
+        self.landed(fx)
+        lenses = self.review_lenses(fx)
+        for n in range(1, rounds + 1):
+            self.lead_commit(fx, "src/app.txt", f"lead change {n}\n")
+            code, out = self.integration(fx, "prepare", n, *(("--grace", "--why", "one more look") if n == 2 else ()))
+            self.assertEqual(code, 0, out)
+            write_results(self.folder(fx), n, "FX-1", lenses)
+            code, out = self.integration(fx, "reduce", n)
+            self.assertEqual(code, 0, out)
+            self.assertIn("next: the compound-learning decision", out)
+        return lenses
+
+    def test_a_note_after_the_bound_is_sent_to_the_grace_round_as_it_must_be_run(self) -> None:
+        fx = self.fixture()
+        lenses = self.bounded_review(fx, 1)
+        note = self.note_committed(fx)
+        self.decided(fx, {"outcome": "required", "reference": self.NOTE})
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn("lead-integrate review-prepare --round 2 --grace --why TEXT", out)
+        code, out = self.integration(fx, "prepare", 2, "--grace", "--why", "the note needs its review")
+        self.assertEqual(code, 0, out)
+        write_results(self.folder(fx), 2, "FX-1", lenses)
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 0, out)
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("has had no integration review", out)
+
+    def test_a_note_after_the_grace_round_names_no_round_that_cannot_run(self) -> None:
+        fx = self.fixture()
+        self.bounded_review(fx, 2)
+        note = self.note_committed(fx)
+        self.decided(fx, {"outcome": "required", "reference": self.NOTE})
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        refused = self.integration(fx, "prepare", 1, "--note", "--why", "skipped on a ruling")
+        self.assertEqual(refused[0], 2, refused[1])
+        for said in (out, refused[1]):
+            with self.subTest(said=said):
+                self.assertIn("no integration round remains for the note: round 2 was the grace round, so holding the "
+                              "change request is the operator's to rule", said)
+                self.assertNotIn("review-prepare --round", said)
+                self.assertNotIn("--round 3", said)
+
+    def test_a_skipped_integration_review_still_reviews_the_note_alone(self) -> None:
+        fx = self.fixture()
+        self.landed(fx)
+        lenses = self.review_lenses(fx)
+        lens, (short, _) = lenses[0]
+        folder = self.folder(fx)
+        ruling = "the operator ruled the integration review skipped"
+        before = self.record(fx)["journal"]
+        refusals = [((), "--note needs a standing `required` compound-learning decision that names a note")]
+        for argv, said in refusals:
+            code, out = self.integration(fx, "prepare", 1, "--note", "--why", ruling, *argv)
+            self.assertEqual(code, 2, out)
+            self.assertIn(said, out)
+        self.decided(fx, {"outcome": "required", "reference": self.NOTE})
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", ruling)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"HEAD doesn't hold the note {self.NOTE}", out)
+        self.note_committed(fx)
+        for argv, said in ((("--note",), "--note needs --why"),
+                           (("--note", "--why", ruling, "--since", "HEAD~1"), "--note reviews the note whole")):
+            with self.subTest(argv=argv):
+                code, out = self.integration(fx, "prepare", 1, *argv)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        self.assertFalse((folder / "round-1.meta.json").exists())
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", ruling)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(p.name for p in folder.glob("brief-r1-*.md")), [f"brief-r1-{short}.md"])
+        brief = (folder / f"brief-r1-{short}.md").read_text()
+        self.assertIn(f"the compound-learning note `{self.NOTE}` alone", brief)
+        self.assertIn(ruling, brief)
+        self.assertEqual(self.listed(brief), [])
+        started = self.journal(fx, "review.started")[-1]
+        self.assertEqual((started["data"]["round"], started["data"]["lenses"], started["data"]["why"]), (1, [lens], ruling))
+        self.validates(fx, started)
+        # Restarting the note round keeps it narrowed to the note.
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", ruling, "--restart")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((folder / "round-1.meta.json").read_text())["note"], self.NOTE)
+        self.assertEqual(sorted(p.name for p in folder.glob("brief-r1-*.md")), [f"brief-r1-{short}.md"])
+        write_results(folder, 1, "FX-1", lenses[:1])
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.journal(fx, "review.round")), 1)
+        code, out = self.requested(fx, sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("has had no integration review", out)
+        self.lead_commit(fx, "src/app.txt", "a fix\n")
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "prepare", 2, "--note", "--why", ruling)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--note prepares round 1 only", out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        self.assertFalse((folder / "round-2.meta.json").exists())
 
     def both_sides(self, fx: Fixture) -> str:
         """A catalogue with a guard, where tests.test_shared needs tests.test_prep, a reader of tools/shared_app.py that

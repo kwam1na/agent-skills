@@ -1160,6 +1160,7 @@ replaced, by the journal.
 | `closed.json` | local to the closer, whose partition carries the closing entry's origin once its archive lands; a peer counts the delivery closed only then |
 | `evidence-page.json`, `evidence-notes.json` | written only by `delivery`'s holder, which carries the notes when it passes delivery on; the seat taking it sets its own earlier page and merged-base recordings aside |
 | `friction.md` | carried by `delivery`'s holder |
+| `friction-default.md` | local to `delivery`'s holder: the "What was hard" section the friction stub last wrote from the record. A seat taking delivery has none, so it keeps the carried section as written |
 | `full-health.lock`, `full-health.log`, `supervisor.blockers.json`, `supervisor.jsonl`, `supervisor.live.log`, `supervisor.log`, `supervisor.{name}.log`, `supervisor.stop`, `wait.json`, `lead-wait.json`, `lead-woke.json`, `wakes.jsonl`, `wakes.read` | local |
 | `assignments/{key}.md` | local to `delivery`'s holder, whose `assignments` step writes a queued assignment's message there when it gives it; the record's `lane.assigned` entry, which answers the `assignment.queued` one, is what reaches peers |
 | flow log `resolutions` | carried by the resolving seat, keyed by the resolved entry's origin |

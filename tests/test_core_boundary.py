@@ -49,6 +49,7 @@ CORE_SKILL_PATHS = (
     "skills/orchestrate-work/scripts/merge_queue.py",
     "skills/orchestrate-work/scripts/render_state.py",
     "skills/plan-work/SKILL.md",
+    "skills/plan-work/references/plan-template.md",
     "skills/review-work/SKILL.md",
 )
 # The same rule the corpus validator applies, so the two never drift apart.
@@ -361,6 +362,8 @@ class CoreBoundaryTests(unittest.TestCase):
             "review outcome",
             "who or what produced it",
             "compounding outcome",
+            "and the docs response and its reason or what carries it",
+            "A missing docs response does not.",
             "leaves the delivery `partial`",
             "incidental sensor mechanics",
             "without weakening that behavior",

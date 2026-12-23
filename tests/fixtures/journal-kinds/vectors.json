@@ -2922,6 +2922,28 @@
       "line": "operator closed early"
     },
     {
+      "kind": "docs.recorded",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "outcome": "required",
+        "reference": "V26-X docs story"
+      },
+      "head": "The docs that change are named",
+      "line": "V26-X docs story"
+    },
+    {
+      "kind": "docs.recorded",
+      "lane": null,
+      "subject": null,
+      "data": {
+        "outcome": "not-required",
+        "why": "no reader-facing change"
+      },
+      "head": "No docs change",
+      "line": "no reader-facing change"
+    },
+    {
       "kind": "hook.held",
       "lane": "lane-1",
       "subject": "APP-12",

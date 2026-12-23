@@ -1,7 +1,7 @@
 ---
 title: "Grant line spans one line wider than the edit, and grant the registry-pinned tests with them"
 date: 2026-11-19
-last_updated: 2026-12-15
+last_updated: 2026-12-23
 category: best-practices
 module: run-delivery
 problem_type: best_practice
@@ -60,6 +60,15 @@ When granting a span:
   neither `lead-authorize-base-merge` nor a regrant at the older base brings the review across (the regrant is
   refused because the landed story's own edits intersect it). The way through is a plain merge of the current base
   and one more review round. To avoid it, have the lane merge the base only after its earlier story has landed.
+
+- `claims-check` reads only the committed change. A run whose head equals its merge base saw nothing, so read its
+  head line before granting from its requests, and ask the lane to commit and run it again.
+- An insertion at the edge of a span, beside a line another lane claims, can pass `claims-check` ("nothing more to
+  claim") and still be refused by `review-prepare`. Grant the whole enclosing statement with `--around` instead, so
+  the insertion falls inside the span. When the far side is another lane's, only a carve gives the line.
+- Fast-forward the lead checkout to the delivery base before a batch of grants or plan changes. `lead-plan` refuses
+  while the lead checkout is behind its base, and `lead-own --story` refuses a story the stale checkout's plan doesn't
+  hold yet. Output filtered for "granted" hides either refusal.
 
 When a story does one of the following, grant these with its files:
 

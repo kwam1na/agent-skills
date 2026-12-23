@@ -51,6 +51,52 @@ MACHINERY = re.compile(
     r"|compound-refresh|`component`|rails",
     re.IGNORECASE,
 )
+# The withdrawn fallback, found by meaning, sentence by sentence: a sentence naming a follow-up item together with an
+# exhausted or reached bound, a skipped review, rounds run out or no round remaining, unless it also names no change
+# request open. A follow-up item, ticket or issue, or a tracked item, and not "follow-up" alone: other pages name a
+# follow-up beside a reached bound or a skipped step, and they are not this fallback.
+FOLLOW_UP_ITEM = re.compile(r"\bfollow-up (?:item|ticket|issue)s?\b|\btracked items?\b", re.IGNORECASE)
+FALLBACK_TRIGGERS = (
+    re.compile(r"\bbound\b.*\b(?:exhausted|reached)\b|\b(?:exhausted|reached)\b.*\bbound\b", re.IGNORECASE),
+    re.compile(r"\bskipped\b|\bruns? out\b|\bpast the last round\b", re.IGNORECASE),
+    re.compile(r"\bno\b.*\b(?:remaining|remains|left)\b", re.IGNORECASE),
+)
+ROUND = re.compile(r"\bround\b", re.IGNORECASE)
+NO_CHANGE_REQUEST_OPEN = re.compile(r"\bno change request\b.*\bopen\b|\bopen\b.*\bno change request\b", re.IGNORECASE)
+DECIDE_SENTENCES = (
+    "A learning whose change request is open rides it even when no review round remains, because the review was"
+    " skipped on a ruling or its bound was reached, and gets a review of its own on the note alone before the change"
+    " merges",
+    "Only a learning with no change request open, such as one first seen after the merge, goes to a follow-up item,"
+    " which carries the note through a review of its own",
+)
+KERNEL_EXPEDITED = "A merge expedited past that loop still carries the note, with a review of its own"
+
+
+def _fallbacks(text: str) -> list[str]:
+    """The sentences of `text`, whitespace-normalized, that send a learning to a follow-up item because no review round
+    is left, with no change request open named as the reason."""
+    found = []
+    for sentence in re.split(r"(?<=[.!?])\s+", " ".join(text.split())):
+        if not FOLLOW_UP_ITEM.search(sentence) or NO_CHANGE_REQUEST_OPEN.search(sentence):
+            continue
+        bound, skipped, none_left = (trigger.search(sentence) for trigger in FALLBACK_TRIGGERS)
+        if bound or skipped or (none_left and ROUND.search(sentence)):
+            found.append(sentence)
+    return found
+
+
+def _carrying_corpus() -> dict[str, str]:
+    """Every text file of every skill in a profile that carries compound-learning, by its path from the root."""
+    profiles = {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in (ROOT / "profiles").glob("*.json")}
+
+    def members(name: str) -> set[str]:
+        profile = profiles[name]
+        return set(profile["members"]).union(*(members(other) for other in profile.get("includes", [])))
+
+    skills = set().union(*(members(name) for name in profiles if "compound-learning" in members(name)))
+    return {str(path.relative_to(ROOT)): path.read_text(encoding="utf-8")
+            for skill in sorted(skills) for path in sorted((ROOT / "skills" / skill).rglob("*.md"))}
 
 
 def _sections(note: str) -> list[tuple[str, str]]:
@@ -180,12 +226,36 @@ class CompoundLearningCorpusTests(unittest.TestCase):
             "Where the caller's sequence names compounding after review, that step confirms and records the decision",
             "A learning first seen there goes through review with its note while a round and an open change remain"
             " to carry it",
-            "Where none does, such as at an exhausted review bound or at close-out, it goes to a follow-up item, which"
-            " carries the note through a review of its own",
+            *DECIDE_SENTENCES,
             "No note lands unreviewed",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
+
+    def test_the_follow_up_path_is_only_for_a_learning_with_no_change_request_open(self) -> None:
+        corpus = _carrying_corpus()
+        self.assertIn(SKILL, corpus)
+        self.assertIn(KERNEL, corpus)
+        self.assertEqual({path: _fallbacks(text) for path, text in corpus.items() if _fallbacks(text)}, {})
+        withdrawn = ("Where none does, such as at an exhausted review bound or at close-out, it goes to a follow-up item,"
+                     " which carries the note through a review of its own.")
+        for mutant in (withdrawn,
+                       "When the review was skipped, the learning goes to a follow-up item.",
+                       "When the review bound is reached, the learning goes to a follow-up item.",
+                       "With no review round remaining, the note goes to a follow-up item.",
+                       "With no round left, it goes to a follow-up item.",
+                       "When the review was skipped, the learning goes to a follow-up ticket.",
+                       "When the review was skipped, the learning goes to a tracked item.",
+                       "When the review rounds run out, the learning goes to a follow-up item.",
+                       "Past the last round, the note goes to a follow-up item."):
+            with self.subTest(mutant=mutant):
+                self.assertEqual(_fallbacks(f"{corpus[SKILL]}\n{mutant}"), [mutant])
+        mutated = {**corpus, KERNEL: corpus[KERNEL] + "\nWhen the review was skipped, the learning goes to a follow-up item."}
+        self.assertEqual([path for path, text in mutated.items() if _fallbacks(text)], [KERNEL])
+        exempt = "At an exhausted review bound with no change request open, the learning goes to a follow-up item."
+        self.assertEqual(_fallbacks(f"{corpus[SKILL]}\n{exempt}"), [])
+        self.assertEqual(_fallbacks(" ".join(DECIDE_SENTENCES) + "."), [])
+        self.assertIn(KERNEL_EXPEDITED, _text(KERNEL))
 
     def test_a_repositorys_declared_store_wins_throughout(self) -> None:
         text = _text()

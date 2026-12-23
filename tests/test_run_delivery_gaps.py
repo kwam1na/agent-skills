@@ -18,7 +18,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_run_delivery import Fixture, commit, installed_release, setup_delivery, sh, stop_supervisors
+from tests.test_run_delivery import (Fixture, commit, installed_release, nothing_was_hard, setup_delivery, sh,
+                                     stop_supervisors)
 from tests.test_run_delivery_supervisor import (hand_off, kinds, loaded_run_delivery, queue_run, record, state_tool,
                                                supervised, tracked)
 from tests.test_run_delivery_tracker import FileBackend
@@ -389,7 +390,9 @@ class CloseOutGapTests(unittest.TestCase):
         with open(fx.tmp / "flow-log/plan-changes.jsonl", "a") as changes:
             changes.write(json.dumps({"type": "change", "id": "c1", "kind": "removed", "subjects": ["FX-3"], "by": "lead",
                                       "why": "Out of scope.", "at": "2026-01-01T00:00:00Z"}) + "\n")
-        # The work is done: the lead records the compound-learning decision the close waits on.
+        # The work is done: the lead writes up the friction note and records the compound-learning decision the close
+        # waits on.
+        nothing_was_hard(fx.tmp / "flow-log")
         code, out = fx.flow("lead-compound", "--not-required", "--why", "the gaps are routed on their own", cwd=fx.main)
         assert code == 0, out
         closed = fx.tmp / "flow-log/FX-1.closed.json"
