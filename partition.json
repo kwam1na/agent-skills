@@ -36630,6 +36630,19 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
+        "seq": 663
+      },
+      "path": "queue[subject=V26-4327]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "811bf5ff3a331e69575009c73a71a18cb04c56f9",
+        "reason": "Rounds 1 and 2 aligned at 811bf5ff (round 1's seven findings adopted); claims clean; 40 reader modules. Peers and hosted failed on the declared V26-4273 and V26-4297 load rows, which fail the same way at the base a348042e (load 35-69)."
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
         "seq": 658
       },
       "path": "queue[subject=V26-4327]/checks",
