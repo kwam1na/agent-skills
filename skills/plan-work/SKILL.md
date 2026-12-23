@@ -328,6 +328,12 @@ Membership:
   program plan the tree still holds.
 - The hub's name is the plan's front matter `title`, else its `# ` heading
   without a trailing ` - Plan`, else its folder name.
+- A program plan's Finish line names its integration base as ready for
+  release. Only a `ready` reading of `program-ready --plan <program plan>`
+  that isn't stale meets it: the default branch merged into the base with no
+  conflict outside plan files, each `program.builds` and the full suite
+  passing at the merged tree, and neither branch moved since. Nothing else
+  reads a program's finish line.
 
 Each member's own plan keeps the delivery format above. Where the run-delivery
 tool is installed and the repository publishes a hosted view, `plan-view` on

@@ -783,6 +783,40 @@ class MembershipTests(unittest.TestCase):
                 self.assertEqual(by_row(repo.build(table("| 1 | [PH-1](PH-1-lists.md): One | s | none |"),
                                                    previous=previous))[1]["state"], "Planning")
 
+    def test_readiness_reads_ready_failing_stale_or_unchecked_from_the_record_and_the_remote_heads(self) -> None:
+        record = {"spec": "program-ready/1", "base": "integration-X", "default": "main", "baseHead": "b1",
+                  "defaultHead": "d1", "behind": 2, "conflicts": [], "resolved": ["docs/plans/x.md"],
+                  "builds": [{"id": "web", "exit": 0, "seconds": 1.0}], "suite": {"exit": 0, "seconds": 2.0},
+                  "at": "2026-12-23T10:00:00Z"}
+        heads = {"integration-X": "b1", "main": "d1"}
+        sheet = program.program_state
+        ready = sheet.readiness(record, heads.get)
+        self.assertEqual(ready, {"state": "ready", "base": "integration-X", "default": "main", "behind": 2,
+                                 "at": "2026-12-23T10:00:00Z", "items": [], "resolved": ["docs/plans/x.md"]})
+        failing = {**record, "builds": [{"id": "web", "exit": 1, "tail": ["x", "error: no"]}],
+                   "suite": {"exit": 2, "tail": ["2 failed"]}}
+        self.assertEqual(sheet.readiness(failing, heads.get)["items"],
+                         [{"kind": "build", "name": "web", "why": "error: no"},
+                          {"kind": "suite", "name": "fullHealth", "why": "2 failed"}])
+        for moved in ({**heads, "main": "d2"}, {**heads, "integration-X": "b2"}, {"main": "d1"}):
+            self.assertEqual(sheet.readiness(failing, moved.get)["state"], "stale")
+        for record_read in (None, [], {"spec": "other"}, {**record, "baseHead": None}):
+            self.assertEqual(sheet.readiness(record_read, heads.get)["state"], "unchecked")
+
+    def test_a_ready_reading_that_contradicts_itself_is_refused(self) -> None:
+        doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(STACKED)
+        good = {"state": "failing", "base": "b", "default": "main", "behind": 0, "at": "2026-12-23T10:00:00Z",
+                "items": [{"kind": "conflict", "name": "src/a.py", "why": None}], "resolved": []}
+        program.validate({**doc, "program": {**doc["program"], "ready": good}})
+        for bad in ({**good, "state": "ready"}, {**good, "items": []}, {**good, "state": "unchecked"},
+                    {**good, "items": [{"kind": "lint", "name": "x", "why": None}]}, {**good, "base": None},
+                    {**good, "extra": 1}, {**good, "behind": -1}, {**good, "at": "3 Dec"},
+                    {**good, "state": "unchecked", "base": None, "default": None, "behind": None, "at": None},
+                    {"state": "unchecked", "base": None, "default": None, "behind": None, "at": None, "items": [],
+                     "resolved": ["docs/plans/x.md"]}):
+            with self.subTest(bad=bad), self.assertRaises(program.ProgramError):
+                program.validate({**doc, "program": {**doc["program"], "ready": bad}})
+
     def test_the_document_is_what_the_contract_and_the_schema_name(self) -> None:
         doc = Repository({f"{FOLDER}/PH-1-lists.md": "# One\n"}).build(STACKED)
         self.assertEqual(program.validate(copy.deepcopy(doc)), doc)
@@ -791,7 +825,9 @@ class MembershipTests(unittest.TestCase):
                                           "headline": "Planning line 1.", "note": None, "closed": [0, 3],
                                           "attention": {"needs": [], "waiting": []},
                                           "membership": {"complete": False, "listed": 3, "unlisted": 0, "unfound": 2,
-                                                         "stale": 0, "problems": [], "oldest": None}})
+                                                         "stale": 0, "problems": [], "oldest": None},
+                                          "ready": {"state": "unchecked", "base": None, "default": None, "behind": None,
+                                                    "at": None, "items": [], "resolved": []}})
         schema = json.loads(SCHEMA.read_text())
         self.assertEqual(schema["properties"]["schemaVersion"]["const"], program.SCHEMA_VERSION)
         self.assertEqual(set(schema["properties"]["program"]["properties"]), set(doc["program"]))

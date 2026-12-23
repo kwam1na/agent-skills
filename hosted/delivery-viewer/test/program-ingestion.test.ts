@@ -62,6 +62,32 @@ describe('program hub ingestion', () => {
       expect(JSON.parse(await (await request(`/p/${publicId}/snapshots/${digestOf}`, {}, null)).text())).toEqual(body);
     }
   });
+  it('takes a cut carrying its release readiness, and refuses readiness outside its contract', async () => {
+    const current = program();
+    current.program.ready = { state: 'failing', base: 'integrate/admin-data', default: 'main', behind: 2,
+      at: '2026-12-03T11:00:00Z', items: [{ kind: 'conflict', name: 'README.md', why: null },
+        { kind: 'suite', name: 'fullHealth', why: 'FAILED (failures=2)' }], resolved: ['docs/plans/program/epic-1.md'] };
+    const unchecked = program();
+    unchecked.program.ready = { state: 'unchecked', base: null, default: null, behind: null, at: null, items: [], resolved: [] };
+    for (const body of [current, unchecked]) {
+      const publicId = id();
+      await session(publicId, { deliveryKey: 'program.admin' });
+      expect((await send(publicId, body, PROGRAM_RENDERER)).status).toBe(200);
+      const digestOf = ((await (await request(`/p/${publicId}/current`, {}, null)).json()) as Loose).digest;
+      expect(JSON.parse(await (await request(`/p/${publicId}/snapshots/${digestOf}`, {}, null)).text())).toEqual(body);
+    }
+    const refusals: ((ready: Loose) => void)[] = [(ready) => { ready.state = 'green'; }, (ready) => { ready.behind = -1; },
+      (ready) => { ready.items.push({ kind: 'lint', name: 'x', why: null }); }, (ready) => { ready.extra = true; },
+      (ready) => { ready.at = '3 Dec'; }];
+    for (const change of refusals) {
+      const body = structuredClone(current);
+      change(body.program.ready);
+      const publicId = id();
+      await session(publicId, { deliveryKey: 'program.admin' });
+      expect((await send(publicId, body, PROGRAM_RENDERER)).status).toBe(400);
+    }
+  });
+
   it('never serves a delivery at /p/', async () => {
     const publicId = id();
     await session(publicId);

@@ -651,6 +651,17 @@ another program, or a program plan no longer there, while a row names its key
 or links its plan, is a problem: the row reads as it did, and the membership
 isn't settled until one of them changes.
 
+The program holds `ready`: whether its integration base is ready for release,
+as run-delivery's `program-ready` last found it in the hub folder's
+`ready.json`. Its `state` is `ready` when nothing failed, `failing` with an
+item for each conflicting file, each build that failed with its error's last
+line, and the suite with its last line, `stale` once either remote head differs
+from the one checked, and `unchecked` with no check. It names the `base`, the
+`default` branch, how many commits the base is `behind`, when the check ran
+(`at`), and the plan files it `resolved` to their home. The page draws it as
+one line that reads "Ready for release" in full in every state, with each
+failing item under it; a bare "Ready" on the page always means a reviewed plan.
+
 The program also holds `closed`, `[closed lines, lines]`, and its attention
 list, `attention`: `needs`, every operator item of a running line in line order
 and each closed line's open ship pull request, and `waiting`, one row per named

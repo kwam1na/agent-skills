@@ -1402,6 +1402,8 @@ class Config:
         self.conflicts += plan_reach_problems(self.plan_reach, own)
         self.plans, problems = read_plans(f.get("plans"), own)
         self.conflicts += problems
+        self.program_builds, problems = read_program_builds(f.get("program"), own)
+        self.conflicts += problems
         self.sources["plans"] = own if self.plans else "none declared"
         self.in_app = f.get("inApp")
         self.sources["inApp"] = own if self.in_app else "none declared"
@@ -10861,7 +10863,8 @@ def _build_program_view(c, plan: str, releases: dict[str, dict] | None, fetch: b
                           branch=lambda key: program_branch(c, key), hosted=hosted,
                           repository=program_repository(c),
                           previous=before if isinstance(before, dict) and (before.get("program") or {}).get("plan") == plan
-                          else None, claims=claims, problems=problems)
+                          else None, claims=claims, problems=problems,
+                          ready=load_json_quietly(hub / READY_FILE), head=lambda branch: fetched_head(c, branch))
     except model.ProgramError as error:
         raise Stop(f"{plan}: {error}")
     held = ((before or {}).get("program") or {}).get("plan") if isinstance(before, dict) else None
@@ -11315,6 +11318,186 @@ def program_wake_command(args) -> None:
 HUB_FORGE_SECONDS = 300
 # The member commands after which its program's hub is published; plan-view publishes from its own command.
 # Where a hub publish started in the background writes what it says, in the hub's folder.
+READY_SPEC = "program-ready/1"
+READY_FILE = "ready.json"
+# Each failure's whole log, beside ready.json in the hub's folder, and the last lines of one ready.json keeps.
+READY_LOGS = "ready-logs"
+READY_TAIL = 20
+# Where program-ready makes its dry run's checkout: beside the work directory's program folder, so no workRoot that sits
+# under the work directory holds it.
+READY_FOLDER = "program-ready"
+READY_IDENTITY = ("-c", "user.name=run-delivery", "-c", "user.email=run-delivery@localhost")
+
+
+def ready_folder(c) -> Path:
+    """Where program-ready makes its checkouts, each `<folder>-<random>/checkout` with its run's owner.json: the main
+    checkout's work directory's `program-ready/`."""
+    return (getattr(c, "main", None) or c.root) / c.work / READY_FOLDER
+
+
+def program_bases(c, plan: str, text: str) -> dict[str, str]:
+    """Each member's integration branch on the remote, by key: the one its record names, else `integration-<KEY>`,
+    for the members that have one."""
+    tips = {key: program_member_tip(c, key) for key in program_model(c).members_of(plan, text)}
+    return {key: tip.removeprefix(f"{c.remote}/") for key, tip in tips.items() if tip}
+
+
+def fetched_head(c, branch: str) -> str | None:
+    """The remote's head of `branch` as this checkout last fetched it, or None."""
+    return run(["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/{c.remote}/{branch}^{{commit}}"],
+               cwd=c.root, check=False).stdout.strip() or None
+
+
+def ready_tail(said: str) -> list[str]:
+    """A failure's last lines, as ready.json keeps them."""
+    return [line.rstrip()[-600:] for line in said.splitlines() if line.strip()][-READY_TAIL:]
+
+
+def ready_step(argv: list[str], cwd: Path, timeout: int, logs: Path, name: str) -> dict:
+    """Run one build or the suite in its own process group: its exit and seconds, and for a failure its whole log in
+    `logs` and its last lines. A timeout is a failure, said as one."""
+    began = time.monotonic()
+    try:
+        code, said = run_group(argv, cwd, timeout)
+    except Stop as error:
+        code, said = 124, str(error) + "\n"
+    step = {"exit": code, "seconds": round(time.monotonic() - began, 1)}
+    if code:
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / f"{name}.log").write_text(said, encoding="utf-8")
+        step.update(log=f"{READY_LOGS}/{name}.log", tail=ready_tail(said))
+    return step
+
+
+def ready_held(c, checkout: Path, plan: str, text: str, base: str, since: str, base_head: str,
+               conflicted: list[str]) -> list[str]:
+    """Under `plans.home: default`, each member on `base` whose own plan, or its review record, conflicts and was
+    amended there by its own lead-plan or lead-add-lane commit since the merge base: taking the default branch's side
+    would drop that amendment, so it stays a conflict."""
+    if (plans_home(c) or {}).get("home") != "default":
+        return []
+    held, bases = [], program_bases(c, plan, text)
+    for key, member in program_model(c).members_of(plan, text).items():
+        if bases.get(key) != base:
+            continue
+        own = copy.copy(c)
+        own.delivery, own.plan, own.root = key, Path(member), checkout
+        for path in (member, plan_review_path(own)):
+            if path in conflicted and any(
+                    workflow_plan_commit(own, sha, git("log", "-1", "--format=%s", sha, cwd=checkout),
+                                         commit_paths(own, sha))
+                    for sha in git("rev-list", f"{since}..{base_head}", "--", path, cwd=checkout).split()):
+                held.append(path)
+    return held
+
+
+def ready_run(c, binding: dict, plan: str, text: str, base: str, default: str, base_head: str,
+              default_head: str, logs: Path) -> dict:
+    """The dry run: merge `default_head` into a detached checkout of `base_head`, resolve plan files to their home,
+    and on a clean merge commit it, prepare the tree, run each build and then the suite. What it found, for ready.json.
+    The checkout, and its folder, are removed however it ends."""
+    folder = ready_folder(c)
+    folder.mkdir(parents=True, exist_ok=True)
+    checkout = Path(tempfile.mkdtemp(prefix=f"{hub_folder(c, plan).name}-", dir=folder)) / "checkout"
+    # Whose run the folder is and when its pid started, as a lead-suite folder says it: the supervisor removes one
+    # left behind once that process is gone.
+    pid_started = process_started(os.getpid())
+    (checkout.parent / SUITE_OWNER).write_text(json.dumps({"pid": os.getpid(), **(
+        {"pidStarted": pid_started} if pid_started else {}), "commit": base_head, "startedAt": now()}))
+    found = {"conflicts": [], "resolved": [], "builds": [], "suite": None}
+    try:
+        git("worktree", "add", "--detach", "-q", str(checkout), base_head, cwd=c.root)
+        merged = tool_commit(*READY_IDENTITY, "merge", "--no-ff", "--no-commit", default_head, cwd=checkout, check=False)
+        conflicted = git("diff", "--name-only", "--diff-filter=U", cwd=checkout).splitlines()
+        if merged.returncode and not conflicted:
+            raise Stop(f"merging {default} into {base} failed: {(merged.stderr or merged.stdout).strip()[-400:]}")
+        if conflicted:
+            since = git("merge-base", base_head, default_head, cwd=checkout)
+            held = ready_held(c, checkout, plan, text, base, since, base_head, conflicted)
+            home = (plans_home(c) or {}).get("home")
+            planned = copy.copy(c)
+            planned.delivery, planned.root = None, checkout
+            with contextlib.chdir(checkout):
+                taken, _ = resolve_move_plans(planned, base_head, default_head,
+                                              base_head if home == "integration" else default_head)
+            found["resolved"] = sorted(path for path in taken if path not in held)
+            left = git("diff", "--name-only", "--diff-filter=U", cwd=checkout).splitlines()
+            found["conflicts"] = sorted({*left, *held})
+            if found["conflicts"]:
+                return found
+        if git("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=checkout, check=False):
+            tool_commit(*READY_IDENTITY, "commit", "-q", "--no-edit", "-m",
+                        f"program-ready: merge {default} into {base}", cwd=checkout)
+        timeout = full_health_timeout(binding)
+        for step in prepare_commands():  # a prepare step that fails, or runs out of time, ends the run as a build
+            prepared = ready_step(step, checkout, timeout, logs, "prepare")
+            if prepared["exit"]:
+                found["builds"].append({"id": "prepare", **prepared})
+                return found
+        for build in getattr(c, "program_builds", None) or []:
+            found["builds"].append({"id": build["id"], **ready_step(build["argv"], checkout / build.get("cwd", "."),
+                                                                    build["timeoutSeconds"], logs, build["id"])})
+        found["suite"] = ready_step(list(binding["fullHealth"]), checkout, timeout, logs, "fullHealth")
+        return found
+    finally:
+        run(["git", "worktree", "remove", "--force", str(checkout)], cwd=c.root, check=False)
+        shutil.rmtree(checkout.parent, ignore_errors=True)
+        run(["git", "worktree", "prune"], cwd=c.root, check=False)
+
+
+def program_ready_command(args) -> None:
+    """`program-ready --plan PATH [--base BRANCH]`: whether the program's integration base is ready for release.
+    Merges the default branch into a dry-run checkout of the base, resolving plan files to their home; a conflict
+    elsewhere ends it there. On a clean merge it runs each `program.builds` and the binding's fullHealth under the
+    machine claim lead-suite takes, writes ready.json in the hub's folder and rebuilds the hub. Exits 1 when anything
+    failed."""
+    global CFG
+    c, plan = program_config(args.plan)
+    CFG = c
+    text = program_read(c.root, plan)
+    if text is None or not program_model(c).is_program(text):
+        raise Stop(f"{plan} is no program plan")
+    binding = c.shelf.json(".agents/orchestration.json") or {}
+    if not binding.get("fullHealth"):
+        raise Stop("the binding declares no fullHealth, so there is no suite to run")
+    if not OFFLINE:
+        run(["git", "fetch", "-q", c.remote], cwd=c.root, check=False, timeout=120)
+    base = args.base
+    if base is None:
+        named = sorted(set(program_bases(c, plan, text).values()))
+        if len(named) != 1:
+            raise Stop(("the members' integration branches differ: " + ", ".join(named) if named else
+                        "no member names an integration branch yet") + "; name the one to check with --base")
+        base = named[0]
+    default = default_branch(c) or program_default(c)
+    base_head, default_head = fetched_head(c, base), fetched_head(c, default)
+    if base_head is None or default_head is None:
+        raise Stop(f"{c.remote} has no {base if base_head is None else default}; push it, or name another --base")
+    behind = int(git("rev-list", "--count", f"{base_head}..{default_head}", cwd=c.root))
+    hub = hub_folder(c, plan)
+    hub.mkdir(parents=True, exist_ok=True)
+    logs = hub / READY_LOGS
+    shutil.rmtree(logs, ignore_errors=True)
+    print(f"program-ready: {base} is {behind} commit{'' if behind == 1 else 's'} behind {default}; merging "
+          f"{default_head[:10]} into {base_head[:10]}", flush=True)
+    held = heavy_claim("suite", "program-ready", label=f"program-ready {hub.name}", repository=machine_repository())
+    with held, claimed_environment(held):
+        found = ready_run(c, binding, plan, text, base, default, base_head, default_head, logs)
+    record = {"spec": READY_SPEC, "base": base, "default": default, "baseHead": base_head, "defaultHead": default_head,
+              "behind": behind, **found, "at": now()}
+    replace_file(hub / READY_FILE, json.dumps(record, indent=2) + "\n")
+    doc, _, _, _ = program_refresh(c, plan)
+    ready = doc["program"]["ready"]
+    for path in found["resolved"]:
+        print(f"program-ready: resolved {path} to its home's side")
+    for item in ready["items"]:
+        print(f"program-ready: {item['kind']} {item['name']}" + (f": {item['why']}" if item["why"] else ""))
+    print(f"program-ready: {'ready for release' if ready['state'] == 'ready' else ready['state']}; wrote "
+          f"{hub / READY_FILE}")
+    if ready["state"] != "ready":
+        raise SystemExit(1)
+
+
 HUB_LOG = "hosted-hub.log"
 # An archived member's one republish with its hub's link: the record of it, and the lock two publishers take.
 HUB_REPUBLISH = "hosted-program-republish.json"
@@ -13044,6 +13227,32 @@ def read_plans(value, own: str) -> tuple[dict | None, list[str]]:
 def plans_home(c) -> dict | None:
     """Where the configuration says plans live, {folder, home}, checked when it was read; None for no rule."""
     return getattr(c, "plans", None)
+
+
+def read_program_builds(value, own: str) -> tuple[list[dict], list[str]]:
+    """A configuration's `program.builds`, each {id, argv, cwd?, timeoutSeconds}: what program-ready builds at a
+    program's merged tree before its suite. Absent means none."""
+    builds = value.get("builds") if isinstance(value, dict) else None
+    if builds is None:
+        return [], []
+    shape = (f'{own} program.builds must be a list of {{"id": NAME, "argv": [WORD, ...], "cwd": PATH, '
+             '"timeoutSeconds": SECONDS}, cwd optional')
+    if not isinstance(builds, list):
+        return [], [shape]
+    seen = set()
+    for build in builds:
+        if not (isinstance(build, dict) and set(build) <= {"id", "argv", "cwd", "timeoutSeconds"}
+                and isinstance(build.get("id"), str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", build["id"])
+                and isinstance(build.get("argv"), list) and build["argv"]
+                and all(isinstance(word, str) and word for word in build["argv"])
+                and (build.get("cwd") is None or isinstance(build["cwd"], str) and not build["cwd"].startswith("/")
+                     and ".." not in PurePosixPath(build["cwd"]).parts)
+                and type(build.get("timeoutSeconds")) is int and build["timeoutSeconds"] > 0):
+            return [], [shape]
+        if build["id"] in seen:
+            return [], [f"{own} program.builds names {build['id']} twice"]
+        seen.add(build["id"])
+    return builds, []
 
 
 def plan_reach_problems(rules, own: str) -> list[str]:
@@ -24271,21 +24480,25 @@ def clear_suite_checkouts(c) -> tuple[list[str], dict[str, str]]:
     """Remove each checkout an interrupted lead-suite left under the work folder, which the merge queue's serve refuses
     to run beside, when that is safe: what was removed, and each one kept with why and how to remove it. A live run's
     checkout, which serve runs beside, is neither."""
-    folder = suite_folder(c)
     removed, kept = [], {}
-    for checkout in sorted(folder.glob("*/checkout")) if folder.is_dir() else []:
-        if suite_run_state(checkout) == "alive":
-            continue
-        why, commit = stale_suite_checkout(checkout)
-        if why is None:
-            run(["git", "worktree", "remove", "--force", str(checkout)], cwd=c.root, check=False)
-            shutil.rmtree(checkout.parent, ignore_errors=True)
-            run(["git", "worktree", "prune"], cwd=c.root, check=False)
-            removed.append(f"removed the lead-suite checkout of {commit[:12]} that a run left at {checkout}")
-        else:
-            kept[str(checkout)] = (f"A lead-suite checkout of {commit[:12]} is left at {checkout}, and the merge queue's "
-                                   f"serve refuses to run while it is under the work folder, but {why}. Once no run "
-                                   f"uses it, remove it: git worktree remove --force {checkout}")
+    # A program-ready run's dry-run checkout is judged the same way, by the owner file it writes as lead-suite does.
+    for folder, kind in ((suite_folder(c), "lead-suite"), (ready_folder(c), "program-ready")):
+        for checkout in sorted(folder.glob("*/checkout")) if folder.is_dir() else []:
+            if suite_run_state(checkout) == "alive":
+                continue
+            why, commit = stale_suite_checkout(checkout)
+            if why is None:
+                run(["git", "worktree", "remove", "--force", str(checkout)], cwd=c.root, check=False)
+                shutil.rmtree(checkout.parent, ignore_errors=True)
+                run(["git", "worktree", "prune"], cwd=c.root, check=False)
+                removed.append(f"removed the {kind} checkout of {commit[:12]} that a run left at {checkout}")
+            elif kind == "lead-suite":
+                kept[str(checkout)] = (f"A lead-suite checkout of {commit[:12]} is left at {checkout}, and the merge "
+                                       f"queue's serve refuses to run while it is under the work folder, but {why}. "
+                                       f"Once no run uses it, remove it: git worktree remove --force {checkout}")
+            else:
+                kept[str(checkout)] = (f"A program-ready checkout of {commit[:12]} is left at {checkout}, but {why}. "
+                                       f"Once no run uses it, remove it: git worktree remove --force {checkout}")
     return removed, kept
 
 
@@ -29312,6 +29525,13 @@ def main(argv: list[str] | None = None) -> None:
                 "program-members/1 JSON document, writing nothing and publishing nothing")
     p.add_argument("--plan", required=True, help="the program plan, as program-view takes it")
     p.set_defaults(fn=program_members_command)
+    p = command(sub, "program-ready", help="check whether a program's integration base is ready for release: merge the "
+                "default branch into a dry-run checkout of it, then run program.builds and the binding's fullHealth, "
+                "and show the result on the hub")
+    p.add_argument("--plan", required=True, help="the program plan, as program-view takes it")
+    p.add_argument("--base", help="the integration branch to check; by default the one every member that names one "
+                   "shares")
+    p.set_defaults(fn=program_ready_command)
     p = command(sub, "program-wait", help="wait on the program's hub, as program-view builds it, and wake once for each "
                 "new item of its attention: an operator's item, a lead's item past the operator's limit, a lead not "
                 "listening or a page out of date")

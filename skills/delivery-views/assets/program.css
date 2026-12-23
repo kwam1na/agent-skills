@@ -35,6 +35,22 @@
 .attention-toggle:focus-visible, .fold-show:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .attention-none { margin: 0; padding: 10px 6px; border-bottom: 1px solid var(--hair); font-size: 14px; color: var(--soft); }
 
+/* Whether the integration base is ready for release: one quiet line under the attention list, in the held colour while
+   failing and the wait colour while out of date, each failing item under it in the mono face. */
+.program-ready { display: grid; gap: 4px; margin-top: 12px; padding: 10px 6px; border-bottom: 1px solid var(--hair); }
+.program-ready-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; font-size: 15px; }
+.program-ready-said { color: var(--ink); }
+.program-ready-failing .program-ready-said { color: var(--held); }
+.program-ready-stale .program-ready-said { color: var(--wait); }
+.program-ready-unchecked .program-ready-said { color: var(--soft); }
+.program-ready-base, .program-ready-resolved { font-family: var(--mono); font-size: 11.5px; color: var(--faint);
+  overflow-wrap: anywhere; }
+.program-ready-resolved { margin: 0; }
+.program-ready-items { display: grid; gap: 2px; margin: 0; padding-left: 18px; font-family: var(--mono); font-size: 12px;
+  color: var(--soft); }
+.program-ready-item { overflow-wrap: anywhere; }
+.program-ready-failing .program-ready-item::marker { color: var(--held); }
+
 /* The map. */
 .program-map-holder { position: relative; overflow-x: auto; margin-top: 26px; padding-top: 28px; border-top: 1px solid var(--hair); }
 /* A map wider than the page scrolls sideways with no scrollbar drawn under it: it opens at its stations. */

@@ -482,7 +482,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
           card: Callable[[str, str | None, str], dict | None] = lambda key, link, repository: None,
           kept_card: Callable[[str], object] = lambda key: None,
           repository: str | None = None, remote: str | None = None, previous: object = None,
-          claims: Iterable[dict] = (), problems: Iterable[dict] = ()) -> dict:
+          claims: Iterable[dict] = (), problems: Iterable[dict] = (), ready: object = None,
+          head: Callable[[str], str | None] = lambda branch: None) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
 
     `others` holds the folder's other plans (path to text), to refuse a delivery two programs name. `find(key, plan)`
@@ -514,6 +515,9 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     line (`kept_line`): a folder cleaned after close is no delivery under way, and a card read once stays read. A kept
     card line is a warning naming where the card said it closed, from `kept_card(key)`, the card the hub last read for
     it. With no such line, a member whose record can't be read is plan-side, with the `stale` mark.
+
+    `ready` is program-ready's record in the hub's folder, if any, and `head(branch)` the remote's head of a branch as
+    the build's fetch left it: the program's `ready` (program_state.readiness).
 
     `claims` are the deliveries that name this program plan as theirs (`program_claims`), each {key, plan, slug,
     source, path} with a card's phase and page, matched to a row by key, else by plan: one no row names is a line after
@@ -658,7 +662,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
                        "folder": posixpath.basename(posixpath.dirname(plan)) or ".", "default": default,
                        "repository": repository if repository and re.fullmatch(REPOSITORY, repository) else None,
                        **program_state.program_state(sheet), **attention(sheet),
-                       "membership": membership(lines, problems, heard)},
+                       "membership": membership(lines, problems, heard),
+                       "ready": program_state.readiness(ready, head)},
            "lines": lines, "warnings": warnings[:MAX_WARNINGS]}
     validate(doc)
     return doc
@@ -887,7 +892,7 @@ def validate(value: object) -> dict:
     _need(isinstance(doc["updated"], str) and bool(TIMESTAMP.match(doc["updated"])), "$.updated",
           "must be a UTC timestamp")
     program = _keys(doc["program"], "$.program", ("name", "plan", "folder", "default", "state", "headline", "note"),
-                    ("repository", "closed", "attention", "membership"))
+                    ("repository", "closed", "attention", "membership", "ready"))
     _text(program["name"], "$.program.name", 200)
     _text(program["plan"], "$.program.plan", 600)
     _text(program["folder"], "$.program.folder", 200)
@@ -1056,6 +1061,8 @@ def validate(value: object) -> dict:
         _attention(program["attention"], rows)
     if "membership" in program:
         _membership(program["membership"], lines)
+    if "ready" in program:
+        _ready(program["ready"])
     warnings = doc["warnings"]
     _need(isinstance(warnings, list) and len(warnings) <= MAX_WARNINGS, "$.warnings",
           f"must be a list of at most {MAX_WARNINGS}")
@@ -1102,6 +1109,40 @@ def _membership(value: object, lines: list[dict]) -> None:
           f"{where}.complete", "is true only with no unlisted, unfound or stale line and no problem")
     _need(held["oldest"] is None or isinstance(held["oldest"], str) and bool(TIMESTAMP.match(held["oldest"])),
           f"{where}.oldest", "must be null or a UTC timestamp")
+
+
+def _ready(value: object) -> None:
+    """The program's readiness for release: what program-ready found, as program_state.readiness reads it."""
+    where = "$.program.ready"
+    ready = _keys(value, where, ("state", "base", "default", "behind", "at", "items", "resolved"))
+    state = ready["state"]
+    _need(state in program_state.READY_STATES, f"{where}.state",
+          f"must be one of {', '.join(program_state.READY_STATES)}")
+    for name in ("base", "default"):
+        _need(ready[name] is None if state == "unchecked" else isinstance(ready[name], str) and 0 < len(ready[name]) <= 255,
+              f"{where}.{name}", "must be a branch's name, and null only when unchecked")
+    _need(ready["behind"] is None or type(ready["behind"]) is int and ready["behind"] >= 0, f"{where}.behind",
+          "must be null or a count of commits")
+    _need(ready["at"] is None or isinstance(ready["at"], str) and bool(TIMESTAMP.match(ready["at"])), f"{where}.at",
+          "must be null or a UTC timestamp")
+    items, resolved = ready["items"], ready["resolved"]
+    _need(isinstance(items, list) and len(items) <= program_state.READY_ITEMS, f"{where}.items",
+          f"must be a list of at most {program_state.READY_ITEMS}")
+    for i, item in enumerate(items):
+        at = f"{where}.items[{i}]"
+        _keys(item, at, ("kind", "name", "why"))
+        _need(item["kind"] in ("conflict", "build", "suite"), f"{at}.kind", "must be conflict, build or suite")
+        _text(item["name"], f"{at}.name", program_state.READY_WORDS)
+        _need(item["why"] is None or isinstance(item["why"], str) and 0 < len(item["why"]) <= program_state.READY_WORDS,
+              f"{at}.why", "must be null or a non-empty string")
+    _need(isinstance(resolved, list) and len(resolved) <= program_state.READY_ITEMS, f"{where}.resolved",
+          f"must be a list of at most {program_state.READY_ITEMS}")
+    for i, path in enumerate(resolved):
+        _text(path, f"{where}.resolved[{i}]", program_state.READY_WORDS)
+    _need((state == "ready") <= (not items) and (state == "failing") <= bool(items), f"{where}.items",
+          "are empty when ready, and name what failed when failing")
+    _need(state != "unchecked" or (not items and not resolved and ready["behind"] is None and ready["at"] is None),
+          where, "holds nothing more when unchecked")
 
 
 def _attention(value: object, rows: set) -> None:

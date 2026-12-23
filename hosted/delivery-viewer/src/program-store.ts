@@ -37,6 +37,19 @@ export interface ProgramMembership {
   problems: { key?: string; plan?: string; cause: string }[];
   oldest: string | null;
 }
+/** Whether the program's integration base is ready for release, as its last check found it: ready with nothing failing,
+ * failing with what failed (a conflicting file, a build and its error's last line, or the full suite and its last
+ * line), stale when the check is older than either remote head, unchecked before any check ran (every field null or
+ * empty). `resolved` names the plan files the check resolved to their home's side. */
+export interface ProgramReady {
+  state: "ready" | "failing" | "stale" | "unchecked";
+  base: string | null;
+  default: string | null;
+  behind: number | null;
+  at: string | null;
+  items: { kind: "conflict" | "build" | "suite"; name: string; why: string | null }[];
+  resolved: string[];
+}
 /** What needs the operator: their decisions in line order, then one row per named party, longest wait first. */
 export interface ProgramAttention {
   needs: { rows: number[]; text: string; kind: string | null; since: string | null }[];
@@ -49,7 +62,9 @@ export interface ProgramCut {
     /** [closed lines, lines], and the attention list: absent from a cut an older watcher published. */
     closed?: [number, number]; attention?: ProgramAttention;
     /** Absent from a cut an older watcher published. */
-    membership?: ProgramMembership };
+    membership?: ProgramMembership;
+    /** Absent from a cut an older watcher published. */
+    ready?: ProgramReady };
   lines: ProgramLine[];
   warnings: string[];
 }

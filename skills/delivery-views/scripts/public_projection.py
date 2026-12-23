@@ -239,8 +239,10 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
     newer than its row's link; a member from another repository otherwise opens the hosted page its row in the
     program plan links. Where each member was found stays as its kind alone, and no local address reaches the cut: a
     line opens a member's hosted page or nothing. Each line carries its health marks, and `listed: false` when no Epics
-    row names it, and the program its closed count, attention list and membership: a document an earlier build wrote,
-    without them, gives its closed count, an empty list and no membership."""
+    row names it, and the program its closed count, attention list, membership and release readiness: a document an
+    earlier build wrote, without them, gives its closed count, an empty list and neither of the others. Readiness holds
+    branch names, plan paths, build ids and an error's last line: free text, left out where it names a local address,
+    that passes the configured-secret check with the rest of the cut."""
     sheet = render._program_model().program_state
     lines = []
     for line in doc['lines']:
@@ -264,9 +266,11 @@ def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint:
                            | {'updated': doc['updated'], 'repository': program.get('repository'),
                               'closed': program.get('closed') or sheet.closed_count(doc['lines']),
                               'attention': program.get('attention') or {'needs': [], 'waiting': []},
-                              **({'membership': program['membership']} if 'membership' in program else {})},
+                              **({'membership': program['membership']} if 'membership' in program else {}),
+                              **({'ready': program['ready']} if 'ready' in program else {})},
                            'lines': lines, 'warnings': list(doc['warnings'])})
     _public_program_attention(value['program'], value['lines'])
+    _public_ready(value['program'])
     validate_program(value, secret_values=secret_values)
     return value
 
@@ -563,6 +567,16 @@ def _public_needs(needs):
     elif 'items' in needs and not _local_detail(items):
         safe['items'] = _attention_fields(items)
     return safe
+
+
+def _public_ready(program):
+    """A failed build's or suite's last line is free text: one naming a local address keeps its item, without the line."""
+    ready = program.get('ready')
+    if not isinstance(ready, dict):
+        return
+    for item in ready.get('items') or []:
+        if isinstance(item, dict) and _local_detail(item.get('why')):
+            item['why'] = None
 
 
 def _public_program_attention(program, lines):
