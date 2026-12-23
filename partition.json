@@ -2422,37 +2422,58 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 659
+        "seq": 705
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4327 handed off on PR #861 at 811bf5ff; epic 8's last story"
+      "value": "V26-4327 stopped: base_broken"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 659
+        "seq": 705
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-23T06:44:10.420355Z"
+      "value": "2026-12-23T07:03:12.281069Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 659
+        "seq": 705
+      },
+      "path": "lanes[id=lane-2]/focusBy",
+      "value": "runner"
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 705
+      },
+      "path": "lanes[id=lane-2]/restedFrom",
+      "value": {
+        "at": "2026-12-23T06:44:10.420355Z",
+        "state": "working"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-e92c04690492",
+        "seen": {},
+        "seq": 705
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-23T06:44:10.411046Z"
+      "value": "2026-12-23T07:03:11.851807Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 659
+        "seq": 705
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "working"
+      "value": "idle"
     },
     {
       "origin": {
@@ -2467,10 +2488,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 659
+        "seq": 705
       },
       "path": "lanes[id=lane-2]/waitingBy",
-      "value": "lane"
+      "value": "runner"
     },
     {
       "origin": {
@@ -2586,7 +2607,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 399
+        "seq": 705
       },
       "path": "meta/baseReruns",
       "value": [
@@ -2596,6 +2617,13 @@
           "recordedAt": "2026-12-22T12:58:04.852525Z",
           "result": "failed",
           "subject": "V26-4214"
+        },
+        {
+          "baseHead": "a348042e962b32074c7fba76584cb8f9b217a0e9",
+          "check": "tests.test_run_delivery_peers",
+          "recordedAt": "2026-12-23T07:03:04.997676Z",
+          "result": "failed",
+          "subject": "V26-4327"
         }
       ]
     },
@@ -36927,7 +36955,7 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 704
+        "seq": 705
       },
       "path": "queue[subject=V26-4327]/checks",
       "value": [
@@ -38013,6 +38041,13 @@
           "state": "reused"
         },
         {
+          "baseRerun": {
+            "failures": [
+              "tests.test_run_delivery_peers.PeerDeliveryTests.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle"
+            ],
+            "limitSeconds": 3600,
+            "log": "logs/20261223T070304Z-002-809e3cc6-tests.test_run_delivery_peers.base-rerun.log"
+          },
           "environment": {
             "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
             "names": [
@@ -41608,10 +41643,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 662
+        "seq": 705
       },
       "path": "queue[subject=V26-4327]/stage",
-      "value": "checking"
+      "value": "stopped"
     },
     {
       "origin": {
@@ -41717,24 +41752,6 @@
         "seq": 413
       },
       "path": "lanes[id=lane-1]/waitingBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 585
-      },
-      "path": "lanes[id=lane-2]/focusBy",
-      "removed": true
-    },
-    {
-      "origin": {
-        "seat": "s-e92c04690492",
-        "seen": {},
-        "seq": 585
-      },
-      "path": "lanes[id=lane-2]/restedFrom",
       "removed": true
     },
     {
