@@ -2388,7 +2388,7 @@
         "seq": 654
       },
       "path": "lanes[id=lane-2]/focus",
-      "value": "V26-4327 review round 2"
+      "value": "V26-4327 review round 2 at 811bf5ff: round 1's seven findings adopted"
     },
     {
       "origin": {
@@ -2397,25 +2397,25 @@
         "seq": 654
       },
       "path": "lanes[id=lane-2]/focusAt",
-      "value": "2026-12-23T03:34:50.852206Z"
+      "value": "2026-12-23T03:35:26.185060Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 649
+        "seq": 654
       },
       "path": "lanes[id=lane-2]/since",
-      "value": "2026-12-23T02:13:46.905571Z"
+      "value": "2026-12-23T03:35:26.183489Z"
     },
     {
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 649
+        "seq": 654
       },
       "path": "lanes[id=lane-2]/state",
-      "value": "reviewing"
+      "value": "working"
     },
     {
       "origin": {
