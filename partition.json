@@ -4927,7 +4927,8 @@
             {
               "expectedSeconds": 15,
               "label": "tests.test_run_delivery_mutants",
-              "state": "pending"
+              "startedAt": "2026-12-23T21:07:40.904382Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 37,
@@ -71641,7 +71642,8 @@
         },
         {
           "id": "tests.test_run_delivery_mutants",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
