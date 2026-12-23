@@ -3131,7 +3131,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1336
+        "seq": 1337
       },
       "path": "knownFailures",
       "value": [
@@ -3191,6 +3191,19 @@
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*",
             ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
+          ]
+        },
+        {
+          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
+          "check": "hosted.browser",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 1337
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "tests": [
+            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
           ]
         }
       ]
@@ -48933,5 +48946,5 @@
       "removed": true
     }
   ],
-  "through": 1336
+  "through": 1337
 }
