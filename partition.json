@@ -2,7 +2,8 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3947"
+        "V26-3947",
+        "V26-4417"
       ],
       "closedEntry": null,
       "logs": {
@@ -5017,7 +5018,8 @@
             {
               "expectedSeconds": 41,
               "label": "tests.test_registry",
-              "state": "pending"
+              "startedAt": "2026-12-23T21:34:15.695783Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -70705,7 +70707,8 @@
         },
         {
           "id": "tests.test_registry",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "validate-registry",
