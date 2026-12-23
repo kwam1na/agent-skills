@@ -32,7 +32,8 @@ from unittest import mock
 # module's imports load them again, so they go back as they were once it has.
 KEPT = {name: sys.modules[name] for name in ("delivery_state", "render_state", "run_delivery", "delivery_views_render")
         if name in sys.modules}
-from tests.test_run_delivery import POSIX_ONLY, Fixture, commit, doctor_lines, installed_release, sh, stop_supervisors
+from tests.test_run_delivery import (POSIX_ONLY, Fixture, commit, compounding_recorded, doctor_lines, installed_release, sh,
+                                     stop_supervisors)
 from tests.test_run_delivery_supervisor import hand_off, running, supervised
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -556,6 +557,7 @@ class PeerDeliveryTests(unittest.TestCase):
                          env={**fx.env, "RUN_DELIVERY_BASE": "main"})
         self.assertEqual(doctor_lines(out)["deliveries on this base"][1], "no other delivery is registered on main")
         head = sh("git", "rev-parse", "HEAD", cwd=m).stdout.strip()
+        compounding_recorded(fx.release, fx.tmp / "record", {"outcome": "not-required", "why": "nothing new"})
         out = self.flow(fx, "FX-1", "lead-integrate", "requested", "--change-request", "https://forge.test/pr/9",
                         "--head", head, cwd=m)
         self.assertIn(listed, out)

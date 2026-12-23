@@ -436,6 +436,44 @@ class DecisionReadsTests(unittest.TestCase):
     def journal(*kinds: str) -> list[dict]:
         return [{"id": n, "kind": kind, "data": {}} for n, kind in enumerate(kinds, 1)]
 
+    def test_a_required_decision_names_a_note_only_by_a_path(self) -> None:
+        note = lambda data: self.tool.compounding_note({"id": 1, "kind": "compounding.recorded", "data": data})
+        for reference in ("docs/solutions/a/b.md", "skills/x/SKILL.md"):
+            with self.subTest(reference=reference):
+                self.assertEqual(note({"outcome": "required", "reference": reference}), reference)
+        for reference in ("V26-1", "https://example.test/a/b", "a note in docs/solutions/a.md"):
+            with self.subTest(reference=reference):
+                self.assertIsNone(note({"outcome": "required", "reference": reference}))
+        self.assertIsNone(note({"outcome": "not-required", "why": "docs/solutions/a/b.md"}))
+        self.assertIsNone(note({"outcome": "skipped", "why": "docs/solutions/a/b.md"}))
+        self.assertIsNone(self.tool.compounding_note(None))
+
+    def test_the_decision_item_names_the_change_request_only_with_an_integration_step(self) -> None:
+        stub = Path("/flow-log/FX-1.friction.md")
+        alone = self.tool.compounding_text(stub, None)
+        self.assertIn(f"write up the friction stub {stub}", alone)
+        self.assertNotIn("change request", alone)
+        rejoining = self.tool.compounding_text(stub, {"base": "feature/FX-1", "target": "main", "remote": "origin"})
+        self.assertEqual(rejoining, f"{alone}; the change request into main waits on it, and a note it keeps rides "
+                         "that request")
+
+    def test_only_a_note_the_delivery_changed_since_its_base_head_is_said_to_want_a_review(self) -> None:
+        note = "docs/solutions/a/b.md"
+        journal = [{"id": 1, "kind": "compounding.recorded", "data": {"outcome": "required", "reference": note}}]
+        doc = lambda base: {"journal": journal, "state": {"meta": {"baseHead": base}}}
+        diffs = []
+        changed = lambda *argv, check=True: diffs.append(argv) or (note if argv[2] == "changed" else "")
+        with mock.patch.object(self.tool, "git", changed), \
+                mock.patch.object(self.tool, "note_reviewed", lambda c, path: False), \
+                mock.patch.object(self.tool, "note_review_command", lambda c, folder: "REVIEW"), \
+                mock.patch.object(self.tool, "integration_folder", lambda c: Path("/review")):
+            self.assertIsNone(self.tool.note_unreviewed_line(None, doc("unchanged"), "head"))
+            self.assertEqual(diffs, [("diff", "--name-only", "unchanged", "head", "--", note)])
+            said = f"the note {note} has had no integration review: REVIEW"
+            self.assertEqual(self.tool.note_unreviewed_line(None, doc("changed"), "head"), said)
+            # A record with no base head to read from says it.
+            self.assertEqual(self.tool.note_unreviewed_line(None, doc(None), "head"), said)
+
     def test_a_delivery_reopened_twice_needs_a_decision_after_each_reopening(self) -> None:
         decided = lambda *kinds: self.tool.compounding_decision(self.journal(*kinds))
         self.assertIsNone(decided())
@@ -578,6 +616,12 @@ class DecisionReadsTests(unittest.TestCase):
 ORDER = ("Note gaps as they happen. When the last story lands, write up the friction stub, run `$compound-learning` "
          "and record its decision; a note it preserves rides the integration change request and is reviewed with it. "
          "Then the close.")
+# Said after ORDER on each written path: the change request waits on the decision, and a skipped review still
+# reviews the note.
+EXPEDITED = ("The change request into the target waits on the decision: `lead-integrate requested` refuses without it, "
+             "or without the note on its head. A lead who skips the integration review on a ruling still reviews the "
+             "note, alone, with `lead-integrate review-prepare --round 1 --note --why <the ruling>`; once an integration "
+             "round has run without the note, the next round reviews it.")
 
 
 def section(text: str, heading: str) -> str:
@@ -609,11 +653,19 @@ class WrittenOrderTests(unittest.TestCase):
                            ("integration recipe", recipe), ("run-delivery's cleaning up", cleaning)):
             with self.subTest(name):
                 self.assertIn(normal(ORDER), normal(text))
+                self.assertLess(normal(text).index(normal(ORDER)), normal(text).index(normal(EXPEDITED)))
         # By hand, the decision comes before delivery.closed is journalled.
         self.assertLess(normal(manual).index(normal(ORDER)), normal(manual).index("Journal `delivery.closed`"))
         # And no written path still sends the lead to write the note up after the close.
         for text in (guide, cleaning):
             self.assertNotIn("writes a friction note stub for `$compound-learning`, in that order", normal(text))
+
+    def test_the_merge_step_says_the_change_request_waits_on_the_decision(self) -> None:
+        guide = (ROOT / "skills/orchestrate-work/references/orchestration-guide.md").read_text()
+        merge = normal(guide[guide.index("3. **Merge to the default branch**"):])
+        merge = merge[:merge.index("Where the lead closes by hand")]
+        self.assertIn("`lead-integrate requested` refuses without the compound-learning decision, or without the note on "
+                      "its head", merge)
 
     def test_the_command_table_names_the_three_commands(self) -> None:
         skill = (ROOT / "skills/run-delivery/SKILL.md").read_text()

@@ -20006,10 +20006,9 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                           "kind": "drafts", "who": "operator", "fields": {"subjects": drafts}})
     if decision_owed(c, doc) and not open_work(c, doc):
         stub = friction_stub_path(c)
+        integration = (doc["state"].get("meta") or {}).get("integration")
         items.append({"holding": True, "source": COMPOUNDING_SOURCE,
-                      "text": f"The compound-learning decision: write up the friction stub {stub} (the supervisor "
-                      "writes it once nothing else holds the close), run compound-learning on it, and record its "
-                      f"decision with {flow_command()} lead-compound",
+                      "text": compounding_text(stub, integration if isinstance(integration, dict) else None),
                       "clears": f"{flow_command()} lead-compound --required --ref REF, or --not-required --why TEXT",
                       "kind": "compounding", "who": "lead", "fields": {"stub": str(stub)}})
     if docs_owed(c, doc) and not open_work(c, doc):
@@ -22160,6 +22159,28 @@ def reopened_at(journal: list[dict]) -> int:
         elif entry["kind"] in REOPENING and closed:
             at, closed = entry["id"], False
     return at
+
+
+def compounding_text(stub: Path, integration: dict | None) -> str:
+    """The `compounding` item's text: the decision and the friction stub it is made on, and on a record with an
+    integration step, that the change request into the target waits on it and carries its note."""
+    text = (f"The compound-learning decision: write up the friction stub {stub} (the supervisor writes it once nothing "
+            "else holds the close), run compound-learning on it, and record its decision with "
+            f"{flow_command()} lead-compound")
+    if integration and integration.get("target"):
+        text += (f"; the change request into {integration['target']} waits on it, and a note it keeps rides that "
+                 "request")
+    return text
+
+
+def compounding_note(decision: dict | None) -> str | None:
+    """The note a `required` decision names, when its reference names a file: a `/`, no whitespace and no `://`. None
+    for any other reference, such as a skill or a follow-up item's key, and for any other decision."""
+    data = (decision or {}).get("data") or {}
+    reference = data.get("reference")
+    if data.get("outcome") != "required" or not isinstance(reference, str):
+        return None
+    return reference if "/" in reference and not re.search(r"\s", reference) and "://" not in reference else None
 
 
 def compounding_decision(journal: list[dict]) -> dict | None:
@@ -24330,6 +24351,98 @@ def record_integration() -> dict | None:
         return None
     integration = load_state()["state"]["meta"].get("integration")
     return integration if isinstance(integration, dict) else None
+# The compound-learning decision before the change request into the target: named while it is owed, refused when it
+# is missing or its note isn't on the request's head, and the note's review named while no integration round has.
+
+def compounding_next(c, doc: dict) -> str | None:
+    """The step before the change request, on a record with an integration step while no decision stands: the line
+    `lead-integrate merged`, `review-prepare` and `review-reduce` print last. None otherwise."""
+    integration = (doc["state"].get("meta") or {}).get("integration")
+    if not isinstance(integration, dict) or not decision_owed(c, doc):
+        return None
+    return (f"next: the compound-learning decision ({friction_stub_path(c)}), before lead-integrate requested; "
+            f"{flow_command()} lead-compound records it")
+
+
+def note_held(commit: str, note: str) -> bool:
+    """Whether `commit`'s tree holds `note` as a file: a directory at that path is no note."""
+    return git("cat-file", "-t", f"{commit}:{note}", check=False) == "blob"
+
+
+def integration_rounds(folder: Path) -> list[tuple[int, dict, bool]]:
+    """The integration review's rounds, oldest first: (round, its meta, whether it is reduced)."""
+    rounds = []
+    for meta_path in folder.glob("round-*.meta.json"):
+        match = re.fullmatch(r"round-(\d+)\.meta\.json", meta_path.name)
+        meta = load_json(meta_path) if match else None
+        if meta:
+            n = int(match.group(1))
+            rounds.append((n, meta, (folder / f"round-{n}.json").exists()))
+    return sorted(rounds, key=lambda one: one[0])
+
+
+def integration_folder(c) -> Path:
+    """The integration review's folder, read without making it: a record that never ran the review has none."""
+    return repo() / c.work / "review" / c.delivery / "integration"
+
+
+def note_reviewed(c, note: str) -> bool:
+    """Whether a reduced integration round's candidate holds the note."""
+    return any(reduced and note_held(meta["candidate"], note)
+               for _, meta, reduced in integration_rounds(integration_folder(c)))
+
+
+def note_review_command(c, folder: Path) -> str:
+    """What reviews the standing decision's note, from the latest integration round, prepared or reduced: the next
+    round after a reduced one; reducing a prepared one whose candidate holds the note; reducing one that lacks it, then
+    the next round; with no round at all, round 1 narrowed to the note. Past the grace round no round remains, and it
+    names none: holding the change request is then the operator's to rule."""
+    rounds = integration_rounds(folder)
+    if not rounds:
+        return f"{integration_command('prepare', 1)} --note --why TEXT reviews the note alone"
+    n, meta, reduced = rounds[-1]
+    note = compounding_note(compounding_decision(load_state()["journal"]))
+    if n > c.bound:
+        after = (f"no integration round remains for the note: round {n} was the grace round, so holding the change "
+                 "request is the operator's to rule")
+    else:
+        after = (f"{integration_command('prepare', n + 1)}{' --grace --why TEXT' if n == c.bound else ''} reviews the "
+                 f"delta from round {n}'s candidate, the note with it")
+    if reduced:
+        return after
+    if note and note_held(meta["candidate"], note):
+        return f"{integration_command('reduce', n)} reviews it, since round {n}'s candidate holds the note"
+    return f"{integration_command('reduce', n)}, then {after}"
+
+
+def compounding_refusal(c, doc: dict, head: str, target: str) -> None:
+    """Refuse the change request into the target while no compound-learning decision stands since the delivery last
+    reopened, and while a `required` decision's note isn't a file in the request's head."""
+    decision = compounding_decision(doc["journal"])
+    if decision is None:
+        raise Stop(f"the compound-learning decision isn't recorded: run $compound-learning on the friction stub "
+                   f"{friction_stub_path(c)} and record it with {flow_command()} lead-compound before the change "
+                   f"request into {target}; a note it keeps rides that request")
+    note = compounding_note(decision)
+    if note and not note_held(head, note):
+        raise Stop(f"the note {note} the compound-learning decision names isn't in {head[:10]}: commit it on "
+                   f"{c.base_branch} and record the request at the head that holds it")
+
+
+def note_unreviewed_line(c, doc: dict, head: str) -> str | None:
+    """Said once the change request records: the decision's note changed since meta.baseHead and no reduced integration
+    round's candidate holds it, with what reviews it."""
+    note = compounding_note(compounding_decision(doc["journal"]))
+    if not note:
+        return None
+    base = (doc["state"].get("meta") or {}).get("baseHead")
+    if base and not git("diff", "--name-only", base, head, "--", note, check=False):
+        return None
+    if note_reviewed(c, note):
+        return None
+    return f"the note {note} has had no integration review: {note_review_command(c, integration_folder(c))}"
+
+
 # The lead's record of the integration step: each fact under the delivery's own key, at a head the lead checkout has.
 def lead_integrate(args) -> None:
     """Journal one fact of the integration step: the target merged in, the change request into the target, or its
@@ -24340,6 +24453,9 @@ def lead_integrate(args) -> None:
         integration = integration_review_ready(c, args.fact)
         {"review-prepare": integration_review_prepare, "review-save": integration_review_save,
          "review-reduce": integration_review_reduce}[args.fact](args, c, integration)
+        said = compounding_next(c, load_state()) if args.fact != "review-save" else None
+        if said:
+            print(said)
         return
     integration = record_integration()
     if not integration:
@@ -24367,6 +24483,7 @@ def lead_integrate(args) -> None:
                        str(journal_id(done)), "--data", json.dumps(
                            {"text": f"the merge {head} leaves out {', '.join(keeps)}", "why": args.why.strip()}))
     elif args.fact == "requested":
+        compounding_refusal(c, load_state(), head, target)
         done = state_tool("journal", "--kind", "integration.requested", "--subject", c.delivery, "--data", json.dumps(
             {"changeRequest": args.change_request, "head": head}))
         for resource in ("branch", "remote-branch"):
@@ -24381,7 +24498,9 @@ def lead_integrate(args) -> None:
         said.append(stacked_line(stack, f"{remote}/{target}", target))
     if args.fact == "merged":
         said += integration_proposal_lines(c)
-    print("\n".join([*said, *target_peer_lines(c)]))
+    unreviewed = note_unreviewed_line(c, load_state(), head) if args.fact == "requested" else None
+    after = compounding_next(c, load_state()) if args.fact == "merged" else None
+    print("\n".join([*said, *([unreviewed] if unreviewed else []), *target_peer_lines(c), *([after] if after else [])]))
 
 
 NO_INTEGRATION_STEP = ("the record has no integration step: lead-init writes one only for a delivery with an "
@@ -24551,13 +24670,23 @@ def resolved_conflicts(candidate: str, start: str | None) -> str:
 
 def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, checkout: Path, prior: list[dict],
                       prior_candidate: str | None, start: str | None, start_said: str,
-                      scope: list[tuple[str, bool, str]], target: str, conflicts: str = "") -> str:
+                      scope: list[tuple[str, bool, str]], target: str, conflicts: str = "",
+                      note: tuple[str, str] | None = None) -> str:
     """One lens's brief for an integration round, from the round-brief template, as a story's is filled. Round 1
-    reviews the lead's changes from `start`; a later round, the delta from the previous candidate, listed alike."""
+    reviews the lead's changes from `start`, or with `note`, (its path, why the review was skipped), the
+    compound-learning note alone; a later round, the delta from the previous candidate, listed alike."""
     short, charter_file = c.lenses[lens]
     rel = release_tuple()
     listed = scope_lines(scope)
-    if round_no == 1:
+    if note:
+        kind = (f"`assessment round`: this lens's first result-carrying round; review the compound-learning note "
+                f"`{note[0]}` alone, read whole at `{candidate}` as `git show {candidate}:{note[0]}`. The integration "
+                f"review was skipped ({note[1]}), so this round reviews the note alone, as the change request into "
+                f"{target} carries it. Carry no prior entries or candidate resolution pairs.")
+        carry = "None: this is an assessment round, which carries no prior entries."
+        resolutions = "None: an assessment round spans no delta and needs no resolution pair."
+        later = "- `lateFindings`: none on an assessment round; omit it."
+    elif round_no == 1:
         kind = (f"`assessment round`: this lens's first result-carrying round; review the whole subject, the lead's "
                 f"integration changes from `{start}` ({start_said}) to `{candidate}`, walked first-parent: each commit "
                 "below, and each merge of the target read as `git show --cc`, never as the branch it brought in. Carry "
@@ -24582,7 +24711,10 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
     context = (conflicts + f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
                f"{c.base_branch} since the last story landed, before it merges into {target}. Each story was reviewed "
                "on its own; review the changes listed under Round kind and scope, against the plan "
-               f"`{c.plan}` in your checkout.")
+               f"`{c.plan}` in your checkout.") if not note else (
+        f"The subject is delivery {c.delivery}'s compound-learning note on {c.base_branch}, before it merges into "
+        f"{target}. Each story was reviewed on its own; review the note named under Round kind and scope, against the "
+        f"plan `{c.plan}` in your checkout.")
     values = {
         "lens": lens, "short": short, "key": c.delivery, "round": str(round_no), "candidate": candidate,
         "tree": tree, "releaseId": rel["releaseId"], "profile": str(rel["profile"]),
@@ -24599,6 +24731,33 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
 
 def integration_command(action: str, n: int) -> str:
     return f"{flow_command()} lead-integrate review-{action} --round {n}"
+
+
+def integration_note(args, c, doc: dict, n: int) -> str:
+    """The note `--note` narrows round 1 to: the standing `required` decision's, a file at HEAD. Refused past round 1,
+    beside --since, without --why, with no such decision or note, once a reduced round's candidate holds the note, and
+    once round 1 ran without --note, naming what reviews the note instead."""
+    if args.why is None:
+        raise Stop("--note needs --why: say why the integration review was skipped, the ruling the note's review runs on")
+    if n != 1:
+        raise Stop(f"--note prepares round 1 only: round {n} reviews the delta from round {n - 1}'s candidate, the "
+                   "note with it when that delta holds it")
+    if args.since is not None:
+        raise Stop("--note reviews the note whole from round 1's start, the record's meta.baseHead: leave --since out")
+    note = compounding_note(compounding_decision(doc["journal"]))
+    if not note:
+        raise Stop("--note needs a standing `required` compound-learning decision that names a note: record it with "
+                   f"{flow_command()} lead-compound --required --ref PATH")
+    if not note_held("HEAD", note):
+        raise Stop(f"HEAD doesn't hold the note {note}: commit it, then prepare the round")
+    if note_reviewed(c, note):
+        raise Stop(f"a reduced integration round's candidate already holds the note {note}: it has had its integration "
+                   "review, and no round needs --note")
+    folder = integration_folder(c)
+    first = load_json(folder / "round-1.meta.json") if (folder / "round-1.meta.json").exists() else None
+    if (first is not None and not first.get("note")) or (first is None and (folder / "round-1.json").exists()):
+        raise Stop(f"round 1 ran without --note, so it isn't narrowed to the note: {note_review_command(c, folder)}")
+    return note
 
 
 @model_review.serialized
@@ -24620,6 +24779,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     if n == c.bound + 1 and not args.grace:
         raise Stop(f"round {n} is past the bound of {c.bound}: a grace round needs --grace --why TEXT")
     doc = load_state()
+    note = integration_note(args, c, doc, n) if args.note else None
     if args.answer is not None:
         answered = next((e for e in doc["journal"] if e["id"] == args.answer), None)
         if answered is None or answered["kind"] != ANSWER_KIND:
@@ -24647,6 +24807,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     lenses = integration_lenses(c, folder, n)
     if not lenses:
         raise Stop("the repository declares no story lens that isn't on request: the integration review has no lens")
+    if note:  # a note round runs the first lens alone, which round 1's meta then fixes for every round
+        lenses = lenses[:1]
     target, remote = integration["target"], integration["remote"]
     git("fetch", "-q", remote, target)
     target_head = git("rev-parse", f"{remote}/{target}")
@@ -24670,8 +24832,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         if prior_candidate == candidate:
             raise Stop("HEAD is the candidate of the previous round; commit the fixes first")
         start, start_said = prior_candidate, "the previous round's candidate"
-    scope = integration_scope(start, candidate)
-    if not scope:
+    scope = [] if note else integration_scope(start, candidate)
+    if not scope and not note:
         raise Stop(f"nothing to review: no commit from {start[:10]} to HEAD {candidate[:10]}")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
     selection = model_review.prepare(folder, "integration", c.delivery, preparation, previous, c.lenses,
@@ -24697,7 +24859,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
                 remove_lens_checkout(checkout)
                 lens_removed(c, checkout, "lead-integrate review-prepare")
     briefs = []
-    conflicts = resolved_conflicts(candidate, start if n == 1 else None)
+    conflicts = "" if note else resolved_conflicts(candidate, start if n == 1 else None)
     for lens in lenses:
         short = c.lenses[lens][0]
         checkout = lens_checkout(f"{c.delivery}-integration", short)
@@ -24710,7 +24872,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
         path = folder / f"brief-r{n}-{short}.md"
         path.write_text(integration_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate,
-                                          start if n == 1 else None, start_said, scope, target, conflicts))
+                                          start if n == 1 else None, start_said, scope, target, conflicts,
+                                          (note, why.strip()) if note else None))
         briefs.append((lens, path, result_path(folder, n, short)))
     # The round in flight, journalled before its meta: a failed write leaves the round unprepared, to prepare again.
     started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
@@ -24719,10 +24882,12 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     state_tool("journal", "--kind", "review.started", "--subject", c.delivery, "--data", json.dumps(started),
                *causes(str(args.answer) if args.answer is not None else None))
     model_review.publish(meta_path, {**preparation, "startedAt": now(), "targetHead": target_head, "start": start,
-                                     "attempts": attempts, "restarts": restarts}, selection)
+                                     "attempts": attempts, "restarts": restarts, **({"note": note} if note else {})},
+                         selection)
     print(f"{c.delivery} integration round {n}: candidate {candidate[:10]}, tree {tree[:10]}, {target} at "
           f"{target_head[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
-    print(f"start: {start} ({start_said}); {len(scope)} commit{'' if len(scope) == 1 else 's'} to review")
+    print(f"start: {start} ({start_said}); " + (f"the note {note} alone, because {why.strip()}" if note else
+                                                 f"{len(scope)} commit{'' if len(scope) == 1 else 's'} to review"))
     print(f"lenses: {', '.join(lenses)}")
     print("\n".join(integration_proposal_lines(c)) + "\n")
     observation_handoff("integration-review", c.delivery, n, candidate, delivery=c.delivery)
@@ -24940,7 +25105,8 @@ def lead_compound(args) -> None:
     is, or none needed, with why. Refused, with nothing journalled, for a missing or empty reference or reason, while
     work stands open, read as the close condition reads it, so the decision follows the work, and while the friction
     note's "What was hard" holds its placeholder or a prompt left to confirm, writing the note first when no pass has,
-    so the decision follows the write-up it is made on."""
+    so the decision follows the write-up it is made on. On a record with an integration step, a note it names is said
+    to belong on the change request into the target, with what reviews it while no reduced integration round has."""
     c = cfg()
     if args.required:
         data = {"outcome": "required", "reference": worded(args.ref, "--ref").strip()}
@@ -24964,6 +25130,15 @@ def lead_compound(args) -> None:
                    f"\"Nothing was hard.\"; then record {DECISION_HOLD}")
     done = state_tool("journal", "--kind", COMPOUNDING_KIND, "--data", json.dumps(data))
     print(f"recorded {DECISION_HOLD}, {data['outcome']} (journal entry {journal_id(done)})")
+    integration = (doc["state"].get("meta") or {}).get("integration")
+    note = compounding_note({"data": data})
+    if isinstance(integration, dict) and note:
+        # The change request into the target carries the note: committed on the base, and reviewed by a round.
+        line = (f"next: commit {note} on {c.base_branch} if it isn't there yet; the change request into "
+                f"{integration['target']} must hold it")
+        if not note_reviewed(c, note):
+            line += f"; {note_review_command(c, integration_folder(c))}"
+        print(line)
 
 
 def lead_docs(args) -> None:
@@ -28397,6 +28572,8 @@ def main(argv: list[str] | None = None) -> None:
     one.add_argument("--why", help="the round's reason, which the record holds; required with --grace")
     one.add_argument("--answer", type=int, help="with --grace: the question.answered entry the round is run because of")
     one.add_argument("--since", help="round 1's start, in place of the record's meta.baseHead")
+    one.add_argument("--note", action="store_true", help="round 1 narrowed to the standing compound-learning "
+                     "decision's note, with one lens, when the integration review was skipped; needs --why")
     one = facts.add_parser("review-save", help="save an integration lens's final message to its result path, checked "
                            "against its brief")
     one.add_argument("--round", type=int, required=True, help="the round's number, from 1")

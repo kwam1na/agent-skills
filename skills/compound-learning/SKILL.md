@@ -46,9 +46,12 @@ Decide before the final review-and-merge loop, while the context is fresh, so a
 note is part of what gets reviewed. Where the caller's sequence names compounding
 after review, that step confirms and records the decision. A learning first seen
 there goes through review with its note while a round and an open change remain to
-carry it. Where none does, such as at an exhausted review bound or at close-out, it
-goes to a follow-up item, which carries the note through a review of its own. No
-note lands unreviewed.
+carry it. A learning whose change request is open rides it even when no review
+round remains, because the review was skipped on a ruling or its bound was
+reached, and gets a review of its own on the note alone before the change merges.
+Only a learning with no change request open, such as one first seen after the
+merge, goes to a follow-up item, which carries the note through a review of its
+own. No note lands unreviewed.
 
 ## Preserve
 

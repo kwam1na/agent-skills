@@ -775,7 +775,7 @@ section, the stub fills it from the record: a line starting `- (to confirm)`
 for each queue stop, check or full run run again, refused tracker update, file
 given and base break, then the placeholder. Note gaps as they happen. When the last story lands, write up the friction
 stub, run `$compound-learning` and record its decision; a note it preserves
-rides the integration change request and is reviewed with it. Then the close. The lead records
+rides the integration change request and is reviewed with it. Then the close. The change request into the target waits on the decision: `lead-integrate requested` refuses without it, or without the note on its head. A lead who skips the integration review on a ruling still reviews the note, alone, with `lead-integrate review-prepare --round 1 --note --why <the ruling>`; once an integration round has run without the note, the next round reviews it. The lead records
 the decision with run-delivery's `lead-compound --required --ref REF` or
 `lead-compound --not-required --why TEXT`, which refuses while a story is still
 open, and while "What was hard" still holds its placeholder or a line to
@@ -862,7 +862,7 @@ is journaled.
   checkout the epic created.
 - Note gaps as they happen. When the last story lands, write up the friction
   stub, run `$compound-learning` and record its decision; a note it preserves
-  rides the integration change request and is reviewed with it. Then the close. Record the decision as
+  rides the integration change request and is reviewed with it. Then the close. The change request into the target waits on the decision: `lead-integrate requested` refuses without it, or without the note on its head. A lead who skips the integration review on a ruling still reviews the note, alone, with `lead-integrate review-prepare --round 1 --note --why <the ruling>`; once an integration round has run without the note, the next round reviews it. Record the decision as
   `compounding.recorded`, with run-delivery's `lead-compound` or by hand:
   `outcome` `required` with the note's `reference`, or `not-required` with
   `why`. run-delivery's `lead-compound` refuses while the friction stub's "What
@@ -939,7 +939,9 @@ three steps, with the supervisor or without it:
    the change request into the target with `lead-integrate requested
    --change-request <address> --head <head>` when it opens, and again each time
    a fix moves its head, then its merge with `lead-integrate landed --head
-   <the target's new head>`.
+   <the target's new head>`. `lead-integrate requested` refuses without the
+   compound-learning decision, or without the note on its head, and names the
+   round that reviews a note no integration round has.
 
 Where the lead closes by hand, take these steps before journaling
 `delivery.closed`, so the review's rounds reach the archived record. Under the
@@ -976,7 +978,7 @@ the receipt. Run the repository's integration gates in that restored tree.
 Then run the integration review above against the exact candidate, including
 the merge and any resolutions. Note gaps as they happen. When the last story lands, write up the friction
 stub, run `$compound-learning` and record its decision; a note it preserves
-rides the integration change request and is reviewed with it. Then the close. Open the reviewed change request into the target
+rides the integration change request and is reviewed with it. Then the close. The change request into the target waits on the decision: `lead-integrate requested` refuses without it, or without the note on its head. A lead who skips the integration review on a ruling still reviews the note, alone, with `lead-integrate review-prepare --round 1 --note --why <the ruling>`; once an integration round has run without the note, the next round reviews it. Open the reviewed change request into the target
 and let the repository's merge process land it. Record the merge of the target
 with `lead-integrate merged`, the suite with `lead-suite --at <commit>`, each
 round with `lead-integrate review-prepare` and `lead-integrate review-reduce`,
