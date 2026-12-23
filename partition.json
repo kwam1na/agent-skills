@@ -5025,7 +5025,8 @@
             {
               "expectedSeconds": 203,
               "label": "tests.test_delivery_views_page",
-              "state": "pending"
+              "startedAt": "2026-12-23T15:52:52.960417Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -61817,7 +61818,8 @@
         },
         {
           "id": "tests.test_delivery_views_page",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "validate-registry",
