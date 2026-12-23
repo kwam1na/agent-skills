@@ -1531,3 +1531,4 @@
 {"at":"2026-12-23T13:39:08.720602Z","data":{"backfilled":true,"title":"Check an integration base's release readiness and show it on the hub"},"kind":"lane.assigned","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1531},"subject":"V26-4246"}
 {"at":"2026-12-23T13:40:46.039024Z","data":{},"kind":"check.started","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1532},"subject":"V26-4096"}
 {"at":"2026-12-23T13:41:09.155427Z","data":{"check":"tests.test_linear_qualification","from":"V26-4096","head":"8ba2cae09d49feb50a414cad65130226be16e7c4"},"kind":"check.reused","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1533},"subject":"V26-4096"}
+{"at":"2026-12-23T13:41:19.642378Z","data":{"check":"tests.test_registry","from":"V26-4096","head":"8ba2cae09d49feb50a414cad65130226be16e7c4"},"kind":"check.reused","lane":"lane-1","origin":{"seat":"s-8858c5832b25","seen":{},"seq":1534},"subject":"V26-4096"}
