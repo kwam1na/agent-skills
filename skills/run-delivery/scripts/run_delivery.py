@@ -927,8 +927,8 @@ class Shelf:
 
 
 def shelf_for(root: Path) -> Shelf:
-    """The lead (on a base the binding serves, or on `lead/<KEY>` whose own delivery file names one, as a delivery
-    joining a base has) and explicit overrides read the working tree; a lane reads its base on the remote: the one it
+    """The lead (on a base the binding serves, or on `lead/<KEY>` joining one, before its delivery file is on that
+    base on the remote) and explicit overrides read the working tree; a lane reads its base on the remote: the one it
     names (lane_base), checked against the binding, or else the binding's base.ref."""
     binding = load_json(root / ".agents/orchestration.json") or {}
     own = load_json(root / config_rel(Shelf(root))) or {}
@@ -942,17 +942,21 @@ def shelf_for(root: Path) -> Shelf:
         raise unserved(binding, named)
     if branch == base or (binding.get("bases") and serves(binding, branch)):
         return Shelf(root)
-    if branch.startswith("lead/") and not named:
-        # A delivery joining a base: its own delivery file, here, names that base, or the binding here does.
-        joined = load_json(root / (own.get("deliveries") or ".agents/deliveries") / f"{branch[len('lead/'):]}.json")
-        if isinstance(joined, dict) and serves(binding, joined.get("baseBranch") or base):
-            return Shelf(root)
     base = named or base
     ref = f"{remote}/{base}"
     if not OFFLINE:
         run(["git", "fetch", "-q", remote, base], cwd=root, check=False)
     if run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=root, check=False).returncode != 0:
         return Shelf(root)  # no such ref yet (a fresh repository): nothing shared to read
+    if branch.startswith("lead/") and not named:
+        # A delivery joining a base, before its first lead-push: its own delivery file is here, naming a base the
+        # binding serves (or the binding here names it), and not yet on that base on the remote.
+        rel = Path(own.get("deliveries") or ".agents/deliveries") / f"{branch[len('lead/'):]}.json"
+        joined = load_json(root / rel)
+        onto = joined.get("baseBranch") or base if isinstance(joined, dict) else None
+        if (onto and serves(binding, onto) and run(["git", "cat-file", "-e", f"{remote}/{onto}:{rel.as_posix()}"],
+                                                    cwd=root, check=False).returncode != 0):
+            return Shelf(root)
     return Shelf(root, ref, base, bool(named))
 
 
