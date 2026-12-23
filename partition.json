@@ -4845,7 +4845,8 @@
             {
               "expectedSeconds": 31,
               "label": "tests.test_collab_scopes",
-              "state": "pending"
+              "startedAt": "2026-12-23T22:44:53.103748Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 2,
@@ -71032,7 +71033,8 @@
         },
         {
           "id": "tests.test_collab_scopes",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_program_state",
