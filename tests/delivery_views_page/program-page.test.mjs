@@ -1055,9 +1055,9 @@ test("a closed line names whom its release still waits on and how far its follow
   const [shown] = await open(renderProgram(doc, { records: { 1: held } }));
   expect(rows(shown.app)).toEqual([["1", "Epic 1", "Closed · waiting on Finance"], ["2", "Epic 2", "In review"]]);
   const closed = shown.app.querySelector('.program-line[data-row="1"]');
-  expect(closed.querySelector(".line-follow-up").textContent).toBe("follow-up PH-9: 1 of 2 merged");
+  expect(closed.querySelector(".mark-follow-up").textContent).toBe("follow-up PH-9: 1 of 2 merged");
   expect(closed.querySelector(".line-facts").classList.contains("wait")).toBe(true);
-  expect(shown.app.querySelector('.program-line[data-row="2"] .line-follow-up')).toBe(null);
+  expect(shown.app.querySelector('.program-line[data-row="2"] .mark-follow-up')).toBe(null);
   // A follow-up that stopped says so, on main too.
   const later = program([
     line(1, "On main", { stops: [2, 2], dashed: false, followUp: { key: "PH-9", merged: 1, total: 2, state: "stopped" } }),
@@ -1065,7 +1065,15 @@ test("a closed line names whom its release still waits on and how far its follow
     { state: "Underway", headline: "Line 2 is running: 1 of 3 stops." });
   const [again] = await open(renderProgram(later));
   expect(rows(again.app)).toEqual([["1", "Epic 1", "On main"], ["2", "Epic 2", "Building"]]);
-  expect(again.app.querySelector('.program-line[data-row="1"] .line-follow-up').textContent)
+  expect(again.app.querySelector('.program-line[data-row="1"] .mark-follow-up').textContent)
     .toBe("follow-up PH-9: 1 of 2 merged, stopped");
-  expect(again.app.querySelector('.program-line[data-row="2"] .line-follow-up')).toBe(null);
+  expect(again.app.querySelector('.program-line[data-row="2"] .mark-follow-up')).toBe(null);
+  // Two parties are counted, and In QA says it too.
+  const twice = recordFor({ ...closedLine, state: "In QA", waitingOn: null });
+  twice.journal.splice(twice.journal.length - 1, 0, ...["Finance", "Legal"].map((on, index) => ({ id: 90 + index,
+    at: "2026-12-03T03:00:00Z", kind: "wait.named", subject: null, data: { on, text: `${on} signs off`, holds: "release" } })));
+  const qa = program([line(1, "In QA", { stops: [2, 2], dashed: false, waitingOn: ["Finance", "Legal"] }),
+    line(2, "In review", { stops: [1, 3], dashed: false })], { state: "Underway", headline: "Line 2 is running: 1 of 3 stops." });
+  const [both] = await open(renderProgram(qa, { records: { 1: twice } }));
+  expect(rows(both.app)[0]).toEqual(["1", "Epic 1", "In QA · waiting on 2 people"]);
 });

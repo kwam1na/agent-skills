@@ -437,10 +437,13 @@ class NamedWaitsTests(unittest.TestCase):
         state = {"queue": [{"subject": "PH-2", "stage": "queued"}, {"subject": "PH-3", "stage": "checking"}]}
         drawn, found = read_record(state, [named(4, "Finance", "merge", subject="PH-2")])
         self.assertEqual((found["queued"], drawn["state"], drawn["waitingOn"]), (True, "Merging", ["Finance"]))
-        # An approval's merge wait naming no story holds every merge.
+        # An approval's merge wait naming no story holds every merge; one naming stories holds only theirs.
         every = {**named(7, "Finance", "merge"), "data": {"on": "Finance", "text": "t", "holds": "merge",
                                                           "approval": "approval-1"}}
         self.assertFalse(read_record(state, [every])[1]["queued"])
+        some = {**every, "data": {**every["data"], "stories": ["PH-2"]}}
+        self.assertTrue(read_record(state, [some])[1]["queued"])
+        self.assertFalse(read_record({"queue": [{"subject": "PH-2", "stage": "queued"}]}, [some])[1]["queued"])
 
     def test_a_closed_record_keeps_its_standing_release_waits_until_the_release_is_on_main(self) -> None:
         journal = [named(4, "Finance", "release", at=ago(hours=9)), named(5, "Design", "merge", subject="PH-2"),
@@ -460,6 +463,21 @@ class NamedWaitsTests(unittest.TestCase):
         self.assertEqual((drawn["state"], drawn["waits"], drawn["waitingOn"]), ("On main", [], []))
         self.assertEqual(ps.attention([drawn])["waiting"], [])
 
+    def test_release_waits_name_each_party_once_from_its_earliest_wait_and_never_an_unnamed_one(self) -> None:
+        journal = [named(4, "Finance", "release", at=ago(hours=2)), named(5, "Finance", "release", at=ago(hours=6)),
+                   named(6, "operator", "release"), named(7, "Legal", "release", at=ago(hours=4)),
+                   {"id": 8, "kind": "delivery.closed", "at": ago(hours=1)}]
+        self.assertEqual(ps.record_facts({}, journal, None, live=True)["releaseWaits"],
+                         [{"party": "Finance", "since": ago(hours=6)}, {"party": "Legal", "since": ago(hours=4)}])
+
+    def test_a_named_wait_on_the_operator_or_the_lead_stays_a_need(self) -> None:
+        """An approval's merge wait names the operator: the hub lists it as a need, since it names no party."""
+        wait = named(4, "operator", "merge")
+        wait["data"].update(approval="approval-1")
+        drawn, found = read_record(self.STORY, [wait], needs_list(named_item(wait)))
+        self.assertEqual(([need["kind"] for need in found["needs"]], found["waits"], drawn["state"]),
+                         (["namedWait"], [], "Needs you"))
+
     def test_a_running_record_keeps_no_release_waits_apart_and_a_card_none(self) -> None:
         found = ps.record_facts({}, [named(4, "Finance", "release")], None, live=True)
         self.assertEqual(found["releaseWaits"], [])
@@ -467,10 +485,10 @@ class NamedWaitsTests(unittest.TestCase):
 
     def test_a_need_keeps_its_journal_entry_when_it_names_a_whole_one(self) -> None:
         asked = [{**QUESTION, "fields": {"entry": 12}}, {**QUESTION, "fields": {"entry": "12"}},
-                 {**QUESTION, "fields": {"entry": True}}, QUESTION]
+                 {**QUESTION, "fields": {"entry": True}}, {**QUESTION, "fields": {"entry": 0}}, QUESTION]
         needs = ps.record_facts({}, [], needs_list(*asked), live=True)["needs"]
-        self.assertEqual([need.get("entry") for need in needs], [12, None, None, None])
-        self.assertEqual(["entry" in need for need in needs], [True, False, False, False])
+        self.assertEqual([need.get("entry") for need in needs], [12, None, None, None, None])
+        self.assertEqual(["entry" in need for need in needs], [True, False, False, False, False])
         drawn = ps.line(1, "Ready", ps.record_facts({}, [], needs_list(asked[0]), live=True), None, NOW)
         self.assertEqual(ps.attention([drawn])["needs"], [{
             "rows": [1], "text": QUESTION["text"], "kind": "question", "since": QUESTION["since"],

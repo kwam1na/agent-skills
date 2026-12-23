@@ -629,6 +629,10 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
             kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"],
                                         release=release)
             entry.update(kept)
+            entry.pop("followUp", None)
+            follow = follow_up(entry["key"]) if kept["state"] in program_state.CLOSED_STATES else None
+            if follow is not None:
+                entry["followUp"] = dict(follow)
             if kept["found"].get("source") == "card":
                 warnings.append(kept_card_warning(entry, kept_card(entry["key"])))
             sheet.append(read_line)

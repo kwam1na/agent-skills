@@ -133,7 +133,8 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
     last journal entry, when its list was last written (`listAt`), its stops (stories done of planned), whether a
     candidate is merging (`queued`, never one a standing merge wait holds), in review (`review`) or being built
     (`building`), the parties it waits on (`waits`, each {party, since}), and its integration branch. A need keeps its
-    journal entry's id (`entry`) when its item names a whole one. A `namedWait` item is no need: its party is a wait.
+    journal entry's id (`entry`) when its item names a whole one. A `namedWait` item on a named party is no need: its
+    party is a wait; one on the operator or the lead stays a need.
     A record that closed needs and waits on nothing, but keeps its standing release waits (`releaseWaits`), which
     outlive the close until its release reads On main."""
     state = state if isinstance(state, dict) else {}
@@ -149,7 +150,7 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
               "since": item["since"] if isinstance(item.get("since"), str) else None,
               "waitingOn": "operator" if item.get("who") == "operator" else "lead",
               **({"entry": entry} if (entry := need_entry(item)) is not None else {})}
-             for item in items if (item.get("who") == "operator" or escalated(item)) and item.get("kind") != NAMED_KIND]
+             for item in items if (item.get("who") == "operator" or escalated(item)) and not named_party(item)]
     planned = [entry for entry in state.get("planned") or [] if isinstance(entry, dict)]
     queue = [entry for entry in state.get("queue") or [] if isinstance(entry, dict)]
     lanes = [lane for lane in state.get("lanes") or [] if isinstance(lane, dict)]
@@ -177,6 +178,14 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
                 state, entries, {entry.get("subject") for entry in planned} | {entry.get("subject") for entry in queue}),
             "releaseWaits": release_waits(standing) if closed else [],
             "integration": integration if isinstance(integration, str) and integration else None}
+
+
+def named_party(item: dict) -> bool:
+    """Whether a "Needs you" item is a named wait on a party the hub lists as a wait: a `namedWait` whose `on` is no
+    one `named_waits` leaves out, so a wait on the operator or the lead stays a need."""
+    fields = item.get("fields") if isinstance(item.get("fields"), dict) else {}
+    party = _said(fields.get("on"))
+    return item.get("kind") == NAMED_KIND and party is not None and party.lower() not in UNNAMED
 
 
 def need_entry(item: dict) -> int | None:

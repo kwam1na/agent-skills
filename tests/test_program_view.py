@@ -740,6 +740,44 @@ class MembershipTests(unittest.TestCase):
         doc = repo.build(text, previous=built)
         self.assertEqual(doc["program"]["attention"]["needs"], [{"rows": [2], **escalated}])
 
+    def test_a_kept_closed_line_keeps_its_release_waits_until_on_main_and_reads_its_follow_up_again(self) -> None:
+        repo, _ = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        repo.records["PH-1"] = facts(closed=True, stops=[3, 3],
+                                     releaseWaits=[{"party": "Finance", "since": "2026-12-03T03:00:00Z"}])
+        repo.follow_ups = {"PH-1": {"key": "PH-9", "merged": 1, "total": 2, "state": "waiting"}}
+        built = repo.build(text)
+        self.assertEqual((by_row(built)[1]["waitingOn"], by_row(built)[1]["followUp"]["merged"]), (["Finance"], 1))
+        # Its archive goes: the kept line still waits on Finance in QA, and reads its follow-up afresh.
+        repo.found, repo.records = {}, {}
+        repo.follow_ups = {"PH-1": {"key": "PH-9", "merged": 2, "total": 2, "state": "merged"}}
+        doc = repo.build(text, previous=built)
+        program.validate(copy.deepcopy(doc))
+        one = by_row(doc)[1]
+        self.assertEqual((one["state"], one["waitingOn"], one["followUp"]),
+                         ("In QA", ["Finance"], {"key": "PH-9", "merged": 2, "total": 2, "state": "merged"}))
+        self.assertEqual(doc["program"]["attention"]["waiting"][0]["party"], "Finance")
+        # On main, it waits on nobody.
+        repo.releases = {"PH-1": {"state": "On main", "branch": None, "waiting": False}}
+        repo.follow_ups = {}
+        doc = repo.build(text, previous=doc)
+        one = by_row(doc)[1]
+        self.assertEqual((one["state"], one["waitingOn"], "followUp" in one), ("On main", None, False))
+
+    def test_a_kept_need_keeps_its_journal_entry(self) -> None:
+        repo, _ = self.built_then_gone()
+        text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
+                     "| 3 | [PH-3](PH-3-infinite.md): Three | s | none |")
+        repo.records["PH-2"] = facts(live=True, stops=[1, 4], needs=[{"text": "Answer.", "kind": "question",
+                                                                     "since": "2026-12-03T09:00:00Z", "entry": 12}])
+        built = repo.build(text)
+        repo.found, repo.records, repo.releases = {}, {}, {}
+        doc = repo.build(text, previous=built)
+        self.assertEqual(doc["program"]["attention"]["needs"],
+                         [{"rows": [2], "text": "Answer.", "kind": "question", "since": "2026-12-03T09:00:00Z",
+                           "waitingOn": "operator", "entry": 12}])
+
     def test_a_kept_line_an_earlier_release_built_as_running_reads_idle_and_stale(self) -> None:
         repo, first = self.built_then_gone()
         text = table("| 1 | [PH-1](PH-1-lists.md): One | s | none |", "| 2 | [PH-2](PH-2-rest.md): Two | s | none |",
@@ -834,10 +872,11 @@ class MembershipTests(unittest.TestCase):
         self.assertEqual(schema["properties"]["schemaVersion"]["const"], program.SCHEMA_VERSION)
         self.assertEqual(set(schema["properties"]["program"]["properties"]), set(doc["program"]))
         line = schema["properties"]["lines"]["items"]
-        # Every member a line holds, what an earlier build wrote beside its state, which no new document writes, and
-        # `listed`, which only a line no Epics row names holds.
+        # Every member a line holds, what an earlier build wrote beside its state, which no new document writes,
+        # `listed`, which only a line no Epics row names holds, and `followUp`, which only a closed line with a follow-up
+        # record holds.
         self.assertEqual(set(line["required"]) | set(line["properties"]),
-                         {key for entry in doc["lines"] for key in entry} | {"flags", "asks", "listed"})
+                         {key for entry in doc["lines"] for key in entry} | {"flags", "asks", "listed", "followUp"})
         self.assertFalse({"flags", "asks"} & {key for entry in doc["lines"] for key in entry})
         self.assertEqual(line["properties"]["found"]["properties"]["source"]["enum"], list(program.SOURCES))
         self.assertEqual(line["properties"]["state"]["enum"],
@@ -1369,6 +1408,22 @@ class WaitsAndNeedsTests(unittest.TestCase):
         self.assertNotIn("followUp", lines[2])
         self.assertNotIn("followUp", lines[3])
 
+    def test_the_hosted_cut_carries_a_closed_line_s_follow_up_and_a_need_s_entry(self) -> None:
+        from tests.delivery_views_fixtures import render
+        spec = importlib.util.spec_from_file_location("program_view_projection",
+                                                      render.__file__.replace("render.py", "public_projection.py"))
+        public = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(public)
+        repo = self.repository()
+        repo.records = {"PH-1": facts(closed=True), "PH-2": facts(needs=[{"text": "Answer.", "kind": "question",
+                                                                          "since": None, "entry": 12}])}
+        repo.follow_ups = {"PH-1": {"key": "PH-9", "merged": 1, "total": 2, "state": "waiting"}}
+        cut = public.project_program(repo.build(), {}, {}, source_fingerprint="a" * 64)
+        lines = {line["row"]: line for line in cut["lines"]}
+        self.assertEqual(lines[1]["followUp"], {"key": "PH-9", "merged": 1, "total": 2, "state": "waiting"})
+        self.assertNotIn("followUp", lines[2])
+        self.assertEqual([need.get("entry") for need in cut["program"]["attention"]["needs"]], [12])
+
 
 class ContractTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -1506,6 +1561,12 @@ class ContractTests(unittest.TestCase):
                  "$.lines[1].followUp.merged"),
                 (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "total": True})),
                  "$.lines[1].followUp.total"),
+                (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "merged": 0, "total": 0})),
+                 "$.lines[1].followUp.total"),
+                (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "state": "merged"})),
+                 "$.lines[1].followUp.state"),
+                (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "merged": 2})),
+                 "$.lines[1].followUp.state"),
                 (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "state": SECRET})),
                  "$.lines[1].followUp.state"),
                 (lambda d: (closed(d), d["lines"][1].update(followUp={**follow, "extra": 1})),
@@ -2132,6 +2193,12 @@ class FollowUpRecordTests(unittest.TestCase):
         self.follow("PH-5", "PH-3", "merged", "merged")
         self.assertEqual(flow().program_follow_up(self.c, "PH-3"),
                          {"key": "PH-6", "merged": 1, "total": 1, "state": "merged"})
+        # The last is by its number: PH-10 comes after PH-9; one under way is still preferred over a later one.
+        self.follow("PH-10", "PH-3", "merged")
+        self.assertEqual(flow().program_follow_up(self.c, "PH-3")["key"], "PH-10")
+        self.follow("PH-11", "PH-5", "waiting")
+        self.follow("PH-12", "PH-5", "merged")
+        self.assertEqual(flow().program_follow_up(self.c, "PH-5")["key"], "PH-11")
         # A member's own record, unreadable, isn't one.
         (self.root / ".work/deliveries/PH-4/.orchestration/state").mkdir(parents=True)
         (self.root / ".work/deliveries/PH-4/.orchestration/state/state.json").write_text("{")

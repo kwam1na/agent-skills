@@ -10172,7 +10172,8 @@ def program_found(c, root: Path, key: str, plan: str | None, card=lambda: None) 
 
 def program_follow_up(c, key: str) -> dict | None:
     """The member's follow-up (`followup start KEY --of <member>`), as its own record under the work directory's
-    deliveries/*/ says (program_state.follow_up): the one still under way, else the last by key. None without one, or
+    deliveries/*/ says (program_state.follow_up): the one still under way, else the last by key, by its number. None
+    without one, or
     with one state directory for every delivery, where no follow-up keeps a record apart."""
     if Path(c.state_rel).is_absolute():
         return None
@@ -10181,6 +10182,8 @@ def program_follow_up(c, key: str) -> dict | None:
     found = [follow for path in sorted(deliveries.glob(f"*/{c.state_rel}/state.json"))
              if (follow := model.program_state.follow_up(path.relative_to(deliveries).parts[0],
                                                          load_json_quietly(path), key)) is not None]
+    found.sort(key=lambda follow: (follow["key"].rsplit("-", 1)[0], int(follow["key"].rsplit("-", 1)[1]))
+               if re.fullmatch(r".+-[0-9]+", follow["key"]) else (follow["key"], -1))
     return next((follow for follow in found if follow["state"] != "merged"), found[-1] if found else None)
 
 
