@@ -41,7 +41,7 @@
       "outputs": [
         {
           "path": "skills/compound-delivery-kernel/SKILL.md",
-          "sha256": "2d5bc96a93f49d982ce4f26754fdde8d3cd42625430cf3667dbf7e4d3151e848"
+          "sha256": "094ae5c3d7c59f7988a194f3b210358e5848d5e81405ff2e1c3c9b1c8efb52f1"
         },
         {
           "path": "skills/compound-delivery-kernel/references/model-policy.md",
@@ -86,7 +86,7 @@
       "outputs": [
         {
           "path": "skills/compound-learning/SKILL.md",
-          "sha256": "c7afcf2d7bb4ffe688e590c4c371fdad5901df6e8cb824063e5c30c2cf90357e"
+          "sha256": "9da5cdc8ada8d3b7fbe60a1bfe197c518e349dbad3d47a25aeb646d29749d7ed"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -618,7 +618,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "e8e0229cfafa221d52063059caa6a9a77fe30e776f53f941dfd27bd5efa3e2ef"
+          "sha256": "d36572f03e97004c33debe114d83d98361e8f39659bf50c40fa50bdabc4b7edb"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
@@ -1203,7 +1203,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "be7d5b7f31cae75de40f34d9d1f3ab085672a85dc82584a0731059f418e983f1"
+          "sha256": "511fa6e39fd1a531e38884e4c6ebf914443477783c98d4687ae528417037de8e"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1319,7 +1319,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "a73f726ddb096b511820c23f2af25c307794b8bd8972f5f1aced2a49bad039ca"
+          "sha256": "20a07f68c6c1a5d0c07e70fae14b2b49d6e825da06a753ec2801a6978e94c9ab"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

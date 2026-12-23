@@ -40,7 +40,8 @@ Plan -> Work -> Review -> Compound.
 - Later rounds verify closure and review the delta; only P0 and P1 findings
   block; the lens, not the executor, closes or defers a finding.
 - Decide the compounding response before the final review-and-merge loop, so a
-  note is part of the reviewed candidate.
+  note is part of the reviewed candidate. A merge expedited past that loop still
+  carries the note, with a review of its own.
 - Decide the docs response at the same time: name the behaviour the delivery
   changes for the people and agents who rely on it, and either the docs that
   change and the story or tracked item that carries them, or why none do.

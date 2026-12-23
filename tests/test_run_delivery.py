@@ -132,6 +132,13 @@ def nothing_was_hard(flow_log: Path, key: str = "FX-1") -> Path:
     return stub
 
 
+def compounding_recorded(release: Path, record: Path, data: dict) -> None:
+    """A compound-learning decision journalled through the state tool as lead-compound journals it, for a case that
+    records the change request into the target while work is open or with no friction note written."""
+    sh(sys.executable, "-B", release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", record, "journal",
+       "--kind", "compounding.recorded", "--data", json.dumps(data))
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -23708,6 +23715,7 @@ class IntegrationStepTests(unittest.TestCase):
         fx = self.fixture()
         m = fx.main
         merge, target = self.merge_of_target(fx)
+        self.decided(fx, {"outcome": "not-required", "why": "nothing new"})
         holds, lacks = "holds the work of epic/under", "does not hold the work of epic/under"
         code, out = fx.flow("lead-integrate", "merged", "--head", merge, "--conflict", "a.py", "--conflict", "b.py", cwd=m)
         self.assertEqual(code, 0, out)
@@ -23802,6 +23810,10 @@ class IntegrationStepTests(unittest.TestCase):
                 code, out = fx.flow("lead-integrate", *argv, cwd=m)
                 self.assertEqual(code, 2, out)
                 self.assertIn(said, out)
+        # No compound-learning decision: the change request waits on it, after the head check.
+        code, out = fx.flow("lead-integrate", *argvs["requested"], "--head", merge, cwd=m)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the compound-learning decision isn't recorded", out)
         self.without_integration(fx)
         for argv in argvs.values():
             with self.subTest(without=argv[0]):
@@ -23809,6 +23821,228 @@ class IntegrationStepTests(unittest.TestCase):
                 self.assertEqual(code, 2, out)
                 self.assertIn("the record has no integration step", out)
         self.assertEqual(self.record(fx)["journal"], before)
+
+    # -- the compound-learning decision before the change request ---------------------------------------------------
+
+    NOTE = "docs/solutions/x/note-2026-12-22.md"
+
+    def decided(self, fx: Fixture, data: dict) -> None:
+        compounding_recorded(fx.release, fx.tmp / "record", data)
+
+    def note_committed(self, fx: Fixture) -> str:
+        (fx.main / self.NOTE).parent.mkdir(parents=True, exist_ok=True)
+        return self.lead_commit(fx, self.NOTE, "# A learning\n")
+
+    def requested(self, fx: Fixture, head: str) -> tuple[int, str]:
+        return fx.flow("lead-integrate", "requested", "--change-request", "https://forge.test/pull/7", "--head", head,
+                       cwd=fx.main)
+
+    def test_the_change_request_waits_on_the_decision_and_on_the_note_its_head_holds(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        merge, _ = self.merge_of_target(fx)
+        asked = lambda: self.journal(fx, "integration.requested")
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"next: the compound-learning decision ({fx.tmp / 'flow-log/FX-1.friction.md'}), before "
+                      "lead-integrate requested; ", out)
+        self.assertIn("lead-compound records it", out)
+        code, out = self.requested(fx, merge)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the compound-learning decision isn't recorded: run $compound-learning on the friction stub", out)
+        self.assertIn("lead-compound before the change request into main; a note it keeps rides that request", out)
+        self.assertEqual(asked(), [])
+        self.decided(fx, {"outcome": "required", "reference": self.NOTE})
+        code, out = self.requested(fx, merge)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"the note {self.NOTE} the compound-learning decision names isn't in {merge[:10]}: commit it on "
+                      "feature/FX-1", out)
+        self.assertEqual(asked(), [])
+        note = self.note_committed(fx)
+        # On disk and at HEAD, but not at the head the request names: still refused.
+        code, out = self.requested(fx, merge)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"the note {self.NOTE} the compound-learning decision names isn't in", out)
+        self.assertEqual(asked(), [])
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"the note {self.NOTE} has had no integration review: ", out)
+        self.assertIn("lead-integrate review-prepare --round 1 --note --why TEXT reviews the note alone", out)
+        self.assertEqual(len(asked()), 1)
+        code, out = fx.flow("lead-integrate", "merged", "--head", merge, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next: the compound-learning decision", out)
+        # A reference naming a directory at the head is no note.
+        self.decided(fx, {"outcome": "required", "reference": "docs/solutions/x"})
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 2, out)
+        self.assertIn("the note docs/solutions/x the compound-learning decision names isn't in", out)
+        self.assertEqual(len(asked()), 1)
+        for data in ({"outcome": "not-required", "why": "nothing new"}, {"outcome": "skipped", "why": "closed without"},
+                     {"outcome": "required", "reference": "V26-1 follow-up"}):
+            with self.subTest(data=data):
+                self.decided(fx, data)
+                code, out = self.requested(fx, merge)
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("has had no integration review", out)
+
+    def test_a_note_after_an_integration_round_is_sent_to_the_round_that_reviews_it(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        self.landed(fx)
+        self.lead_commit(fx, "src/app.txt", "lead change\n")
+        lenses = self.review_lenses(fx)
+        folder = self.folder(fx)
+        code, out = self.integration(fx, "prepare", 1)
+        self.assertEqual(code, 0, out)
+        self.assertIn("next: the compound-learning decision", out)
+        note = self.note_committed(fx)
+        nothing_was_hard(fx.tmp / "flow-log")
+        reduce_1, prepare_2 = "lead-integrate review-reduce --round 1", "lead-integrate review-prepare --round 2"
+        code, out = fx.flow("lead-compound", "--required", "--ref", self.NOTE, cwd=m)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"next: commit {self.NOTE} on feature/FX-1 if it isn't there yet; the change request into main "
+                      "must hold it; ", out)
+        self.assertIn(f"{reduce_1}, then ", out)
+        self.assertIn(prepare_2, out)
+        # Round 1 prepared and unreduced, its candidate without the note: reduce it, then the next round.
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", "skipped on a ruling")
+        self.assertEqual(code, 2, out)
+        self.assertIn(reduce_1, out)
+        self.assertIn(prepare_2, out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn(reduce_1, out)
+        self.assertIn(prepare_2, out)
+        self.assertNotIn("--note", out)
+        write_results(folder, 1, "FX-1", lenses)
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("next: the compound-learning decision", out)
+        # Round 1 reduced: the next round reviews the note with the delta.
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"{prepare_2} reviews the delta from round 1's candidate", out)
+        self.assertNotIn(reduce_1, out)
+        self.assertNotIn("--note", out)
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", "skipped on a ruling")
+        self.assertEqual(code, 2, out)
+        self.assertIn(prepare_2, out)
+        # Round 2 prepared over the note and unreduced: reducing it reviews the note.
+        code, out = self.integration(fx, "prepare", 2)
+        self.assertEqual(code, 0, out)
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn("lead-integrate review-reduce --round 2 reviews it", out)
+        self.assertNotIn("review-prepare", out)
+        write_results(folder, 2, "FX-1", lenses)
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 0, out)
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("has had no integration review", out)
+
+    def bounded_review(self, fx: Fixture, rounds: int) -> list:
+        """A review bound of 1 and `rounds` integration rounds reduced, each over a lead commit without the note, the
+        second being the grace round. Returns the review's lenses."""
+        self.own_config(fx, lambda conf: conf["review"].update(bound=1))
+        self.landed(fx)
+        lenses = self.review_lenses(fx)
+        for n in range(1, rounds + 1):
+            self.lead_commit(fx, "src/app.txt", f"lead change {n}\n")
+            code, out = self.integration(fx, "prepare", n, *(("--grace", "--why", "one more look") if n == 2 else ()))
+            self.assertEqual(code, 0, out)
+            write_results(self.folder(fx), n, "FX-1", lenses)
+            code, out = self.integration(fx, "reduce", n)
+            self.assertEqual(code, 0, out)
+        return lenses
+
+    def test_a_note_after_the_bound_is_sent_to_the_grace_round_as_it_must_be_run(self) -> None:
+        fx = self.fixture()
+        lenses = self.bounded_review(fx, 1)
+        note = self.note_committed(fx)
+        self.decided(fx, {"outcome": "required", "reference": self.NOTE})
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertIn("lead-integrate review-prepare --round 2 --grace --why TEXT", out)
+        code, out = self.integration(fx, "prepare", 2, "--grace", "--why", "the note needs its review")
+        self.assertEqual(code, 0, out)
+        write_results(self.folder(fx), 2, "FX-1", lenses)
+        code, out = self.integration(fx, "reduce", 2)
+        self.assertEqual(code, 0, out)
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("has had no integration review", out)
+
+    def test_a_note_after_the_grace_round_names_no_round_that_cannot_run(self) -> None:
+        fx = self.fixture()
+        self.bounded_review(fx, 2)
+        note = self.note_committed(fx)
+        self.decided(fx, {"outcome": "required", "reference": self.NOTE})
+        code, out = self.requested(fx, note)
+        self.assertEqual(code, 0, out)
+        refused = self.integration(fx, "prepare", 1, "--note", "--why", "skipped on a ruling")
+        self.assertEqual(refused[0], 2, refused[1])
+        for said in (out, refused[1]):
+            with self.subTest(said=said):
+                self.assertIn("no integration round remains for the note: round 2 was the grace round, so holding the "
+                              "change request is the operator's to rule", said)
+                self.assertNotIn("review-prepare --round", said)
+                self.assertNotIn("--round 3", said)
+
+    def test_a_skipped_integration_review_still_reviews_the_note_alone(self) -> None:
+        fx = self.fixture()
+        self.landed(fx)
+        lenses = self.review_lenses(fx)
+        lens, (short, _) = lenses[0]
+        folder = self.folder(fx)
+        ruling = "the operator ruled the integration review skipped"
+        before = self.record(fx)["journal"]
+        refusals = [((), "--note needs a standing `required` compound-learning decision that names a note")]
+        for argv, said in refusals:
+            code, out = self.integration(fx, "prepare", 1, "--note", "--why", ruling, *argv)
+            self.assertEqual(code, 2, out)
+            self.assertIn(said, out)
+        self.decided(fx, {"outcome": "required", "reference": self.NOTE})
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", ruling)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"HEAD doesn't hold the note {self.NOTE}", out)
+        self.note_committed(fx)
+        for argv, said in ((("--note",), "--note needs --why"),
+                           (("--note", "--why", ruling, "--since", "HEAD~1"), "--note reviews the note whole")):
+            with self.subTest(argv=argv):
+                code, out = self.integration(fx, "prepare", 1, *argv)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        self.assertFalse((folder / "round-1.meta.json").exists())
+        code, out = self.integration(fx, "prepare", 1, "--note", "--why", ruling)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(p.name for p in folder.glob("brief-r1-*.md")), [f"brief-r1-{short}.md"])
+        brief = (folder / f"brief-r1-{short}.md").read_text()
+        self.assertIn(f"the compound-learning note `{self.NOTE}` alone", brief)
+        self.assertIn(ruling, brief)
+        self.assertEqual(self.listed(brief), [])
+        started = self.journal(fx, "review.started")[-1]
+        self.assertEqual((started["data"]["round"], started["data"]["lenses"], started["data"]["why"]), (1, [lens], ruling))
+        self.validates(fx, started)
+        write_results(folder, 1, "FX-1", lenses[:1])
+        code, out = self.integration(fx, "reduce", 1)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.journal(fx, "review.round")), 1)
+        code, out = self.requested(fx, sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("has had no integration review", out)
+        self.lead_commit(fx, "src/app.txt", "a fix\n")
+        before = self.record(fx)["journal"]
+        code, out = self.integration(fx, "prepare", 2, "--note", "--why", ruling)
+        self.assertEqual(code, 2, out)
+        self.assertIn("--note prepares round 1 only", out)
+        self.assertEqual(self.record(fx)["journal"], before)
+        self.assertFalse((folder / "round-2.meta.json").exists())
 
     def both_sides(self, fx: Fixture) -> str:
         """A catalogue with a guard, where tests.test_shared needs tests.test_prep, a reader of tools/shared_app.py that
