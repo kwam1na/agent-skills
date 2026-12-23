@@ -3177,6 +3177,18 @@
             ".*OwnedProcessTests\\.test_terminal_deadline_cancels_hanging_collection_and_upload_processes.*",
             ".*InstalledLifecycleTests\\.test_real_base_change_restart_hands_the_publisher_its_token_and_its_next_cut_lands.*"
           ]
+        },
+        {
+          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
+          "check": "tests.test_lead_wait",
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4264",
+          "tests": [
+            ".*EventTests\\..*",
+            ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
+            ".*QuietLaneTests\\..*",
+            ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
+          ]
         }
       ]
     },
@@ -48918,5 +48930,5 @@
       "removed": true
     }
   ],
-  "through": 1335
+  "through": 1336
 }
