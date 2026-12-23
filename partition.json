@@ -3723,19 +3723,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1701
+        "seq": 1706
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4417 review round 2"
+      "value": "V26-4417 review round 3"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1701
+        "seq": 1706
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-23T19:54:39.689232Z"
+      "value": "2026-12-23T19:59:50.756427Z"
     },
     {
       "origin": {
@@ -76452,5 +76452,5 @@
       "removed": true
     }
   ],
-  "through": 1705
+  "through": 1706
 }
