@@ -3,7 +3,6 @@
     "inputs": {
       "checkoutsLeft": [
         "V26-3947",
-        "V26-4247",
         "V26-4255"
       ],
       "closedEntry": null,
@@ -321,6 +320,24 @@
               "by": "s-8858c5832b25",
               "lane": "lane-3",
               "subject": "V26-4213",
+              "tenure": null
+            },
+            {
+              "assigned": {
+                "seat": "s-8858c5832b25",
+                "seq": 994
+              },
+              "at": "2026-12-23T02:32:37.894774Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-2",
+              "subject": "V26-4213",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-23T02:32:41.665026Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-1",
+              "subject": "V26-4096",
               "tenure": null
             }
           ]
