@@ -7158,8 +7158,8 @@ def pr_review(args) -> None:
 
 
 class Pending(Stop):
-    """The gate's wait ended before every required review arrived: exit 4, which the merge queue words as a review
-    that didn't arrive within its wait."""
+    """The gate's wait ended before every required review arrived, or with the pipeline still pending: exit 4, which
+    the merge queue words as a review that didn't arrive within its wait."""
 
 
 PENDING_EXIT = 4
@@ -7170,7 +7170,7 @@ def pr_review_current(args) -> None:
 
     It runs in the queue's checkout of the base, where no delivery is named, so it reads only the repository's own
     configuration. Every refusal is one line on stderr, an adapter's own included, for the queue's log. A wait that
-    ended before the review arrived exits 4, a last forge call that failed transiently 75 (as the adapter did), a
+    ended before every required review arrived, or with the pipeline still pending, exits 4, a last forge call that failed transiently 75 (as the adapter did), a
     silent reviewer 3, and any other refusal 2. A merge waits on it, so its forge calls are merge calls in the
     forge budget."""
     global FORGE_PRIORITY
