@@ -185,6 +185,16 @@
               "tenure": null
             }
           ],
+          "V26-4246": [
+            {
+              "at": "2026-12-23T19:46:15.557909Z",
+              "blocked": {},
+              "by": "s-8858c5832b25",
+              "head": "a27d226344fae353bd78a90438e0c4a2e1198747",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4247": [
             {
               "at": "2026-12-22T23:38:26.170120Z",
@@ -434,6 +444,20 @@
               "by": "s-8858c5832b25",
               "lane": "lane-2",
               "subject": "V26-4412",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-23T19:46:38.287497Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-1",
+              "subject": "V26-4263",
+              "tenure": null
+            },
+            {
+              "at": "2026-12-23T19:46:50.243545Z",
+              "by": "s-8858c5832b25",
+              "lane": "lane-3",
+              "subject": "V26-4417",
               "tenure": null
             }
           ]
@@ -70004,6 +70028,19 @@
       },
       "path": "queue[subject=V26-4246]/changeRequest",
       "value": "https://github.com/kwam1na/agent-skills/pull/868"
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1692
+      },
+      "path": "queue[subject=V26-4246]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "a27d226344fae353bd78a90438e0c4a2e1198747",
+        "reason": "Release readiness on the hub: four aligned review rounds (the last with no findings), the shadowed remote_head bug caught by its checks and fixed; its core_boundary failure is the base's (V26-4245's guide wording, repaired by V26-4417) and its supervisor failure is the declared V26-4389 row in a module it doesn't touch"
+      }
     },
     {
       "origin": {
