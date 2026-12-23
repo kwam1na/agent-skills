@@ -2,8 +2,7 @@
   "carried": {
     "inputs": {
       "checkoutsLeft": [
-        "V26-3947",
-        "V26-4408"
+        "V26-3947"
       ],
       "closedEntry": null,
       "logs": {
@@ -3132,7 +3131,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1335
+        "seq": 1336
       },
       "path": "knownFailures",
       "value": [
@@ -3181,6 +3180,10 @@
         {
           "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
           "check": "tests.test_lead_wait",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 1336
+          },
           "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
           "repair": "https://linear.app/v26-technologies/issue/V26-4264",
           "tests": [
