@@ -5620,7 +5620,8 @@
             {
               "expectedSeconds": 48,
               "label": "tests.test_orchestration_render",
-              "state": "pending"
+              "startedAt": "2026-12-23T02:02:13.147924Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 0,
@@ -37589,7 +37590,8 @@
         },
         {
           "id": "tests.test_orchestration_render",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_program_hub_docs",
@@ -43153,7 +43155,8 @@
         },
         {
           "id": "tests.test_orchestration_render",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_program_hub_docs",
