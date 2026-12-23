@@ -3131,23 +3131,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1346
+        "seq": 1347
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
-          "check": "hosted.browser",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1337
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
-          "tests": [
-            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
-          ]
-        },
         {
           "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
           "check": "tests.test_run_delivery_supervisor",
@@ -3230,6 +3217,19 @@
             ".*StandingBreakTests\\.test_a_restart_after_a_break_woke_it_as_an_event_stays_quiet.*",
             ".*QuietLaneTests\\..*",
             ".*FollowCommandTests\\.test_sigterm_and_sighup_end_it_and_remove_the_lease.*"
+          ]
+        },
+        {
+          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
+          "check": "hosted.browser",
+          "decision": {
+            "seat": "s-8858c5832b25",
+            "seq": 1347
+          },
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4277",
+          "tests": [
+            ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
           ]
         }
       ]
@@ -5074,22 +5074,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1343
+        "seq": 1346
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T08:40:43.881903Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4213",
-          "title": "Join an existing integration base by command, with no checkout of the base"
-        }
+        "now": null
       }
     },
     {
@@ -49942,5 +49932,5 @@
       "removed": true
     }
   ],
-  "through": 1346
+  "through": 1347
 }
