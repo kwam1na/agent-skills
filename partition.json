@@ -5556,7 +5556,8 @@
             {
               "expectedSeconds": 10,
               "label": "hosted.node-test",
-              "state": "pending"
+              "startedAt": "2026-12-23T12:12:29.814685Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 6,
@@ -53000,7 +53001,8 @@
         },
         {
           "id": "hosted.node-test",
-          "state": "pending"
+          "limitSeconds": 1200,
+          "state": "running"
         },
         {
           "environment": {
