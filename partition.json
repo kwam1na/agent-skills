@@ -3351,7 +3351,8 @@
             {
               "expectedSeconds": 327,
               "label": "tests.test_run_delivery_tracker",
-              "state": "pending"
+              "startedAt": "2026-12-23T01:01:42.598282Z",
+              "state": "running"
             },
             {
               "label": "tests.test_runless_reviews",
@@ -30982,7 +30983,8 @@
         },
         {
           "id": "tests.test_run_delivery_tracker",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_runless_reviews",
