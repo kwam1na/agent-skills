@@ -3691,58 +3691,37 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1640
+        "seq": 1689
       },
       "path": "lanes[id=lane-3]/focus",
-      "value": "V26-4245 merged"
+      "value": "V26-4417: started"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1640
+        "seq": 1689
       },
       "path": "lanes[id=lane-3]/focusAt",
-      "value": "2026-12-23T16:49:53.366227Z"
+      "value": "2026-12-23T19:46:48.323460Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1640
-      },
-      "path": "lanes[id=lane-3]/focusBy",
-      "value": "runner"
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 1640
-      },
-      "path": "lanes[id=lane-3]/restedFrom",
-      "value": {
-        "at": "2026-12-23T13:13:40.045547Z",
-        "state": "idle"
-      }
-    },
-    {
-      "origin": {
-        "seat": "s-8858c5832b25",
-        "seen": {},
-        "seq": 1619
+        "seq": 1689
       },
       "path": "lanes[id=lane-3]/since",
-      "value": "2026-12-23T15:00:47.462831Z"
+      "value": "2026-12-23T19:46:48.323112Z"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1619
+        "seq": 1689
       },
       "path": "lanes[id=lane-3]/state",
-      "value": "idle"
+      "value": "working"
     },
     {
       "origin": {
@@ -4614,12 +4593,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1662
+        "seq": 1689
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T19:46:49.756223Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4246",
+          "title": "Check an integration base's release readiness and show it on the hub"
+        }
       }
     },
     {
@@ -4916,10 +4905,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1676
+        "seq": 1689
       },
       "path": "planned[subject=V26-4417]/stage",
-      "value": "planned"
+      "value": "building"
     },
     {
       "origin": {
@@ -75268,6 +75257,24 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1689
+      },
+      "path": "lanes[id=lane-3]/focusBy",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
+        "seq": 1689
+      },
+      "path": "lanes[id=lane-3]/restedFrom",
+      "removed": true
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 246
       },
       "path": "planned[subject=V26-3944]",
@@ -75715,5 +75722,5 @@
       "removed": true
     }
   ],
-  "through": 1689
+  "through": 1690
 }
