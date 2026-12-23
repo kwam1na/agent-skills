@@ -3265,6 +3265,16 @@
           "tests": [
             ".*a hosted hub page served without its cut shows its skeleton, and its bar only after 300ms.*"
           ]
+        },
+        {
+          "baseHead": "1973142e0d557dc691cbdcc697e0d1974b552ea4",
+          "check": "tests.test_run_delivery_supervisor",
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4389",
+          "tests": [
+            ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*",
+            ".*NoSupervisorOutlivesItsCaseTests\\.test_a_supervisor_whose_install_is_removed_exits_on_its_own_and_writes_nothing_back.*"
+          ]
         }
       ]
     },
@@ -61479,5 +61489,5 @@
       "removed": true
     }
   ],
-  "through": 1576
+  "through": 1577
 }
