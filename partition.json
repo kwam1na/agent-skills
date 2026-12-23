@@ -4863,7 +4863,8 @@
             {
               "expectedSeconds": 120,
               "label": "tests.test_region_claims",
-              "state": "pending"
+              "startedAt": "2026-12-23T16:03:46.675949Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 79,
@@ -61724,7 +61725,8 @@
         },
         {
           "id": "tests.test_region_claims",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "id": "tests.test_run_delivery_hooks",
