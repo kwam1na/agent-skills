@@ -4659,17 +4659,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T21:25:23.313152Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4417",
-          "title": "Word the guide's follow-up section in core terms, so the core boundary test passes"
-        }
+        "now": null
       }
     },
     {
