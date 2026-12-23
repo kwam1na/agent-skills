@@ -2275,9 +2275,10 @@ class ProgramViewTests(unittest.TestCase):
                             cwd=main)
             self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{before}:refs/heads/{branch}", cwd=other)
 
-    def ready_setup(self, builds: list[dict], health: list[str], home: str | None = None) -> Path:
-        """Declare `program.builds` and the binding's `fullHealth` for this test, and `plans.home` when given; returns
-        the file each build and the suite append a line to when they run."""
+    def ready_setup(self, builds: list[dict], health: list[str], home: str | None = None,
+                    prepare: list[list[str]] | None = None) -> Path:
+        """Declare `program.builds` and the binding's `fullHealth` for this test, and `plans.home` and the binding's
+        prepare steps when given; returns the file each build and the suite append a line to when they run."""
         main, ran = self.fx.main, self.fx.tmp / f"ran-{self.id().rsplit('.', 1)[-1]}.log"
         config, binding = main / ".agents/run-delivery.json", main / ".agents/orchestration.json"
         for path in (config, binding):
@@ -2294,7 +2295,8 @@ class ProgramViewTests(unittest.TestCase):
         builds = [{**build, "timeoutSeconds": 60} for build in builds]
         config.write_text(json.dumps({**settings, "program": {"builds": builds},
                                       **({"plans": {"home": home}} if home else {})}, indent=2) + "\n")
-        binding.write_text(json.dumps({**json.loads(binding.read_text()), "fullHealth": health}, indent=2) + "\n")
+        binding.write_text(json.dumps({**json.loads(binding.read_text()), "fullHealth": health,
+                                       **({"prepare": prepare} if prepare else {})}, indent=2) + "\n")
         return ran
 
     def ready(self, *argv: str, code: int) -> tuple[str, dict, dict]:
@@ -2321,13 +2323,13 @@ class ProgramViewTests(unittest.TestCase):
 
     def test_program_ready_names_a_failing_build_with_its_last_line_and_still_runs_the_suite(self) -> None:
         ran = self.fx.tmp / "ran-build.log"
-        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", f"echo fine >> {ran}"]},
+        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", f"echo fine in $(basename $PWD) >> {ran}"], "cwd": "src"},
                           {"id": "broken", "argv": ["sh", "-c", "echo first; echo 'error: it broke' >&2; exit 1"]}],
                          ["sh", "-c", f"echo suite >> {ran}"])
         self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
         self.ready_push("main", {"src/b.txt": "b\n"})
         out, record, ready = self.ready("--base", "integration-PH-1", code=1)
-        self.assertEqual(ran.read_text(), "fine\nsuite\n")
+        self.assertEqual(ran.read_text(), "fine in src\nsuite\n")
         self.assertEqual([(build["id"], build["exit"]) for build in record["builds"]], [("fine", 0), ("broken", 1)])
         self.assertEqual(record["suite"]["exit"], 0)
         self.assertEqual((ready["state"], ready["items"]),
@@ -2356,27 +2358,83 @@ class ProgramViewTests(unittest.TestCase):
             self.assertEqual(self.document()["program"]["ready"]["state"], "stale")
             self.ready("--base", "integration-PH-1", code=0)
 
-    def test_program_ready_resolves_a_plan_conflict_to_its_home_and_goes_on(self) -> None:
-        ran = self.fx.tmp / "ran-plans.log"
-        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", f"echo fine >> {ran}"]}], ["sh", "-c", "exit 0"],
-                         home="default")
-        plan = "docs/plans/hub/PH-4-ready.md"
-        self.ready_push("integration-PH-1", {plan: "# Ready, on the base\n"})
-        self.ready_push("main", {plan: "# Ready, at home\n"})
-        _, record, ready = self.ready("--base", "integration-PH-1", code=0)
-        self.assertEqual((record["conflicts"], record["resolved"], ready["state"], ready["resolved"]),
-                         ([], [plan], "ready", [plan]))
-        self.assertEqual(ran.read_text(), "fine\n")
+    def plan_conflict(self, home: str) -> str:
+        """program-ready with PH-4's plan, and PH-1's own plan, edited on both the base, by an ordinary commit, and the
+        default branch, under `plans.home: home`: both resolve to their home's side and are listed, and the run goes
+        on. Returns what the build read of each plan at the merged tree."""
+        ran = self.fx.tmp / f"ran-plans-{home}.log"
+        ready, own = "docs/plans/hub/PH-4-ready.md", "docs/plans/hub/PH-1-live.md"
+        self.ready_setup([{"id": "read", "argv": ["sh", "-c", f"cat {ready} {own} >> {ran}"]}], ["sh", "-c", "exit 0"],
+                         home=home)
+        self.ready_push("integration-PH-1", {ready: "# Ready, on the base\n", own: "# Live, on the base\n"})
+        self.ready_push("main", {ready: "# Ready, at home\n", own: "# Live, at home\n"})
+        _, record, drawn = self.ready("--base", "integration-PH-1", code=0)
+        self.assertEqual((record["conflicts"], record["resolved"], drawn["state"], drawn["resolved"]),
+                         ([], [own, ready], "ready", [own, ready]))
+        return ran.read_text()
+
+    def test_program_ready_resolves_plan_conflicts_to_the_default_branch_under_a_default_home(self) -> None:
+        self.assertEqual(self.plan_conflict("default"), "# Ready, at home\n# Live, at home\n")
+
+    def test_program_ready_resolves_plan_conflicts_to_the_base_under_an_integration_home(self) -> None:
+        self.assertEqual(self.plan_conflict("integration"), "# Ready, on the base\n# Live, on the base\n")
+
+    def test_a_failing_prepare_step_ends_the_run_as_a_build_and_a_later_run_clears_its_log(self) -> None:
+        ran = self.fx.tmp / "ran-prepare.log"
+        self.ready_setup([{"id": "compile", "argv": ["sh", "-c", f"echo build >> {ran}"]}],
+                         ["sh", "-c", f"echo suite >> {ran}"], prepare=[["sh", "-c", "echo 'prep: no venv'; exit 3"]])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        _, record, drawn = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual(([(build["id"], build["exit"]) for build in record["builds"]], record["suite"]),
+                         ([("prepare", 3)], None))
+        self.assertEqual(drawn["items"], [{"kind": "build", "name": "prepare", "why": "prep: no venv"}])
+        self.assertFalse(ran.exists())
+        logs = self.fx.main.resolve() / ".orchestration/program/hub/ready-logs"
+        self.assertEqual((logs / "prepare.log").read_text(), "prep: no venv\n")
+        binding = self.fx.main / ".agents/orchestration.json"
+        binding.write_text(json.dumps({**json.loads(binding.read_text()), "prepare": []}, indent=2) + "\n")
+        _, _, drawn = self.ready("--base", "integration-PH-1", code=0)
+        self.assertEqual((drawn["state"], logs.exists()), ("ready", False))
+
+    def test_program_ready_with_no_base_given_checks_the_one_every_member_shares(self) -> None:
+        main, other = self.fx.main, self.fx.tmp / "pusher"
+        head = sh("git", "rev-parse", "origin/integration-PH-2", cwd=main).stdout.strip()
+        sh("git", "push", "-q", "origin", "--delete", "integration-PH-2", cwd=main)
+        sh("git", "update-ref", "-d", "refs/remotes/origin/integration-PH-2", cwd=main)
+        self.addCleanup(sh, "git", "fetch", "-q", "origin", "+refs/heads/integration-PH-2:refs/remotes/origin/integration-PH-2",
+                        cwd=main)
+        self.addCleanup(sh, "git", "push", "-q", "origin", f"{head}:refs/heads/integration-PH-2", cwd=other)
+        self.ready_setup([], ["sh", "-c", "exit 0"])
+        _, record, _ = self.ready(code=0)
+        self.assertEqual(record["base"], "integration-PH-1")
+
+    def test_program_builds_are_refused_unless_each_has_an_id_of_its_own_an_argv_and_a_timeout(self) -> None:
+        read = HostedMemberTests.load().read_program_builds
+        build = {"id": "web", "argv": ["make"], "timeoutSeconds": 60}
+        self.assertEqual(read({"builds": [build, {**build, "id": "api", "cwd": "api"}]}, "x"),
+                         ([build, {**build, "id": "api", "cwd": "api"}], []))
+        self.assertEqual(read(None, "x"), ([], []))
+        self.assertEqual(read({"builds": [build, build]}, "x"), ([], ["x program.builds names web twice"]))
+        for bad in ({**build, "timeoutSeconds": "60"}, {**build, "timeoutSeconds": 0}, {**build, "argv": []},
+                    {**build, "id": "a b"}, {**build, "cwd": "../up"}, {**build, "cwd": "/abs"}, {**build, "other": 1},
+                    {k: v for k, v in build.items() if k != "timeoutSeconds"}):
+            with self.subTest(bad=bad):
+                self.assertEqual(read({"builds": [bad]}, "x")[0], [])
+                self.assertIn("program.builds must be a list of", read({"builds": [bad]}, "x")[1][0])
 
     def test_program_ready_lists_a_members_own_plan_its_base_amended_as_a_conflict(self) -> None:
         ran = self.fx.tmp / "ran-amended.log"
         self.ready_setup([{"id": "compile", "argv": ["sh", "-c", f"echo build >> {ran}"]}],
                          ["sh", "-c", f"echo suite >> {ran}"], home="default")
-        plan = "docs/plans/hub/PH-1-live.md"
+        plan, other = "docs/plans/hub/PH-1-live.md", "docs/plans/hub/PH-2-archived.md"
         self.ready_push("integration-PH-1", {plan: "# Live, amended\n"}, subject="PH-1: plan change amend the plan")
-        self.ready_push("main", {plan: "# Live, at home\n"})
+        # PH-2's own amendment on PH-1's base is no member's of that base: its plan goes to its home's side.
+        self.ready_push("integration-PH-1", {other: "# Archived, amended\n"}, onto="integration-PH-1",
+                        subject="PH-2: plan change amend the plan")
+        self.ready_push("main", {plan: "# Live, at home\n", other: "# Archived, at home\n"})
         _, record, ready = self.ready("--base", "integration-PH-1", code=1)
-        self.assertEqual((record["conflicts"], record["builds"], record["suite"]), ([plan], [], None))
+        self.assertEqual((record["conflicts"], record["resolved"], record["builds"], record["suite"]),
+                         ([plan], [other], [], None))
         self.assertEqual(ready["items"], [{"kind": "conflict", "name": plan, "why": None}])
         self.assertFalse(ran.exists())
 

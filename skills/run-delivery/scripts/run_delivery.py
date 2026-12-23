@@ -11223,10 +11223,10 @@ def ready_run(c, binding: dict, plan: str, text: str, base: str, default: str, b
             tool_commit(*READY_IDENTITY, "commit", "-q", "--no-edit", "-m",
                         f"program-ready: merge {default} into {base}", cwd=checkout)
         timeout = full_health_timeout(binding)
-        for step in prepare_commands():
-            code, said = run_group(step, checkout, timeout)
-            if code:
-                found["builds"].append({"id": "prepare", "exit": code, "seconds": 0, "tail": ready_tail(said)})
+        for step in prepare_commands():  # a prepare step that fails, or runs out of time, ends the run as a build
+            prepared = ready_step(step, checkout, timeout, logs, "prepare")
+            if prepared["exit"]:
+                found["builds"].append({"id": "prepare", **prepared})
                 return found
         for build in getattr(c, "program_builds", None) or []:
             found["builds"].append({"id": build["id"], **ready_step(build["argv"], checkout / build.get("cwd", "."),

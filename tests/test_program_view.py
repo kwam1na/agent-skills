@@ -810,7 +810,10 @@ class MembershipTests(unittest.TestCase):
         program.validate({**doc, "program": {**doc["program"], "ready": good}})
         for bad in ({**good, "state": "ready"}, {**good, "items": []}, {**good, "state": "unchecked"},
                     {**good, "items": [{"kind": "lint", "name": "x", "why": None}]}, {**good, "base": None},
-                    {**good, "extra": 1}):
+                    {**good, "extra": 1}, {**good, "behind": -1}, {**good, "at": "3 Dec"},
+                    {**good, "state": "unchecked", "base": None, "default": None, "behind": None, "at": None},
+                    {"state": "unchecked", "base": None, "default": None, "behind": None, "at": None, "items": [],
+                     "resolved": ["docs/plans/x.md"]}):
             with self.subTest(bad=bad), self.assertRaises(program.ProgramError):
                 program.validate({**doc, "program": {**doc["program"], "ready": bad}})
 
