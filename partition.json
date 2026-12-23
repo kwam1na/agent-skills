@@ -4874,7 +4874,8 @@
             {
               "expectedSeconds": 38,
               "label": "tests.test_collab_colead",
-              "state": "pending"
+              "startedAt": "2026-12-23T20:59:10.180443Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 93,
@@ -71133,7 +71134,8 @@
         },
         {
           "id": "tests.test_collab_colead",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
