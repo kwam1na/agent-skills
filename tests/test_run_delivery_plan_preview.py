@@ -337,7 +337,20 @@ class PlanPreviewTests(unittest.TestCase):
 
     def test_a_program_plan_previews_as_any_plan_does_and_builds_no_program(self) -> None:
         self.write("docs/plans/hub/plan.md", PROGRAM.format(slug="hub-program"), "hub: the program plan")
-        self.view("docs/plans/hub/plan.md")
+        # With no publishing credential the preview rebuilds the program's hub here alone, in the background, as any
+        # workflow that kicks the hub does; it is waited out so nothing it writes reaches another test.
+        done, out = self.fx.flow("plan-view", "--plan", "docs/plans/hub/plan.md", cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        said = "program hub: rebuilding docs/plans/hub/plan.md's hub here; its output goes to "
+        first, second = out.splitlines()
+        self.assertEqual((first, second[:len(said)]), (UNPUBLISHED, said))
+        log = Path(second[len(said):])
+        roots, deadline = {str(self.fx.tmp), str(self.fx.tmp.resolve())}, time.monotonic() + 120
+        while any("program-view" in line and any(root in line for root in roots)
+                  for line in sh("ps", "-Ao", "command").stdout.splitlines()):
+            self.assertLess(time.monotonic(), deadline, "the hub's rebuild ends")
+            time.sleep(0.2)
+        self.assertTrue((log.parent / "program.json").exists(), log.read_text())
         plan, state, facts = self.built("hub-program")
         self.views.validate_plan(plan)
         # Today's output: no Stories section, so the other layout, with no units drawn from the Epics table.
@@ -345,7 +358,6 @@ class PlanPreviewTests(unittest.TestCase):
         self.assertEqual(plan["outcome"], {"summary": PREFIX + "A hub of epics",
                                            "text": "Every epic in one place."})
         self.assertEqual(facts["plan"], "docs/plans/hub/plan.md")
-        self.assertFalse((self.fx.main / ".orchestration/program").exists())
 
     def test_a_long_title_and_lists_past_the_caps_are_cut_and_said(self) -> None:
         title = "T" * 700
