@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import inspect
+import io
 import json
 import os
 import re
@@ -45,6 +47,10 @@ from tests.quiet_git import quieten
 # The fixture plan, with each story naming the file its lane changes.
 NAMED = {"### S1 (FX-2). Thing one (AC1). Regex `/api/one$`\n": "\nIt changes `src/one.txt`.\n",
          "### S2 (FX-3). Thing two (AC2)\n": "\nIt changes `src/two.txt`.\n"}
+
+# Limits no machine reaches, for a lead-wait a row reads for its timeout: the real machine's load, disk and swap
+# can't wake it with pressure first.
+CALM_WAIT = ("--load-multiple", "1e9", "--min-free-bytes", "0", "--swap-growth-bytes", str(2 ** 62))
 
 # Holds a base's merge slot as a delivery's check would, until it is stopped by its pid.
 SLOT_HOLDER = r'''
@@ -578,7 +584,8 @@ class PeerDeliveryTests(unittest.TestCase):
         self.assertEqual(self.target_step(fx, quiet + 10 ** 5), "nothing merged into main since its last settle")
         self.assertEqual(len(self.settled(fx)), 1)
         # The lead's wait sets a five-second window in the record, and a second merge settles at five seconds.
-        code, out = fx.flow("--delivery", "FX-1", "lead-wait", "--target-quiet", "5", "--timeout", "0.1", cwd=m)
+        code, out = fx.flow("--delivery", "FX-1", "lead-wait", "--target-quiet", "5", "--timeout", "0.1", *CALM_WAIT,
+                            cwd=m)
         self.assertEqual(code, 3, out)
         sh(sys.executable, "-B", "-c", RUNNER_ENTRY, fx.release / "skills/orchestrate-work/scripts", nine,
            "candidate.merged", json.dumps({"head": "c" * 40}), "FX-94")
@@ -710,6 +717,40 @@ class PeerDeliveryTests(unittest.TestCase):
         self.flow(fx, "FX-9", "lead-run", "--once", cwd=lead)
         self.assertEqual(self.peer_waits(fx, record1), {"waits": [], "waitedOn": []})
         self.assertEqual(self.peer_waits(fx, record9), {"waits": [], "waitedOn": []})
+
+
+class CalmWaitTests(unittest.TestCase):
+    """The limits a peer row's lead-wait takes, so the row reads its timeout on a loaded machine too."""
+
+    def test_no_machine_reading_wakes_a_wait_with_the_calm_limits(self) -> None:
+        record = Path(self.enterContext(tempfile.TemporaryDirectory())) / "state"
+        with contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO())):
+            self.assertEqual(delivery_state.main(["--dir", str(record), "init", "--headline", "Fixture"]), 0)
+        limits = delivery_state.wait_arguments(list(CALM_WAIT))
+        # Far past any machine: every core at a million, no free disk, and swap growing by a petabyte a poll.
+        swapped = iter(range(0, 10 ** 18, 10 ** 15))
+        clock = [0.0]
+
+        def wait(**options) -> tuple[int, dict]:
+            clock[0] = 0.0
+            return delivery_state.wait_for_lead(
+                record, after=None, timeout=100, poll=10, **options,
+                read_machine=lambda _: {"cores": 10, "load5": 10.0 ** 7, "diskFreeBytes": 0, "swapUsedBytes": next(swapped)},
+                read_ledger=lambda: {"unavailable": "a test's"}, clock=lambda: clock[0],
+                sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+
+        code, result = wait(load_multiple=limits.load_multiple, min_free_bytes=limits.min_free_bytes,
+                            swap_growth_bytes=limits.swap_growth_bytes)
+        self.assertEqual((code, result["woke"], result["pressure"]), (3, "expired", []))
+        # The same readings wake a wait with the default limits on its first poll, as the loaded machine did the row's.
+        code, result = wait()
+        self.assertEqual((code, result["woke"]), (0, "pressure"))
+        self.assertEqual({p["signal"] for p in result["pressure"]}, {"load", "disk"})
+
+    def test_the_integration_lead_row_waits_with_the_calm_limits(self) -> None:
+        row = PeerDeliveryTests.test_an_integration_lead_names_the_deliveries_merging_into_its_target_and_hears_once_they_settle
+        self.assertIn('"lead-wait", "--target-quiet", "5", "--timeout", "0.1", *CALM_WAIT,', inspect.getsource(row))
+
 
 class PeerWordingTests(unittest.TestCase):
     """The words that say how deliveries on one base see each other, where a lead reads them."""
