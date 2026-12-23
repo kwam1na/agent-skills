@@ -3804,7 +3804,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 979
+        "seq": 1716
       },
       "path": "meta/baseReruns",
       "value": [
@@ -3849,6 +3849,13 @@
           "recordedAt": "2026-12-23T00:47:29.609873Z",
           "result": "passed",
           "subject": "V26-4215"
+        },
+        {
+          "baseHead": "821d9c83964f1ad5f42bc26274c1372cbac8d499",
+          "check": "tests.test_core_boundary",
+          "recordedAt": "2026-12-23T21:23:04.278225Z",
+          "result": "failed",
+          "subject": "V26-4246"
         }
       ]
     },
@@ -70518,7 +70525,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1715
+        "seq": 1716
       },
       "path": "queue[subject=V26-4246]/checks",
       "value": [
@@ -71115,6 +71122,13 @@
           "state": "passed"
         },
         {
+          "baseRerun": {
+            "failures": [
+              "tests.test_core_boundary.CoreBoundaryTests.test_orchestration_text_names_no_host_forge_tracker_or_plan_unit"
+            ],
+            "limitSeconds": 3600,
+            "log": "logs/20261223T212303Z-002-96c148de-tests.test_core_boundary.base-rerun.log"
+          },
           "environment": {
             "digest": "sha256:f1945b58e939b1671fc203ce010aad21faf4df4ba272527599f8b5bd4b957447",
             "names": [
@@ -78124,10 +78138,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1691
+        "seq": 1716
       },
       "path": "queue[subject=V26-4246]/stage",
-      "value": "checking"
+      "value": "stopped"
     },
     {
       "origin": {
