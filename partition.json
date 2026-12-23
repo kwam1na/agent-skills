@@ -3211,7 +3211,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1242
+        "seq": 1243
       },
       "path": "laneRegions",
       "value": [
@@ -3688,6 +3688,30 @@
           "story": "V26-4213"
         },
         {
+          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
+          "end": 1172,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/SKILL.md",
+          "start": 1171,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
+          "end": 369,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 257,
+          "story": "V26-4403"
+        },
+        {
+          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
+          "end": 495,
+          "lane": "lane-3",
+          "path": "skills/orchestrate-work/references/orchestration-guide.md",
+          "start": 494,
+          "story": "V26-4403"
+        },
+        {
           "baseHead": "29d70e0d0bb66b8f73a883a89423c54cdd5e7831",
           "end": 20379,
           "lane": "lane-3",
@@ -3848,7 +3872,7 @@
           "story": "V26-4403"
         },
         {
-          "baseHead": "29d70e0d0bb66b8f73a883a89423c54cdd5e7831",
+          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
           "end": 66,
           "lane": "lane-3",
           "path": "skills/run-delivery/scripts/run_delivery.py",
@@ -3886,30 +3910,6 @@
           "path": "skills/run-delivery/scripts/run_delivery.py",
           "start": 13022,
           "story": "V26-4213"
-        },
-        {
-          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
-          "end": 1172,
-          "lane": "lane-3",
-          "path": "skills/orchestrate-work/SKILL.md",
-          "start": 1171,
-          "story": "V26-4403"
-        },
-        {
-          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
-          "end": 369,
-          "lane": "lane-3",
-          "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "start": 257,
-          "story": "V26-4403"
-        },
-        {
-          "baseHead": "d461d4437e9368393d264e29c141080776838a56",
-          "end": 495,
-          "lane": "lane-3",
-          "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "start": 494,
-          "story": "V26-4403"
         }
       ]
     },
@@ -46139,5 +46139,5 @@
       "removed": true
     }
   ],
-  "through": 1243
+  "through": 1244
 }
