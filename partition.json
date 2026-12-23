@@ -75138,16 +75138,16 @@
         "seq": 1735
       },
       "path": "queue[subject=V26-4246]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1691
+        "seq": 1735
       },
       "path": "queue[subject=V26-4246]/syncedHead",
-      "value": "d01fef4f8ea211b36fc77c1d694225fc4293f4a0"
+      "value": "a4fed9692dc6d9e98e8c54d58dbca4914bb81984"
     },
     {
       "origin": {
