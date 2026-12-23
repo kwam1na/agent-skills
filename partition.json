@@ -3871,10 +3871,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1560
+        "seq": 1621
       },
       "path": "meta/baseHead",
-      "value": "fe2b1c5ebf85e9a13610509e368827e6f67fa333"
+      "value": "1973142e0d557dc691cbdcc697e0d1974b552ea4"
     },
     {
       "origin": {
@@ -4697,17 +4697,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T15:03:56.010015Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4245",
-          "title": "Give follow-up pull requests after an epic closes a delivery path"
-        }
+        "now": null
       }
     },
     {
