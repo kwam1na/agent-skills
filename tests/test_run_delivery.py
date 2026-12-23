@@ -9849,7 +9849,9 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
         sh("git", "checkout", "-q", "main", cwd=m)
         (m / "docs/plans").mkdir(parents=True, exist_ok=True)
         (m / late).write_text(joined_plan(28))
-        commit(m, "FX-22: the plan, on the default branch")
+        late_review = "docs/plans/join-FX-22.review.json"
+        (m / late_review).write_text(json.dumps({"reviewSlug": "join-fx-22"}, indent=2) + "\n")
+        commit(m, "FX-22: the plan and its review record, on the default branch")
         sh("git", "push", "-q", "origin", "main", cwd=m)
         sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
 
@@ -9861,9 +9863,21 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(sh("git", "branch", "--show-current", cwd=first).stdout.strip(), "integrate/x")
             self.assertIn(f"integrate/x is checked out in {first.resolve()}", out)
             # Its base: its delivery file's baseBranch, or the binding the base carries, which names it.
-            drafted = json.loads((own / ".agents/deliveries/FX-21.json").read_text())
+            drafted_file = own / ".agents/deliveries/FX-21.json"
+            drafted = json.loads(drafted_file.read_text())
             carried = json.loads((own / ".agents/orchestration.json").read_text())["base"]["ref"]
-            self.assertEqual(drafted.get("baseBranch") or carried, "integrate/x")
+            self.assertEqual((drafted.get("baseBranch"), carried), (None, "integrate/x"))
+            # Until its delivery file is on the base, the joiner reads its own working tree; never for a base the
+            # binding doesn't serve, or under a base a lane names.
+            tool = load_tool("run_delivery_joiner_shelf")
+            self.assertIsNone(tool.shelf_for(own).ref)
+            drafted_file.write_text(json.dumps(dict(drafted, baseBranch="elsewhere/q"), indent=2) + "\n")
+            self.assertEqual(tool.shelf_for(own).ref, "origin/integrate/x")
+            drafted_file.write_text(json.dumps(dict(drafted, baseBranch="integrate/x"), indent=2) + "\n")
+            self.assertIsNone(tool.shelf_for(own).ref)
+            with unittest.mock.patch.dict(os.environ, {"RUN_DELIVERY_BASE": "integrate/x"}):
+                self.assertEqual(tool.shelf_for(own).ref, "origin/integrate/x")
+            drafted_file.write_text(json.dumps(drafted, indent=2) + "\n")
             self.assertEqual({ident: (item["madeBy"], item["role"]) for ident, item in ledger_of(m, "FX-21").items()},
                              {("checkout", str(own.resolve())): ("lead-setup", "lead"),
                               ("branch", "lead/FX-21"): ("lead-setup", "lead")})
@@ -9875,10 +9889,15 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/integrate/x", cwd=m).stdout.split()[0], head)
             sh("git", "fetch", "-q", "origin", cwd=m)
             self.assertIsNotNone(on_base(".agents/deliveries/FX-21.json"))
+            # The same command again uses the checkout it made, whose drafted delivery it then won't redraft.
+            code, out = setup("FX-21", joining, "--base", "integrate/x")
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{own.resolve() / '.agents/deliveries/FX-21.json'} exists; edit it, or pass --force", out)
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=own).stdout.strip(), head)
         with self.subTest("plans.home default: a base that lacks the plan gets the default branch's bytes of it"):
             self.assertIsNone(on_base(late))
-            code, out = setup("FX-22", late, "--base", "integrate/x")
-            self.assertEqual(code, 0, out)
+            code, out_brought = setup("FX-22", late, "--base", "integrate/x")
+            self.assertEqual(code, 0, out_brought)
             joined = m / "lanes/FX-22"
             self.assertEqual(sh("git", "log", "-1", "--format=%s", "HEAD", cwd=joined).stdout.strip(),
                              f"FX-22: bring {late} from main")
@@ -9887,6 +9906,44 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
             sh("git", "fetch", "-q", "origin", cwd=m)
             self.assertEqual(on_base(late), sh("git", "show", f"origin/main:{late}", cwd=m).stdout)
+            self.assertEqual(on_base(late_review), sh("git", "show", f"origin/main:{late_review}", cwd=m).stdout)
+            self.assertIn(f"brought {late}, {late_review} from origin/main", out_brought)
+        with self.subTest("a plan on neither branch is refused with nothing made, and the rerun joins once it's on main"):
+            nowhere = "docs/plans/join-FX-23.md"
+            (m / nowhere).write_text(joined_plan(32))
+            code, out = setup("FX-23", nowhere, "--base", "integrate/x")
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{nowhere} is on neither integrate/x's tip nor origin's default branch; commit it there "
+                          "first", out)
+            self.assertFalse((m / "lanes/FX-23").exists())
+            self.assertEqual(sh("git", "branch", "--list", "lead/FX-23", cwd=m).stdout, "")
+            self.assertEqual(ledger_of(m, "FX-23"), {})
+            sh("git", "checkout", "-q", "main", cwd=m)
+            commit(m, "FX-23: the plan, on the default branch")
+            sh("git", "push", "-q", "origin", "main", cwd=m)
+            sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
+            code, out = setup("FX-23", nowhere, "--base", "integrate/x")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(sh("git", "log", "-1", "--format=%s", "HEAD", cwd=m / "lanes/FX-23").stdout.strip(),
+                             f"FX-23: bring {nowhere} from main")
+        with self.subTest("a lead/KEY left with no checkout is refused by name"):
+            sh("git", "branch", "lead/FX-24", "origin/integrate/x", cwd=m)
+            code, out = setup("FX-24", joining, "--base", "integrate/x")
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"lead/FX-24 exists here with no checkout at {(m / 'lanes/FX-24').resolve()}; remove it, or "
+                          "check it out there, and rerun", out)
+        with self.subTest("no join: a served base not on the remote, or the binding's own base"):
+            for key, base in (("FX-25", "integrate/unpublished"), ("FX-26", "feature/FX-1")):
+                # From a checkout on another branch that carries the binding, so only the rule under test says no.
+                sh("git", "checkout", "-q", "-b", f"aside/{key}", "feature/FX-1", cwd=m)
+                code, out = setup(key, joining, "--base", base)
+                # Drafted here, as a delivery on a base of its own is.
+                self.assertEqual(code, 0, out)
+                self.assertTrue((m / ".agents/deliveries" / f"{key}.json").is_file(), out)
+                self.assertFalse((m / "lanes" / key).exists(), out)
+                self.assertEqual(sh("git", "branch", "--list", f"lead/{key}", cwd=m).stdout, "", out)
+                sh("git", "checkout", "-q", "-f", "feature/FX-1", cwd=m)
+                sh("git", "clean", "-q", "-fd", ".agents", cwd=m)
 
     def test_two_joiners_cut_at_one_tip_publish_in_turn_the_second_once_rebased(self) -> None:
         """Two deliveries join integrate/x at the same tip; the first publishes, the second is refused as behind, and
@@ -15114,16 +15171,31 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("the lead has no checkout of its own to remove", out)
 
-    def closed_on_its_base(self, merged: bool) -> tuple[Fixture, str]:
+    def closed_on_its_base(self, merged: bool, target: str | None = None) -> tuple[Fixture, str]:
         """The fixture's delivery closed from its own lead checkout on its base, feature/FX-1, with that base's tip
-        merged into the default branch, main, or not: what lead-close said."""
+        merged into its target or not: the delivery's integrationTarget when `target` names one, published at the base's
+        tip while main stays behind it, else the default branch, main. The merge reaches the remote only, so this
+        checkout's tracking ref lags until the close fetches it. What lead-close said."""
         fx, _, _ = self.fixture()
         m = fx.main
         sh("git", "checkout", "-q", "main", cwd=m)
         lead = m / "lanes/FX-1"
         sh("git", "worktree", "add", "-q", lead, "feature/FX-1", cwd=m)
+        if target:
+            delivery = lead / ".agents/deliveries/FX-1.json"
+            data = json.loads(delivery.read_text())
+            data["integrationTarget"] = target
+            delivery.write_text(json.dumps(data, indent=2) + "\n")
+            commit(lead, "FX-1: integrate into " + target)
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=lead)
+        into = target or "main"
         if merged:
-            sh("git", "push", "-q", "origin", "origin/feature/FX-1:refs/heads/main", cwd=m)
+            behind = sh("git", "rev-parse", f"origin/{into}", cwd=m, check=False).stdout.strip()
+            sh("git", "push", "-q", "origin", f"origin/feature/FX-1:refs/heads/{into}", cwd=m)
+            if behind:
+                sh("git", "update-ref", f"refs/remotes/origin/{into}", behind, cwd=m)
+            else:
+                sh("git", "update-ref", "-d", f"refs/remotes/origin/{into}", cwd=m)
         state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
         sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "delivery.closed",
            "--data", "{}", cwd=m)
@@ -15143,6 +15215,14 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         fx, out = self.closed_on_its_base(merged=True)
         self.assertIn("deleted the local feature/FX-1 (merged into main; origin/feature/FX-1 is kept)", out)
         self.assertEqual(sh("git", "branch", "--list", "feature/FX-1", cwd=fx.main).stdout.strip(), "")
+
+    def test_the_close_judges_a_local_base_branch_against_the_deliverys_integration_target(self) -> None:
+        """integrationTarget, not the default branch, says whether the base has landed: merged into the target while
+        main lacks it, the local base goes."""
+        fx, out = self.closed_on_its_base(merged=True, target="integrate/t")
+        self.assertIn("deleted the local feature/FX-1 (merged into integrate/t; origin/feature/FX-1 is kept)", out)
+        self.assertFalse(sh("git", "merge-base", "--is-ancestor", "origin/feature/FX-1", "origin/main", cwd=fx.main,
+                            check=False).returncode == 0)
 
     def test_lead_made_records_a_hand_made_branch_and_checkout_for_lead_retire_and_refuses_what_isnt_the_deliverys(self) -> None:
         fx, _, _ = self.fixture()

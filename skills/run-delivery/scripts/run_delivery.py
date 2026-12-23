@@ -13053,7 +13053,8 @@ def join_checkout(c, key: str, base: str, plan: str) -> Path:
     tip, recorded in the resource ledger; one that exists on `lead/<key>` is used as it is. A worktree that holds
     `base` keeps it, and is named. When the base's tip lacks the plan and the default branch's tip has it, the default
     branch's bytes of the plan, and of its review record when there is one, are committed on `lead/<key>` first, a
-    commit plans.home exempts, so the draft reads the plan and the push carries it."""
+    commit plans.home exempts, so the draft reads the plan and the push carries it. A plan on neither is refused
+    before anything is made, so the same command joins once the plan is committed."""
     if not re.fullmatch(PLAN_KEY, key):
         raise Stop("joining a base needs a delivery key such as WORK-123")
     if Path(plan).is_absolute() or ".." in Path(plan).parts:
@@ -13067,6 +13068,17 @@ def join_checkout(c, key: str, base: str, plan: str) -> Path:
     if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=c.root, check=False):
         raise Stop(f"{branch} exists here with no checkout at {root}; remove it, or check it out there, and rerun")
     git("fetch", "-q", c.remote, f"+refs/heads/{base}:refs/remotes/{c.remote}/{base}", cwd=c.root)
+    # Whether the plan is there to read is settled before anything is made, so a refusal leaves nothing to undo.
+    default = default_branch(c)
+    home = f"{c.remote}/{default}" if default else None
+    has = lambda ref, path: ref is not None and run(["git", "cat-file", "-e", f"{ref}:{path}"], cwd=c.root,
+                                                    check=False).returncode == 0
+    lacks = not has(f"{c.remote}/{base}", plan)
+    if lacks:
+        if home:
+            run(["git", "fetch", "-q", c.remote, default], cwd=c.root, check=False)
+        if not has(home, plan):
+            raise Stop(f"{plan} is on neither {base}'s tip nor {c.remote}'s default branch; commit it there first")
     worktrees = git("worktree", "list", "--porcelain", cwd=c.root).split("\n\n")
     for held in worktrees:
         lines = held.splitlines()
@@ -13077,20 +13089,12 @@ def join_checkout(c, key: str, base: str, plan: str) -> Path:
     facts = {"remote": c.remote, "base": base}
     record_resource(c.root, key, "checkout", str(root), "lead-setup", facts, role="lead")
     record_resource(c.root, key, "branch", branch, "lead-setup", facts, role="lead")
-    if not (root / plan).is_file():
-        default = default_branch(c)
-        held = f"{c.remote}/{default}" if default else None
-        if held:
-            run(["git", "fetch", "-q", c.remote, default], cwd=root, check=False)
-        has = lambda path: held is not None and run(["git", "cat-file", "-e", f"{held}:{path}"], cwd=root,
-                                                    check=False).returncode == 0
-        if not has(plan):
-            raise Stop(f"{plan} is on neither {base}'s tip nor {c.remote}'s default branch; commit it there first")
+    if lacks:
         review = PurePosixPath(plan).with_name(PurePosixPath(plan).stem + ".review.json").as_posix()
-        brought = [plan] + ([review] if has(review) and not (root / review).exists() else [])
-        git("checkout", held, "--", *brought, cwd=root)
+        brought = [plan] + ([review] if has(home, review) and not (root / review).exists() else [])
+        git("checkout", home, "--", *brought, cwd=root)
         tool_commit("commit", "-q", "-m", f"{key}: bring {plan} from {default}", cwd=root)
-        print(f"brought {', '.join(brought)} from {held}, which {base}'s tip lacked")
+        print(f"brought {', '.join(brought)} from {home}, which {base}'s tip lacked")
     return root
 
 
