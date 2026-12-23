@@ -1297,9 +1297,6 @@ class SilentRecordTests(PrReviewCase):
         self.assertIn(f"no PR review recorded at {self.head[:10]}", out)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 # Follow-up pull requests: this repository's are under acme/app, and a second repository's under acme/lib.
 HERE = "https://forge.test/acme/app/pull/"
@@ -1363,11 +1360,47 @@ class FollowUpTests(PrReviewCase):
         lines = self.urls.read_text().splitlines()
         return [(call["c"], call.get("url"), call.get("head")) for call in map(json.loads, lines)]
 
+    def journal(self, folder: Path) -> list[tuple[str, dict]]:
+        lines = (folder / "journal.jsonl").read_text().splitlines()
+        return [(e["kind"], e["data"]) for e in map(json.loads, lines) if e["kind"].startswith("followup.")]
+
+    def recorded(self, folder: Path) -> list[dict]:
+        return json.loads((folder / "state.json").read_text())["meta"]["followUp"]["prs"]
+
+    def reading(self, url: str, state: str = "open", head: str | None = None, source: str | None = None,
+                destination: str = "feature/FX-1") -> dict:
+        """A scripted `get` answer for `url`."""
+        return {"answer": {"url": url, "state": state, "head": head or sha("1"), "source": source or "fix/x",
+                           "destination": destination}}
+
+    def stops(self, key: str, url: str, why: str, *argv: str) -> Path:
+        """Open `key` for `url` and run it: it stops naming `why`, journals that, and merges nothing."""
+        folder = self.opened(key, "--pr", url, *argv)
+        code, out = self.run_followup(key)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn(f"{url} stopped: {why}", out)
+        self.assertIn(("followup.stopped", why), [(kind, data.get("why")) for kind, data in self.journal(folder)])
+        self.assertNotIn("followup.merged", [kind for kind, _ in self.journal(folder)])
+        self.assertNotIn("merge", self.forge_calls())
+        self.assertEqual(self.recorded(folder)[0]["state"], "stopped")
+        return folder
+
     def test_pull_requests_merge_in_order_a_push_rearms_and_a_run_resumes(self) -> None:
         a, b = self.pr(11, sha("a")), self.pr(12, sha("b"))
         folder = self.opened("FU-1", "--pr", a, "--pr", b)
+        classes = self.fx.tmp / "classes.log"
+        classes.unlink(missing_ok=True)
+        self.fx.env["FAKE_FORGE_CLASSES"] = str(classes)
+        self.addCleanup(self.fx.env.pop, "FAKE_FORGE_CLASSES", None)
         code, out = self.run_followup("FU-1")
+        self.fx.env.pop("FAKE_FORGE_CLASSES")
         self.assertEqual(code, 0, out)
+        # The gate's reviews and the merge are merge calls in the forge budget.
+        called = [line.split() for line in classes.read_text().splitlines()]
+        self.assertTrue({"reviews", "merge"} <= {command for command, _ in called}, called)
+        self.assertEqual({cls for command, cls in called if command in ("reviews", "merge")}, {"merge"}, called)
+        verdicts = [data["verdict"] for kind, data in self.journal(folder) if kind == "followup.reviewed"]
+        self.assertTrue(verdicts[0].startswith(f"PR reviews of {sha('a')[:10]} are current"), verdicts)
         self.assertEqual(self.entries(folder), [
             ("followup.opened", None, None, None),
             ("followup.reviewed", a, sha("a"), None), ("followup.merged", a, sha("a"), None),
@@ -1400,6 +1433,54 @@ class FollowUpTests(PrReviewCase):
             self.assertEqual([entry[:2] for entry in self.entries(folder)], [
                 ("followup.opened", None), ("followup.reviewed", d), ("followup.merged", d),
                 ("followup.reviewed", e), ("followup.merged", e)])
+        with self.subTest("a merge the forge accepted and hasn't finished ends merged at the next read"):
+            f = self.pr(31, sha("1"))
+            self.scripted(**{f"merge {f}": [{"exit": 75, "stderr": "accepted, not finished"}],
+                             f"get {f}": [{"pass": True}] * 3 + [self.reading(f, "merged", sha("1"), "fix/31")]})
+            folder = self.opened("FU-10", "--pr", f)
+            code, out = self.run_followup("FU-10")
+            self.assertEqual(code, 0, out)
+            self.assertIn(("merge", f, sha("1")), self.forged())
+            self.assertEqual(self.prs(folder), [(f, "merged", sha("1"))])
+            self.assertEqual([entry[:2] for entry in self.entries(folder)],
+                             [("followup.opened", None), ("followup.reviewed", f), ("followup.merged", f)])
+        with self.subTest("one that reads merged at its first read ends merged, with no merge"):
+            g = self.pr(32, sha("2"), state="merged")
+            self.scripted()
+            folder = self.opened("FU-11", "--pr", g)
+            code, out = self.run_followup("FU-11")
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("merge", self.forge_calls())
+            self.assertEqual(self.prs(folder), [(g, "merged", sha("2"))])
+            self.assertEqual(self.entries(folder)[1:], [("followup.merged", g, sha("2"), None)])
+        with self.subTest("a head the forge abbreviates merges at its source branch's full commit"):
+            sh("git", "push", "-q", "origin", "HEAD:fix/abbrev", cwd=self.wt)
+            h = self.pr(33, self.head, source="fix/abbrev")
+            self.scripted(**{f"get {h}": [self.reading(h, head=self.head[:12], source="fix/abbrev")]})
+            folder = self.opened("FU-12", "--pr", h)
+            code, out = self.run_followup("FU-12")
+            self.assertEqual(code, 0, out)
+            self.assertEqual([call for call in self.forged() if call[0] == "merge"], [("merge", h, self.head)])
+            self.assertEqual(self.prs(folder), [(h, "merged", self.head)])
+        with self.subTest("an abbreviated head no branch matches stops"):
+            i = self.pr(34, sha("3"), source="fix/abbrev")
+            self.scripted(**{f"get {i}": [self.reading(i, head="0123456789ab", source="fix/abbrev")]})
+            folder = self.stops("FU-13", i,
+                                "the forge reports its head as '0123456789ab', which no branch of origin matches")
+            self.assertEqual(self.entries(folder)[1:], [("followup.stopped", i, None, None)])
+        with self.subTest("a review still pending when the gate's wait ends is waited on again, then merges"):
+            j = self.pr(35, sha("5"))
+            self.clock_file.write_text(json.dumps({"now": self.now(), "sleeps": [], "poll": 200}))
+            self.scripted(reviews=[{"answer": {"checks": [PENDING], "reviews": []}}] * 5 + [{"pass": True}])
+            folder = self.opened("FU-14", "--pr", j)
+            code, out = self.run_followup("FU-14")
+            self.assertEqual(code, 0, out)
+            # The gate's 600 seconds ran out on its fourth read, so a second gate read the fifth and sixth.
+            self.assertEqual(self.forge_calls().count("reviews"), 6)
+            self.assertGreaterEqual(sum(self.sleeps()), 600 + 200)
+            self.assertEqual(self.prs(folder), [(j, "merged", sha("5"))])
+            self.assertEqual([entry[:2] for entry in self.entries(folder)],
+                             [("followup.opened", None), ("followup.reviewed", j), ("followup.merged", j)])
 
     def test_a_block_or_a_refused_merge_stops_one_and_after_waits_in_either_repository(self) -> None:
         with self.subTest("a blocking verdict stops the first, and the second never merges"):
@@ -1413,7 +1494,16 @@ class FollowUpTests(PrReviewCase):
             self.assertEqual(self.prs(folder), [(a, "stopped", sha("a")), (b, "waiting", None)])
             self.assertEqual(self.entries(folder)[1:], [("followup.stopped", a, sha("a"), None)])
             self.assertNotIn("merge", self.forge_calls())
+            self.assertIn("verdict gate is unmet", self.recorded(folder)[0]["why"])
         self.answer([PASSED], [by_primary(body=APPROVE)])
+        with self.subTest("run again after the block, at a new head: the stopped one merges, then the second"):
+            self.pr(21, sha("c"))
+            code, out = self.run_followup("FU-4")
+            self.assertEqual(code, 0, out)
+            self.assertEqual([call for call in self.forged() if call[0] == "merge"],
+                             [("merge", a, sha("c")), ("merge", b, sha("b"))])
+            self.assertEqual(self.prs(folder), [(a, "merged", sha("c")), (b, "merged", sha("b"))])
+            self.assertNotIn("why", self.recorded(folder)[0])
         with self.subTest("a merge the forge refuses stops it with the forge's words"):
             c = self.pr(23, sha("c"))
             self.scripted(**{f"merge {c}": [{"exit": 1, "stderr": "github: the base branch policy prohibits the merge"}]})
@@ -1443,6 +1533,36 @@ class FollowUpTests(PrReviewCase):
                 self.assertEqual({line["repository"] for line in lines if line.get("url") == d}, {"acme/app"})
                 self.assertNotIn("find", self.forge_calls())
                 self.assertEqual(self.prs(folder), [(d, "merged", sha("d"))])
+        with self.subTest("an --after pull request that reads closed stops it"):
+            e, after = self.pr(41, sha("4")), f"{HERE}49"
+            self.scripted(**{f"get {after}": [self.reading(after, "closed"), self.reading(after, "merged")]})
+            self.stops("FU-20", e, f"{after}, which it merges after, reads closed", "--after", after)
+        with self.subTest("one that reads closed stops"):
+            f = self.pr(42, sha("4"), state="closed")
+            self.scripted()
+            self.stops("FU-21", f, "it reads closed")
+        with self.subTest("one into another branch stops at its first read, before any review"):
+            g = self.pr(43, sha("4"), destination="main")
+            self.scripted()
+            folder = self.stops("FU-22", g, "it targets main, not feature/FX-1")
+            self.assertEqual([kind for kind, _ in self.journal(folder)], ["followup.opened", "followup.stopped"])
+        with self.subTest("one retargeted during the wait stops after its review, with no merge"):
+            h = self.pr(44, sha("4"))
+            right = self.reading(h, head=sha("4"), source="fix/44")
+            other = self.reading(h, head=sha("4"), source="fix/44", destination="main")
+            self.scripted(**{f"get {h}": [right, right, other]})
+            folder = self.stops("FU-23", h, "it targets main, not feature/FX-1")
+            self.assertEqual([kind for kind, _ in self.journal(folder)],
+                             ["followup.opened", "followup.reviewed", "followup.stopped"])
+        with self.subTest("start refuses a pull request named twice, a base the remote lacks, and a second start"):
+            k = self.pr(45, sha("5"))
+            for argv, said in ((("FU-24", "--pr", k, "--pr", k), "followup.duplicate_pr"),
+                               (("FU-25", "--pr", k, "--base", "feature/none"), "followup.no_base"),
+                               (("FU-4", "--pr", k), "followup.exists")):
+                code, out = self.start(*argv)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(said, out)
+                self.assertNotIn("recorded at", out)
         with self.subTest("a --pr of another repository is refused, naming --after, and opens no record"):
             code, out = self.start("FU-8", "--pr", ELSEWHERE)
             self.assertNotEqual(code, 0, out)
@@ -1452,3 +1572,6 @@ class FollowUpTests(PrReviewCase):
             self.assertNotEqual(code, 0, out)
             self.assertIn("FU-8 has no follow-up record", out)
 
+
+if __name__ == "__main__":
+    unittest.main()

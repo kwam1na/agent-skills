@@ -7302,11 +7302,11 @@ def followup_journal(c, folder: Path, kind: str, data: dict) -> None:
 
 
 def followup_mark(c, folder: Path, index: int, **fields) -> None:
-    """Set fields of the follow-up's pull request at `index` in its record; one waiting again keeps no `why`."""
+    """Set fields of the follow-up's pull request at `index` in its record; only a stopped one keeps a `why`."""
     state = json_object(folder / "state.json")
     prs = copy.deepcopy(state["meta"]["followUp"]["prs"])
     prs[index].update(fields)
-    if prs[index]["state"] == "waiting":
+    if prs[index]["state"] != "stopped":
         prs[index].pop("why", None)
     state_tool_at(c, folder, "patch", "--writer", "lead", "--version", str(state.get("version")),
                   "--patch", json.dumps({"meta": {"followUp": {"prs": prs}}}))
@@ -7352,6 +7352,8 @@ def followup_one(c, folder: Path, follow: dict, index: int) -> str | None:
     global FORGE_PRIORITY
     pr, clk = follow["prs"][index], clock()
     url, held = pr["url"], pr.get("head")
+    if pr["state"] == "stopped":
+        followup_mark(c, folder, index, state="waiting")  # run again after a stop: it waits again
 
     def read(address: str) -> dict:
         # A transient failure is tried again for a while, as a wait's calls are, rather than ending the run.
@@ -7409,12 +7411,20 @@ def followup_one(c, folder: Path, follow: dict, index: int) -> str | None:
             FORGE_PRIORITY = None
             CFG = c
         followup_journal(c, folder, "followup.reviewed", {"url": url, "head": head, "verdict": said.getvalue().strip()})
+        # Read once more: `merge --url` takes no base, so one retargeted during the wait is stopped here, not merged.
+        found = read(url)
+        if not same_commit(found.get("head"), head):
+            continue
+        if found.get("destination") not in (None, follow["base"]):
+            return stop(f"it targets {found['destination']}, not {follow['base']}", head)
         FORGE_PRIORITY = "merge"
         try:
             forge("merge", "--url", url, "--strategy", follow["strategy"], "--head", head)
         except Transient:
             continue  # the forge accepted it and hasn't finished: the next read says merged
         except Stop as error:
+            if not same_commit(read(url).get("head"), head):
+                continue  # pushed to since its gates passed: waited on again at the new head
             return stop("the forge refused the merge: " + " ".join(str(error).split()), head)
         finally:
             FORGE_PRIORITY = None
