@@ -314,7 +314,7 @@
         },
         {
           "path": "skills/delivery-views/references/member-card.schema.json",
-          "sha256": "25f02bdb65ce2a516a4c0c8aa8db8e0e09295a860623813b23f5bf6080d1097a"
+          "sha256": "aaf8e33db2621c617bc3a666d2c2e5d903f8cbade721c32692f06ac9b03e24b1"
         },
         {
           "path": "skills/delivery-views/references/program.schema.json",
@@ -334,7 +334,7 @@
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
-          "sha256": "1363a7ef7472e475186aa2a09443e8ecdbdf913a8c4a9959c6f98d2085bd6339"
+          "sha256": "c9b23b92038be2f6d5b3db5df17b5dad3eeb21c15ec04d9cffe760b794ab4bea"
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",
@@ -1153,7 +1153,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "a622b7c8c9bc73d548dd9feaa80b78c78ba0f696ab09563bfd8d9a802488bb57"
+          "sha256": "0c410d16b6fd05285f25a5512419609889b3a8cd6c7504ed85419422e5c0c3f4"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1319,7 +1319,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "4e0f32b0db33277bf6fde78e45b1c5cb313bf8101d8f4f7e9b5a3df45af2db21"
+          "sha256": "028fe7b2141978b1e57d5cab8cf3a2fd3dc30baac8030849b8420526c7522f0f"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

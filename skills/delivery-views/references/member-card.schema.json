@@ -31,7 +31,8 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 600,
-      "description": "The plan's repository-relative path."
+      "description": "The plan's repository-relative path.",
+      "pattern": "^(?![/\\\\~]|[A-Za-z]:)"
     },
     "program": {
       "type": [
@@ -40,7 +41,8 @@
       ],
       "minLength": 1,
       "maxLength": 600,
-      "description": "The program plan it claims, repository-relative; null for a card written under program.cards, whose program plan is in another repository."
+      "description": "The program plan it claims, repository-relative; null for a card written under program.cards, whose program plan is in another repository.",
+      "pattern": "^(?![/\\\\~]|[A-Za-z]:)"
     },
     "slug": {
       "type": "string",
@@ -100,22 +102,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "machine",
-        "path"
+        "locator"
       ],
       "properties": {
-        "machine": {
+        "locator": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 255
-        },
-        "path": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096
+          "pattern": "^[a-f0-9]{16}$"
         }
       },
-      "description": "Where the delivery closed: the machine's hostname and its archive folder."
+      "description": "The archive the delivery closed into, by an opaque locator: only the machine it closed on maps it to its folder, so a card names no machine, user or path."
     }
   }
 }
