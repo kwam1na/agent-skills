@@ -4830,7 +4830,8 @@
             {
               "expectedSeconds": 35,
               "label": "tests.test_run_delivery_questions",
-              "state": "pending"
+              "startedAt": "2026-12-23T16:26:22.302317Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 1116,
@@ -61922,7 +61923,8 @@
         },
         {
           "id": "tests.test_run_delivery_questions",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
