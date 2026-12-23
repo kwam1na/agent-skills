@@ -4593,22 +4593,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1689
+        "seq": 1691
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-23T19:46:49.756223Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4246",
-          "title": "Check an integration base's release readiness and show it on the hub"
-        }
+        "now": null
       }
     },
     {
