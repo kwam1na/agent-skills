@@ -4998,12 +4998,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1208
+        "seq": 1313
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T08:19:31.336084Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4408",
+          "title": "Make approvals_current refuse a mismatched hold and an invalid or missing plan shape"
+        }
       }
     },
     {
