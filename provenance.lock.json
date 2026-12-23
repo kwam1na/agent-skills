@@ -218,7 +218,7 @@
       "outputs": [
         {
           "path": "skills/delivery-views/SKILL.md",
-          "sha256": "ef430d5e33d3958beca23cafd1f3e3e5aa21fe7533b59d2578a80b53700a26ca"
+          "sha256": "0eed87a3cad1222e4ec92c17fd254914b0b898b80476eed3ea9b1e5a260a29ce"
         },
         {
           "path": "skills/delivery-views/assets/decisions.css",
@@ -266,11 +266,11 @@
         },
         {
           "path": "skills/delivery-views/assets/program.css",
-          "sha256": "eeb390e04c1a3ed538fe94deab3b3bf7f4d4ff7c7b49dba9457e662bd819a3c2"
+          "sha256": "dbb7d1bc146a5f03ad7e9fddba4afae0b716a121bdec1d7a86fc8c42a79ecc64"
         },
         {
           "path": "skills/delivery-views/assets/program.js",
-          "sha256": "8e2d66fc60770c8410a95369e02391fdf5cf830807285ec200051672bca63a07"
+          "sha256": "17007d407bf7b7e6e6faabc02eb8e54b55d6fd18c816b3e0ea65f92a14c14b69"
         },
         {
           "path": "skills/delivery-views/assets/retrospective.css",
@@ -306,7 +306,7 @@
         },
         {
           "path": "skills/delivery-views/references/hosted-program-snapshot.schema.json",
-          "sha256": "62a252f83f048bc275ed5d6c517573a2d5f59fc3995c686543f662ca116af8c8"
+          "sha256": "2c4386ac0e4cb9af7c7df769d28672d13b386928b4ff356c0ba889ea64c4baed"
         },
         {
           "path": "skills/delivery-views/references/hosted-snapshot.schema.json",
@@ -318,7 +318,7 @@
         },
         {
           "path": "skills/delivery-views/references/program.schema.json",
-          "sha256": "5c1a7288cbafa948458f22ccad7d4ad201de6c74c7c9f93fdac574e1be47628c"
+          "sha256": "71e0e91be91692ed76706a1faf7a64bc0ab487fae9a833ce1e6db43d1452c8ea"
         },
         {
           "path": "skills/delivery-views/references/quiet-signal.md",
@@ -334,19 +334,19 @@
         },
         {
           "path": "skills/delivery-views/scripts/program.py",
-          "sha256": "46d583eca069bf4f466acc4293871796371def693d1b25dffc029971839d3612"
+          "sha256": "c9b23b92038be2f6d5b3db5df17b5dad3eeb21c15ec04d9cffe760b794ab4bea"
         },
         {
           "path": "skills/delivery-views/scripts/program_state.py",
-          "sha256": "15d735a39c3fe49357746beb4ec890d32eb10d9e6a1668c1f4bdf3b9a35a4ee7"
+          "sha256": "dc17030e25b75a269bb0be685096e774ba07c03219e74c5222d09b208a79699f"
         },
         {
           "path": "skills/delivery-views/scripts/public_projection.py",
-          "sha256": "45c110fa4f519206ccfdc6ef59897cacd81880c95593b401ccef6f250be99927"
+          "sha256": "93e1ef0d1093a9fe0201f837cf4eb24bfee30ff2dbffd5660f93d4d4db1887c5"
         },
         {
           "path": "skills/delivery-views/scripts/render.py",
-          "sha256": "b786be3f40979688d3c3505705bb0d4587577de5dc3688aa829a454c80a4cb96"
+          "sha256": "c7f097bfc21d4c24dd8301f5ee2b2b78e196221aab095ceacd2a95c8fb648715"
         },
         {
           "path": "skills/delivery-views/scripts/review_projection.py",
@@ -614,19 +614,19 @@
       "outputs": [
         {
           "path": "skills/orchestrate-work/SKILL.md",
-          "sha256": "89d5c599b2c2b4ebd8ccee32df32eee82bdbefda7bcb440a330dfb3b09f3c87f"
+          "sha256": "96ef8902f147c61fdd58491b03415545370a91efd1c66e14ab0e448aae54a422"
         },
         {
           "path": "skills/orchestrate-work/references/journal-kinds.json",
-          "sha256": "66a9ad1f0ff8ce217be8f477c1a29a0711a7a5057d76d7a13bee383d145d20a9"
+          "sha256": "c5f187e39b30a649883efebbe059f9d257ec10fff952d4594ed7eb0fe57b243a"
         },
         {
           "path": "skills/orchestrate-work/references/orchestration-guide.md",
-          "sha256": "ad848a0f0c4c5788aa3c21e1f31afa1a01e9ebd29c78a34fa9badd64238268f7"
+          "sha256": "105f208111f7f27173fbb5b5c54a6f7420a1d57bd17f6ca41f03bdf74a575609"
         },
         {
           "path": "skills/orchestrate-work/references/schemas.json",
-          "sha256": "763160d98f55c72a1389c298d3026be86a2587e3e964a52e676650d7b99ffee4"
+          "sha256": "2c2112b7e14133520f8954ada129cb2b052365932a2df36e3aab7a64bd8b7814"
         },
         {
           "path": "skills/orchestrate-work/references/story.schema.json",
@@ -634,7 +634,7 @@
         },
         {
           "path": "skills/orchestrate-work/references/wait-words.json",
-          "sha256": "d30341c1eac55eaba758cb52f7b6f0f0f9c87f3729ebecf6d9979352ea0b9d34"
+          "sha256": "139b881391ad511de1550e1edc8d9bf2ff4db2996f2579ddc9c24e0599d5a418"
         },
         {
           "path": "skills/orchestrate-work/scripts/check_failures.py",
@@ -646,7 +646,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "877685255b08960395cea40cfca52188204343de0001ecade0d6ca508d65b20f"
+          "sha256": "f2ae73532a958e3ba6ed2d68a09bfd3cacd41cbcd99dac0ae9011468b4ed40ab"
         },
         {
           "path": "skills/orchestrate-work/scripts/forge_budget.py",
@@ -1153,7 +1153,7 @@
       "outputs": [
         {
           "path": "skills/plan-work/SKILL.md",
-          "sha256": "79c7dc1377bff9de2eddb73b2c0e4d0e9b961de9e860c38562dc0365e34f6cc0"
+          "sha256": "0c410d16b6fd05285f25a5512419609889b3a8cd6c7504ed85419422e5c0c3f4"
         }
       ],
       "owner": "agent-skills-corpus",
@@ -1203,7 +1203,7 @@
       "outputs": [
         {
           "path": "skills/run-delivery/SKILL.md",
-          "sha256": "12097ab19f877d506edc93531cad357eeba5200b7ace60eb56dff41d3157052b"
+          "sha256": "459243145d29428322956f352e8183b366dd1e9137a9a78240a592573ab89958"
         },
         {
           "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -1235,7 +1235,7 @@
         },
         {
           "path": "skills/run-delivery/references/adopting.md",
-          "sha256": "020676c68cb34685ade7756aa67d01e0c31c057d4f95538614ad5ccd6ba14f80"
+          "sha256": "0d8832409d2bd57cf261f04e2183820fbc5e5aa22c7d245cf6bcffa410720d55"
         },
         {
           "path": "skills/run-delivery/references/config.md",
@@ -1311,7 +1311,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/rehearse.py",
-          "sha256": "e354c2b57b6437f6fcd8b5343d9a358b874e9792553b078ec1e1a2bd2ef1f767"
+          "sha256": "7885996f38aa41e5a44ef1c4a98c9f2d4fc34e3fce32951b8c84fc3ef88c21ea"
         },
         {
           "path": "skills/run-delivery/scripts/retrospective.py",
@@ -1319,7 +1319,7 @@
         },
         {
           "path": "skills/run-delivery/scripts/run_delivery.py",
-          "sha256": "a4ed82750562393a42d2705a67628c55848c58b027d4c28f15c1dca3a7aa38de"
+          "sha256": "758ff18b06e5c224d6b02465dbd4877b01da8ce08e3c27828b31adbae467971a"
         },
         {
           "path": "skills/run-delivery/scripts/tracker_publisher.py",

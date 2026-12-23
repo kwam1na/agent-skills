@@ -362,6 +362,21 @@ read the binding from the delivery's own base, so every base it serves carries a
 after the binding gained `bases`, or commit the binding there too. [Base mismatch](#base-mismatch) covers the
 refusals.
 
+### Joining an integration base
+
+A second delivery can land on an integration base another delivery cut and published. Run `lead-setup KEY --plan
+PATH --base BRANCH --base-chosen-by WHO` from any checkout of the repository. It makes the joining delivery's own lead
+checkout, at its lane checkout path, on a new branch `lead/KEY` at the base's remote tip, records both in the
+delivery's resource ledger, and drafts there. The checkout that holds BRANCH keeps it: setup names it and leaves it
+alone, so no joining lead checks out the base. Every lead command run in that checkout reads its own delivery file,
+so commit the draft there and run `lead-push`, `lead-init` and `lead-brief` with `--delivery KEY`. `lead-push`
+publishes `lead/KEY`'s commits to BRANCH fast-forward under the base's merge slot; when another joiner published
+first, the push is refused as behind, and the lead rebases onto the base and pushes again. When the base's tip lacks
+the delivery's plan and the default branch has it, as when the plan merged there after the base was cut, setup first
+commits the default branch's bytes of the plan, and of its review record when there is one, which `plans.home`
+allows. Setting `RUN_DELIVERY_LOCAL=1` is not the way to join a shared base: it reads every file from the working
+tree, wherever the checkout is.
+
 The queue's `candidate` step turns a story key into its branch and that branch's tip on the remote:
 
 ```python example file .agents/delivery/candidate.py
