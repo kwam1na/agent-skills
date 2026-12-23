@@ -1168,6 +1168,18 @@
             ],
             "title": "Repair the program-lifecycle base: list the member card's files in the skill-text test",
             "why": "The base at 300c0682 fails SkillTextTests for the two card file names V26-4234 added to the skill page's Input table; the queue named it broken (entry 843). A one-line test repair on idle lane 3."
+          },
+          {
+            "at": "2026-12-23T13:57:35.197254Z",
+            "by": "lead",
+            "id": "c8",
+            "kind": "added",
+            "source": "lead-plan",
+            "subjects": [
+              "V26-4412"
+            ],
+            "title": "Read a hub member's slug and plan revision from the source the hub was built from",
+            "why": "The operator-experience lead's op-046 and op-047 on #743: with plans.home set, member_slug reads the working checkout and member_revision logs without the home ref, so plan drift between preview and confirmation goes unseen. They hold the v4.16.0 candidate for this correction."
           }
         ],
         "evidence": {},
@@ -2452,6 +2464,21 @@
             "title": "Repair the program-lifecycle base: list the member card's files in the skill-text test"
           },
           {
+            "criteria": [
+              {
+                "id": "v26-4412-1",
+                "text": "With plans.home set, a member's slug and plan-only revision come from the ref the hub was built from (the home, including an integration home's branch), or coverage is marked incomplete; a slug change and a content-only plan change pushed to the home only are both seen (current_members reports the new slug and revision, and a program pause answering the old revision is refused as stale with no default saved); record and card revision semantics are unchanged; plans.home fixtures set origin HEAD in setup"
+              }
+            ],
+            "proofs": [
+              "review",
+              "handed",
+              "merged"
+            ],
+            "subject": "V26-4412",
+            "title": "Read a hub member's slug and plan revision from the source the hub was built from"
+          },
+          {
             "criteria": [],
             "proofs": [
               "review",
@@ -2463,7 +2490,7 @@
             "title": "Reconcile a hub's members with the deliveries that claim its program, and report what it can't place"
           }
         ],
-        "updated": "2026-12-22T21:50:47.949338Z"
+        "updated": "2026-12-23T13:57:40.243123Z"
       }
     }
   },
