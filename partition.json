@@ -3141,23 +3141,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1348
+        "seq": 1349
       },
       "path": "knownFailures",
       "value": [
-        {
-          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
-          "check": "hosted.node-test",
-          "decision": {
-            "seat": "s-8858c5832b25",
-            "seq": 1339
-          },
-          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
-          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
-          "tests": [
-            "refuses a second instance on the data directory an idle first one holds"
-          ]
-        },
         {
           "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
           "check": "tests.test_collab_two_machines",
@@ -3241,6 +3228,15 @@
           "tests": [
             ".*SupervisorBackgroundHealthTests\\.test_a_supervisor_killed_mid_run_leaves_a_run_the_next_one_adopts.*",
             ".*NoSupervisorOutlivesItsCaseTests\\.test_a_supervisor_whose_install_is_removed_exits_on_its_own_and_writes_nothing_back.*"
+          ]
+        },
+        {
+          "baseHead": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
+          "check": "hosted.node-test",
+          "reason": "Machine-load row the change doesn't touch; declared for wave 4.",
+          "repair": "https://linear.app/v26-technologies/issue/V26-4391",
+          "tests": [
+            "refuses a second instance on the data directory an idle first one holds"
           ]
         }
       ]
@@ -5085,12 +5081,26 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1346
+        "seq": 1348
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "base": {
+            "head": "a583a0cd335533d9fe6f16eee8192f013a0b8f23",
+            "ref": "integrate/program-lifecycle"
+          },
+          "startedAt": "2026-12-23T08:42:05.677457Z",
+          "steps": [
+            {
+              "label": "selecting checks",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4213",
+          "title": "Join an existing integration base by command, with no checkout of the base"
+        }
       }
     },
     {
@@ -49943,5 +49953,5 @@
       "removed": true
     }
   ],
-  "through": 1348
+  "through": 1349
 }
