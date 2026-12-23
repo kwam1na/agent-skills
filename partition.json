@@ -4692,12 +4692,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1560
+        "seq": 1621
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-23T15:03:56.010015Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4245",
+          "title": "Give follow-up pull requests after an epic closes a delivery path"
+        }
       }
     },
     {
