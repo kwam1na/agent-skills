@@ -6000,7 +6000,7 @@ def approval_wait_on(approval: dict) -> str:
 def approval_mismatches(journal: list[dict], approvals: list, stories) -> list[str]:
     """Where a delivery's approvals and the journal's standing approval waits disagree, one sentence each, empty when
     they agree. A mismatch is a waiting merge-gating approval with no `id`, or with no standing wait for its id, or more
-    than one, or one whose `on` or `stories` differ from the approval's; a standing approval wait naming no waiting
+    than one, or one that holds anything but the merge or whose `on` or `stories` differ from the approval's; a standing approval wait naming no waiting
     merge-gating approval; and an approval naming a story outside `stories`, the delivery's own. Pure: what
     ``approvals_current`` and doctor's ``approvals`` row both read."""
     held = set(stories)
@@ -6035,6 +6035,9 @@ def approval_mismatches(journal: list[dict], approvals: list, stories) -> list[s
                         + ", ".join(f"journal entry {entry.get('id')}" for entry in found))
         on = approval_wait_on(approval)
         for entry in found:
+            if entry["data"].get("holds") != "merge":
+                said.append(f"approval {ident}'s wait (journal entry {entry.get('id')}) holds "
+                            f"{entry['data'].get('holds')!r}, not 'merge'")
             if entry["data"].get("on") != on:
                 said.append(f"approval {ident}'s wait (journal entry {entry.get('id')}) is on "
                             f"{entry['data'].get('on')!r}, not {on!r}")
@@ -6049,18 +6052,36 @@ def approval_mismatches(journal: list[dict], approvals: list, stories) -> list[s
     return said
 
 
+# The keys every delivery-plan/1 document holds; `approvals` is optional.
+PLAN_REQUIRED_KEYS = ("schemaVersion", "updated", "outcome", "requiredLenses", "proofKinds", "units", "finish",
+                      "approved", "changes", "evidence")
+
+
 def plan_approvals(plan: dict) -> tuple[list, list]:
-    """What ``approval_mismatches`` reads from a delivery-plan/1 document: its approvals, and the stories it holds,
-    every unit not removed."""
-    return (plan.get("approvals") or [],
-            [unit["subject"] for unit in plan.get("units") or [] if not unit.get("removed")])
+    """What ``approval_mismatches`` reads from a delivery-plan/1 document: its approvals, none when it leaves them out,
+    and the stories it holds, every unit not removed. A ValueError naming why when ``plan`` isn't one: not an object,
+    another schemaVersion, a required key missing, units that aren't objects with a subject, or approvals that aren't
+    a list."""
+    if not isinstance(plan, dict) or plan.get("schemaVersion") != "delivery-plan/1":
+        raise ValueError("plan.json isn't a delivery-plan/1")
+    if missing := [key for key in PLAN_REQUIRED_KEYS if key not in plan]:
+        raise ValueError(f"plan.json lacks {', '.join(missing)}")
+    units = plan["units"]
+    if not isinstance(units, list) or not all(isinstance(unit, dict) and isinstance(unit.get("subject"), str)
+                                              for unit in units):
+        raise ValueError("plan.json's units aren't a list of objects with a subject")
+    approvals = plan.get("approvals", [])
+    if not isinstance(approvals, list):
+        raise ValueError("plan.json's approvals isn't a list")
+    return approvals, [unit["subject"] for unit in units if not unit.get("removed")]
 
 
 def approvals_current(journal: list[dict], directory) -> bool:
     """Whether the record's approvals, as ``directory/plan.json`` holds them, agree with the journal's standing approval
     waits: True only when ``approval_mismatches`` finds nothing. A public interface: the operator-experience
     program's merge controls call it with the record's state folder before each merge attempt, so anything it can't
-    read or verify, a missing or unreadable ``plan.json`` among them, is False, never an exception."""
+    read or verify, a missing or unreadable ``plan.json`` or one ``plan_approvals`` refuses among them, is False,
+    never an exception."""
     try:
         plan = json.loads((Path(directory) / "plan.json").read_text())
         return not approval_mismatches(journal, *plan_approvals(plan))

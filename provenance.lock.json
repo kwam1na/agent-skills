@@ -646,7 +646,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/delivery_state.py",
-          "sha256": "536e4f5b3dcef7b53f0a30c1d24299806f02e56f7eccf5a11d91b89a0fbe3f8a"
+          "sha256": "f2ae73532a958e3ba6ed2d68a09bfd3cacd41cbcd99dac0ae9011468b4ed40ab"
         },
         {
           "path": "skills/orchestrate-work/scripts/forge_budget.py",
