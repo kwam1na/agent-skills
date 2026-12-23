@@ -57438,6 +57438,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1532
+      },
+      "path": "queue[subject=V26-4096]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "8ba2cae09d49feb50a414cad65130226be16e7c4",
+        "reason": "Program hub's home and member tips from plans.home; round 1's six deferrals adopted (program_home refuses an unset origin/HEAD, five mutant-killing pins), round 2 aligned with none; all 28 checks passed including the hosted set"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 1526
       },
       "path": "queue[subject=V26-4096]/checks",
@@ -60276,5 +60289,5 @@
       "removed": true
     }
   ],
-  "through": 1531
+  "through": 1532
 }
