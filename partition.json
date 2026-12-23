@@ -42166,10 +42166,10 @@
       "origin": {
         "seat": "s-e92c04690492",
         "seen": {},
-        "seq": 740
+        "seq": 741
       },
       "path": "queue[subject=V26-4273]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
