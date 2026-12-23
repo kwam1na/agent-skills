@@ -4919,7 +4919,8 @@
             {
               "expectedSeconds": 10,
               "label": "tests.test_waits",
-              "state": "pending"
+              "startedAt": "2026-12-23T16:33:10.255739Z",
+              "state": "running"
             },
             {
               "expectedSeconds": 38,
@@ -62390,7 +62391,8 @@
         },
         {
           "id": "tests.test_waits",
-          "state": "pending"
+          "limitSeconds": 3600,
+          "state": "running"
         },
         {
           "environment": {
