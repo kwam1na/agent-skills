@@ -3182,7 +3182,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1497
+        "seq": 1500
       },
       "path": "laneOwnership",
       "value": {
@@ -3198,7 +3198,10 @@
           "skills/delivery-views/references/hosted-program-snapshot.schema.json",
           "skills/delivery-views/references/program.schema.json",
           "skills/delivery-views/scripts/program_state.py",
-          "skills/delivery-views/scripts/public_projection.py"
+          "skills/delivery-views/scripts/public_projection.py",
+          "skills/delivery-views/scripts/render.py",
+          "tests/delivery_views_page/program-page.test.mjs",
+          "tests/test_program_hub_docs.py"
         ],
         "lane-2": [
           "skills/orchestrate-work/scripts/merge_queue.py",
@@ -3215,12 +3218,9 @@
           "tests/test_collab_two_machines.py",
           "tests/test_run_delivery_compounding.py",
           "tests/test_run_delivery_pr_review.py",
-          "skills/delivery-views/scripts/render.py",
           "skills/orchestrate-work/references/schemas.json",
           "skills/orchestrate-work/references/wait-words.json",
-          "tests/delivery_views_page/program-page.test.mjs",
           "tests/test_orchestration_state.py",
-          "tests/test_program_hub_docs.py",
           "tests/test_program_state.py",
           "tests/test_waits.py",
           "skills/plan-work/SKILL.md",
@@ -57948,5 +57948,5 @@
       "removed": true
     }
   ],
-  "through": 1498
+  "through": 1500
 }
