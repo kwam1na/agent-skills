@@ -55,24 +55,36 @@ Read from main at `fafc5cf7`.
    - `lane.run.started` holds the run's id, whether it is `gate` or `check`, the head, and how many checks it has.
      `lane.run.finished` answers it with each check's id, result, seconds and at most ten failing test ids, and how many
      more there are. A run of 52 checks writes two entries, not 52.
-   - `lane-runs/<KEY>.json` beside the record holds what moves: the run's id, done and total, the check in hand with its
-     start and usual time, the wait for slots if there is one, and `advancedAt`. It is written whole, by rename.
+   - On a shared record the start entry also names the seat that runs it. A page on another machine draws what the entry
+     says, without a count, because the file below never leaves its machine.
+   - `lane-runs/<KEY>.json` beside the record holds what moves. It is written whole, by rename, and holds:
+     - the run's id, kind and head, and the pid and start time of the `gate` or `check` process;
+     - done and total, and each finished check's id, result, seconds and failing test ids, cut as in the entry;
+     - the check in hand with its start and usual time, or that the run is preparing;
+     - the wait for slots if there is one, and `advancedAt`.
    - The count in the file is never the evidence. The hand-off still reads `gates.json` and `checks.jsonl`.
 2. **`run-checks` reports its own progress.** It gains `--progress FILE` and writes the file as each check claims,
    starts and ends. `gate` updates the same file around each gate it runs itself. A progress file that can't be written
    never fails the run.
 3. **What counts as advancing.** `advancedAt` moves when a check starts or ends, when a claim is admitted, and when
    preparation ends. Output alone doesn't count, because a hung check can still print.
-   - A run has stopped advancing when nothing has moved for `attention.laneQuietSeconds`, or for twice the usual time of
-     the check in hand if that is longer. The `laneQuiet` item then names the check and how long it has stood.
+   - A run has stopped advancing when nothing has moved for the caller's own quiet limit, or for twice the usual time of
+     the check in hand if that is longer. The supervisor's limit is `attention.laneQuietSeconds` and the wait's is its
+     `--quiet-seconds`, as today. The `laneQuiet` item then names the check and how long it has stood, or says the run
+     stopped while preparing, and says it clears when the run advances or ends.
    - A run waiting for slots isn't quiet. Its row says it is waiting, and the lead's existing wake for a long claim wait
      covers it.
-   - A run whose process is gone counts for nothing, so the lane is judged as today. The process is matched by pid and
-     start time.
-   - A lane that ran nothing is judged exactly as today. `quiet_lanes` stays the one function both callers use.
+   - **A run moves its lane's clock.** Once a run has ended, its lane is judged from the later of its row and that run's
+     `lane.run.finished`. A run whose process is gone with no finish entry counts up to its last `advancedAt`, and
+     closing it with `stopped: true` moves nothing further. The process is matched by pid and start time.
+   - Only the seat that started a run matches its process. Another seat calls that lane neither advancing nor quiet while
+     its latest run is unanswered, because it can't tell.
+   - A lane with no run since its row last moved is judged exactly as today, in today's words. `quiet_lanes` stays the one
+     function both callers use.
 4. **A run that was killed is closed in the record.** The next `gate` or `check` of that story, its hand-off, or a
    supervisor pass that finds the process gone writes `lane.run.finished` with `stopped: true` and the results the file
-   holds. It is written once: a run already answered is left alone.
+   holds. The check that it is still unanswered and the write happen under the record's lock, so it is written once. Only
+   the seat that started the run closes it, and a seat with no progress file for a run leaves it alone.
 5. **A lane's line comes from the journal.** It shows the latest entry about the lane's current story, in the words the
    journal-kinds registry gives it, with its time. The latest is by journal order, not by clock.
    - A run in progress takes the line, with its count: "Checking before hand-off · 31 of 52 · on
@@ -82,7 +94,8 @@ Read from main at `fafc5cf7`.
      not by a list in the page.
 6. **One reading of the machine, for every view.** `machine_view` stays the only function that reads the ledger. The line
    map's and the hub's renderers call it, and draw what the built-in page draws. The live view also watches the ledger's
-   claim files and redraws for them at most once every five seconds. No view starts a process.
+   claim files and `lane-runs/`, and redraws for them at most once every five seconds. The hosted watcher watches both
+   too. No view starts a process beyond the swap reading `machine_reading` already makes.
 7. **Claims say whose they are.** A lane's check claim carries its delivery and story. The queue's turn claim carries
    every story it lands, in a new `stories` list, so a story landing in another's batch can say so. A claim without them
    is drawn as it is today.
@@ -105,7 +118,10 @@ Read from main at `fafc5cf7`.
     - A journal entry publishes at once, as today. A change only in progress or in the machine publishes at most every 30
       seconds.
 12. **A stale page stops its clocks at its last update.** One function gives the page's "now": the reader's clock while
-    the page is current, and the time of the last update once the page says it may be out of date. Every running time on
+    the page is current, and the time of the last update once the page says it may be out of date. The last update is the
+   latest of `meta.updatedAt`, the supervisor list's `at`, a run's `advancedAt` and, on the hosted page, the publisher's
+   last confirmation. The 90-minute rule reads that time, not `meta.updatedAt` alone, so a page with a running supervisor
+   and a current list never goes stale under a long run. Every running time on
     the line map and the hub reads it. A run then says "running when last updated", its mark is still, and the sentence
     under Now agrees. The page's own age keeps the reader's clock, and the clocks resume when an update arrives.
 
@@ -130,11 +146,12 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 2. A run that advances raises no `laneQuiet`; one that stops raises it naming the check; and a lane that ran nothing raises
    it exactly as at `fafc5cf7`.
 3. After each journal entry about a story, its lane's line says that entry and its time, with no announcement by the lane.
-4. With every slot held and a story waiting, the line map and the hub show the load, slots, claims and waiters, and the
-   story's chip gives its place in line and what holds the room. An idle ledger draws nothing, and one that can't be read
-   says so.
-5. The hosted page shows the same within decision 11: a planted label, reason, machine name, path and foreign story key
-   appear nowhere in its snapshot.
+4. With every slot held and a story waiting, the line map and the hub show the load, swap, slots, claims and waiters, and
+   the story's chip gives its place in line and what holds the room. On the local pages the panel names its machine. A load
+   or swap figure over a limit the live wait reports is drawn as held; with no live wait the figures show and nothing is
+   called over. A ledger with no claim, waiter or recorded override draws nothing, and one that can't be read says so.
+5. The hosted page shows the same within decision 11: a planted label, reason, machine name, repository, pid,
+   path and foreign story key appear nowhere in its snapshot.
 6. On a cut days old, no running time on the line map or the hub exceeds the time from the run's start to that cut, and
    nothing is drawn as live.
 7. A run of 52 checks adds two journal entries.
@@ -145,8 +162,8 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4300, V26-4415 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
-| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py` |
+| 1 | 1 | V26-4300, V26-4415 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/scripts/machine.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/orchestrate-work/references/wait-words.json`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`, `tests/test_waits.py`, `tests/test_machine.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json` |
+| 1 | 2 | V26-4414, V26-4299, V26-3685, V26-4270 | `skills/delivery-views/`, `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_page.py`, `tests/test_delivery_views_render.py`, `tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`, `tests/test_orchestration_state.py`, `tests/test_orchestration_render.py`, `tests/test_program_state.py`, `tests/test_program_view.py` |
 
 `provenance.lock.json` is refreshed by whichever lane changes a listed file, as the binding's regenerable files allow.
 
@@ -157,7 +174,8 @@ local files gains `lane-runs/`. The hosted service's data rules gain decision 11
 Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/machine.py`,
 `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/orchestration-guide.md`,
-`skills/orchestrate-work/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_merge_queue.py`, `tests/test_machine.py`,
+`skills/orchestrate-work/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`,
+`tests/test_merge_queue.py`, `tests/test_machine.py`,
 `tests/test_journal_kinds.py`, `tests/test_journal_shape.py` and `tests/fixtures/journal-kinds/vectors.json`.
 
 It writes the entries, the progress file and the claim fields that every other story reads (decisions 1, 2, 4 and 7), and
@@ -167,7 +185,10 @@ Done when:
 
 - `gate` and `check` each journal one start and one end, and a run of 52 checks adds two entries;
 - the file names the check in hand, the count, the usual time and a wait for slots, at each point of a held run;
-- a run killed outright is closed once, by whichever of decision 4's three finds it first;
+- a run killed after its tenth check failed is closed once, by whichever of decision 4's three finds it first and with two
+  of them racing, and the closing entry holds the ten results, the failed one among them;
+- on a shared record, the other seat's supervisor pass closes nothing;
+- a row lists exactly the kinds the registry flag leaves out of a lane's line;
 - a check claim names its delivery and story, and a turn's claim names every story it lands;
 - a progress file that can't be written, or a journal append that fails, doesn't change the run's result or exit code.
 
@@ -181,17 +202,24 @@ Scenarios:
 Lane 1, tier 1, after V26-4300. Test-first. Files: `skills/orchestrate-work/scripts/delivery_state.py`,
 `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`,
 `skills/run-delivery/references/config.md`, `skills/orchestrate-work/references/orchestration-guide.md`,
-`tests/test_lead_wait.py` and `tests/test_run_delivery.py`.
+`skills/orchestrate-work/references/wait-words.json`, `tests/test_lead_wait.py`, `tests/test_lane_rows.py`,
+`tests/test_waits.py` and `tests/test_run_delivery.py`.
 
 It also writes the wait's limits into its lease (decision 9).
 
 Done when:
 
 - a run that advances for two hours raises nothing, from the wait or from "Needs you";
-- a run stopped on a check raises one item naming the check and how long it has stood, and a check whose usual time is 50
-  minutes isn't called stopped at 61;
+- a lane whose two-hour run ended a minute ago raises nothing, and raises one item once the limit has passed since that
+  end;
+- a run stopped on a check raises one item whose drawn words name the check, how long it has stood and that it clears when
+  the run advances or ends;
+- a check that usually takes 50 minutes isn't called stopped at 61 or 99 minutes and is at 101; one with no usual time is
+  called stopped just past the limit and not just before;
+- a run that stops while preparing raises one item that says so;
 - a run waiting for slots, a process that is gone, and a pid reused by another process are each judged as decision 3 says;
-- a lane that ran nothing gives the same items, at the same moments, as before this story;
+- on a shared record, the other seat raises nothing for a live run, and the lane's own seat still does when it stops;
+- a lane that ran nothing gives the same items, in the same words and at the same moments, as before this story;
 - the lease holds the limits a wait was started with.
 
 ### V26-4414. Stop a stale page's clocks at its last update
@@ -204,41 +232,59 @@ Done when:
 - a cut far older than its run's usual time shows the time from the run's start to that cut, a still mark and "running when
   last updated", and the sentence under Now agrees;
 - a page that turns stale while open stops its clocks, and one that gets an update starts them again;
-- a page test reads the source and fails on a running time that uses `Date.now()` directly.
+- a current page whose record hasn't been written for two hours, with a running supervisor, keeps its clocks running;
+- one stale fixture holding every kind of running time (a suite, a queue check, an open review, an open span and the hub's
+  quiet age) is drawn on the line map and the hub under two reader clocks a day apart. Every running time reads the same
+  in both and equals its start to the cut, the page's own age differs, and they still agree after ticks are advanced.
+
+V26-4299, V26-3685 and V26-4270 each add the clocks they draw to that fixture.
 
 ### V26-4299. Take a lane's line from its story's latest entry
 
 Lane 2, tier 1, after V26-4414 and V26-4300. Test-first. Files: `skills/delivery-views/scripts/render.py`,
 `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/scripts/program_state.py`,
 `skills/delivery-views/assets/program.js`, `skills/delivery-views/scripts/public_projection.py`,
-`skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`,
-`tests/test_delivery_views_render.py` and `tests/test_delivery_views_hosted_projection.py`.
+`skills/delivery-views/scripts/hosted.py`, `skills/orchestrate-work/scripts/render_state.py`,
+`hosted/delivery-viewer/`, `tests/delivery_views_page/`, `tests/test_delivery_views_render.py`,
+`tests/test_delivery_views_hosted_projection.py`, `tests/test_delivery_views_hosted.py`,
+`tests/test_program_state.py` and `tests/test_program_view.py`.
 
 It draws the lane's run on the line map, the hub and the hosted page, as well as the line.
 
 Done when:
 
-- a test takes a story through review into a base merge and reads the drawn line after each entry;
+- a test takes a story through review into a base merge and reads the drawn line after each entry, one of
+  them dated earlier than the entry before it;
 - the line, the story's section and the progress file agree on a held run's count;
 - a failed check is readable on the page before any hand-off, with its failing tests;
 - the lane's own words show only when newer, and a tracker post never takes the line;
-- the hosted snapshot of a run holds no path.
+- a change to a progress file alone, with no journal entry and no claim, redraws an open page within ten seconds, and
+  publishes the hosted page within 60 seconds and at most once in 30;
+- the hosted snapshot of a held run carries its count, check in hand, results and failing test ids, and the hosted page
+  draws them, with no path;
+- a run two hours in, with no entry since its start and a progress file that moved a minute ago, is drawn live with its
+  clock running, with or without a supervisor's list; with no list and a file unmoved for over 90 minutes, the page is out
+  of date and the clock stops at the file's last move;
+- a run started on another seat is drawn from its entry, without a count;
+- a record with no `lane-runs/` draws as before.
 
 ### V26-3685. Draw the machine on the line map
 
 Lane 2, tier 1, after V26-4299. Test-first. Files: `skills/orchestrate-work/scripts/render_state.py`,
 `skills/delivery-views/scripts/render.py`, `skills/delivery-views/assets/line-map.js`,
-`skills/delivery-views/assets/line-map.css`, `tests/delivery_views_page/`, `tests/test_delivery_views_render.py` and
-`tests/test_orchestration_state.py`.
+`skills/delivery-views/assets/line-map.css`, `tests/delivery_views_page/`, `tests/test_delivery_views_render.py`,
+`tests/test_orchestration_render.py` and `tests/test_orchestration_state.py`.
 
 It builds the panel the program plan's "The machine's design" describes, with decisions 6, 9 and 10.
 
 Done when:
 
 - a ledger whose lock another process holds is shown as unavailable after one try, and never holds up a render;
-- an idle ledger draws nothing and leaves existing goldens unchanged; an unreadable one says it is unavailable;
+- a ledger with no claim, waiter or override draws nothing and leaves existing goldens unchanged; an unreadable one says it is unavailable;
 - two claims, a waiter and seven overrides draw both claims, the waiter and the last five overrides;
 - a claim with no expected end says so in the wait colour, and a figure over a reported limit is drawn as held;
+- the panel names its machine, and with no live lease it shows load and swap and calls neither over;
+- a claim without decision 7's fields draws as it does today;
 - a claim that starts or ends redraws an open page within ten seconds, and a burst of changes redraws it at most once every
   five;
 - both themes, 390px and a 24-slot machine are each pinned.
@@ -247,8 +293,9 @@ Done when:
 
 Lane 2, tier 1, after V26-3685 and V26-4415. Test-first. Files: `skills/delivery-views/`,
 `skills/orchestrate-work/scripts/render_state.py`, `hosted/delivery-viewer/`, `tests/delivery_views_page/`,
-`tests/test_delivery_views_page.py`, `tests/test_delivery_views_hosted_projection.py` and
-`tests/test_delivery_views_hosted.py`.
+`tests/test_delivery_views_page.py`, `tests/test_delivery_views_hosted_projection.py`,
+`tests/test_delivery_views_hosted.py`, `tests/test_program_state.py`, `tests/test_program_view.py` and
+`tests/test_orchestration_render.py`.
 
 It adds the chip, the hub's panel and the hosted figures (decisions 8 and 11).
 
@@ -258,8 +305,10 @@ Done when:
 - the chip opens by keyboard, announces its state, and says what it needs, what holds the room and what is ahead;
 - a story whose claims are running shows the slots it holds, and one with no claim shows no chip;
 - the hub shows the same panel as the line map from one reading;
-- finish line 5's planted values appear nowhere in the hosted snapshot, and a machine-only change publishes at most every
-  30 seconds.
+- on one fixture, the hosted snapshot and page show slots, capacity, load, cores, swap, this delivery's story and its
+  place, and a foreign claim as "another run", while finish line 5's planted values appear nowhere;
+- a machine-only change publishes within 60 seconds and at most once in 30, and a journal entry inside that window
+  publishes at once.
 
 ## Shared resources
 
@@ -272,16 +321,18 @@ Done when:
 
 Two journal kinds, one local file, two claim fields and new fields in the hosted snapshot. The wave goes out as a candidate,
 applied here first. The hosted service is redeployed from that candidate before any page carries the new fields, because an
-older service refuses them.
+older service refuses them. The release notes give adopters with their own hosted service the same order.
 
 ## Sensors
 
-- V26-4300: `tests.test_run_delivery`, `tests.test_merge_queue`, `tests.test_machine`, `tests.test_journal_kinds` and
+- V26-4300: `tests.test_run_delivery`, `tests.test_run_delivery_supervisor`, `tests.test_merge_queue`, `tests.test_machine`, `tests.test_journal_kinds` and
   `tests.test_journal_shape`.
-- V26-4415: `tests.test_lead_wait` and `tests.test_run_delivery`.
+- V26-4415: `tests.test_lead_wait`, `tests.test_lane_rows`, `tests.test_waits` and `tests.test_run_delivery`.
 - V26-4414, V26-4299, V26-3685 and V26-4270: `tests.test_delivery_views_page`, `tests.test_delivery_views_render`,
   `tests.test_orchestration_state`, `tests.test_delivery_views_hosted_projection`, `tests.test_delivery_views_hosted` and
   the `hosted.*` checks.
+- V26-4299 and V26-4270 also: `tests.test_program_state` and `tests.test_program_view`. V26-3685 and V26-4270 also:
+  `tests.test_orchestration_render`.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite.
 
