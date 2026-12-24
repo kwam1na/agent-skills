@@ -79030,6 +79030,19 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
+        "seq": 1773
+      },
+      "path": "queue[subject=V26-4263]/checkSelection",
+      "value": {
+        "by": "lead",
+        "head": "0a50746636dbfd06f33a269335abeb16adf87f4c",
+        "reason": "Named waits and follow-ups on the hub: round 1's four P1s fixed, round 2 aligned with one P3; epic 7's last story"
+      }
+    },
+    {
+      "origin": {
+        "seat": "s-8858c5832b25",
+        "seen": {},
         "seq": 1768
       },
       "path": "queue[subject=V26-4263]/checks",
@@ -82805,5 +82818,5 @@
       "removed": true
     }
   ],
-  "through": 1772
+  "through": 1773
 }
