@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-skills.dev/schemas/member-card/1",
+  "title": "A member card",
+  "description": "One program member's progress, as one JSON file (card.json) in a commit on its own ref on the member's own remote: refs/agent-skills/cards/key/<KEY> for a delivery and refs/agent-skills/cards/plan/<slug> for a plan being previewed. The hub reads it to find a member across machines and repositories. It carries no token and nothing of the record beyond these fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "spec",
+    "key",
+    "plan",
+    "program",
+    "slug",
+    "phase",
+    "page",
+    "at"
+  ],
+  "properties": {
+    "spec": {
+      "const": "member-card/1"
+    },
+    "key": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$",
+      "description": "The delivery's key; null while planning."
+    },
+    "plan": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600,
+      "description": "The plan's repository-relative path.",
+      "pattern": "^(?![/\\\\~]|[A-Za-z]:)"
+    },
+    "program": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 600,
+      "description": "The program plan it claims, repository-relative; null for a card written under program.cards, whose program plan is in another repository.",
+      "pattern": "^(?![/\\\\~]|[A-Za-z]:)"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "The plan's review slug."
+    },
+    "phase": {
+      "enum": [
+        "planning",
+        "running",
+        "closed",
+        "ended"
+      ]
+    },
+    "page": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 2048,
+      "pattern": "^https://[^/?#@:\\s]+(?::[0-9]{1,5})?/d/[a-f0-9]{64}$",
+      "description": "The hosted page: the preview's while planning, the delivery's from its first accepted cut; null without hosted publishing."
+    },
+    "at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+      "description": "When the card was written."
+    },
+    "closedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+      "description": "When the delivery closed; a closed or ended card alone says it."
+    },
+    "finishMet": {
+      "type": "boolean",
+      "description": "Whether every finish line was met: true for a closed card, false for an ended one."
+    },
+    "stops": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "[stories done, stories planned]."
+    },
+    "integration": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "locator"
+      ],
+      "properties": {
+        "locator": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{16}$"
+        }
+      },
+      "description": "The archive the delivery closed into, by an opaque locator: only the machine it closed on maps it to its folder, so a card names no machine, user or path."
+    }
+  }
+}
