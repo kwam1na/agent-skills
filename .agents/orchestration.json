@@ -4993,6 +4993,49 @@
       },
       {
         "paths": [
+          "skills/compound-delivery-kernel/**",
+          "skills/compound-learning/**",
+          "skills/deliver-work/**",
+          "skills/diagnose-work/**",
+          "skills/execute-work/**",
+          "skills/obtain-review/**",
+          "skills/orchestrate-work/**",
+          "skills/plan-work/**",
+          "skills/review-work/**",
+          "agent_skills/capabilities.py",
+          "agent_skills/fake_tracker.py",
+          "agent_skills/router.py",
+          "agent_skills/workflows.py",
+          "agent_skills/workflow_graph.py",
+          "agent_skills/diagnosis.py",
+          "agent_skills/review_orchestration.py",
+          "tests/scenarios/core/compound.json",
+          "tests/scenarios/core/execute.json",
+          "tests/scenarios/core/diagnose.json",
+          "tests/scenarios/core/obtain-review.json",
+          "tests/scenarios/core/plan.json",
+          "tests/scenarios/core/review.json",
+          "tests/fixtures/model-selection/strategy.json",
+          "skills/run-delivery/references/config.md",
+          "catalog.json",
+          "profiles/*.json",
+          "provenance.lock.json"
+        ],
+        "checks": [
+          "tests.test_core_boundary"
+        ]
+      },
+      {
+        "paths": [
+          "skills/run-delivery/scripts/run_delivery.py",
+          "skills/run-delivery/references/config.md"
+        ],
+        "checks": [
+          "tests.test_run_delivery_tool_commits"
+        ]
+      },
+      {
+        "paths": [
           "tests/test_*.py"
         ],
         "checks": [
