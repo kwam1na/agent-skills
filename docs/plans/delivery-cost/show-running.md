@@ -160,7 +160,8 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
 `skills/orchestrate-work/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_merge_queue.py`, `tests/test_machine.py`,
 `tests/test_journal_kinds.py`, `tests/test_journal_shape.py` and `tests/fixtures/journal-kinds/vectors.json`.
 
-It writes the entries, the progress file and the claim fields that every other story reads (decisions 1, 2, 4 and 7).
+It writes the entries, the progress file and the claim fields that every other story reads (decisions 1, 2, 4 and 7), and
+the registry flag decision 5 names.
 
 Done when:
 
@@ -234,6 +235,7 @@ It builds the panel the program plan's "The machine's design" describes, with de
 
 Done when:
 
+- a ledger whose lock another process holds is shown as unavailable after one try, and never holds up a render;
 - an idle ledger draws nothing and leaves existing goldens unchanged; an unreadable one says it is unavailable;
 - two claims, a waiter and seven overrides draw both claims, the waiter and the last five overrides;
 - a claim with no expected end says so in the wait colour, and a figure over a reported limit is drawn as held;
@@ -292,6 +294,6 @@ older service refuses them.
 
 - **More redraws before epic 2 makes them cheaper.** Decisions 6 and 11 bound them at one in five seconds here and one in
   30 for the hosted page.
-- **The ledger's lock.** Reading it takes the lock every claim takes. The renderer reads it once a redraw and never waits
-  long: a lock it can't take shows as unavailable.
+- **The ledger's lock.** Reading it takes the lock every claim takes. Today's reading retries for as
+  long as the lock is held. V26-3685 gives the views a reading that tries once and shows the ledger as unavailable.
 - **One large page script.** Lane 2's four stories all edit `line-map.js`, so they run one after another.
