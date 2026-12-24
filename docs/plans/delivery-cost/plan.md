@@ -77,7 +77,8 @@ file, its row is a Proposed line on the hub.
 ### 1. Make every test hold on a busy machine
 
 - **Baseline first.** One full suite on Olorin with nothing else running, with `--timings`, before any other story
-  merges. Epics 2 and 6 measure against it. The three totals above were taken under different loads and can't stand in.
+  merges. Epics 2 and 6 measure against it. The three totals above were taken under different loads and can't stand
+  in. The baseline records every test id it ran and skipped, beside the timings.
 - **What closes a flake** is the rule the suite-budget plan used (`docs/plans/workflow-hardening/suite-budget.md`,
   decision 4). The test fails at least once in up to ten runs at the base under load, then passes ten in a row under
   the same load at the fix. Closing as obsolete needs ten passes at the base and a positive control failing beside
@@ -107,7 +108,11 @@ file, its row is a Proposed line on the hub.
   passed to the tool's entry point. Docstrings and comments don't count.
 - **Precision must not cost recall.** The epic replays the proposals of at least ten merged stories, including the two
   known misses. Every check that failed in the queue or in full health for one of them is still proposed. Any lost
-  reader is named and declared, or the rule isn't adopted.
+  reader is named and declared, or the rule isn't adopted. The replay counts only failures reached through the caller
+  rule, not through a changed test module or a declared reader, and states how many it holds. For each kind of
+  reference that counts as code (import, attribute or name, patch target, quoted command), at least one fault is
+  planted in a changed function of a replayed story, and every module today's rule proposes for that story is run
+  against it. A module that goes red and the new rule doesn't propose is a lost reader.
 - **The default stays.** A binding that declares no mapping gets today's Python rule without its prose matches.
 - **Reader pins.** Two tests read the readers list by position, so adding an entry breaks them. They read it by
   content before any entry is added.
@@ -120,7 +125,7 @@ file, its row is a Proposed line on the hub.
   `unread` entries follow from those reports. Plan and delivery files look safe to call unread, but about thirty test
   modules name those folders, so that has to be shown and not assumed.
 - **Unknown stays unknown.** A subprocess or native read the adapter can't see makes the set incomplete, and the check
-  runs again as today.
+  runs again as today. A folder listing or a glob is a read of the folder, so an added file touches it.
 - **The safety net.** A reused pass is checked again before code reaches the default branch, by a rerun at the
   integration head or by full health there. The `focused` posture runs no full health after a merge, so it needs the
   first.
@@ -205,8 +210,8 @@ more slots than fit a row, and how long a wait is before it turns the wait colou
   new measurement.
 - **Growth is caught early.** The suite grew by about 800s in four days of honest tests. A story's hand-off shows what
   it adds to the unit-seconds, so the lead sees it before the release does.
-- **No lost assertions.** A merged or shared fixture keeps the same test names and assertions, and passes reversed and
-  shuffled.
+- **No lost assertions.** Every test this epic changes, merges or removes keeps its assertions: under the same id, or
+  under another that the change names. A merged or shared fixture also passes reversed and shuffled.
 - **Mostly** `tests/`, `scripts/run-tests.py` and, for the hand-off line, `run_delivery.py`.
 
 ## Decisions
@@ -255,18 +260,26 @@ merges second takes the first's schema change at its integration step.
 
 The program is complete when all six epics are on main, a release carrying them is applied here, and:
 
-- the full suite passes on the release commit on Olorin with nothing else running, inside the confirmed target, with no
-  limit raised;
+- the full suite passes on the release commit on Olorin with nothing else running, inside the confirmed target, with
+  no limit raised, and runs every test id the epic 1 baseline ran, with no new skip, apart from a listed set of
+  removed or renamed ids, each naming the test that now holds its assertion or the behaviour that was removed;
 - a second full suite passes there while another occupies the machine, apart from the units
   `tests/suite-budget.json` lists as `serial` at `145d96fb`. Its time isn't held to the budget;
-- an idle delivery's watcher averages under 2% of a core over ten minutes, on a record of at least 900 journal entries;
-- the replayed stories' proposals lose no check that caught a defect, and the 61-check story's proposal is at least
-  halved;
+- an idle delivery's watcher averages under 2% of a core over ten minutes, on a record of at least 900 journal
+  entries, and the same watcher, on the same record, notices a new journal entry, a stop, a retry and a removed record
+  no later than the watcher at `145d96fb` does, measured in the same session;
+- the replayed stories' proposals lose no check that caught a recorded or planted defect, and the 61-check story's
+  proposal is at least halved;
 - a check whose measured reads a base move missed is carried by the queue in this repository's own delivery, and one
-  whose reads it touched runs again;
+  whose reads it touched runs again; and, with the reads chosen by the test and not taken from the report: a check
+  that reads a file only through a child process, and one that lists a folder a base move adds a file to, each either
+  name that read or are reported incomplete, and run again when it moves; and a planted wrong carry, a check declared
+  `complete` without a file it reads, is caught by the rerun at the integration head before the default branch;
 - a lane's check run is readable on the line map and the hub while it runs, on both machines;
 - with every slot held and a story waiting, the line map and the hub show the machine's load, slots, claims and waiters,
   and the story's chip gives its place in line and what holds the room;
+- for each epic, its own plan's finish line holds, and that finish line proves every constraint this plan's section on it
+  states;
 - every item an epic's row names is Done, or closed with its reason;
 - the last wave's integration base reads `ready` from `program-ready` before it merges.
 
@@ -275,7 +288,8 @@ The program is complete when all six epics are on main, a release carrying them 
 Epics 3 and 4 add optional binding keys, and epic 4 adds a read set to a check's record. Epic 5 adds journal kinds and
 snapshot fields, so the hosted service is redeployed before a page carries them. Waves 1 and 2 go out as candidates,
 applied here first. Epics 1, 2 and 6 should change no shape. Each must leave an adopter that declares nothing with
-today's behaviour.
+today's behaviour, with one exception: epic 3's default Python rule stops proposing a test that only mentions a change
+in prose. That release's notes say so.
 
 ## Docs response
 
