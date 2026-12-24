@@ -82131,16 +82131,16 @@
         "seq": 1772
       },
       "path": "queue[subject=V26-4263]/stage",
-      "value": "syncing"
+      "value": "synced"
     },
     {
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1768
+        "seq": 1772
       },
       "path": "queue[subject=V26-4263]/syncedHead",
-      "value": null
+      "value": "0a50746636dbfd06f33a269335abeb16adf87f4c"
     },
     {
       "origin": {
