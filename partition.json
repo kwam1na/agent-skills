@@ -3769,7 +3769,7 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1738
+        "seq": 1813
       },
       "path": "meta/checkHistory",
       "value": {
@@ -3797,8 +3797,8 @@
           "hosted.build": {
             "flakes": 0,
             "seconds": [
-              4,
               5,
+              3,
               3,
               3,
               3
@@ -3827,8 +3827,8 @@
           "hosted.install": {
             "flakes": 0,
             "seconds": [
-              2,
               4,
+              2,
               2,
               2,
               2
@@ -3867,11 +3867,11 @@
           "plan-record-fixtures": {
             "flakes": 0,
             "seconds": [
-              8,
               10,
               7,
               7,
-              8
+              8,
+              7
             ]
           },
           "tests.test_collab_colead": {
@@ -83911,10 +83911,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1772
+        "seq": 1813
       },
       "path": "queue[subject=V26-4263]/stage",
-      "value": "checking"
+      "value": "checked"
     },
     {
       "origin": {
