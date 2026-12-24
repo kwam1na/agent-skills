@@ -96,11 +96,15 @@ Read from main at `145d96fb`.
    budget. A failure in it is recorded, not rerun away. The operator is shown the wall time beside 3,000s and 3,300s.
 6. **Two-machine convergence is judged in passes, fixed before the measurement.** A sync loop pushes and ingests once a
    pass, so an entry needs one pass of its writer's loop and one of its peer's. A step may take two passes of each loop
-   after its last entry, and two more for each answer the step makes the other machine write, listed per step in the test
-   before V26-4266 runs. V26-4266 records passes and seconds. If every step converges within its passes, V26-4275's row
-   asserts the passes, with wall time only as a generous backstop that fails by name. Otherwise the product is slow: that
-   is filed as a finding, and the row keeps failing on it. Counting passes changes no product code; if it needs to,
-   decision 4 applies.
+   after its last entry. A poll that did nothing counts as a pass.
+   - An answer the other machine's supervisor writes, such as a grant, isn't the sync loop's work. The row waits for that
+     entry in that machine's own journal, under a wall-time backstop that fails by name, and counts the two passes of
+     each loop again from it. The time to write the answer is recorded apart and isn't judged in passes.
+   - The passes each step may take, and the answers it waits for, are listed in the test before V26-4266 runs. V26-4266
+     records passes and seconds, and the lead compares the seconds with the fixture's two-second poll.
+   - If every step converges within its passes, V26-4275's row asserts the passes, with wall time only as a generous
+     backstop. Otherwise the product is slow: that is filed as a finding, and the row keeps failing on it.
+   - Counting passes changes no product code; if it needs to, decision 4 applies.
 7. **V26-4303 is confirmed first.** #716 may have narrowed it. If its two symptoms don't reproduce at the base, with the
    lock held by a give and an old record in the file, it closes with that test kept as a pin. The give is recorded beside
    the last run's record, never over it: that record is all that names a killed run's command and checkout.
@@ -163,7 +167,7 @@ Done when:
 
 - `discoveredTests` equals the ids run, skipped and unreported together, on a fixture holding a method skip, a decorated
   class, a `setUpClass` skip, a `setUpClass` failure, a `setUpModule` skip, a skip on import and a crashed unit;
-- removing any one test from that fixture changes `discoveredTests`;
+- the fixture's test asserts which list each id lands in, and removing any one test changes `discoveredTests`;
 - a reader of today's keys reads the same values;
 - the baseline is committed with its commit, machine, load at start and end, and exit code.
 
@@ -220,8 +224,8 @@ Done when:
   is refused or is killed by SIGKILL;
 - a run killed outright, then a give with each of those endings, then a new start: the start stops the orphaned command
   and removes its checkout;
-- a give killed mid-way isn't reported once its lock is free, and a real run that takes the lock after a give can still be
-  stopped.
+- a give killed mid-way isn't reported once its lock is free, and a real run that takes the lock after a give is
+  named by a pass and can still be stopped.
 
 ### V26-4391. Install the hosted server's signal handlers before it says it is listening
 
