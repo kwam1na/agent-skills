@@ -5,7 +5,8 @@ date: 2026-12-24
 topic: delivery-cost
 reviewSlug: delivery-cost
 execution: code
-status: draft
+status: approved
+approved: 2026-12-24
 ---
 
 # Make deliveries cheaper and steadier to run - Plan
