@@ -368,8 +368,9 @@ Done on 2026-12-24:
 - **Filed** V26-4425, the baseline.
 - **Closed as duplicates:** V26-4404 into V26-4275, V26-4284 into V26-4391, V26-4310 into V26-4277, V26-4268 into
   V26-4166. The story named carries the duplicate's criteria.
-- **Closed with the evidence their comments hold,** taken under the suite-budget plan's rule and not run again: V26-4282 (fixed by #716), V26-4092 and V26-3705 (obsolete), V26-4166
-  and V26-3929 (V26-4191's session: 20 of 20 under load at the fix, failing at the base).
+- **Closed with the evidence their comments hold,** taken under the suite-budget plan's rule and not run again:
+  V26-4282 (fixed by #716), V26-4092 and V26-3705 (obsolete), V26-4166 and V26-3929 (V26-4191's session: 20 of 20 under
+  load at the fix, with the merge test they share failing at the base).
 - V26-4273 is Done already.
 
 ## Shared resources
