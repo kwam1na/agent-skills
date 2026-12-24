@@ -153,6 +153,8 @@ started. A unit that hangs is stopped after `--unit-timeout` seconds and named.
 Without the option the limit is five times the slowest unit an earlier
 `--timings-from` file records, at least 300 seconds, or 1800 seconds with no
 usable file; `0` sets no limit.
+`--timings PATH` writes what each test took, and names every discovered test, each
+skipped one with its reason, and each with no result with its unit's failure.
 
 A test that needs the repository root copies it through `tests/corpus_copy.py`,
 which leaves out environments and cannot copy into itself. Several tests that each

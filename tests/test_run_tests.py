@@ -265,10 +265,16 @@ class ParallelRunnerTests(unittest.TestCase):
         self.passing_suite()
         self.module("test_delta", "import no_such_module_anywhere\n")
         # A --failures path that can't be written fails the option, never the run's verdict.
-        run, reference = self.run_runner("--failures", "missing/folder/failures.json"), self.discover()
+        run, reference = self.run_runner("--failures", "missing/folder/failures.json", "--timings",
+                                         "timings.json"), self.discover()
         self.assertEqual((run.returncode, reference.returncode), (1, 1))
         self.assertIn("no_such_module_anywhere", run.stdout)
         self.assertIn("--failures: could not write missing/folder/failures.json", run.stderr)
+        # Its tests are unknown, so the timings name the module, with why.
+        timings = json.loads((self.root / "timings.json").read_text())
+        self.assertIn("suite.test_delta", timings["discoveredTests"])
+        self.assertEqual(timings["unreportedTests"],
+                         {"suite.test_delta": "ModuleNotFoundError: No module named 'no_such_module_anywhere'"})
 
     def test_a_crashed_worker_fails_the_run_and_names_its_unit(self) -> None:
         self.passing_suite()
@@ -948,6 +954,127 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertIn("suite.test_alpha.One.test_a", timings["testTimes"])
         self.assertGreater(timings["total"], 0)
 
+    def outcomes_suite(self) -> None:
+        """A test for each way one can end up run, skipped or never reported."""
+        self.module("test_mixed", """
+            import os, sys, unittest
+            class Method(unittest.TestCase):
+                def test_runs(self): pass
+                @unittest.skip(ImportError("the method"))
+                def test_skips(self): pass
+                def test_skips_one_subtest(self):
+                    for number in (1, 2):
+                        with self.subTest(number=number):
+                            if number == 1: self.skipTest("one case")
+            @unittest.skip("the class")
+            class Decorated(unittest.TestCase):
+                def test_one(self): pass
+                def test_two(self): pass
+            class ClassSkips(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls): raise unittest.SkipTest("its fixture")
+                def test_one(self): pass
+                def test_two(self): pass
+            class Dies(unittest.TestCase):
+                def test_exits(self): os._exit(7)
+                def test_never(self): pass
+            class Twice(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls):
+                    if "suite.test_shared" in sys.modules: raise unittest.SkipTest("run elsewhere")
+                def test_runs_in_one_unit_of_two(self): pass
+        """)
+        # Its module fixture keeps it one unit, which runs the imported class again.
+        self.module("test_shared", """
+            import unittest
+            from suite.test_mixed import Twice
+            def tearDownModule(): raise unittest.SkipTest("too late to skip a test")
+            class Fails(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls): raise RuntimeError("no fixture")
+                def test_one(self): pass
+                def test_two(self): pass
+            class Fine(unittest.TestCase):
+                def test_runs(self): pass
+        """)
+        self.module("test_module_skips", """
+            import unittest
+            def setUpModule(): raise unittest.SkipTest("the module")
+            class Any(unittest.TestCase):
+                def test_one(self): pass
+        """)
+        self.module("test_import_skips", """
+            import unittest
+            raise unittest.SkipTest("not on this platform")
+        """)
+
+    def test_timings_name_every_discovered_test_as_run_skipped_or_unreported(self) -> None:
+        self.outcomes_suite()
+        run = self.run_runner("--workers", "3", "--timings", "timings.json")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        timings = json.loads((self.root / "timings.json").read_text())
+        ran = {"suite.test_mixed.Method.test_runs", "suite.test_mixed.Method.test_skips_one_subtest",
+               "suite.test_mixed.Twice.test_runs_in_one_unit_of_two", "suite.test_shared.Fine.test_runs"}
+        skipped = {"suite.test_mixed.Method.test_skips": "the method",
+                   "suite.test_mixed.Decorated.test_one": "the class",
+                   "suite.test_mixed.Decorated.test_two": "the class",
+                   "suite.test_mixed.ClassSkips.test_one": "its fixture",
+                   "suite.test_mixed.ClassSkips.test_two": "its fixture",
+                   "suite.test_module_skips.Any.test_one": "the module",
+                   "suite.test_import_skips": "not on this platform"}
+        unreported = {"suite.test_mixed.Dies.test_exits": "its worker crashed, exit 7",
+                      "suite.test_mixed.Dies.test_never": "its worker crashed, exit 7",
+                      "suite.test_shared.Fails.test_one": "setUpClass failed: RuntimeError: no fixture",
+                      "suite.test_shared.Fails.test_two": "setUpClass failed: RuntimeError: no fixture"}
+        self.assertEqual(timings["skippedTests"], skipped)
+        self.assertEqual(timings["unreportedTests"], unreported)
+        self.assertEqual(set(timings["testTimes"]) - set(timings["skippedTests"]), ran)
+        self.assertEqual(timings["discoveredTests"], sorted([*ran, *skipped, *unreported]))
+        # What today's readers take: each started test's time, a decorated skip's included, and the counts beside them.
+        started = {test for test in skipped if ".Method." in test or ".Decorated." in test}
+        self.assertEqual(set(timings["testTimes"]), ran | started)
+        self.assertEqual(timings["tests"], 8)
+        self.assertEqual(timings["workers"], 3)
+        self.assertEqual(set(timings["modules"]), {"suite.test_mixed", "suite.test_shared"})
+        self.assertEqual(set(timings["units"]), {
+            *(f"suite.test_mixed.{name}" for name in ("Method", "Decorated", "ClassSkips", "Dies", "Twice")),
+            "suite.test_shared", "suite.test_module_skips", "suite.test_import_skips"})
+
+    def test_removing_any_one_test_removes_its_id_from_the_discovered_ones(self) -> None:
+        self.outcomes_suite()
+        # One process, and no unit is run: the ids come from the units discovery found, never from a result.
+        script = textwrap.dedent("""
+            import importlib.util, json, pathlib, re, sys
+            spec = importlib.util.spec_from_file_location("run_tests_runner", sys.argv[1])
+            runner = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(runner)
+            def discovered():
+                for name in [name for name in sys.modules if name.split(".")[0] == "suite"]:
+                    del sys.modules[name]
+                importlib.invalidate_caches()
+                units, _ = runner.discover_units("suite", ".", "test_*.py")
+                runner.write_timings("timings.json", runner.empty_result(), 0, 1, units)
+                return set(json.loads(pathlib.Path("timings.json").read_text())["discoveredTests"])
+            whole, removed = discovered(), []
+            for path in sorted(pathlib.Path("suite").glob("test_*.py")):
+                source = path.read_text()
+                tests = list(re.finditer(r"def (?=test_)", source))
+                for test in tests:
+                    path.write_text(source[:test.end()] + "gone_" + source[test.end():])
+                    removed.append(sorted(whole - discovered()))
+                if not tests:
+                    path.unlink()
+                    removed.append(sorted(whole - discovered()))
+                path.write_text(source)
+            print(json.dumps({"whole": sorted(whole), "removed": removed}))
+        """)
+        run = subprocess.run([sys.executable, "-B", "-c", script, str(RUNNER)], cwd=self.root, capture_output=True,
+                             text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        found = json.loads(run.stdout)
+        self.assertEqual(len(found["whole"]), 15)
+        self.assertEqual(sorted(found["removed"]), [[test] for test in found["whole"]])
+
     def test_a_module_s_own_load_tests_builds_the_tests_it_runs(self) -> None:
         self.passing_suite()
         self.module("test_params", """
@@ -1077,7 +1204,7 @@ class ParallelRunnerTests(unittest.TestCase):
         """)
         started = time.monotonic()
         run = self.run_runner("--workers", "2", "--unit-timeout", "3", "--failures", "failures.json",
-                              "--progress", "progress.json")
+                              "--progress", "progress.json", "--timings", "timings.json")
         elapsed = time.monotonic() - started
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         self.assertIn("ERROR: suite.test_hang.Hang (timed out after 3s)", run.stdout)
@@ -1088,6 +1215,9 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertIn("timed out=1", run.stdout)
         self.assertIn("Ran 7 tests", run.stdout, "every other unit completed")
         self.assertLess(elapsed, 30)
+        timings = json.loads((self.root / "timings.json").read_text())
+        self.assertIn("suite.test_hang.Hang.test_forever", timings["discoveredTests"])
+        self.assertEqual(timings["unreportedTests"], {"suite.test_hang.Hang.test_forever": "it timed out after 3s"})
         # The timed-out unit counts as done in the progress record, and its failure keeps the unit's log.
         progress = json.loads((self.root / "progress.json").read_text(encoding="utf-8"))
         self.assertEqual(progress["units"]["done"], progress["units"]["total"])
