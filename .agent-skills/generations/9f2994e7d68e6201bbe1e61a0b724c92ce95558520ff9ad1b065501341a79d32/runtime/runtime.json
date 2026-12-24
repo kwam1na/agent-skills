@@ -2,7 +2,7 @@
   "schemaVersion": "delivery-runtime/1",
   "runtimeVersion": "0.8.6",
   "nodeMinimum": "22.6.0",
-  "workflowContentSha256": "54eed33e8393b26a7ed846f302d8c05c7ef4caa6121ac12924a42f3639166b0c",
+  "workflowContentSha256": "352a48dee379cfb904773a72a2392938e819298410281af40f415811b4c5a155",
   "files": [
     {
       "path": "LICENSE",

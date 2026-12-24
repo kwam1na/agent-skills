@@ -57,6 +57,8 @@ WATCH_LOG = 'hosted-watch.log'
 IDENTITY = 'hosted-identity.json'
 STATUS = 'hosted-status.json'
 OWNER = 'hosted-owner.json'
+# The watcher a start launched, in the owner's shape, known before it takes the lock.
+STARTING = 'hosted-starting.json'
 LOCK = 'hosted-owner.lock'
 CONTROL = 'hosted-control.lock'
 PENDING_PREFIX = 'hosted-pending-'
@@ -65,6 +67,8 @@ TERMINAL = 'hosted-terminal.json'
 TERMINAL_NOTICE_PREFIX = 'hosted-terminal-notice-'
 TERMINAL_BODY_PREFIX = 'hosted-terminal-body-'
 FINAL_RETRY_SECONDS = 600
+# How long a start waits for its watcher to take the lock: a loaded machine needs many times an idle one's moment.
+OWNER_START_SECONDS = 30
 HEX = re.compile(r'^[a-f0-9]{64}$')
 KEY = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
 CAPTURE_SECONDS, UPLOAD_SECONDS = 60, 30
@@ -133,7 +137,7 @@ def regular(path: Path, limit=MAX_RESPONSE):
     except FileNotFoundError:
         return None
     except OSError:
-        raise PublishError('sidecar_unreadable') from None
+        raise PublishError('sidecar_unreadable',transient=True) from None
     if len(data)>limit: raise PublishError('sidecar_oversize')
     return data
 
@@ -606,7 +610,22 @@ def mirror_locked(source,destination):
     raise PublishError('source_changed',transient=True)
 
 
+def steady(directory,read):
+    """`read()`, again while the identity changes beneath it: a publish that lands between a reader's identity and the
+    pending body it names removes that body, which is no corruption. A refusal of an identity that stands is raised."""
+    for _ in range(4):
+        before=regular(directory/IDENTITY)
+        try:return read()
+        except PublishError:
+            if regular(directory/IDENTITY)==before:raise
+    return read()
+
+
 def archive_status(directory):
+    return steady(directory,lambda:archive_status_once(directory))
+
+
+def archive_status_once(directory):
     identity=read_json(directory/IDENTITY,optional=True)
     terminal=read_terminal(directory,directory)
     if identity is None:return {'state':'final-publication-pending' if terminal else 'unpublished'}
@@ -912,6 +931,14 @@ def process_started(pid):
     except (OSError,subprocess.TimeoutExpired):return None
 
 
+def pid_gone(pid):
+    """Whether no process has `pid`, asked of the kernel: a `ps` that didn't answer in time says nothing."""
+    try:os.kill(pid,0)
+    except ProcessLookupError:return True
+    except OSError:pass
+    return False
+
+
 def owner_shape(record):
     fields={'pid','started','scriptDigest','generation'}
     return (isinstance(record,dict) and fields<=set(record)<=fields|{'archiveRoot'}
@@ -937,10 +964,29 @@ def process_matches(record):
     except (OSError,subprocess.TimeoutExpired):return False
 
 
+def starting(directory):
+    """The record of a watcher a start launched whose process still runs, or None: until it takes the lock, the owner
+    record doesn't name it."""
+    record=read_json(directory/STARTING,optional=True)
+    if not owner_shape(record):return None
+    for _ in range(3):  # a machine too busy to answer `ps` in time is asked again while the process is there
+        if process_matches(record):return record
+        if pid_gone(record['pid']):return None
+    return None
+
+
+def on_its_way(directory):
+    """Whether a launched watcher still runs without the lock: another start waits for it, where a retry would end it."""
+    return not locked(directory/LOCK) and starting(directory) is not None
+
+
 def stop(directory):
     record=read_json(directory/OWNER,optional=True)
-    if not locked(directory/LOCK):return False
-    if not process_matches(record):raise PublishError('owner_identity_mismatch')
+    if not locked(directory/LOCK) or not process_matches(record):
+        launched=starting(directory)
+        if launched is not None:record=launched
+        elif not locked(directory/LOCK):return False
+        else:raise PublishError('owner_identity_mismatch')
     os.kill(record['pid'],signal.SIGTERM)
     deadline=time.monotonic()+5
     while time.monotonic()<deadline:
@@ -1131,6 +1177,10 @@ def write_status(directory,value):
 
 
 def status(directory,config,key):
+    return steady(directory,lambda:status_once(directory,config,key))
+
+
+def status_once(directory,config,key):
     value=read_json(directory/STATUS,optional=True)
     if value is None:value={'spec':'hosted-delivery-status/1','state':'disabled'}
     if (not isinstance(value,dict) or not set(value)<={'spec','state','code','sourceConfirmedAt','receipt','since'}
@@ -1248,6 +1298,7 @@ def kick_hub(arguments,inputs,last):
         if isinstance(finished,dict) and finished.get('state')=='final-published':return last
         owner=read_json(hub/OWNER,optional=True)
         if owner is not None and locked(hub/LOCK) and process_matches(owner):return last
+        if hub.is_dir() and on_its_way(hub):return last
     except (PublishError,OSError):pass
     environment=watcher_environment(arguments,inputs)
     try:
@@ -1264,6 +1315,18 @@ def log_attempt(directory,code,transient,name=None):
     configuration variable names it, never its value."""
     line={'at':int(time.time()*1000),'code':code,'transient':transient,**({'name':name} if name else {})}
     with open(directory/WATCH_LOG,'a',encoding='utf-8') as log:log.write(json.dumps(line)+'\n')
+
+
+def last_failure(directory,since):
+    """The code of the newest failed attempt a watcher logged beside the record at or after `since`, or None."""
+    try:lines=(directory/WATCH_LOG).read_bytes()[-MAX_RESPONSE:].splitlines()
+    except OSError:return None
+    for line in reversed(lines):
+        try:row=json.loads(line)
+        except ValueError:continue
+        if not isinstance(row,dict) or not integer(row.get('at')) or row.get('code') not in SAFE_ERRORS:continue
+        return row['code'] if row['at']>=since else None
+    return None
 
 
 def seat_publishes(directory):
@@ -1295,12 +1358,35 @@ def watch(arguments,inputs):
             return ((current.st_dev,current.st_ino)==(owned_directory.st_dev,owned_directory.st_ino) and held
                     and generation_path.exists() and generation_path.resolve()==resolved==expected and Path(__file__).is_file())
         except OSError:return False
+    def requested():
+        """The final cut asked for, or None: a reopened live record supersedes its old terminal request."""
+        intent=None if program else read_terminal(directory,approved)
+        if intent is not None and directory!=approved and finished_entry(record_document(directory))!=intent['entry']:
+            (directory/TERMINAL).unlink();return None
+        return intent
+    until=None
     def within_window():
+        # A read that fails once is no reason to stop: the last deadline read stands, and each pass reads the request
+        # itself, where a refusal is said.
+        nonlocal until
         if not alive():return False
         try:
             intent=read_terminal(directory,approved)
-            return intent is None or int(time.time()*1000)<intent['retryUntil']
-        except (PublishError,OSError,ValueError):return False
+            until=None if intent is None else intent['retryUntil']
+        except PublishError as error:
+            if error.code in ('terminal_corrupt','sidecar_corrupt'):return False
+        except (OSError,ValueError):pass
+        return until is None or int(time.time()*1000)<until
+    @contextlib.contextmanager
+    def reason_left():
+        """Nobody reads this process's output, so the fault that ends it is left beside the record."""
+        try:yield
+        except Exception as error:
+            if alive():
+                code=error.code if isinstance(error,PublishError) else refused(error).code
+                write_status(directory,{'spec':'hosted-delivery-status/1','state':'failed','code':code})
+                log_attempt(directory,code,False)
+            raise
     def signal_stop(signum,frame):
         nonlocal running
         running=False
@@ -1316,7 +1402,9 @@ def watch(arguments,inputs):
         publisher=Publisher(directory,config['hosted'],arguments.key,secret_values=secret_values,alive=lambda:running and alive(),
                             kind='program' if program else 'delivery',may_resume=lambda:seat_publishes(directory))
         status(directory,config['hosted'],arguments.key)
-        if not (directory/STATUS).exists():write_status(directory,{'spec':'hosted-delivery-status/1','state':'pending'})
+        # What an earlier watcher failed or stopped on isn't this one's: a reader takes the status for the running watcher's.
+        if (read_json(directory/STATUS,optional=True) or {}).get('state') in (None,*AWAY):
+            write_status(directory,{'spec':'hosted-delivery-status/1','state':'pending'})
         if unbounded is not None:
             # Nothing publishes with a secret the cut could keep in part: the watcher halts on it, naming its variable.
             halted=True;write_status(directory,{'spec':'hosted-delivery-status/1','state':'failed','code':unbounded.code})
@@ -1329,10 +1417,13 @@ def watch(arguments,inputs):
             publisher.api=child_transport(arguments,inputs)
         except PublishError as error:
             halted=True;write_status(directory,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code})
-        with monitor_liveness(within_window,signal_stop):
+        with reason_left(),monitor_liveness(within_window,signal_stop):
             while running and alive():
                 now=time.monotonic()
-                request=read_json(directory/RETRY,optional=True)
+                try:request=read_json(directory/RETRY,optional=True)
+                except PublishError as error:
+                    if not error.transient:raise
+                    request=None  # read again next pass
                 if request is not None:
                     if not isinstance(request,dict) or set(request)!={'nonce','resume'} or not isinstance(request['nonce'],str) or not HEX.fullmatch(request['nonce']) or type(request['resume']) is not bool:raise PublishError('retry_corrupt')
                     if request['nonce']!=retry_seen:
@@ -1342,17 +1433,17 @@ def watch(arguments,inputs):
                             publisher.api=child_transport(arguments,inputs);halted=False
                         except PublishError as error:
                             halted=True;write_status(directory,{'spec':'hosted-delivery-status/1','state':'failed','code':error.code})
+                if not halted and now<retry_at:
+                    with contextlib.suppress(PublishError,OSError,ValueError):requested()
+                    time.sleep(.25);continue
                 try:
                     fresh=load_inputs(arguments)
                     if fresh.config['hosted']!=config['hosted'] or fresh.state_directory!=directory:
                         raise PublishError('configuration_changed')
                     publisher.secrets=configured_secrets({**fresh.config,'hosted':config['hosted']})
-                    intent=None if program else read_terminal(directory,approved)
+                    intent=requested()
                     if intent is not None:
-                        # A reopened live record supersedes its old terminal request.
-                        if directory!=approved and finished_entry(record_document(directory))!=intent['entry']:
-                            (directory/TERMINAL).unlink();intent=None
-                        elif not halted and now>=retry_at:
+                        if not halted and now>=retry_at:
                             source=terminal_source(intent,approved)
                             result=terminal_step(publisher,lambda:child_collect(arguments,fresh,source),approved,resume=resume)
                             resume=False
@@ -1378,10 +1469,11 @@ def watch(arguments,inputs):
                             if alive():write_status(directory,{'spec':'hosted-delivery-status/1',**result,'state':'final-published'})
                             terminal_done=True;break
                         if alive():write_status(directory,{'spec':'hosted-delivery-status/1',**result})
-                except (PublishError,public.ProjectionError,views.ConfigError,render.review_state.StateError,OSError) as error:
+                except Exception as error:  # any fault is said and tried again: a watcher that ends here ends unseen
                     code=error.code if isinstance(error,PublishError) else refused(error).code
                     transient=error.transient if isinstance(error,PublishError) else True
-                    if alive():
+                    # What a halted watcher failed on stands until a retry: a read that fails once doesn't make it one that retries.
+                    if alive() and not (halted and transient):
                         write_status(directory,{'spec':'hosted-delivery-status/1','state':'retrying' if transient else 'failed','code':code})
                         # A pass of a watcher already halted is no attempt: its refusal was logged when it halted.
                         if not halted:log_attempt(directory,code,transient,getattr(error,'name',None))
@@ -1390,13 +1482,14 @@ def watch(arguments,inputs):
                 # Fixed short sleeps keep record/generation disappearance independent
                 # of a long retry interval and fixture cleanup.
                 time.sleep(.25)
-        if directory.exists() and alive():
-            intent=read_terminal(directory,approved)
-            if intent and not terminal_done:
-                intent['state']='final-publication-pending';atomic(directory/TERMINAL,intent)
-                write_status(directory,{'spec':'hosted-delivery-status/1','state':'final-publication-pending','code':'final_publication_pending'})
-                mirror_hosted(directory,terminal_source(intent,approved))
-            elif not terminal_done:write_status(directory,{'spec':'hosted-delivery-status/1','state':'stopped'})
+        with reason_left():
+            if directory.exists() and alive():
+                intent=read_terminal(directory,approved)
+                if intent and not terminal_done:
+                    intent['state']='final-publication-pending';atomic(directory/TERMINAL,intent)
+                    write_status(directory,{'spec':'hosted-delivery-status/1','state':'final-publication-pending','code':'final_publication_pending'})
+                    mirror_hosted(directory,terminal_source(intent,approved))
+                elif not terminal_done:write_status(directory,{'spec':'hosted-delivery-status/1','state':'stopped'})
 
 
 def start(arguments,inputs):
@@ -1434,6 +1527,17 @@ def start(arguments,inputs):
                 and owner.get('archiveRoot')==hashlib.sha256(str(approved).encode()).hexdigest()):
                 return status(directory,inputs.config['hosted'],arguments.key)
             stop(directory)
+        # A watcher an earlier start launched and didn't stay to see take the lock: this start waits for it, unless it
+        # asks for one that resumes, retries or runs other code, when that one ends first and one is ever on its way.
+        shape={'scriptDigest':current_digest,'generation':current_generation,'archiveRoot':hashlib.sha256(str(approved).encode()).hexdigest()}
+        launched=starting(directory)
+        if launched is not None and (arguments.resume or getattr(arguments,'operation',None)=='retry'
+                                     or any(launched.get(name)!=value for name,value in shape.items())):
+            stop(directory);launched=None
+        if launched is not None:
+            if came_up(directory,launched['pid'],lambda:pid_gone(launched['pid'])):
+                return status(directory,inputs.config['hosted'],arguments.key)
+            # It ended without the lock, as one that was finishing does: a fresh one starts.
         # A secret the bounded cut could keep in part is refused here, by name, before any watcher starts; the status
         # says so, for every view that reads it.
         try:configured_secrets(inputs.config)
@@ -1453,16 +1557,30 @@ def start(arguments,inputs):
         with (open(directory/HUB_LOG,'ab') if getattr(arguments,'program_plan',None) else contextlib.nullcontext(subprocess.DEVNULL)) as said:
             child=subprocess.Popen(command,cwd=inputs.root,env=environment,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                                    stderr=said,start_new_session=True)
-        deadline=time.monotonic()+3
-        while time.monotonic()<deadline:
-            if child.poll() is not None:raise PublishError('owner_start_failed')
-            record=read_json(directory/OWNER,optional=True)
-            if record and record.get('pid')==child.pid and locked(directory/LOCK):return status(directory,inputs.config['hosted'],arguments.key)
-            time.sleep(.05)
-        # Only this freshly started child is eligible for cleanup.
-        child.terminate()
-        with contextlib.suppress(subprocess.TimeoutExpired):child.wait(2)
-        raise PublishError('owner_start_timeout')
+        # A machine too busy to answer `ps` in time is asked again: unrecorded, the child couldn't be stopped or waited for.
+        asked=time.monotonic()+OWNER_START_SECONDS
+        while (began:=process_started(child.pid)) is None and child.poll() is None and time.monotonic()<asked:time.sleep(.05)
+        record={**shape,'pid':child.pid,'started':began}
+        if owner_shape(record):atomic(directory/STARTING,record)
+        try:up=came_up(directory,child.pid,lambda:child.poll() is not None)
+        except PublishError:
+            # Only this freshly started child is eligible for cleanup.
+            child.terminate()
+            with contextlib.suppress(subprocess.TimeoutExpired):child.wait(2)
+            raise
+        if not up:raise PublishError('owner_start_failed')
+        return status(directory,inputs.config['hosted'],arguments.key)
+
+
+def came_up(directory,pid,ended):
+    """Whether the watcher `pid` took the lock, waited for; False once it has `ended` without it."""
+    deadline=time.monotonic()+OWNER_START_SECONDS
+    while time.monotonic()<deadline:
+        if ended():return False
+        owner=read_json(directory/OWNER,optional=True)
+        if owner and owner.get('pid')==pid and locked(directory/LOCK):return True
+        time.sleep(.05)
+    raise PublishError('owner_start_timeout')
 
 
 def main(argv=None):
