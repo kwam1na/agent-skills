@@ -55,6 +55,18 @@ under discover, and 130 when the run was interrupted, after every worker and
 whatever it started is stopped. ``--timings`` writes the total,
 per-unit, per-module and per-test wall times. Standard library only.
 
+It also names every test: ``discoveredTests`` holds each id discovery found,
+or with named ids each one they select, whatever became of it.
+``skippedTests`` holds each skipped id with its reason, those under a class or
+module skipped whole included. ``unreportedTests`` holds each id with no result,
+with its unit's failure: a class or module fixture that failed, or a worker that
+crashed or timed out, whose tests are all listed, those that had started among
+them. The ids that ran are those in ``testTimes`` and not in ``skippedTests``. A
+test that skipped only a subtest ran, and so did one that any unit ran. An id
+that one unit both ran and skipped is listed as skipped. A module that
+skipped itself or failed as it was imported is listed by its own id, and a
+failed one's ``testTimes`` entry is the loader's stand-in for it.
+
 Each failure is printed on a ``FAIL: <id>`` or ``ERROR: <id>`` line, a
 crashed unit, a timed-out unit and an unexpected success among them, so a
 binding's ``^(?:FAIL|ERROR): (?P<id>\S+)`` reads every one. ``--failures PATH``
@@ -136,6 +148,8 @@ PROGRESS_VARIABLE = "RUN_DELIVERY_SUITE_PROGRESS"
 # A traceback's frame, and the setUpClass-style error a fixture leaves: "setUpClass (suite.test_x.Class)".
 FRAME = re.compile(r'^  File "(?P<file>.+)", line (?P<line>\d+)')
 FIXTURE_ERROR = re.compile(r"^(?P<fixture>\w+) \((?P<owner>[^()\s]+)\)$")
+# The fixtures that keep a test from starting.
+SETUP_FIXTURES = ("setUpClass", "setUpModule")
 # A split unit's part, as a crashed or timed-out unit is named: "suite.test_x.Class[2/3]".
 UNIT_PART = re.compile(r"\[\d+/\d+\]$")
 # macOS's git: a launcher that looks the real one up on every call.
@@ -261,6 +275,44 @@ def _load(name: str, pattern: str) -> unittest.TestSuite:
     return loader.loadTestsFromModule(module, pattern=pattern)
 
 
+def not_run(tests: list[tuple[str, str, str]], ids: list[str], result: _TimedResult,
+            errors: list[dict]) -> tuple[dict[str, str], dict[str, str]]:
+    """The unit's skipped tests, each with its reason, and those that never started, each with the failure that
+    kept it from starting.
+
+    ``tests`` holds each loaded test's id, class and module, ``ids`` the ids discovery gave the unit, and ``errors``
+    the result's errors as described. A subtest's skip is under the subtest's own id, so its test is not skipped. A
+    skip's reason may be any object, an exception among them.
+    """
+    skipped, fixture_skips = {}, {}
+    for test, reason in result.skipped:
+        fixture = FIXTURE_ERROR.match(test.id())
+        if fixture is None:
+            skipped[test.id()] = str(reason)
+        elif fixture["fixture"] in SETUP_FIXTURES:
+            fixture_skips[fixture["owner"]] = str(reason)
+    failed = {}
+    for error in errors:
+        fixture = FIXTURE_ERROR.match(error["test"])
+        if fixture and fixture["fixture"] in SETUP_FIXTURES:
+            failed.setdefault(fixture["owner"], error["message"])
+    unreported = {}
+    for test, *owners in tests:
+        if test in result.timings or test in skipped:
+            continue
+        for owner in owners:
+            if owner in failed:
+                unreported[test] = failed[owner]
+            elif owner in fixture_skips:
+                skipped[test] = fixture_skips[owner]
+    # A module the loader could not build: its own id, which no loaded test has.
+    unloaded = next((error["message"] for error in errors if "._FailedTest." in error["test"]), None)
+    if unloaded is not None:
+        loaded = {test for test, *_owners in tests}
+        unreported.update((test, unloaded) for test in ids if test not in loaded)
+    return skipped, unreported
+
+
 def run_unit(spec_path: Path, result_path: Path, top: str) -> int:
     """Worker mode: run one unit's tests, named in ``spec_path``, and write its result as JSON."""
     sys.path.insert(0, os.path.abspath(top))
@@ -273,21 +325,28 @@ def run_unit(spec_path: Path, result_path: Path, top: str) -> int:
         Path(result_path).write_text(json.dumps({
             "testsRun": 1, "failures": [], "errors": [], "skipped": 1, "expectedFailures": 0,
             "unexpectedSuccesses": [], "timings": {}, "note": str(skipped),
+            "skippedTests": dict.fromkeys(spec["ids"], str(skipped)), "unreportedTests": {},
         }), encoding="utf-8")
         return 0
+    # Read before the run, which drops each test as it finishes.
+    tests = [(test.id(), unittest.util.strclass(type(test)), type(test).__module__) for test in _flatten(suite)]
     result = runner.run(suite)
 
     def described(pairs) -> list[dict]:
         return [{"test": test.id(), "detail": detail, **failure_facts(test, detail, top)} for test, detail in pairs]
 
+    errors = described(result.errors)
+    skipped_tests, unreported = not_run(tests, spec["ids"], result, errors)
     Path(result_path).write_text(json.dumps({
         "testsRun": result.testsRun,
         "failures": described(result.failures),
-        "errors": described(result.errors),
+        "errors": errors,
         "skipped": len(result.skipped),
         "expectedFailures": len(result.expectedFailures),
         "unexpectedSuccesses": [test.id() for test in result.unexpectedSuccesses],
         "timings": result.timings,
+        "skippedTests": skipped_tests,
+        "unreportedTests": unreported,
     }), encoding="utf-8")
     return 0 if result.wasSuccessful() else 1
 
@@ -335,6 +394,14 @@ def failure_facts(test: unittest.TestCase, detail: str, top: str) -> dict:
     return facts
 
 
+def crash_message(code: int) -> str:
+    return f"its worker crashed, exit {code}"
+
+
+def timeout_message(seconds: float) -> str:
+    return f"it timed out after {seconds:g}s"
+
+
 def failures_document(combined: dict, top: str) -> dict:
     """A failed run as check-failures/1: every failure under its id, bounded as a report is read, with totals.
 
@@ -363,9 +430,9 @@ def failures_document(combined: dict, top: str) -> dict:
     for test in combined["unexpectedSuccesses"]:
         add(test, "an unexpected success: it passed, and it is marked as an expected failure")
     for crash in combined["crashed"]:
-        add(crash["unit"], f"its worker crashed, exit {crash['exit']}", rerun="[" not in crash["unit"])
+        add(crash["unit"], crash_message(crash["exit"]), rerun="[" not in crash["unit"])
     for late in combined["timedOut"]:
-        add(late["unit"], f"it timed out after {late['seconds']:g}s", rerun="[" not in late["unit"])
+        add(late["unit"], timeout_message(late["seconds"]), rerun="[" not in late["unit"])
     for name in combined.get("unknown", []):
         add(name, "no test has this id", rerun=False)
     listed = list(failures.values())
@@ -472,7 +539,8 @@ def _direct_git(environment: dict[str, str]) -> dict[str, str]:
 def empty_result() -> dict:
     """A run's combined result before any unit has finished."""
     return {"testsRun": 0, "failures": [], "errors": [], "skipped": 0, "expectedFailures": 0,
-            "unexpectedSuccesses": [], "crashed": [], "timedOut": [], "timings": {}, "units": {}, "unitTemp": {}}
+            "unexpectedSuccesses": [], "crashed": [], "timedOut": [], "timings": {}, "units": {}, "unitTemp": {},
+            "ranTests": set(), "skippedTests": {}, "unreportedTests": {}}
 
 
 class Progress:
@@ -571,7 +639,8 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
         index = len(combined["units"]) + len(running)
         result_path, log_path = scratch / f"{index}.json", scratch / f"{index}.log"
         names_path = scratch / f"{index}.names.json"
-        names_path.write_text(json.dumps({"names": unit["names"], "pattern": unit["pattern"]}), encoding="utf-8")
+        names_path.write_text(json.dumps({"names": unit["names"], "ids": unit["ids"], "pattern": unit["pattern"]}),
+                              encoding="utf-8")
         unit_environment = environment
         if unit_temp is not None:
             temp = unit_temp / str(index)
@@ -607,13 +676,14 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
 
     def record(name: str) -> None:
-        process, result_path, log_path, started, _unit = running.pop(name)
+        process, result_path, log_path, started, unit = running.pop(name)
         combined["units"][name] = round(time.perf_counter() - started, 3)
         try:
             result = json.loads(result_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
             combined["crashed"].append({"unit": name, "exit": process.returncode, "log": tail})
+            combined["unreportedTests"].update(dict.fromkeys(unit["ids"], crash_message(process.returncode)))
             print(f"CRASHED {name} (exit {process.returncode})", file=out, flush=True)
             if progress is not None:
                 progress.unit(combined, name, log_path, [name])
@@ -622,7 +692,9 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
             combined[key] += result[key]
         for key in ("failures", "errors", "unexpectedSuccesses"):
             combined[key] += result[key]
-        combined["timings"].update(result["timings"])
+        for key in ("timings", "skippedTests", "unreportedTests"):
+            combined[key].update(result[key])
+        combined["ranTests"].update(set(result["timings"]) - set(result["skippedTests"]))
         bad = len(result["failures"]) + len(result["errors"]) + len(result["unexpectedSuccesses"])
         print(f"{'FAIL' if bad else 'ok  '} {name} ({result['testsRun']} tests, {combined['units'][name]:.1f}s)",
               file=out, flush=True)
@@ -646,6 +718,7 @@ def run_suite(units: list[dict], *, workers: int, top: str, unit_timeout: float 
                 combined["units"][name] = round(time.perf_counter() - started, 3)
                 tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
                 combined["timedOut"].append({"unit": name, "seconds": unit_timeout, "tests": unit["ids"], "log": tail})
+                combined["unreportedTests"].update(dict.fromkeys(unit["ids"], timeout_message(unit_timeout)))
                 print(f"TIMED OUT {name} (after {unit_timeout:g}s)", file=out, flush=True)
                 if progress is not None:
                     progress.unit(combined, name, log_path, [name])
@@ -783,7 +856,7 @@ def spent(budget: dict, units: list[dict], combined: dict, seconds: float) -> tu
     return lines, over
 
 
-def write_timings(path: Path, combined: dict, seconds: float, workers: int) -> None:
+def write_timings(path: Path, combined: dict, seconds: float, workers: int, units: list[dict]) -> None:
     modules: dict[str, float] = {}
     for test, elapsed in combined["timings"].items():
         module = test.rsplit(".", 2)[0]
@@ -792,9 +865,17 @@ def write_timings(path: Path, combined: dict, seconds: float, workers: int) -> N
     def ordered(values: dict[str, float]) -> dict[str, float]:
         return {key: round(value, 3) for key, value in sorted(values.items(), key=lambda item: -item[1])}
 
+    # From the units, never from a result, so a test no worker reported is still named. A class imported into a module
+    # with fixtures runs in two units: a test that ran in either ran.
+    discovered = sorted({test for unit in units for test in unit["ids"]})
+    skipped = {test: combined["skippedTests"][test] for test in discovered
+               if test in combined["skippedTests"] and test not in combined["ranTests"]}
+    unreported = {test: combined["unreportedTests"].get(test, "its unit finished without running it")
+                  for test in discovered if test not in skipped and test not in combined["timings"]}
     Path(path).write_text(json.dumps({
         "total": round(seconds, 3), "workers": workers, "tests": combined["testsRun"],
         "units": ordered(combined["units"]), "modules": ordered(modules), "testTimes": ordered(combined["timings"]),
+        "discoveredTests": discovered, "skippedTests": skipped, "unreportedTests": unreported,
     }, indent=2) + "\n", encoding="utf-8")
 
 
@@ -943,7 +1024,7 @@ def _discover_and_run(args: argparse.Namespace) -> int:
         lines, over = spent(args.limits, units, combined, seconds)
         print("\n".join(lines), flush=True)
     if args.timings is not None:
-        write_timings(args.timings, combined, seconds, args.workers)
+        write_timings(args.timings, combined, seconds, args.workers, units)
     if not ran_anything(combined):
         return 5
     if not passed:
