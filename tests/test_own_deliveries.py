@@ -64,6 +64,11 @@ SKILL_PROSE_READERS = ["tests.test_declared_mechanics_corpus", "tests.test_lane_
                        "tests.test_run_event_emission_corpus"]
 # Modules that run as scripts, holding no unittest case.
 SCRIPT_MODULES = ("tests.test_registry",)
+# The first check of every readers entry, in no order: an entry added to the binding is declared here.
+READERS = ("hosted.install", "tests.test_compound_learning_corpus", "tests.test_core_boundary",
+           "tests.test_declared_mechanics_corpus", "tests.test_delivery_views_adopter", "tests.test_journal_shape",
+           "tests.test_needs_kinds_docs", "tests.test_own_deliveries", "tests.test_own_deliveries",
+           "tests.test_run_delivery_tool_commits")
 STATE_TOOL = ".agent-skills/current/skills/orchestrate-work/scripts/delivery_state.py"
 PUBLISHER = ".agent-skills/current/skills/run-delivery/scripts/tracker_publisher.py"
 
@@ -98,11 +103,13 @@ def _reader(binding: dict, path: str, check: str) -> dict:
 
 
 def _files_named(source: str) -> set[str]:
-    """Every repository file a test's source names: a string that is a file's path, whole or joined with ``/``, and
-    the files a ``(... / "folder").glob("pattern")`` matches. Prose that only mentions a path inside it names none."""
+    """Every repository file a test's source names: a string that is a file's path, whole or joined with ``/``
+    or ``joinpath``, and the files a ``glob`` on a folder or on the root matches. Prose that only mentions a path inside it names none."""
     def joined(node: ast.AST) -> str:
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             return "/".join(part for part in (joined(node.left), joined(node.right)) if part)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "joinpath":
+            return "/".join(part for part in map(joined, (node.func.value, *node.args)) if part)
         return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
 
     named = set()
@@ -111,8 +118,11 @@ def _files_named(source: str) -> set[str]:
         if path and "\n" not in path and not path.startswith("/") and (ROOT / path).is_file():
             named.add(Path(path).as_posix())
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("glob", "rglob")
-                and joined(node.func.value) and node.args and joined(node.args[0])):
-            found = getattr(ROOT / joined(node.func.value), node.func.attr)(joined(node.args[0]))
+                and node.args and joined(node.args[0])):
+            owner = node.func.value
+            if not joined(owner) and getattr(owner, "id", getattr(owner, "attr", None)) not in ("ROOT", "root"):
+                continue
+            found = getattr(ROOT / joined(owner), node.func.attr)(joined(node.args[0]))
             named.update(path.relative_to(ROOT).as_posix() for path in found if path.is_file())
     return named
 
@@ -526,6 +536,7 @@ class StandingBinding(unittest.TestCase):
                 self.assertEqual(ignored.returncode, 0, report)
         self.assertNotIn("fullHealthReports", binding)
         self.assertEqual(selection["guards"], GUARDS)
+        self.assertEqual(sorted(entry["checks"][0] for entry in selection["readers"]), sorted(READERS))
         for expected in ({"paths": ["skills/delivery-views/scripts/snapshot.py"],
                           "checks": ["tests.test_delivery_views_adopter", "tests.test_delivery_views_snapshots"]},
                          {"paths": ["docs/solutions/**"], "checks": ["tests.test_compound_learning_corpus"]}):
@@ -754,16 +765,21 @@ class StandingBinding(unittest.TestCase):
     def test_a_changed_file_the_core_boundary_test_reads_brings_it(self) -> None:
         # It polices the core skills' text. A guide section that said "pull request" once landed without it and broke
         # the base. Its own source and `core_outputs` say what it reads, so a file added to either fails here by name.
+        import inspect
         from tests.test_core_boundary import CORE_RUNTIME_PATHS, CORE_SKILL_PATHS, core_outputs
+        from tests.test_workflow_observation import StrategyFixture
         tool = _generation_module("own_delivery_state", STATE_TOOL)
         binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
         source = (ROOT / "tests/test_core_boundary.py").read_text(encoding="utf-8")
         outputs = core_outputs(ROOT)
+        # What it reads through the fixture it inherits counts as its own.
+        inherited = _files_named(inspect.getsource(StrategyFixture))
+        self.assertIn("tests/fixtures/model-selection/strategy.json", inherited)
         config = "skills/run-delivery/references/config.md"
 
         def unread(text: str, core: list[str] = outputs) -> list[str]:
             """The files the test would read, were its source `text`, whose change doesn't propose it."""
-            return [path for path in sorted(_files_named(text) | set(core))
+            return [path for path in sorted(_files_named(text) | inherited | set(core))
                     if "tests.test_core_boundary" not in
                     [check["id"] for check in tool.resolve_selection([], binding, lambda: [path])[0]]]
 
@@ -774,13 +790,23 @@ class StandingBinding(unittest.TestCase):
         self.assertLessEqual({*CORE_RUNTIME_PATHS, *CORE_SKILL_PATHS, config, "catalog.json", "provenance.lock.json",
                               *(path.relative_to(ROOT).as_posix() for path in (ROOT / "profiles").glob("*.json"))}, named)
         self.assertEqual(unread(source), [], "read by tests/test_core_boundary.py with no reader entry")
+        # The entry names nothing else: each core skill's folder, and each other file by its path.
+        folders = {"/".join(path.split("/")[:2]) + "/" for path in outputs}
+        others = {"profiles/*.json" if path.startswith("profiles/") else path
+                  for path in named | inherited if not path.startswith(tuple(folders))}
+        entry = _reader(binding, "catalog.json", "tests.test_core_boundary")
+        self.assertEqual({**entry, "paths": sorted(entry["paths"])},
+                         {"paths": sorted({*others, *(folder + "**" for folder in folders)}),
+                          "checks": ["tests.test_core_boundary"]})
         # Each way the test could come to read another file is caught while the entry leaves that file out.
         for before, after in (("CORE_RUNTIME_PATHS = (", 'CORE_RUNTIME_PATHS = (\n    "agent_skills/fs.py",'),
                               ("CORE_SKILL_PATHS = (", 'CORE_SKILL_PATHS = (\n    "agent_skills/fs.py",'),
                               ('"tests/scenarios/core/compound.json",', '"tests/scenarios/core/compound.json", "agent_skills/fs.py",'),
                               (f'(ROOT / "{config}")', '(ROOT / "agent_skills/fs.py")'),
                               (f'(ROOT / "{config}")', '(ROOT / "agent_skills" / "fs.py")'),
-                              ('(root / "profiles").glob("*.json")', '(root / "agent_skills").glob("fs.p*")')):
+                              (f'(ROOT / "{config}")', 'ROOT.joinpath("agent_skills", "fs.py")'),
+                              ('(root / "profiles").glob("*.json")', '(root / "agent_skills").glob("fs.p*")'),
+                              ('(root / "profiles").glob("*.json")', 'root.glob("agent_skills/fs.p*")')):
             with self.subTest(after=after):
                 self.assertEqual(source.count(before), 1, before)
                 self.assertEqual(unread(source.replace(before, after)), ["agent_skills/fs.py"])
@@ -791,7 +817,9 @@ class StandingBinding(unittest.TestCase):
                 checks, _ = tool.resolve_selection([], binding, lambda: changed)
                 self.assertNotIn("tests.test_core_boundary", [check["id"] for check in checks])
         section = _section("Checks", "Later deliveries")
-        self.assertIn("brings `tests.test_core_boundary`, which holds the core skills' text and modules to words that name "
+        self.assertIn("A change to any file of a `core` profile skill, to a runtime module, core scenario or fixture "
+                      "`tests/test_core_boundary.py` reads, to `skills/run-delivery/references/config.md`, or to the "
+                      "catalog, a profile or the provenance lock brings `tests.test_core_boundary`, which holds the core skills' text and modules to words that name "
                       "no provider, forge or tracker.", section)
 
     def test_a_changed_tool_or_its_configuration_page_brings_the_tool_commit_check(self) -> None:

@@ -225,8 +225,8 @@ journal kind to the one skill that owns it. A change to any of the five scripts
 that write the journal, `delivery_state.py`, `merge_queue.py`, `run_delivery.py`, `decisions.py` and
 `collab.py`, or to `skills/orchestrate-work/references/journal-kinds.json` brings
 `tests.test_journal_shape`, which holds every journal write to the kinds that
-registry lists. A change to any file of a `core` profile skill, to a runtime module or
-core scenario `tests/test_core_boundary.py` names, to
+registry lists. A change to any file of a `core` profile skill, to a runtime module,
+core scenario or fixture `tests/test_core_boundary.py` reads, to
 `skills/run-delivery/references/config.md`, or to the catalog, a profile or the
 provenance lock brings `tests.test_core_boundary`, which holds the core skills' text
 and modules to words that name no provider, forge or tracker. A lock refresh alone

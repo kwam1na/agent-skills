@@ -5015,6 +5015,7 @@
           "tests/scenarios/core/obtain-review.json",
           "tests/scenarios/core/plan.json",
           "tests/scenarios/core/review.json",
+          "tests/fixtures/model-selection/strategy.json",
           "skills/run-delivery/references/config.md",
           "catalog.json",
           "profiles/*.json",
