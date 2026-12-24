@@ -145,10 +145,12 @@ class ProgramHubDocsTests(unittest.TestCase):
             '"program": { // optional: the program session\'s wait (program-wait)',
             # The comment runs over lines that each start with //, so each fragment is one line of it.
             "with a `program-digest/1` document on standard input, under 30 s:",
-            "key, what, since, waitingOn, token}]}, waitingOn `lead` or `operator`,",
-            "token the wake key, `row@kind@since@level`, as program-wait",
-            "compares: it says this line's attention changed, and isn't a",
-            "question's identity (two can share one; an escalation changes it). Its",
+            "key, what, since, waitingOn, token, entry?}]}, waitingOn `lead` or",
+            "`operator`. token is the wake key only, `row@kind@since@level`, as",
+            "program-wait compares: it says this line's attention changed, and",
+            "two items can share one. entry, on an item from a journal entry, is",
+            "that entry's id in the member's record: with the key, a question's",
+            "identity, which an escalation leaves as it was. Its",
             "exit and last line of output go into the wake; a failure is said,",
             "never retried, and the item comes again only if its level changes.")
         self.assertPinned(
@@ -163,6 +165,23 @@ class ProgramHubDocsTests(unittest.TestCase):
             "`program-ready` last found it in the hub folder's `ready.json`.",
             "The page draws it as one line that reads \"Ready for release\" in full in every state, with each failing "
             "item under it; a bare \"Ready\" on the page always means a reviewed plan.")
+
+    def test_delivery_views_documents_named_waits_release_waits_and_follow_ups(self) -> None:
+        self.assertPinned(
+            DELIVERY_VIEWS,
+            "a standing named wait (`lead-wait-on`'s `wait.named` that no `wait.cleared` answers), from its entry's "
+            "time.",
+            "A named wait's `namedWait` item is never a need: the line waits on its party, so it reads Waiting on "
+            "Finance, not Needs you, and a candidate a standing merge wait holds isn't Merging.",
+            "A closed line keeps the parties its standing release waits name as `waitingOn` while it reads Closed, "
+            "Ended or In QA, and on the attention list's waiting rows, and drops them once it reads On main.",
+            "A closed member's line names its follow-up as `followUp`, `{key, merged, total, state}`",
+            "\"Closed · waiting on Finance\"",
+            "(\"follow-up PH-9: 1 of 2 merged\", with \", stopped\" once one stopped)")
+        self.assertPinned(
+            ROOT / "skills/plan-work/SKILL.md",
+            "A member's named waits (`lead-wait-on`) show on the hub under their party, not as the operator's own "
+            "needs. A closed member keeps its release waits on its line until it reads On main")
 
     def test_delivery_views_documents_the_hub_page(self) -> None:
         quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.STALE_SECONDS

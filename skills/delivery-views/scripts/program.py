@@ -80,6 +80,7 @@ PLAN_STATES = ("Proposed", "Planning", "Ready")
 DELIVERED_STATES = program_state.CLOSED_STATES + program_state.RUNNING_STATES + program_state.LEGACY_STATES
 MAX_KIND = 100
 MAX_SINCE = 64
+MAX_FOLLOW_UP = 200
 # The marks that say why at length: a member not seen yet, and a line no Epics row names.
 SAID_MARKS = ("unfound", "unlisted")
 ALIGNED = "unanimous-alignment"
@@ -483,7 +484,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
           kept_card: Callable[[str], object] = lambda key: None,
           repository: str | None = None, remote: str | None = None, previous: object = None,
           claims: Iterable[dict] = (), problems: Iterable[dict] = (), ready: object = None,
-          head: Callable[[str], str | None] = lambda branch: None) -> dict:
+          head: Callable[[str], str | None] = lambda branch: None,
+          follow_up: Callable[[str], dict | None] = lambda key: None) -> dict:
     """The hub's document from the program plan at `plan` (repository-relative) and its `text`.
 
     `others` holds the folder's other plans (path to text), to refuse a delivery two programs name. `find(key, plan)`
@@ -517,7 +519,8 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
     it. With no such line, a member whose record can't be read is plan-side, with the `stale` mark.
 
     `ready` is program-ready's record in the hub's folder, if any, and `head(branch)` the remote's head of a branch as
-    the build's fetch left it: the program's `ready` (program_state.readiness).
+    the build's fetch left it: the program's `ready` (program_state.readiness). `follow_up(key)` is a member's
+    follow-up as its follow-up record says (program_state.follow_up), or None: a closed line names it as `followUp`.
 
     `claims` are the deliveries that name this program plan as theirs (`program_claims`), each {key, plan, slug,
     source, path} with a card's phase and page, matched to a row by key, else by plan: one no row names is a line after
@@ -626,6 +629,10 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
             kept, read_line = kept_line(before, previous["program"].get("attention"), since, row=entry["row"],
                                         release=release)
             entry.update(kept)
+            entry.pop("followUp", None)
+            follow = follow_up(entry["key"]) if kept["state"] in program_state.CLOSED_STATES else None
+            if follow is not None:
+                entry["followUp"] = dict(follow)
             if kept["found"].get("source") == "card":
                 warnings.append(kept_card_warning(entry, kept_card(entry["key"])))
             sheet.append(read_line)
@@ -648,6 +655,9 @@ def build(plan: str, text: str, *, others: dict[str, str], updated: str,
         if held is not None and read_line["state"] in program_state.RUNNING_STATES:
             heard.append((held.get("listAt") if held.get("live") else held.get("readAt")) or held.get("lastEntry"))
         entry.update(sheet_line(read_line, is_delivered), release=release)
+        follow = follow_up(entry["key"]) if entry["key"] and read_line["state"] in program_state.CLOSED_STATES else None
+        if follow is not None:
+            entry["followUp"] = dict(follow)
         sheet.append(read_line)
         members.append({"row": entry["row"], "key": entry["key"], "cutFrom": entry["cutFrom"],
                         "dependsOn": entry["dependsOn"], "state": entry["state"],
@@ -798,8 +808,8 @@ def kept_line(line: dict, attention: object, since: str | None, *, row: int,
               release: dict | None = None) -> tuple[dict, dict]:
     """A line kept as it was last built, since its folder gives nothing now, and the sheet's reading of it: its found,
     state, stops, release and parties as built. A closed line stays final, with no marks, but takes `release`, the
-    forge's reading now, when there is one: On main or In QA as it says, else Closed or Ended as built. Any other line
-    is `stale` since it was built. Its needs and parties' times are the ones the last build's attention list held for
+    forge's reading now, when there is one: On main or In QA as it says, else Closed or Ended as built; its parties,
+    its release's, end once it reads On main. Any other line is `stale` since it was built. Its needs and parties' times are the ones the last build's attention list held for
     its row. An earlier build's Running reads Idle."""
     state = "Idle" if line["state"] in program_state.LEGACY_STATES else line["state"]
     closed = state in program_state.CLOSED_STATES
@@ -809,11 +819,12 @@ def kept_line(line: dict, attention: object, since: str | None, *, row: int,
         line = {**line, "release": release}
     marks = [] if closed else [{"kind": "stale", **({"since": since} if since else {})}]
     said = attention if isinstance(attention, dict) else {}
-    parties = [] if closed else [who for who in line.get("waitingOn") or [] if isinstance(who, str)]
+    parties = [] if state == "On main" else [who for who in line.get("waitingOn") or [] if isinstance(who, str)]
     held_since = {wait.get("party"): wait.get("since") for wait in said.get("waiting") or []
                   if isinstance(wait, dict) and line.get("row") in (wait.get("rows") or [])}
     needs = [] if closed else [{"text": need["text"], "kind": need.get("kind"), "since": need.get("since"),
-                                "waitingOn": "lead" if need.get("waitingOn") == "lead" else "operator"}
+                                "waitingOn": "lead" if need.get("waitingOn") == "lead" else "operator",
+                                **({"entry": need["entry"]} if type(need.get("entry")) is int else {})}
                                for need in said.get("needs") or []
                                if isinstance(need, dict) and isinstance(need.get("text"), str)
                                and line.get("row") in (need.get("rows") or []) and need.get("kind") != program_state.SHIP_KIND]
@@ -841,7 +852,8 @@ def attention(sheet: list[dict]) -> dict:
             "attention": {"needs": [{"rows": need["rows"], "text": sheet_words(need["text"], MAX_TEXT) or "",
                                      "kind": sheet_words(need["kind"], MAX_KIND),
                                      "since": sheet_words(need["since"], MAX_SINCE),
-                                     "waitingOn": "lead" if need.get("waitingOn") == "lead" else "operator"}
+                                     "waitingOn": "lead" if need.get("waitingOn") == "lead" else "operator",
+                                     **({"entry": need["entry"]} if type(need.get("entry")) is int else {})}
                                     for need in found["needs"]
                                     if sheet_words(need["text"], MAX_TEXT)],
                           "waiting": [{"party": party, "rows": row["rows"], "since": sheet_words(row["since"], MAX_SINCE)}
@@ -913,7 +925,7 @@ def validate(value: object) -> dict:
         _keys(line, where, ("row", "key", "title", "plan", "scope", "dependsOn", "cutFrom", "member", "found", "state",
                             "stops", "release", "from", "dashed"),
               ("planFile", "reviewAligned", "repository", "hosted", "group", "waitingOn", "marks", "flags", "asks",
-               "listed"))
+               "listed", "followUp"))
         _need("listed" not in line or line["listed"] is False, f"{where}.listed",
               "is false on a line no Epics row names, and absent otherwise")
         listed = "listed" not in line
@@ -932,8 +944,10 @@ def validate(value: object) -> dict:
               f"{where}.waitingOn", "must be null or whom it waits on, each once")
         states = program_state.STATES + program_state.LEGACY_STATES
         _need(line["state"] in states, f"{where}.state", f"must be one of {', '.join(states)}")
-        _need(line.get("waitingOn") is None or line["state"] not in program_state.CLOSED_STATES,
-              f"{where}.waitingOn", "a closed line waits on nobody")
+        _need(line.get("waitingOn") is None or line["state"] != "On main", f"{where}.waitingOn",
+              "a line on main waits on nobody")
+        if "followUp" in line:
+            _follow_up(line["followUp"], line["state"], f"{where}.followUp")
         marks = line.get("marks")
         _need(marks is None or isinstance(marks, list) and all(
             isinstance(mark, dict) and mark.get("kind") in program_state.MARKS
@@ -1073,6 +1087,21 @@ def validate(value: object) -> dict:
     return doc
 
 
+def _follow_up(value: object, state: str, where: str) -> None:
+    """A closed line's follow-up: its key, how many of its pull requests merged of how many, and its state."""
+    _need(state in program_state.CLOSED_STATES, where, "only a closed line names its follow-up")
+    follow = _keys(value, where, ("key", "merged", "total", "state"))
+    _need(isinstance(follow["key"], str) and bool(KEY.match(follow["key"])), f"{where}.key", "must be an issue key")
+    total = follow["total"]
+    _need(type(total) is int and 0 < total <= MAX_FOLLOW_UP, f"{where}.total",
+          f"must count its pull requests, at most {MAX_FOLLOW_UP}")
+    _need(type(follow["merged"]) is int and 0 <= follow["merged"] <= total, f"{where}.merged",
+          "must count those merged, of its total")
+    _need(follow["state"] in program_state.FOLLOW_UP_STATES and (follow["state"] == "merged") == (
+        follow["merged"] == total and follow["state"] != "stopped"), f"{where}.state",
+          "must be waiting, merged once every one merged, or stopped")
+
+
 def _rows_named(value: object, where: str, rows: set) -> None:
     _need(isinstance(value, list) and 0 < len(value) <= MAX_LINES and len(set(value)) == len(value) and all(
         isinstance(n, int) and not isinstance(n, bool) and n in rows for n in value), where,
@@ -1154,7 +1183,9 @@ def _attention(value: object, rows: set) -> None:
           f"must be a list of at most {limit}")
     for i, need in enumerate(needs):
         where = f"$.program.attention.needs[{i}]"
-        _keys(need, where, ("rows", "text", "kind", "since"), ("waitingOn",))
+        _keys(need, where, ("rows", "text", "kind", "since"), ("waitingOn", "entry"))
+        _need("entry" not in need or type(need["entry"]) is int and need["entry"] > 0, f"{where}.entry",
+              "must be the journal entry the need came from")
         _need(need.get("waitingOn", "operator") in ("lead", "operator"), f"{where}.waitingOn",
               "must be the lead or the operator")
         _rows_named(need["rows"], f"{where}.rows", rows)

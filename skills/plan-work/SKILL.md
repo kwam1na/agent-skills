@@ -328,6 +328,10 @@ Membership:
   program plan the tree still holds.
 - The hub's name is the plan's front matter `title`, else its `# ` heading
   without a trailing ` - Plan`, else its folder name.
+- A member's named waits (`lead-wait-on`) show on the hub under their party,
+  not as the operator's own needs. A closed member keeps its release waits on
+  its line until it reads On main, and names its follow-up's progress there,
+  so a finish line that waits on a party or a follow-up reads from the hub.
 - A program plan's Finish line names its integration base as ready for
   release. Only a `ready` reading of `program-ready --plan <program plan>`
   that isn't stale meets it: the default branch merged into the base with no

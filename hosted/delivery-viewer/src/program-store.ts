@@ -22,10 +22,20 @@ export interface ProgramLine {
   /** False on a line no Epics row names, drawn after the table's lines; absent otherwise. */
   listed?: false;
   flags?: string[];
+  /** On a closed line that doesn't read On main, the parties its standing release waits name. */
   waitingOn?: string[] | null;
+  /** A closed line's follow-up, as the follow-up's own record says; absent otherwise. */
+  followUp?: ProgramFollowUp;
   href: string | null;
   stories: unknown[];
   [field: string]: unknown;
+}
+/** A closed member's follow-up: its key, how many of its pull requests merged of how many, and its state. */
+export interface ProgramFollowUp {
+  key: string;
+  merged: number;
+  total: number;
+  state: "waiting" | "merged" | "stopped";
 }
 /** The program's membership as its build reconciled the Epics table with the deliveries that claim it. */
 export interface ProgramMembership {
@@ -52,7 +62,8 @@ export interface ProgramReady {
 }
 /** What needs the operator: their decisions in line order, then one row per named party, longest wait first. */
 export interface ProgramAttention {
-  needs: { rows: number[]; text: string; kind: string | null; since: string | null }[];
+  /** `entry`: the journal entry a need came from in its member's record, when it names one. */
+  needs: { rows: number[]; text: string; kind: string | null; since: string | null; entry?: number }[];
   waiting: { party: string; rows: number[]; since: string | null }[];
 }
 export interface ProgramCut {

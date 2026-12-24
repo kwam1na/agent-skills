@@ -673,6 +673,22 @@
     return { words: line.state === "Proposed" ? "Not planned" : line.state, tone: "off" };
   }
   /**
+   * A closed line's phrase while its release still waits on a party, "Closed · waiting on Finance", with the wait tone;
+   * null for any other line, which phraseOf words.
+   */
+  function releaseWaitOf(line) {
+    var whom = list(line.waitingOn).filter(function (who) { return typeof who === "string" && who; });
+    if (CLOSED_STATES.indexOf(line.state) < 0 || line.state === "On main" || !whom.length) { return null; }
+    return { words: line.state + " · waiting on " + (whom.length > 1 ? whom.length + " people" : whom[0]), tone: "wait" };
+  }
+  /** A closed line's follow-up in words, "follow-up PH-9: 1 of 2 merged", ", stopped" when one stopped; else null. */
+  function followUpOf(line) {
+    var follow = line.followUp;
+    if (CLOSED_STATES.indexOf(line.state) < 0 || !isObject(follow) || typeof follow.key !== "string") { return null; }
+    return "follow-up " + follow.key + ": " + follow.merged + " of " + follow.total + " merged" +
+      (follow.state === "stopped" ? ", stopped" : "");
+  }
+  /**
    * A line's health marks as faint words after its key: "lead not listening", "stale since 14:02", "quiet 7 h", "page
    * out of date since 14:02". A closed line says only its page mark, while its final cut isn't published.
    */
@@ -824,8 +840,10 @@
     var repository = repositoryOf(doc, line);
     var who = add(el("span", line.key ? "line-key" : "line-key line-note", [line.key || "No key yet"].concat(repository ? [repository] : []).join(" · ")));
     healthOf(line).forEach(function (words) { who.appendChild(el("span", "line-health", words)); });
+    var follow = followUpOf(line);
+    if (follow) { who.appendChild(el("span", "mark-follow-up", follow)); }
     var name = add(el("div", "line-name-cell"), add(el("span", "line-name"), el("span", "line-number", String(line.row)), "  ", title), who);
-    var phrase = phraseOf(line);
+    var phrase = releaseWaitOf(line) || phraseOf(line);
     add(row, pick, name, storiesOf(line), add(el("div", "line-facts " + phrase.tone), el("span", "line-state", phrase.words)));
     return row;
   }
@@ -899,7 +917,7 @@
     if (!doc) { return parts; }
     return parts.concat(doc.lines.filter(function (line) { return linkOf(line); }).map(function (line) {
       return { id: "line:" + line.row, group: "Deliveries", lead: String(line.row).padStart(2, "0"), title: nameOf(line),
-        detail: phraseOf(line).words, keywords: [line.key || "", String(line.row)],
+        detail: (releaseWaitOf(line) || phraseOf(line)).words, keywords: [line.key || "", String(line.row)],
         href: linkOf(line) };
     }));
   });
