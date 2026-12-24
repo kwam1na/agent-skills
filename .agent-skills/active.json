@@ -244,11 +244,11 @@
     },
     {
       "path": "provenance.lock.json",
-      "sha256": "2328681fd33363b2da4a55f8b3e632e6cc896328ece770e49aeb70157bdc42dd"
+      "sha256": "3199bd017a8c9d1fd4189f800cb652a8384d7d8bb9dad89c685493b1f4066300"
     },
     {
       "path": "release-manifest.json",
-      "sha256": "7eeff4c4ed44c5850e68d55828d35feafa1e07058406243d9a4be652c7d78d34"
+      "sha256": "ff5da49e53949c27702210b11a71774ae8ea46ea7e2ad68c86112360b03ef1dc"
     },
     {
       "path": "runtime/LICENSE",
@@ -292,7 +292,7 @@
     },
     {
       "path": "runtime/runtime.json",
-      "sha256": "5b43a4d2fcb18f70ecc3879975f7bdec750c9270a3b25fe1a1a06e470e0444c1"
+      "sha256": "77333dad764322fbbb2e7c408d38d28466b4fad85105081a0fbdbad46555badd"
     },
     {
       "path": "schemas/catalog.schema.json",
@@ -496,7 +496,7 @@
     },
     {
       "path": "skills/delivery-views/scripts/hosted.py",
-      "sha256": "56153344a865a4e5fc1310e5573763c9bfec793b5ecd2f29e78866e3e76de09b"
+      "sha256": "2a54a94e67a0a42e4a5c89a82e95b96d84f2e7a5cd4204579194986a98d78ad0"
     },
     {
       "path": "skills/delivery-views/scripts/private_history.py",
@@ -580,7 +580,7 @@
     },
     {
       "path": "skills/orchestrate-work/SKILL.md",
-      "sha256": "ebd4cef399df630a9f2f59eade17b8b227cf2ab24f6dd8d62645f2ac19b1c96e"
+      "sha256": "430bd379472196142c45210f45b8745692a399e4124cabfa9c24217effd63cd2"
     },
     {
       "path": "skills/orchestrate-work/references/journal-kinds.json",
@@ -656,7 +656,7 @@
     },
     {
       "path": "skills/run-delivery/SKILL.md",
-      "sha256": "40f77bc193847a0d45165b9179aae94cc986d7234d7d3149ee160df3abfcc61b"
+      "sha256": "ece128c6db525a3edef590de384eda09b3acec23f0b8995ec361b0a840fff5e7"
     },
     {
       "path": "skills/run-delivery/adapters/forge_bitbucket.py",
@@ -692,7 +692,7 @@
     },
     {
       "path": "skills/run-delivery/references/config.md",
-      "sha256": "8402e309b00f69d7db85b356162a6a2ae670f455dafb66738da763d705c629e3"
+      "sha256": "0a1910b15958b88aadd86b59d176b620c9af466709184b81011758ba07ae41cf"
     },
     {
       "path": "skills/run-delivery/references/lead-coordination.md",
@@ -772,7 +772,7 @@
     },
     {
       "path": "skills/run-delivery/scripts/run_delivery.py",
-      "sha256": "2ae28184086d0086e000130b08fbf4aedc9d66f76fc1a42137ca2c4bd5210adf"
+      "sha256": "9ecd8525c8526da181aca69b38bdb4970e488ef0d5ffc1587d8062ab2c8fe75f"
     },
     {
       "path": "skills/run-delivery/scripts/tracker_publisher.py",
@@ -883,7 +883,7 @@
       "sha256": "49630e23374f0375cb7d019ea024bcd5ea0c284feb8dc124b393b60f6e8d9aa7"
     }
   ],
-  "generation": "0d4a84a737b3b16adb00f15dfa06a953141578d09551cfd046a6a6307e347f40",
+  "generation": "9f2994e7d68e6201bbe1e61a0b724c92ce95558520ff9ad1b065501341a79d32",
   "hooks": {
     "created": true,
     "events": [
@@ -1125,7 +1125,7 @@
       },
       {
         "path": "release-manifest.json",
-        "sha256": "cc38fc002ad8efd6d9597c0817bb2660a2b3fead647019880c780967c80165b6"
+        "sha256": "7eeff4c4ed44c5850e68d55828d35feafa1e07058406243d9a4be652c7d78d34"
       },
       {
         "path": "runtime/LICENSE",
@@ -1760,19 +1760,19 @@
         "sha256": "49630e23374f0375cb7d019ea024bcd5ea0c284feb8dc124b393b60f6e8d9aa7"
       }
     ],
-    "generation": "62bc4a29ae4e01acd9068aa45c12aa16e59df5961b288a6d516133de27673d11",
+    "generation": "0d4a84a737b3b16adb00f15dfa06a953141578d09551cfd046a6a6307e347f40",
     "release": {
-      "archiveSha256": "62bc4a29ae4e01acd9068aa45c12aa16e59df5961b288a6d516133de27673d11",
-      "metadataSha256": "5040fb51760a15da00db63aa2b0292f1a2412f6b4408f35d2c3df1ec13d6e6f9",
+      "archiveSha256": "0d4a84a737b3b16adb00f15dfa06a953141578d09551cfd046a6a6307e347f40",
+      "metadataSha256": "88f41c887df8bbfbca0fe51fc10ec065fd233b914bb929bd167f0b8f7104b1e3",
       "profile": "linear",
-      "releaseId": "linear-v4.16.0-rc.1"
+      "releaseId": "linear-v4.16.0"
     }
   },
   "release": {
-    "archiveSha256": "0d4a84a737b3b16adb00f15dfa06a953141578d09551cfd046a6a6307e347f40",
-    "metadataSha256": "88f41c887df8bbfbca0fe51fc10ec065fd233b914bb929bd167f0b8f7104b1e3",
+    "archiveSha256": "9f2994e7d68e6201bbe1e61a0b724c92ce95558520ff9ad1b065501341a79d32",
+    "metadataSha256": "6a46e5a2a5c1c5f3c91b92ae51900d7224ac9a85b58f70740ed12de07683f688",
     "profile": "linear",
-    "releaseId": "linear-v4.16.0"
+    "releaseId": "linear-v4.17.0"
   },
   "schemaVersion": "agent-skills-receipt/1"
 }

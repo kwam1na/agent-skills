@@ -381,7 +381,10 @@ terminal cut. `view --archive PATH` needs no token and starts no uploader.
 From a configured checkout, `hosted-retry --archive PATH` reconciles and retries
 that exact terminal cut with the same public ID; add `--resume` only to resume
 an expired writer lease. It uses the checkout's trusted configuration and refuses
-an archive while its original watcher remains alive. `hosted-retry --pending`
+an archive while its original watcher remains alive. It waits up to a minute for
+the cut to publish, else prints why it is pending and whether the archive's
+watcher is still trying (`running`), waits for `--resume` (`halted`) or has
+`stopped`. `hosted-retry --pending`
 retries every archive whose final cut is still pending with no watcher, as a
 close that ends pending already does for its own archive. A plain `hosted-retry`
 retries the current delivery. The `hosted:` line never says `current` for a

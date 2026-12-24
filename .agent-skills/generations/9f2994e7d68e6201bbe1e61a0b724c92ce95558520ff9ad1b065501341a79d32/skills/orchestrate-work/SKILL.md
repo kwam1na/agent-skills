@@ -1168,7 +1168,7 @@ replaced, by the journal.
 | flow log `finish` | replaced: by the record's `finish.met` entries, whatever their origin |
 | flow log `peers` | local to `delivery`'s holder, how far it has read each peer; the record's `peer.merged` entries, whatever their origin, stop a merge being journalled twice |
 | flow log `plan-changes`, `plan.json` | carried by `delivery`'s holder, whose built `plan.json` other seats use |
-| `hosted-identity.json`, `hosted-status.json`, `hosted-owner.json`, `hosted-retry.json`, `hosted-terminal.json` | carried by `delivery`'s holder: the identity; the owner, status, retry and terminal files are rebuilt by the publisher of the seat taking delivery |
+| `hosted-identity.json`, `hosted-status.json`, `hosted-owner.json`, `hosted-starting.json`, `hosted-retry.json`, `hosted-terminal.json` | carried by `delivery`'s holder: the identity; the owner, status, retry and terminal files are rebuilt by the publisher of the seat taking delivery |
 | `card.json` | local: the last member card this machine pushed (`{key}.card.json` beside the flow logs, a preview's in its folder), kept so an unchanged card pushes nothing; the card itself is on the member's remote, where every machine reads it |
 | `program-membership.json` | local: what the program's hub, as last built, says of this delivery's own line (`{key}.program-membership.json` beside the flow logs), kept by the card step so its "Needs you" item is kept or cleared; the hub itself is rebuilt from every member's remote |
 
