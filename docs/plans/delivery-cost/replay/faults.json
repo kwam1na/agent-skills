@@ -1,0 +1,383 @@
+[
+  {
+    "id": "import-1",
+    "story": "V26-4113",
+    "aims": "import",
+    "path": "agent_skills/release.py",
+    "function": "MAX_TOTAL_BYTES",
+    "plants": "the cap refuses every archive",
+    "expected": [
+      "tests.test_release_archive",
+      "tests.test_provenance"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "MAX_TOTAL_BYTES = 16 * 1024 * 1024",
+        "new": "MAX_TOTAL_BYTES = 1024"
+      }
+    ]
+  },
+  {
+    "id": "import-2",
+    "story": "V26-4113",
+    "aims": "import",
+    "path": "agent_skills/release.py",
+    "function": "MAX_TOTAL_BYTES",
+    "plants": "the cap refuses nothing",
+    "expected": [
+      "tests.test_release_archive"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "MAX_TOTAL_BYTES = 16 * 1024 * 1024",
+        "new": "MAX_TOTAL_BYTES = 1 << 60"
+      }
+    ]
+  },
+  {
+    "id": "name-1",
+    "story": "V26-4412",
+    "aims": "name",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "member_slug",
+    "plants": "the plan's review slug is dropped",
+    "expected": [
+      "tests.test_program_view"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    return program_model(c).member_slug(plan, review)",
+        "new": "    return program_model(c).member_slug(plan, None)"
+      }
+    ]
+  },
+  {
+    "id": "name-2",
+    "story": "V26-3861",
+    "aims": "name",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "needs_summary",
+    "plants": "a missing holder counts as the operator's",
+    "expected": [
+      "tests.test_waits"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "whom[item.get(\"who\") or \"lead\"] = whom.get(item.get(\"who\") or \"lead\", 0) + 1",
+        "new": "whom[item.get(\"who\") or \"operator\"] = whom.get(item.get(\"who\") or \"operator\", 0) + 1"
+      }
+    ]
+  },
+  {
+    "id": "name-3",
+    "story": "V26-4008",
+    "aims": "name",
+    "path": "skills/orchestrate-work/scripts/narrator.py",
+    "function": "narrate",
+    "plants": "no piece counts as landed",
+    "expected": [
+      "tests.test_merge_queue",
+      "tests.test_run_delivery_supervisor"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    landed = [subject for subject in landings if subject in pieces]",
+        "new": "    landed = []"
+      }
+    ]
+  },
+  {
+    "id": "patch-1",
+    "story": "V26-4164",
+    "aims": "patch",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "journal_held_before",
+    "plants": "the function is renamed with its caller",
+    "expected": [
+      "tests.test_program_state"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "def journal_held_before() ->",
+        "new": "def journal_held_early() ->"
+      },
+      {
+        "within": null,
+        "old": "for line in journal_held_before():",
+        "new": "for line in journal_held_early():"
+      }
+    ]
+  },
+  {
+    "id": "patch-2",
+    "story": "V26-4164",
+    "aims": "patch",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "journal_held_before",
+    "plants": "the function takes an argument its caller passes",
+    "expected": [
+      "tests.test_program_state"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "def journal_held_before() ->",
+        "new": "def journal_held_before(started=None) ->"
+      },
+      {
+        "within": null,
+        "old": "for line in journal_held_before():",
+        "new": "for line in journal_held_before(None):"
+      }
+    ]
+  },
+  {
+    "id": "command-1",
+    "story": "V26-4189",
+    "aims": "command",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "lead_wait",
+    "plants": "the command ends at once, waiting for nothing",
+    "expected": [
+      "tests.test_collab_join",
+      "tests.test_run_delivery_peers"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    sys.exit(hold_lease(c.state, listener,",
+        "new": "    sys.exit(0)\n    sys.exit(hold_lease(c.state, listener,"
+      }
+    ]
+  },
+  {
+    "id": "command-2",
+    "story": "V26-4164",
+    "aims": "command",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "journal_held_decisions",
+    "plants": "it refuses, so lead-init does",
+    "expected": [
+      "tests.test_run_delivery_gaps",
+      "tests.test_run_delivery_hooks",
+      "tests.test_run_delivery_pr_review",
+      "tests.test_planning_record"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    paths = [path for path in (held_decisions_file(c, c.delivery), held_decisions_path(c.flow_log)) if path.exists()]",
+        "new": "    raise Stop(\"planted\")\n    paths = []"
+      }
+    ]
+  },
+  {
+    "id": "command-3",
+    "story": "V26-4189",
+    "aims": "command",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "hold_lease",
+    "plants": "the lease names another process",
+    "expected": [
+      "tests.test_run_delivery_hooks",
+      "tests.test_run_delivery_peers"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    started = utc_stamp(clock())\n",
+        "new": "    pid += 1\n    started = utc_stamp(clock())\n"
+      }
+    ]
+  },
+  {
+    "id": "command-4",
+    "story": "V26-4231",
+    "aims": "command",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "record_focused",
+    "plants": "it refuses under the focused posture",
+    "expected": [
+      "tests.test_run_delivery_peers"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    head, said = posture[\"baseTipSha\"], posture_said(posture)\n    said = {**said, \"reason\": (f\"the base declares",
+        "new": "    raise Stop(\"planted\")\n    head, said = posture[\"baseTipSha\"], posture_said(posture)\n    said = {**said, \"reason\": (f\"the base declares"
+      }
+    ]
+  },
+  {
+    "id": "direct-1",
+    "story": "V26-4165",
+    "aims": "direct caller",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "setup_outcome",
+    "plants": "it raises",
+    "expected": [
+      "tests.test_run_delivery_messaging",
+      "tests.test_run_delivery_plan_preview"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    text = \" \".join(body.split())\n    return {\"summary\": outcome_summary(headline),",
+        "new": "    raise Stop(\"planted\")\n    text = \" \".join(body.split())\n    return {\"summary\": outcome_summary(headline),"
+      }
+    ]
+  },
+  {
+    "id": "direct-2",
+    "story": "V26-4169",
+    "aims": "direct caller",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "copy_latest",
+    "plants": "it raises",
+    "expected": [
+      "tests.test_lane_changes",
+      "tests.test_region_claims",
+      "tests.test_run_delivery_messaging"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    target = archive_root(c) / \"latest\"\n    staging =",
+        "new": "    raise OSError(\"planted\")\n    target = archive_root(c) / \"latest\"\n    staging ="
+      }
+    ]
+  },
+  {
+    "id": "direct-3",
+    "story": "V26-4179",
+    "aims": "direct caller",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "build_preview",
+    "plants": "it raises",
+    "expected": [
+      "tests.test_planning_record",
+      "tests.test_collab_colead_runtime"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "        criteria = preview_criteria(body)",
+        "new": "        raise Stop(\"planted\")\n        criteria = preview_criteria(body)"
+      }
+    ]
+  },
+  {
+    "id": "program-1",
+    "story": "V26-3821",
+    "aims": "a program held in a string",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "preview_writer_step",
+    "plants": "it raises, so rebuild_preview does",
+    "expected": [
+      "tests.test_planning_record"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    meta = (load_json(folder / \"state.json\") or {}).get(\"meta\")\n    if not isinstance(meta, dict):\n        return None\n    c = cfg()",
+        "new": "    raise Stop(\"planted\")\n    meta = None\n    c = cfg()"
+      }
+    ]
+  },
+  {
+    "id": "program-2",
+    "story": "V26-4096",
+    "aims": "a program held in a string",
+    "path": "skills/delivery-views/scripts/hosted.py",
+    "function": "child_transport",
+    "plants": "the request child is given a method it refuses",
+    "expected": [
+      "tests.test_delivery_views_adopter"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "envelope={'method':method,",
+        "new": "envelope={'method':'PLANTED',"
+      }
+    ]
+  },
+  {
+    "id": "source-text-1",
+    "story": "V26-4190",
+    "aims": "a name in a table compared with the source's text",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "switch_base",
+    "plants": "its wait on the merge slot is said as a push",
+    "expected": [
+      "tests.test_run_delivery_peers"
+    ],
+    "edits": [
+      {
+        "within": "switch_base",
+        "old": "doing={\"what\": \"sync\"}",
+        "new": "doing={\"what\": \"push\"}"
+      }
+    ]
+  },
+  {
+    "id": "source-text-2",
+    "story": "V26-4190",
+    "aims": "a name in a table compared with the source's text",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "abandon_base_switch",
+    "plants": "its wait on the merge slot is said as a push",
+    "expected": [
+      "tests.test_run_delivery_peers"
+    ],
+    "edits": [
+      {
+        "within": "abandon_base_switch",
+        "old": "doing={\"what\": \"sync\"}",
+        "new": "doing={\"what\": \"push\"}"
+      }
+    ]
+  },
+  {
+    "id": "local-1",
+    "story": "V26-4384",
+    "aims": "a local variable with a changed name",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "full_health_step",
+    "plants": "an over-budget run holds the close",
+    "expected": [
+      "tests.test_run_delivery"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    if last and last[\"result\"] == \"over-budget\":\n        return True, (f\"fullHealth over-budget",
+        "new": "    if last and last[\"result\"] == \"over-budget\":\n        return False, (f\"fullHealth over-budget"
+      }
+    ]
+  },
+  {
+    "id": "local-2",
+    "story": "V26-4384",
+    "aims": "a local variable with a changed name",
+    "path": "skills/run-delivery/scripts/run_delivery.py",
+    "function": "full_health_step",
+    "plants": "a passed run holds the close",
+    "expected": [
+      "tests.test_run_delivery"
+    ],
+    "edits": [
+      {
+        "within": null,
+        "old": "    if last and last[\"result\"] in (\"passed\", \"flaky\"):\n        return True, f\"fullHealth {last['result']} at {head[:10]}{named}\"",
+        "new": "    if last and last[\"result\"] in (\"passed\", \"flaky\"):\n        return False, f\"fullHealth {last['result']} at {head[:10]}{named}\""
+      }
+    ]
+  }
+]
