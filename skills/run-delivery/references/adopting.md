@@ -1091,7 +1091,11 @@ The close also waits on your compound-learning decision. Note gaps as they happe
 the friction stub, run `$compound-learning` and record its decision; a note it preserves rides the integration change
 request and is reviewed with it. Then the close. Once nothing else holds the close, the supervisor writes the friction
 stub to the flow log's `<delivery-key>.friction.md`, and "Needs you" names it. It keeps what you write under "What was
-hard" and rewrites the rest on each pass. Record the decision once the stories are done:
+hard" and rewrites the rest on each pass. Until you edit "What was hard", each pass fills it from the record: one
+`- (to confirm)` line per queue stop, check or full run run again, refused tracker update, file given and base break,
+then the placeholder. `lead-compound` refuses while the section holds the placeholder or a line to confirm, naming the
+note, and writes it first when no pass has: confirm or delete each prompt and write what was hard, or "Nothing was
+hard."; `lead-close` says whether it was written. Record the decision once the stories are done:
 
 ```text example outline
 run_delivery.py lead-compound --required --ref docs/solutions/<category>/<slug>.md

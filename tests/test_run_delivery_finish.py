@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_run_delivery import Fixture, commit, installed_release, kept_fixture, sh
+from tests.test_run_delivery import Fixture, commit, installed_release, kept_fixture, nothing_was_hard, sh
 from tests.test_run_delivery_supervisor import (hand_off, kinds, listed, loaded_run_delivery, passes, queue_run,
                                                 record, state_tool, stop_supervisors, supervised)
 
@@ -180,6 +180,7 @@ class LeadFinishTests(unittest.TestCase):
             state_tool(fx, "focus", "--lane", lane, "--text", "done", "--state", "done")
         # The close waits on the compound-learning decision too: recorded once the work is done, so the line alone
         # holds it.
+        nothing_was_hard(fx.tmp / "flow-log")
         code, out = fx.flow("lead-compound", "--not-required", "--why", "nothing new", cwd=fx.main)
         self.assertEqual(code, 0, out)
         for _ in range(3):
@@ -250,7 +251,8 @@ class FixedDeferralTests(unittest.TestCase):
             {"lens": "lens.a", "state": "obtained", "result": result}]}))
         # S-2 merged; S-3 is still in the record, unmerged; S-4 was removed from the plan.
         c = types.SimpleNamespace(stories={"S-1": {}, "S-2": {}, "S-3": {}}, lane_checkout=lambda key: tmp / "gone",
-                                  work="work", no_deferrals=False, delivery="D-1", flow_log=tmp / "flow-log")
+                                  work="work", no_deferrals=False, delivery="D-1", flow_log=tmp / "flow-log",
+                                  state=tmp / "record")
         carry = lambda n, finding, into: {"id": n, "kind": "decision.recorded", "subject": "S-1", "data": {
             "text": f"Carry {finding}", "why": "it belongs there", "carries": finding, "into": into}}
         doc = {"state": {"queue": [{"subject": "S-1", "stage": "merged"}, {"subject": "S-2", "stage": "merged"},

@@ -1918,6 +1918,7 @@ class InstalledLifecycleTests(unittest.TestCase):
             f'if "collect" in sys.argv:\n import time\n open({str(marker)!r},"w").write(str(os.getpid()))\n time.sleep(60)\n'+
             'def budget(frame,event,arg):\n if event=="call" and frame.f_code.co_name=="finalize_hosted":\n  frame.f_globals["HOSTED_CLOSE_SECONDS"]=6\n  sys.settrace(None)\n return budget\nsys.settrace(budget)\n')
         self.command('lead-init',supervised=True)
+        self.delivery.nothing_was_hard(self.fx.tmp/'flow-log')
         self.command('lead-compound','--not-required','--why','the fixture taught nothing new')
         self.wait_for(lambda:(self.state/hosted.TERMINAL).exists())
         intent=hosted.read_json(self.state/hosted.TERMINAL)

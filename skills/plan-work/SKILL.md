@@ -65,6 +65,8 @@ Record:
 - real dependencies and their order;
 - representative test scenarios;
 - required approval handoffs;
+- the docs response: `required`, with the docs that change and what carries
+  them, or `not-required`, with why;
 - the smallest honest repository sensors; and
 - one execution posture: `test-first`, `characterization-first`, or
   `sensor-only`.
@@ -83,6 +85,9 @@ If scope or the finish line is unresolved, return a concise handoff naming the
 missing decision. Do not hide an assumption that would materially change the
 outcome. Plans contain decisions and evidence targets, not implementation code
 or command choreography.
+
+`references/plan-template.md` is the skeleton of a plan: it marks each section
+required, read by run-delivery, or optional with when to include it.
 
 ## Review the Plan Without a Round Bound
 
@@ -170,6 +175,8 @@ A plan that an `orchestrate-work` delivery runs through `run-delivery` keeps its
 stories, their order and the lanes' files in one format. `lead-setup` drafts the
 delivery file from it, so no lane, file list or order is typed twice:
 
+- `references/plan-template.md` is a plan in this format, with each section
+  marked required, read by run-delivery, or optional with when to include it.
 - The plan opens with its title, in front matter `title` or a `# ` heading.
   `lead-setup` drafts the delivery's headline from it, without a trailing
   " - Plan", and refuses a plan with neither. The first paragraph of its
@@ -191,6 +198,11 @@ delivery file from it, so no lane, file list or order is typed twice:
 - Each story's criteria come from its tracker item's Acceptance Criteria
   section, through the tracker snapshot. Without one, `lead-setup` drafts none
   and says so.
+- The plan preview draws a story's criteria from the first list under a line
+  that opens with `Scenarios:`, then the first under one that opens with
+  `Done when`. A list under any other label shows no criteria in the preview,
+  and lead-setup reads the delivery's criteria from the tracker instead, as the
+  bullet above says.
 
 ```markdown example plan-format
 # Greet visitors - Plan

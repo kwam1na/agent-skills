@@ -274,6 +274,13 @@
         "skipped"
       ]
     },
+    "docsOutcome": {
+      "description": "What the delivery's docs response was: the docs that change are named, or none change.",
+      "enum": [
+        "required",
+        "not-required"
+      ]
+    },
     "compoundingReference": {
       "description": "Where the preserved learning is, such as a solution note's path. It holds something other than spaces.",
       "type": "string",
@@ -3802,6 +3809,46 @@
         "heading": "Compounding decided"
       },
       "instruction": "On the epic: whether a learning was preserved and where, or why none was, or why the decision was skipped.",
+      "messaging": null
+    },
+    "docs.recorded": {
+      "altitude": "headline",
+      "tone": "decision",
+      "label": "Docs response decided",
+      "data": {
+        "outcome": {
+          "type": "docsOutcome"
+        },
+        "reference": {
+          "type": "compoundingReference",
+          "optional": true
+        },
+        "why": {
+          "type": "prose",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "outcome",
+          "cases": {
+            "required": "The docs that change are named"
+          },
+          "otherwise": "No docs change"
+        },
+        "line": "[{reference}][{why}]"
+      },
+      "explain": "The lead's docs response for the delivery: the docs that change and what carries them, or why none do.",
+      "tracker": {
+        "posts": "epic",
+        "heading": "Docs response decided"
+      },
+      "instruction": "On the epic: which docs change and what carries them, or why no docs change.",
       "messaging": null
     },
     "hook.held": {

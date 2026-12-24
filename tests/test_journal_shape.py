@@ -162,6 +162,7 @@ INVENTORY = {
         _key("journal_finish_met", {"finish.met"}): 1,
         _key("lead_finish", {"finish.met"}): 1,
         _key("lead_compound", {"compounding.recorded"}): 1,
+        _key("lead_docs", {"docs.recorded"}): 1,
         _key("lead_close", {"compounding.recorded"}): 1,
         _key("lead_may_stop", {"hook.held"}): 1,
         _key("note_posture", {"posture.changed"}): 2,

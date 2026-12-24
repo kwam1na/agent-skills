@@ -342,6 +342,7 @@ the lead and the lanes make them instead, as the commands print them.
 | `release.finished` | On the epic: the release shipped, its commit and targets, and who approved it. | the epic | Released |
 | `finish.met` | On the epic: the finish line and the evidence that met it. | the epic | Finish line met |
 | `compounding.recorded` | On the epic: whether a learning was preserved and where, or why none was, or why the decision was skipped. | the epic | Compounding decided |
+| `docs.recorded` | On the epic: which docs change and what carries them, or why no docs change. | the epic | Docs response decided |
 | `hook.held` | None: a host hook held, or warned about, a lead's stop while no listener ran, and the entry shows in the record and the views. | nowhere | - |
 | `peer.merged` | None: the supervisor journals a merge by another delivery on the base that changed a file one of this delivery's open stories names, and the entry shows in the record and the views. | nowhere | - |
 | `target.settled` | None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views. | nowhere | - |
@@ -812,12 +813,17 @@ The close also waits on the compound-learning decision. Once nothing else holds
 it, the supervisor writes the friction stub among the lead-side files, with
 what "Needs you" showed without holding and every gap noted, and "Needs you"
 names its path. It rewrites the stub's generated sections on each later pass and
-keeps what the lead wrote under "What was hard". Note gaps as they happen. When the last story lands, write up the friction
+keeps what the lead wrote under "What was hard". Until the lead edits that
+section, the stub fills it from the record: a line starting `- (to confirm)`
+for each queue stop, check or full run run again, refused tracker update, file
+given and base break, then the placeholder. Note gaps as they happen. When the last story lands, write up the friction
 stub, run `$compound-learning` and record its decision; a note it preserves
-rides the integration change request and is reviewed with it. Then the close. The lead records
+rides the integration change request and is reviewed with it. Then the close. The change request into the target waits on the decision: `lead-integrate requested` refuses without it, or without the note on its head. A lead who skips the integration review on a ruling still reviews the note, alone, with `lead-integrate review-prepare --round 1 --note --why <the ruling>`; once an integration round has run without the note, the next round reviews it. The lead records
 the decision with run-delivery's `lead-compound --required --ref REF` or
 `lead-compound --not-required --why TEXT`, which refuses while a story is still
-open. A delivery reopened after a close needs a new decision. Once nothing holds
+open, and while "What was hard" still holds its placeholder or a line to
+confirm, naming the note, writing the stub first when no pass has. "Nothing was
+hard." is a write-up. `lead-close` says whether the note was written. A delivery reopened after a close needs a new decision. Once nothing holds
 the close, the supervisor runs
 `fullHealth` at the final head only when no run at that head has happened, as
 in a delivery that merged nothing, then files a follow-up for each finding
@@ -899,12 +905,19 @@ is journaled.
   checkout the epic created.
 - Note gaps as they happen. When the last story lands, write up the friction
   stub, run `$compound-learning` and record its decision; a note it preserves
-  rides the integration change request and is reviewed with it. Then the close. Record the decision as
+  rides the integration change request and is reviewed with it. Then the close. The change request into the target waits on the decision: `lead-integrate requested` refuses without it, or without the note on its head. A lead who skips the integration review on a ruling still reviews the note, alone, with `lead-integrate review-prepare --round 1 --note --why <the ruling>`; once an integration round has run without the note, the next round reviews it. Record the decision as
   `compounding.recorded`, with run-delivery's `lead-compound` or by hand:
   `outcome` `required` with the note's `reference`, or `not-required` with
-  `why`. run-delivery's `lead-close` refuses while no decision stands since the
-  delivery last reopened, and `lead-close --without-compounding WHY` records it
+  `why`. run-delivery's `lead-compound` refuses while the friction stub's "What
+  was hard" still holds its placeholder or a `- (to confirm)` prompt, and
+  `lead-close` says whether the note was written. run-delivery's `lead-close`
+  refuses while no decision stands since the delivery last reopened, and `lead-close --without-compounding WHY` records it
   as skipped, with the reason in the journal and in its summary.
+- Record the docs response with the compounding decision, as `docs.recorded`,
+  with run-delivery's `lead-docs` or by hand: `outcome` `required` with the
+  `reference` that carries the docs, or `not-required` with `why`. It doesn't
+  hold the close: "Needs you" shows a `docsResponse` item while none stands
+  once the work is done.
 - Journal `delivery.closed`, and render the views one last time.
 - Mark the close finished with `delivery_state.py close-finished --entry <its
   journal id>`, and render again; a close left with only its `started` mark
@@ -969,7 +982,9 @@ three steps, with the supervisor or without it:
    the change request into the target with `lead-integrate requested
    --change-request <address> --head <head>` when it opens, and again each time
    a fix moves its head, then its merge with `lead-integrate landed --head
-   <the target's new head>`.
+   <the target's new head>`. `lead-integrate requested` refuses without the
+   compound-learning decision, or without the note on its head, and names the
+   round that reviews a note no integration round has.
 
 Where the lead closes by hand, take these steps before journaling
 `delivery.closed`, so the review's rounds reach the archived record. Under the
@@ -1025,7 +1040,7 @@ the receipt. Run the repository's integration gates in that restored tree.
 Then run the integration review above against the exact candidate, including
 the merge and any resolutions. Note gaps as they happen. When the last story lands, write up the friction
 stub, run `$compound-learning` and record its decision; a note it preserves
-rides the integration change request and is reviewed with it. Then the close. Open the reviewed change request into the target
+rides the integration change request and is reviewed with it. Then the close. The change request into the target waits on the decision: `lead-integrate requested` refuses without it, or without the note on its head. A lead who skips the integration review on a ruling still reviews the note, alone, with `lead-integrate review-prepare --round 1 --note --why <the ruling>`; once an integration round has run without the note, the next round reviews it. Open the reviewed change request into the target
 and let the repository's merge process land it. Record the merge of the target
 with `lead-integrate merged`, the suite with `lead-suite --at <commit>`, each
 round with `lead-integrate review-prepare` and `lead-integrate review-reduce`,

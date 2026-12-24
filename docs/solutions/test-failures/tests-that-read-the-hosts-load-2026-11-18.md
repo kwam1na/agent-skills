@@ -1,6 +1,7 @@
 ---
 title: "A test of a command that reads the host's load fails whenever the machine is busy"
 date: 2026-11-18
+last_updated: 2026-12-23
 category: test-failures
 module: run-delivery
 problem_type: test_failure
@@ -59,6 +60,11 @@ change.
 
 - A test of a command that reads host pressure (load, free disk, swap, CPU count) passes thresholds that make that
   reading irrelevant, unless pressure is what the test is about.
+- Assert the limits the command reports it used, such as the arguments in `lead-wait`'s own restart line, not only
+  the outcome. A later argument can override a pinned threshold, and only an assertion on what the command used
+  catches that without load. In the plans-and-docs delivery, a peers row still started `lead-wait` with the default
+  thresholds and woke on pressure at a load of 24. Its fix passes calm limits and checks them against the wait's
+  restart line, so an option added after them can't set them back.
 - When a failure appears only under load and its result names a host measurement, read the measurement first.
 - A queue base rerun at a different load can blame a candidate for the machine. Compare the load in both logs before
   accepting the verdict.

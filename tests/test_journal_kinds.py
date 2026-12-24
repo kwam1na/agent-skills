@@ -142,6 +142,7 @@ TABLE = {
     "release.finished": ("H", "landed", "head failedAt?", "cause", "epic: Released"),
     "finish.met": ("H", "landed", "finish evidence? by?", "", "epic: Finish line met"),
     "compounding.recorded": ("H", "decision", "outcome reference? *why?*", "", "epic: Compounding decided"),
+    "docs.recorded": ("H", "decision", "outcome reference? *why?*", "", "epic: Docs response decided"),
     "hook.held": ("S", "note", "hook verdict lanes? pieces?", "", "-"),
     "peer.merged": ("S", "note", "peer head files", "", "-"),
     "target.settled": ("S", "note", "target peers stories seconds", "", "-"),

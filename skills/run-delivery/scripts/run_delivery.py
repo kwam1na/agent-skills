@@ -1561,8 +1561,10 @@ class Config:
         if required:
             named = (f"{', '.join(left)} aren't known to be closed, and no record of theirs is open here" if left
                      else f"deliveries {', '.join(files) or 'none'}, none of them open")
+            again = "".join(f"\n  {flow_command(self)} --delivery {key} {shlex.join(COMMAND_ARGS)}" for key in left[:5])
+            more = f"\n  and {len(left) - 5} more" if len(left) > 5 else ""
             raise Stop(f"can't tell which delivery this is (branch {branch}; {named}); pass --delivery KEY"
-                       f"{self.base_hint()}")
+                       f"{self.base_hint()}" + (f"; run it again with the delivery it is for:{again}{more}" if left else ""))
         return None
 
     def missing_delivery(self, key: str) -> str:
@@ -1736,6 +1738,7 @@ def requirement_label(req: dict) -> str:
 
 CFG: Config | None = None
 DELIVERY_ARG: str | None = None
+COMMAND_ARGS: list[str] = sys.argv[1:]  # the command line as given, after the script, which a refusal can print again
 
 
 def cfg() -> Config:
@@ -3084,10 +3087,10 @@ def review_wait(args) -> None:
         watch.sleep(min(watch.poll(REVIEW_WAIT_POLL), left))
 
 
-def flow_command() -> str:
+def flow_command(c=None) -> str:
     """The command briefs and messages name: the stable installed path, never a generation or projection path, or
-    the configured release's own copy when the `release` key names one."""
-    c = CFG
+    the configured release's own copy when the `release` key names one. A config still being built passes itself."""
+    c = CFG if c is None else c
     if c is not None and c.release_override:
         return f"python3 -B {Path(c.release_override) / 'skills/run-delivery/scripts/run_delivery.py'}"
     return f"python3 -B {TOOL_PATH}"
@@ -3847,8 +3850,12 @@ def plan_checkout_problem(path: Path, candidate: str, tree: str) -> str | None:
     return None
 
 
+# What plan review says of a plan with no docs response: flagged, never refused.
+PLAN_NO_DOCS = "the plan records no docs response (`## Docs response`)"
+
+
 def plan_brief(c, n: int, lens: str, candidate: str, tree: str, checkout: Path, prior: list[dict],
-               prior_candidate: str | None) -> str:
+               prior_candidate: str | None, docs: bool = True) -> str:
     short, charter_file = c.lenses[lens]
     rel = release_tuple()
     subject = plan_review_subject(c)
@@ -3882,6 +3889,8 @@ def plan_brief(c, n: int, lens: str, candidate: str, tree: str, checkout: Path, 
     whose = "" if getattr(c, "plan_store", None) else f", the plan of delivery {c.delivery}"
     context = (f"The plan under review is `{c.plan}` in your checkout{whose}. Judge whether it is ready to approve: its outcome, scope, contract decisions, units, sensors and finish line. The plan "
                "is the whole subject; there is no ticket or code diff to review beyond it.")
+    context += (" Judge its docs response with the rest." if docs else
+                f" Note: {PLAN_NO_DOCS}. Raise that as a finding if the plan changes what its readers rely on.")
     values = {
         "lens": lens, "short": short, "key": subject, "round": str(n), "candidate": candidate, "tree": tree,
         "releaseId": rel["releaseId"], "profile": str(rel["profile"]), "archiveSha256": rel["archiveSha256"],
@@ -3933,6 +3942,8 @@ def plan_review_prepare(args) -> None:
     prior_candidate = rounds[-1]["candidate"] if rounds else None
     if prior_candidate == candidate:
         raise Stop(f"HEAD {candidate[:10]} is the candidate of round {n - 1}; commit the plan's revision first")
+    docs = any(level == 2 and name == "Docs response"
+               for level, name, _ in plan_sections(git("show", f"{candidate}:{c.plan.as_posix()}", cwd=root)))
     folder.mkdir(parents=True, exist_ok=True)
     if getattr(c, "plan_store", None) and not (folder / "store.json").exists():
         slug = folder.name
@@ -3960,10 +3971,12 @@ def plan_review_prepare(args) -> None:
         checks[lens] = "passed"
         prior = [e for r in rounds for e in r["entries"] if e["lens"] == lens]
         path = folder / f"brief-r{n}-{short}.md"
-        path.write_text(plan_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate))
+        path.write_text(plan_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate, docs=docs))
         briefs.append((lens, path, result_path(folder, n, short)))
     model_review.publish(meta_path, {**preparation, "startedAt": now(), "startChecks": checks}, selection)
     print(f"{plan_review_name(c)} plan review round {n}: candidate {candidate[:10]}, tree {tree[:10]}; no round bound")
+    if not docs:
+        print(f"note: {PLAN_NO_DOCS}; each brief asks its lens to raise it if the plan changes what readers rely on")
     print()
     context = {"reviewSlug": folder.name} if getattr(c, "plan_store", None) else {"delivery": c.delivery}
     observation_handoff("plan-review", plan_review_subject(c), n, candidate, **context)
@@ -6309,9 +6322,10 @@ def authority_text() -> str:
     if not granted.get("push"):
         return ("Lanes have no authority to push, open pull requests or mark one ready in this delivery. Commit on "
                 "your branch and tell the lead it is ready; the lead pushes it.")
-    what = f"push your own `{c.branch_pattern.replace('{key}', '<key>')}` branch, with `{flow_command()} push <key>`"
+    flow = flow_command() + delivery_option(c)
+    what = f"push your own `{c.branch_pattern.replace('{key}', '<key>')}` branch, with `{flow} push <key>`"
     if granted.get("draftPullRequests"):
-        what += f", and open its draft pull request into `{c.base_branch}`, with `{flow_command()} open-pr`"
+        what += f", and open its draft pull request into `{c.base_branch}`, with `{flow} open-pr`"
     return (f"{granted['grantedBy']} gave lanes authority on {granted['grantedOn']} to {what}. That is all: never push "
             f"any other branch, never force-push, and never merge, mark ready or approve a pull request. "
             "The lead's merge queue merges.")
@@ -7051,10 +7065,11 @@ def pr_review_text() -> str:
     conf = pr_review_config()
     if not conf:
         return ""
+    flow = flow_command() + delivery_option(cfg())
     if conf["legacy"]:
         return (f"   **The PR review.** The forge's pipeline reviews every PR and posts as \"{conf['raw']['author']}\". "
                 "Open the draft PR as soon as the gates first pass, so that review runs alongside your lens rounds; "
-                f"each push re-runs it. Before you hand off, at your final head: `{flow_command()} pr-review <key> "
+                f"each push re-runs it. Before you hand off, at your final head: `{flow} pr-review <key> "
                 "--wait` waits for the pipeline and its review, saves it and prints it. Triage its findings as you "
                 "would a lens's: fix anything that should be fixed in the lane (then the gates, a lens round and this "
                 "review again at the new head), and fix or defer the rest, deferring only with a follow-up. Pass "
@@ -7063,7 +7078,7 @@ def pr_review_text() -> str:
     named = "; ".join(f"`{r['id']}` ({'required' if r['required'] else 'optional'})" for r in conf["reviewers"])
     return ("   **The PR reviews.** The forge's pipeline reviews every PR with several reviewers, each under its id: "
             f"{named}. Open the draft PR as soon as the gates first pass, so they run alongside your lens rounds; each "
-            f"push re-runs them. Before you hand off, at your final head: `{flow_command()} pr-review <key> --wait` "
+            f"push re-runs them. Before you hand off, at your final head: `{flow} pr-review <key> --wait` "
             "waits for the pipeline and every reviewer, saves them and prints each under its id. A required "
             "reviewer is waited for; an optional one that posts nothing within the settle after the pipeline goes "
             "green is recorded absent. Triage each current review's findings as you would a lens's: fix anything "
@@ -7167,8 +7182,8 @@ def pr_review(args) -> None:
 
 
 class Pending(Stop):
-    """The gate's wait ended before every required review arrived: exit 4, which the merge queue words as a review
-    that didn't arrive within its wait."""
+    """The gate's wait ended before every required review arrived, or with the pipeline still pending: exit 4, which
+    the merge queue words as a review that didn't arrive within its wait."""
 
 
 PENDING_EXIT = 4
@@ -7179,7 +7194,7 @@ def pr_review_current(args) -> None:
 
     It runs in the queue's checkout of the base, where no delivery is named, so it reads only the repository's own
     configuration. Every refusal is one line on stderr, an adapter's own included, for the queue's log. A wait that
-    ended before the review arrived exits 4, a last forge call that failed transiently 75 (as the adapter did), a
+    ended before every required review arrived, or with the pipeline still pending, exits 4, a last forge call that failed transiently 75 (as the adapter did), a
     silent reviewer 3, and any other refusal 2. A merge waits on it, so its forge calls are merge calls in the
     forge budget."""
     global FORGE_PRIORITY
@@ -9500,6 +9515,8 @@ PREVIEW_CAPS = {"units": (200, "story", "stories"), "finish": (30, "finish line"
                 "approvals": (100, "approval", "approvals"), "outOfScope": (100, "out-of-scope item", "out-of-scope items"),
                 "decisions": (100, "decision", "decisions")}
 PREVIEW_CRITERIA = 1000  # every unit's criteria together
+# The labels a story's criteria lists open with, read in this order; plan-work's delivery format names them.
+PREVIEW_CRITERIA_LABELS = ("Scenarios:", "Done when")
 PREVIEW_OUTCOME_TEXT = 2000
 
 
@@ -9508,7 +9525,7 @@ def preview_folder(c, slug: str) -> Path:
 
 
 def plan_labelled_list(section: str, label: str) -> list[str]:
-    """The items of the list a story section opens with `label` (`Scenarios:`, `Done when`), each with its deeper lines
+    """The items of the list a story section opens with `label` (one of PREVIEW_CRITERIA_LABELS), each with its deeper lines
     joined to one line as plan_list_items joins them: the items nested under a bullet that opens with the label, or the
     list right after a paragraph line that does. A `Done when` bullet with nothing nested under it is its own one item.
     Only the first such list counts; none gives no items."""
@@ -9602,6 +9619,11 @@ def plan_finish_items(sections: list) -> list[str] | None:
     return None if body is None else plan_list_all(body)
 
 
+def preview_criteria(body: str) -> list[str]:
+    """A story section's criteria for the preview: the first list under each of PREVIEW_CRITERIA_LABELS, in order."""
+    return [item for label in PREVIEW_CRITERIA_LABELS for item in plan_labelled_list(body, label)]
+
+
 def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, adopted: dict | None) -> tuple[dict, dict]:
     """The preview's delivery-plan/1 and the record's seed (headline, planned, finish), from the plan's text."""
     sections = plan_sections(text)
@@ -9620,7 +9642,7 @@ def build_preview(c, plan: Path, text: str, commit: str, at: str, store: Path, a
             continue
         key = found.group("key")
         seen.add(key)
-        criteria = [*plan_labelled_list(body, "Scenarios:"), *plan_labelled_list(body, "Done when")]
+        criteria = preview_criteria(body)
         unit_title = plan_line(found.group("title"))
         units.append({"subject": key, "title": unit_title,
                       "criteria": [{"id": f"{key.lower()}-{n}", "text": item} for n, item in enumerate(criteria, 1)],
@@ -9682,9 +9704,56 @@ def replace_file(path: Path, text: str) -> None:
     os.replace(temporary, path)
 
 
+PREVIEW_MOVED = "moved the preview record to "
+
+
+def preview_writer_move(pinned, running: dict | None, active: dict | None) -> str | None:
+    """The digest a preview record's writer pin moves from, `unpinned` for a record with none, or None when it stays:
+    it moves only to the running generation, and only when that is the applied one, the receipt's current entry."""
+    if not running or running != active:
+        return None
+    if pinned is None:
+        return "unpinned"
+    if not isinstance(pinned, dict) or not isinstance(pinned.get("archiveSha256"), str):
+        return None  # the state tool's validator says what is wrong with it
+    return None if pinned["archiveSha256"] == running["archiveSha256"] else pinned["archiveSha256"]
+
+
+def preview_writer_step(folder: Path) -> str | None:
+    """Move the preview record in `folder` to the applied release when an older one built it, as the lead's
+    lead-upgrade-writer moves a delivery's; what it said, or None when it moved nothing. A generation the receipt names
+    only as `previous` moves nothing, so its writes are refused as before."""
+    meta = (load_json(folder / "state.json") or {}).get("meta")
+    if not isinstance(meta, dict):
+        return None
+    c = cfg()
+    try:
+        receipt = json.loads(receipt_path(c).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(receipt, dict):
+        return None
+
+    def identity(entry) -> dict | None:
+        release = entry.get("release") if isinstance(entry, dict) else None
+        keys = ("releaseId", "archiveSha256")
+        return ({key: release[key] for key in keys}
+                if isinstance(release, dict) and all(isinstance(release.get(key), str) for key in keys) else None)
+
+    generation = c.release.resolve().name
+    running = next((identity(entry) for entry in (receipt, receipt.get("previous"))
+                    if isinstance(entry, dict) and entry.get("generation") == generation), None)
+    expected = preview_writer_move(meta.get("writerGeneration"), running, identity(receipt))
+    if expected is None:
+        return None
+    state_tool_at(c, folder, "writer-upgrade", "--writer", "lead", "--expected", expected,
+                  "--reason", f"plan-view rebuilt the preview with {running['releaseId']}")
+    return PREVIEW_MOVED + running["releaseId"]
+
+
 def rebuild_preview(c, plan: Path) -> tuple[Path, str | None]:
     """Build the plan's preview and write what changed, under the folder's lock. Returns the folder and what changed,
-    None when nothing did."""
+    None when nothing did. A record an older release built is first moved to the applied one."""
     text, commit, at = plan_at_head(c, plan)
     slug = needed_review_slug(plan, text)
     folder = preview_folder(c, slug)
@@ -9692,12 +9761,12 @@ def rebuild_preview(c, plan: Path) -> tuple[Path, str | None]:
     c.state = folder
     with open(folder / PREVIEW_LOCK, "a+") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
+        said = [moved] if (moved := preview_writer_step(folder)) else []
         store, adopted = preview_store(c, slug)
         # Handed to a planning record, which takes the plan over before any delivery adopts its review.
         adopted = adopted or load_json(folder / PREVIEW_HANDED)
         built, seed = build_preview(c, plan, text, commit, at, store, adopted)
         check_plan(built, c, f"the preview of {plan}", planning=False)
-        said = []
         if not (folder / "state.json").exists():
             state_tool("init", "--headline", seed["headline"], "--seed",
                        json.dumps({"planned": seed["planned"], "finish": seed["finish"]}))
@@ -9942,7 +10011,8 @@ def preview_lines(c, plan: Path) -> list[str]:
             return [f"plan preview: the review of {plan} was adopted by delivery {adopted['delivery']}; its plan shows "
                     "on that delivery's own views"]
         return [preview_handed_finish(c, folder, plan, adopted)]
-    rebuild_preview(c, plan)
+    _, said = rebuild_preview(c, plan)
+    moved = [f"plan preview: {part}" for part in (said or "").split(", ") if part.startswith(PREVIEW_MOVED)]
     links = {}
     if live_on:
         links["live"] = start_preview_live(c, folder, slug, preview_live_config(c, folder))
@@ -9955,7 +10025,7 @@ def preview_lines(c, plan: Path) -> list[str]:
     # Its planning card, where a program reads it, names its hosted page, once it has one.
     carded = publish_card(c, plan_card(c, plan, slug, links["hosted"]), folder / CARD_FILE) \
         if links.get("hosted") and cards_wanted(c, plan) else None
-    return [*([f"plan preview: {links['live']}"] if live_on else []),
+    return [*moved, *([f"plan preview: {links['live']}"] if live_on else []),
             *([f"plan preview (hosted): {hosted}"] if hosted else []), *([carded] if carded else [])]
 
 
@@ -12689,22 +12759,22 @@ def replace_record(c) -> list[str]:
         # Before the signal, so the supervisor's own handler finds it and the archived record keeps it.
         write_supervisor_status(c.state, recorded.get("pid"), False, "replaced")
     said = [line for line in [stop_supervisor(c), stop_view(c.state), stop_full_health_run(c)] if line]
-    # The decisions held at setup are the delivery's, not the archived journal's: the fresh record journals them.
-    held = held_decisions_path(c.flow_log)
-    kept = held.read_bytes() if held.exists() else None
+    # The decisions held at setup are the delivery's, not the archived journal's, and sit in the work directory, which
+    # isn't archived; one an older generation held in the flow log joins them first, so the fresh record journals it.
+    older = held_decisions_path(c.flow_log)
+    if older.exists():
+        held = held_decisions_file(c, c.delivery)
+        held.parent.mkdir(parents=True, exist_ok=True)
+        with held.open("a") as kept:
+            kept.write("".join(json.dumps(entry) + "\n" for entry in read_held_decisions(older)))
+        older.unlink()
     present = [path for path in (c.state, c.flow_log) if path.exists()]
     if present:
         archive = archive_root(c) / (datetime.datetime.now().strftime("%Y%m%dT%H%M%S.%f") + "-replaced")
         archive.mkdir(parents=True)
-        if kept is not None:
-            held.unlink()
         for source in present:
             shutil.move(str(source), str(archive / source.name))
         said.append(f"archived the record and the flow log in {archive}")
-    if kept is not None:
-        c.flow_log.mkdir(parents=True, exist_ok=True)
-        held.write_bytes(kept)
-        said.append(f"kept the decisions held at setup in {held}, for the fresh record to journal")
     return said
 
 
@@ -14254,8 +14324,10 @@ def draft_delivery(c, args, integration_target: str | None = None, recorded: dic
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(delivery, indent=2) + "\n")
     print(f"drafted {path}: {len(stories)} stories")
-    held_path = held_decisions_path(c.state_of(key, delivery).parent / "flow-log")
+    held_path = held_decisions_file(c, key)
     hold_setup_decision(held_path, held)
+    # Setup's own decision an older generation held beside the record is replaced too; other commands' stay.
+    hold_setup_decision(held_decisions_path(c.state_of(key, delivery).parent / "flow-log"), None)
     if held:
         print(f"held for lead-init to journal, in {held_path}: {held['text']}; why: {held['why']}")
     added = add_tracker_publisher(c, base=base if integration_target else None)
@@ -14389,6 +14461,11 @@ def setup_headline(args, text: str) -> str:
 OUTCOME_SUMMARY, OUTCOME_TEXT = 600, 2000
 
 
+def outcome_summary(headline: str) -> str:
+    """The outcome summary drafted from a headline: the headline itself, cut to OUTCOME_SUMMARY with "…"."""
+    return headline if len(headline) <= OUTCOME_SUMMARY else headline[:OUTCOME_SUMMARY - 1] + "…"
+
+
 def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
     """The outcome lead-setup drafts: the headline as its summary, and as its text the epic's `## Outcome` paragraph
     when the tracker snapshot's parent gives it, else the first paragraph of the plan's `## Goal`; None with neither.
@@ -14396,8 +14473,9 @@ def setup_outcome(headline: str, parent: dict | None, text: str) -> dict | None:
     body = (parent or {}).get("outcome") or plan_goal(text)
     if not isinstance(body, str) or not body.strip():
         return None
-    bound = lambda words, room: words if len(words) <= room else words[:room - 1] + "…"
-    return {"summary": bound(headline, OUTCOME_SUMMARY), "text": bound(" ".join(body.split()), OUTCOME_TEXT)}
+    text = " ".join(body.split())
+    return {"summary": outcome_summary(headline),
+            "text": text if len(text) <= OUTCOME_TEXT else text[:OUTCOME_TEXT - 1] + "…"}
 
 
 def section_check(c, args, text: str, taken: tuple) -> tuple[dict | None, str | None]:
@@ -14442,7 +14520,14 @@ def section_check(c, args, text: str, taken: tuple) -> tuple[dict | None, str | 
 
 
 def held_decisions_path(flow_log_folder: Path) -> Path:
+    """Where an older generation held a delivery's decisions: beside its record, in the flow log folder."""
     return Path(flow_log_folder) / HELD_DECISIONS
+
+
+def held_decisions_file(c, key: str) -> Path:
+    """Where a decision held before lead-init is kept: per delivery key in the work directory, wherever the delivery
+    file later puts its record."""
+    return c.main / c.work / "held-decisions" / f"{key}.jsonl"
 
 
 def read_held_decisions(path: Path) -> list[dict]:
@@ -14469,17 +14554,19 @@ def journal_held_before() -> list[str]:
     command's configuration is built and kept only when there are some, so a command that reads none is unchanged."""
     global CFG
     probe = CFG or Config(repo(), DELIVERY_ARG)
-    if not (held_decisions_path(probe.flow_log).exists() and (probe.state / "state.json").exists()):
+    if not ((held_decisions_file(probe, probe.delivery).exists() or held_decisions_path(probe.flow_log).exists())
+            and (probe.state / "state.json").exists()):
         return []
     CFG = probe
     return journal_held_decisions(probe)
 
 
 def journal_held_decisions(c) -> list[str]:
-    """Journal each decision still held beside a started record as decision.recorded, skipping one whose text and
-    reason the journal already carries, then remove the file. A planning record still in planning holds them."""
-    path = held_decisions_path(c.flow_log)
-    if not path.exists() or not (c.state / "state.json").exists():
+    """Journal each decision still held for a started record as decision.recorded, from the work directory's file and
+    then an older generation's beside the record, skipping one whose text and reason the journal already carries, then
+    remove both. A planning record still in planning holds them."""
+    paths = [path for path in (held_decisions_file(c, c.delivery), held_decisions_path(c.flow_log)) if path.exists()]
+    if not paths or not (c.state / "state.json").exists():
         return []
     if (json_object(c.state / "state.json").get("meta") or {}).get("phase") == "planning":
         return []  # a shared plan's planning record is not the delivery's: lead-init journals them once it takes it over
@@ -14489,13 +14576,14 @@ def journal_held_decisions(c) -> list[str]:
                           if line.strip())
             if entry.get("kind") == "decision.recorded" and isinstance(entry.get("data"), dict)}
     said = []
-    for entry in read_held_decisions(path):
+    for entry in (entry for path in paths for entry in read_held_decisions(path)):
         if (entry["text"], entry["why"]) in done:
             continue
         state_tool("journal", "--kind", "decision.recorded", "--text", entry["text"], "--why", entry["why"])
         done.add((entry["text"], entry["why"]))
         said.append(f"journalled the decision held at setup: {entry['text']}")
-    path.unlink()
+    for path in paths:
+        path.unlink()
     return said
 
 
@@ -15350,9 +15438,10 @@ def assign_command(c, key: str, state: dict) -> str:
     lane = c.lane_of(key, state) or c.stories[key]["lane"]
     title = next((row.get("title") for row in state.get("lanes") or [] if row.get("id") == lane), None) or lane
     entry = next((e for e in state.get("planned", []) if e.get("subject") == key), None)
-    seed = (f"{flow_command()} lead-own --seed, then "
+    flow = flow_command() + delivery_option(c)
+    seed = (f"{flow} lead-own --seed, then "
             if "laneOwnership" not in state and entry is not None and entry.get("lane") != lane else "")
-    return f"{seed}{flow_command()} lead-assign {key} --lane {lane} --title {shlex.quote(title)}"
+    return f"{seed}{flow} lead-assign {key} --lane {lane} --title {shlex.quote(title)}"
 
 
 def owed_assignments(c, state: dict) -> list[tuple[str, str]]:
@@ -15533,7 +15622,7 @@ def lead_brief(args) -> None:
         for k, s in c.stories.items())
     values = {
         "delivery": c.delivery, "headline": c.raw.get("headline", c.delivery), "plan": str(c.plan),
-        "flow": flow_command(), "machine": machine_command(), "config": c.config_named, "base_branch": c.base_branch, "base_ref": c.base_ref, "remote": c.remote,
+        "flow": flow_command() + delivery_option(c), "machine": machine_command(), "config": c.config_named, "base_branch": c.base_branch, "base_ref": c.base_ref, "remote": c.remote,
         "branch": c.branch_pattern.replace("{key}", "<key>"),
         "lane_checkout": c.lane_pattern.replace("{key}", "<key>"),
         "state": str(c.state.resolve()), "lead_checkout": str(c.root.resolve()), "bound": str(c.bound), "work": c.work,
@@ -15563,6 +15652,7 @@ def lead_brief(args) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(fill(template))
     print(f"wrote {out}")
+    print("Hand each lane its assignment message from lead-assign; it names this brief")
     for line in owed_lines(c, state):
         print(line)
 
@@ -15571,7 +15661,7 @@ def brief_format(c) -> str:
     """Step 2's format sentence, with `format` declared; empty without it, so the brief reads as it did."""
     if not c.format:
         return ""
-    return (f"\n   Format before you commit: `{flow_command()} format <key>` runs the repository's formatter over your "
+    return (f"\n   Format before you commit: `{flow_command()}{delivery_option(c)} format <key>` runs the repository's formatter over your "
             f"changed files. A gate that fails on\n   `{c.format['check']}` says the head isn't formatted, and names "
             "the same command.")
 
@@ -16698,7 +16788,7 @@ def lead_push(args) -> None:
                 if decided:
                     state_tool("journal", "--kind", "decision.recorded", "--text", decided, "--why", args.why.strip())
             elif decided:
-                path = held_decisions_path(c.flow_log)
+                path = held_decisions_file(c, c.delivery)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with path.open("a") as held:
                     held.write(json.dumps({"text": decided, "why": args.why.strip(), "from": "lead-push",
@@ -17775,7 +17865,7 @@ def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base
             rerun = [*keys, "--lane", lane, "--title", title, *(["--note", note] if note else []),
                      *(["--force"] if force else []),
                      *(arg for path in [*grants, *unheld] for arg in ("--grant", path))]
-            print(f"Or claim each file no lane holds with the assignment: {flow_command()} lead-assign "
+            print(f"Or claim each file no lane holds with the assignment: {flow_command()}{delivery_option(c)} lead-assign "
                   f"{shlex.join(rerun)}\n")
     print_peer_claims(c, [path for key in keys for path in story_named_files(c, key, tracked)])
     # One entry per story, so each ticket's start is its own, made when its lane begins it.
@@ -17798,7 +17888,7 @@ def write_assignment(c, keys, lane, title, note, grants, force, *, answers, base
         lines.append(f"\nIts blocker landed at {base[:12]}; {c.base_branch} holds it, so begin from there.")
     lines.append(f"\nBegin each story from the lead checkout {c.root.resolve()}, with:")
     for key in keys:
-        lines.append(f"  {flow_command()} lane-start {key} --base {c.base_branch}")
+        lines.append(f"  {flow_command()}{delivery_option(c)} lane-start {key} --base {c.base_branch}")
     if note:
         lines.append(f"\nNote from the lead: {note}")
     lines.append(f"\nRecord: {c.state}")
@@ -18997,8 +19087,15 @@ def lead_close(args) -> None:
     # Read before the copy, so it names exactly what the archive's ledger lacks. The renders after the archive may post
     # some of it: their markers keep tracker-retry from posting those again.
     tracker = tracker_left(c, load_state())
+    stub = friction_stub_path(c)
+    note = friction_said(stub) if stub.exists() else None
     archive, archived = archive_delivery(c)
     done += archived
+    if note is None:
+        done.append("friction note: none was written")
+    else:
+        kept = archive / c.flow_log.name / stub.name
+        done.append(f"friction note: {kept if kept.exists() else stub}: {note}")
     done += finish_close(c, closed, archive)
     left += tracker_words(tracker, archive)
     if tracker:
@@ -21404,12 +21501,17 @@ def needs_you(c, doc: dict, flapping: tuple[str, ...] = (), closing: bool = Fals
                       "who": "lead", "fields": {"program": placed_not["program"], "detail": placed_not["why"]}})
     if decision_owed(c, doc) and not open_work(c, doc):
         stub = friction_stub_path(c)
+        integration = (doc["state"].get("meta") or {}).get("integration")
         items.append({"holding": True, "source": COMPOUNDING_SOURCE,
-                      "text": f"The compound-learning decision: write up the friction stub {stub} (the supervisor "
-                      "writes it once nothing else holds the close), run compound-learning on it, and record its "
-                      f"decision with {flow_command()} lead-compound",
+                      "text": compounding_text(stub, integration if isinstance(integration, dict) else None),
                       "clears": f"{flow_command()} lead-compound --required --ref REF, or --not-required --why TEXT",
                       "kind": "compounding", "who": "lead", "fields": {"stub": str(stub)}})
+    if docs_owed(c, doc) and not open_work(c, doc):
+        items.append({"holding": False, "source": "docs response",
+                      "text": f"The docs response: record which docs change and what carries them, or why none do, "
+                      f"with {flow_command()} lead-docs. The close doesn't wait on it",
+                      "clears": f"{flow_command()} lead-docs --required --ref REF, or --not-required --why TEXT",
+                      "kind": "docsResponse", "who": "lead", "fields": {}})
     items += lane_change_needs(c, doc["state"])
     items += format_needs(c, doc, record_needs(doc, items))
     return mark_overdue(say_needs(c, doc, items + waits_needing(c, doc, items)), time.time(), attention_limits(c))
@@ -21938,7 +22040,7 @@ NEED_WORDS = ("headline", "why", "clears", "who")
 # scope asked for is its holder's: `<scope>` is the scope the item names.
 NEED_SCOPES = {
     "trackerLedger": "delivery", "trackerLag": "delivery", "trackerHeld": "delivery", "messagingLedger": "delivery",
-    "compounding": "delivery", "regrant": "delivery",
+    "compounding": "delivery", "docsResponse": "delivery", "regrant": "delivery",
     "laneOutside": "delivery", "sibling": "delivery", "free": "delivery", "paused": "delivery",
     "assignmentStranded": "delivery",
     "healthRunning": "queue", "healthFailed": "queue", "healthFlaky": "queue", "baseHealth": "queue",
@@ -23579,11 +23681,43 @@ def reopened_at(journal: list[dict]) -> int:
     return at
 
 
+def compounding_text(stub: Path, integration: dict | None) -> str:
+    """The `compounding` item's text: the decision and the friction stub it is made on, and on a record with an
+    integration step, that the change request into the target waits on it and carries its note."""
+    text = (f"The compound-learning decision: write up the friction stub {stub} (the supervisor writes it once nothing "
+            "else holds the close), run compound-learning on it, and record its decision with "
+            f"{flow_command()} lead-compound")
+    if integration and integration.get("target"):
+        text += (f"; the change request into {integration['target']} waits on it, and a note it keeps rides that "
+                 "request")
+    return text
+
+
+def compounding_note(decision: dict | None) -> str | None:
+    """The note a `required` decision names, when its reference names a file: a `/`, no whitespace and no `://`. None
+    for any other reference, such as a skill or a follow-up item's key, and for any other decision."""
+    data = (decision or {}).get("data") or {}
+    reference = data.get("reference")
+    if data.get("outcome") != "required" or not isinstance(reference, str):
+        return None
+    return reference if "/" in reference and not re.search(r"\s", reference) and "://" not in reference else None
+
+
 def compounding_decision(journal: list[dict]) -> dict | None:
     """The latest compound-learning decision recorded since the delivery last reopened, or None."""
     since = reopened_at(journal)
     return next((e for e in sorted(journal, key=lambda e: e["id"], reverse=True)
                  if e["kind"] == COMPOUNDING_KIND and e["id"] > since), None)
+
+
+DOCS_KIND = "docs.recorded"
+
+
+def docs_decision(journal: list[dict]) -> dict | None:
+    """The latest docs response recorded since the delivery last reopened, or None."""
+    since = reopened_at(journal)
+    return next((e for e in sorted(journal, key=lambda e: e["id"], reverse=True)
+                 if e["kind"] == DOCS_KIND and e["id"] > since), None)
 
 
 def close_finished(c, doc: dict) -> bool:
@@ -23599,6 +23733,14 @@ def decision_owed(c, doc: dict) -> bool:
     if (doc["state"].get("meta") or {}).get("phase") == "planning":
         return False
     return compounding_decision(doc["journal"]) is None and not close_finished(c, doc)
+
+
+def docs_owed(c, doc: dict) -> bool:
+    """Whether the delivery is flagged for its docs response: none recorded since the latest reopening, and no
+    finished close. Like the compound-learning decision, a planning record owes none; unlike it, no close waits on it."""
+    if (doc["state"].get("meta") or {}).get("phase") == "planning":
+        return False
+    return docs_decision(doc["journal"]) is None and not close_finished(c, doc)
 
 
 def open_work(c, doc: dict) -> list[str]:
@@ -24329,24 +24471,99 @@ def friction_stub_path(c) -> Path:
     return lead_file(c, "friction.md")
 
 
+PLACEHOLDER = "- (yours: what was hard, and why)"
+TO_CONFIRM = "- (to confirm) "
+# The prompts each source gives at most, then how many more.
+PROMPTS_PER_SOURCE = 10
+
+
+def friction_prompts(c, doc: dict) -> list[str]:
+    """What the record knows was hard, one line to confirm each: queue stops, checks and full runs run again, refused
+    tracker posts, files the lead gave and a broken base, at most ten per source with how many more after."""
+    journal = doc["journal"]
+
+    def of(kind: str) -> list[dict]:
+        return [e for e in journal if e["kind"] == kind]
+
+    refused = [line for line in tracker_publisher.read_ledger(c.state) if line["outcome"] == "failed"]
+    if refused:
+        # This record's lines only, as the tracker's "Needs you" reads them.
+        init = tracker_publisher.init_id(sorted(journal, key=lambda e: e["id"]))
+        refused = [line for line in refused if line.get("init") == init]
+    sources = [
+        ("stops", [f"{e.get('subject')} was stopped in the queue ({e['data'].get('reason')}): {e['data'].get('detail')}"
+                   for e in of("candidate.stopped")]),
+        ("checks run again", [f"{e['data'].get('check')} ran again"
+                              + (" on the base" if e["data"].get("onBase") else "")
+                              + (f" for {e['subject']}" if e.get("subject") else "") for e in of("check.retried")]),
+        ("full runs run again", [f"the full run ran again at {str(e['data'].get('head'))[:10]}: {e['data'].get('why')}"
+                                 for e in of("fullhealth.rerun")]),
+        ("refused tracker updates", [f"the tracker refused the update for journal entry {line['journal']}: "
+                                     f"{line.get('error')}" for line in refused]),
+        ("files given", [f"{e.get('lane')} was given {e['data'].get('path')}" for e in of("ownership.granted")]),
+        ("base breaks", ["the base broke" + (f" at {e['data']['head'][:10]}" if e["data"].get("head") else "")
+                         + f": {e['data'].get('why') or e['data'].get('detail') or e['data'].get('reason')}"
+                         for e in of("base.broken")]),
+    ]
+    prompts = []
+    for name, lines in sources:
+        prompts += [f"{TO_CONFIRM}{line}" for line in lines[:PROMPTS_PER_SOURCE]]
+        if len(lines) > PROMPTS_PER_SOURCE:
+            prompts.append(f"{TO_CONFIRM}and {len(lines) - PROMPTS_PER_SOURCE} more {name}")
+    return prompts
+
+
+def friction_section(stub: Path) -> list[str] | None:
+    """What the stub holds under "What was hard", to the first generated section, or None without that section."""
+    lines = stub.read_text().splitlines()
+    if HARD not in lines:
+        return None
+    body = lines[lines.index(HARD) + 1:]
+    # The lead's text runs to the first generated section, its own "## " sections included.
+    return body[:next((n for n, line in enumerate(body) if line in GENERATED), len(body))]
+
+
+def friction_unwritten(stub: Path) -> list[str]:
+    """The lines under "What was hard" that say it isn't written yet, the placeholder and each prompt left to confirm,
+    or the heading itself when the section is gone; nothing once the lead has written it."""
+    section = friction_section(stub)
+    if section is None:
+        return [HARD]
+    return [line for line in section if line.strip() == PLACEHOLDER or line.startswith(TO_CONFIRM)]
+
+
+def friction_said(stub: Path) -> str:
+    """The friction note's state as lead-close says it."""
+    unwritten = friction_unwritten(stub)
+    if unwritten == [HARD]:
+        return f"has no \"{HARD[3:]}\" section"
+    prompts = [line for line in unwritten if line.startswith(TO_CONFIRM)]
+    if prompts:
+        return f"has {len(prompts)} unconfirmed prompt{'s' if len(prompts) != 1 else ''}"
+    return "still holds its placeholder" if unwritten else "written"
+
+
 def write_friction_stub(c, shown: list[str], found: list[dict]) -> Path:
-    """Write the friction stub's generated sections, "Shown, never holding" and "Gaps noted", as known now, keeping
-    whatever the lead wrote under "What was hard". The supervisor writes it once nothing but the compound-learning
-    decision holds the close, and again on each later pass until the close-out archives it."""
+    """Write the friction stub's generated sections, "Shown, never holding" and "Gaps noted", as known now. "What was
+    hard" holds the prompts from the record and the placeholder until the lead edits it, even by deleting one prompt:
+    while it equals the default last written, kept beside the stub, it is written again from the record; after, what
+    the lead wrote is kept. The supervisor writes it once nothing but the compound-learning decision holds the close,
+    and again on each later pass until the close-out archives it."""
     stub = friction_stub_path(c)
-    hard = ["- (yours: what was hard, and why)", ""]
-    if stub.exists():
-        lines = stub.read_text().splitlines()
-        if HARD in lines:
-            body = lines[lines.index(HARD) + 1:]
-            # The lead's text runs to the first generated section, its own "## " sections included.
-            end = next((n for n, line in enumerate(body) if line in GENERATED), len(body))
-            kept = body[:end]
-            while kept and not kept[0].strip():
-                kept = kept[1:]
-            hard = [*kept] if kept else hard
-            if hard[-1].strip():
-                hard.append("")
+    default_path = lead_file(c, "friction-default.md")
+    default = [*friction_prompts(c, load_state()), PLACEHOLDER, ""]
+    hard = default
+    section = friction_section(stub) if stub.exists() else None
+    if section is not None:
+        kept = list(section)
+        while kept and not kept[0].strip():
+            kept = kept[1:]
+        last = default_path.read_text() if default_path.exists() else PLACEHOLDER
+        if kept and "\n".join(kept).rstrip("\n") != last.rstrip("\n"):
+            hard = kept if not kept[-1].strip() else [*kept, ""]
+    if hard is default:
+        default_path.parent.mkdir(parents=True, exist_ok=True)
+        default_path.write_text("\n".join(default))
     lines = [f"# {c.delivery}: friction", "", "Written by the supervisor once the work was done. Write what was hard, "
              "and why, under \"What was hard\", run compound-learning on this note, and record its decision with "
              f"{flow_command()} lead-compound. The other sections are rewritten on each pass until the close-out "
@@ -25681,6 +25898,98 @@ def record_integration() -> dict | None:
         return None
     integration = load_state()["state"]["meta"].get("integration")
     return integration if isinstance(integration, dict) else None
+# The compound-learning decision before the change request into the target: named while it is owed, refused when it
+# is missing or its note isn't on the request's head, and the note's review named while no integration round has.
+
+def compounding_next(c, doc: dict) -> str | None:
+    """The step before the change request, on a record with an integration step while no decision stands: the line
+    `lead-integrate merged`, `review-prepare` and `review-reduce` print last. None otherwise."""
+    integration = (doc["state"].get("meta") or {}).get("integration")
+    if not isinstance(integration, dict) or not decision_owed(c, doc):
+        return None
+    return (f"next: the compound-learning decision ({friction_stub_path(c)}), before lead-integrate requested; "
+            f"{flow_command()} lead-compound records it")
+
+
+def note_held(commit: str, note: str) -> bool:
+    """Whether `commit`'s tree holds `note` as a file: a directory at that path is no note."""
+    return git("cat-file", "-t", f"{commit}:{note}", check=False) == "blob"
+
+
+def integration_rounds(folder: Path) -> list[tuple[int, dict, bool]]:
+    """The integration review's rounds, oldest first: (round, its meta, whether it is reduced)."""
+    rounds = []
+    for meta_path in folder.glob("round-*.meta.json"):
+        match = re.fullmatch(r"round-(\d+)\.meta\.json", meta_path.name)
+        meta = load_json(meta_path) if match else None
+        if meta:
+            n = int(match.group(1))
+            rounds.append((n, meta, (folder / f"round-{n}.json").exists()))
+    return sorted(rounds, key=lambda one: one[0])
+
+
+def integration_folder(c) -> Path:
+    """The integration review's folder, read without making it: a record that never ran the review has none."""
+    return repo() / c.work / "review" / c.delivery / "integration"
+
+
+def note_reviewed(c, note: str) -> bool:
+    """Whether a reduced integration round's candidate holds the note."""
+    return any(reduced and note_held(meta["candidate"], note)
+               for _, meta, reduced in integration_rounds(integration_folder(c)))
+
+
+def note_review_command(c, folder: Path) -> str:
+    """What reviews the standing decision's note, from the latest integration round, prepared or reduced: the next
+    round after a reduced one; reducing a prepared one whose candidate holds the note; reducing one that lacks it, then
+    the next round; with no round at all, round 1 narrowed to the note. Past the grace round no round remains, and it
+    names none: holding the change request is then the operator's to rule."""
+    rounds = integration_rounds(folder)
+    if not rounds:
+        return f"{integration_command('prepare', 1)} --note --why TEXT reviews the note alone"
+    n, meta, reduced = rounds[-1]
+    note = compounding_note(compounding_decision(load_state()["journal"]))
+    if n > c.bound:
+        after = (f"no integration round remains for the note: round {n} was the grace round, so holding the change "
+                 "request is the operator's to rule")
+    else:
+        after = (f"{integration_command('prepare', n + 1)}{' --grace --why TEXT' if n == c.bound else ''} reviews the "
+                 f"delta from round {n}'s candidate, the note with it")
+    if reduced:
+        return after
+    if note and note_held(meta["candidate"], note):
+        return f"{integration_command('reduce', n)} reviews it, since round {n}'s candidate holds the note"
+    return f"{integration_command('reduce', n)}, then {after}"
+
+
+def compounding_refusal(c, doc: dict, head: str, target: str) -> None:
+    """Refuse the change request into the target while no compound-learning decision stands since the delivery last
+    reopened, and while a `required` decision's note isn't a file in the request's head."""
+    decision = compounding_decision(doc["journal"])
+    if decision is None:
+        raise Stop(f"the compound-learning decision isn't recorded: run $compound-learning on the friction stub "
+                   f"{friction_stub_path(c)} and record it with {flow_command()} lead-compound before the change "
+                   f"request into {target}; a note it keeps rides that request")
+    note = compounding_note(decision)
+    if note and not note_held(head, note):
+        raise Stop(f"the note {note} the compound-learning decision names isn't in {head[:10]}: commit it on "
+                   f"{c.base_branch} and record the request at the head that holds it")
+
+
+def note_unreviewed_line(c, doc: dict, head: str) -> str | None:
+    """Said once the change request records: the decision's note changed since meta.baseHead and no reduced integration
+    round's candidate holds it, with what reviews it."""
+    note = compounding_note(compounding_decision(doc["journal"]))
+    if not note:
+        return None
+    base = (doc["state"].get("meta") or {}).get("baseHead")
+    if base and not git("diff", "--name-only", base, head, "--", note, check=False):
+        return None
+    if note_reviewed(c, note):
+        return None
+    return f"the note {note} has had no integration review: {note_review_command(c, integration_folder(c))}"
+
+
 # The lead's record of the integration step: each fact under the delivery's own key, at a head the lead checkout has.
 def lead_integrate(args) -> None:
     """Journal one fact of the integration step: the target merged in, the change request into the target, or its
@@ -25691,6 +26000,9 @@ def lead_integrate(args) -> None:
         integration = integration_review_ready(c, args.fact)
         {"review-prepare": integration_review_prepare, "review-save": integration_review_save,
          "review-reduce": integration_review_reduce}[args.fact](args, c, integration)
+        said = compounding_next(c, load_state()) if args.fact != "review-save" else None
+        if said:
+            print(said)
         return
     integration = record_integration()
     if not integration:
@@ -25718,6 +26030,7 @@ def lead_integrate(args) -> None:
                        str(journal_id(done)), "--data", json.dumps(
                            {"text": f"the merge {head} leaves out {', '.join(keeps)}", "why": args.why.strip()}))
     elif args.fact == "requested":
+        compounding_refusal(c, load_state(), head, target)
         done = state_tool("journal", "--kind", "integration.requested", "--subject", c.delivery, "--data", json.dumps(
             {"changeRequest": args.change_request, "head": head}))
         for resource in ("branch", "remote-branch"):
@@ -25732,7 +26045,9 @@ def lead_integrate(args) -> None:
         said.append(stacked_line(stack, f"{remote}/{target}", target))
     if args.fact == "merged":
         said += integration_proposal_lines(c)
-    print("\n".join([*said, *target_peer_lines(c)]))
+    unreviewed = note_unreviewed_line(c, load_state(), head) if args.fact == "requested" else None
+    after = compounding_next(c, load_state()) if args.fact == "merged" else None
+    print("\n".join([*said, *([unreviewed] if unreviewed else []), *target_peer_lines(c), *([after] if after else [])]))
 
 
 NO_INTEGRATION_STEP = ("the record has no integration step: lead-init writes one only for a delivery with an "
@@ -25902,13 +26217,23 @@ def resolved_conflicts(candidate: str, start: str | None) -> str:
 
 def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, checkout: Path, prior: list[dict],
                       prior_candidate: str | None, start: str | None, start_said: str,
-                      scope: list[tuple[str, bool, str]], target: str, conflicts: str = "") -> str:
+                      scope: list[tuple[str, bool, str]], target: str, conflicts: str = "",
+                      note: tuple[str, str] | None = None) -> str:
     """One lens's brief for an integration round, from the round-brief template, as a story's is filled. Round 1
-    reviews the lead's changes from `start`; a later round, the delta from the previous candidate, listed alike."""
+    reviews the lead's changes from `start`, or with `note`, (its path, why the review was skipped), the
+    compound-learning note alone; a later round, the delta from the previous candidate, listed alike."""
     short, charter_file = c.lenses[lens]
     rel = release_tuple()
     listed = scope_lines(scope)
-    if round_no == 1:
+    if note:
+        kind = (f"`assessment round`: this lens's first result-carrying round; review the compound-learning note "
+                f"`{note[0]}` alone, read whole at `{candidate}` as `git show {candidate}:{note[0]}`. The integration "
+                f"review was skipped ({note[1]}), so this round reviews the note alone, as the change request into "
+                f"{target} carries it. Carry no prior entries or candidate resolution pairs.")
+        carry = "None: this is an assessment round, which carries no prior entries."
+        resolutions = "None: an assessment round spans no delta and needs no resolution pair."
+        later = "- `lateFindings`: none on an assessment round; omit it."
+    elif round_no == 1:
         kind = (f"`assessment round`: this lens's first result-carrying round; review the whole subject, the lead's "
                 f"integration changes from `{start}` ({start_said}) to `{candidate}`, walked first-parent: each commit "
                 "below, and each merge of the target read as `git show --cc`, never as the branch it brought in. Carry "
@@ -25933,7 +26258,10 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
     context = (conflicts + f"The subject is delivery {c.delivery}'s integration candidate: the lead's own changes on "
                f"{c.base_branch} since the last story landed, before it merges into {target}. Each story was reviewed "
                "on its own; review the changes listed under Round kind and scope, against the plan "
-               f"`{c.plan}` in your checkout.")
+               f"`{c.plan}` in your checkout.") if not note else (
+        f"The subject is delivery {c.delivery}'s compound-learning note on {c.base_branch}, before it merges into "
+        f"{target}. Each story was reviewed on its own; review the note named under Round kind and scope, against the "
+        f"plan `{c.plan}` in your checkout.")
     values = {
         "lens": lens, "short": short, "key": c.delivery, "round": str(round_no), "candidate": candidate,
         "tree": tree, "releaseId": rel["releaseId"], "profile": str(rel["profile"]),
@@ -25950,6 +26278,33 @@ def integration_brief(c, round_no: int, lens: str, candidate: str, tree: str, ch
 
 def integration_command(action: str, n: int) -> str:
     return f"{flow_command()} lead-integrate review-{action} --round {n}"
+
+
+def integration_note(args, c, doc: dict, n: int) -> str:
+    """The note `--note` narrows round 1 to: the standing `required` decision's, a file at HEAD. Refused past round 1,
+    beside --since, without --why, with no such decision or note, once a reduced round's candidate holds the note, and
+    once round 1 ran without --note, naming what reviews the note instead."""
+    if args.why is None:
+        raise Stop("--note needs --why: say why the integration review was skipped, the ruling the note's review runs on")
+    if n != 1:
+        raise Stop(f"--note prepares round 1 only: round {n} reviews the delta from round {n - 1}'s candidate, the "
+                   "note with it when that delta holds it")
+    if args.since is not None:
+        raise Stop("--note reviews the note whole from round 1's start, the record's meta.baseHead: leave --since out")
+    note = compounding_note(compounding_decision(doc["journal"]))
+    if not note:
+        raise Stop("--note needs a standing `required` compound-learning decision that names a note: record it with "
+                   f"{flow_command()} lead-compound --required --ref PATH")
+    if not note_held("HEAD", note):
+        raise Stop(f"HEAD doesn't hold the note {note}: commit it, then prepare the round")
+    if note_reviewed(c, note):
+        raise Stop(f"a reduced integration round's candidate already holds the note {note}: it has had its integration "
+                   "review, and no round needs --note")
+    folder = integration_folder(c)
+    first = load_json(folder / "round-1.meta.json") if (folder / "round-1.meta.json").exists() else None
+    if (first is not None and not first.get("note")) or (first is None and (folder / "round-1.json").exists()):
+        raise Stop(f"round 1 ran without --note, so it isn't narrowed to the note: {note_review_command(c, folder)}")
+    return note
 
 
 @model_review.serialized
@@ -25971,6 +26326,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     if n == c.bound + 1 and not args.grace:
         raise Stop(f"round {n} is past the bound of {c.bound}: a grace round needs --grace --why TEXT")
     doc = load_state()
+    note = integration_note(args, c, doc, n) if args.note else None
     if args.answer is not None:
         answered = next((e for e in doc["journal"] if e["id"] == args.answer), None)
         if answered is None or answered["kind"] != ANSWER_KIND:
@@ -25998,6 +26354,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     lenses = integration_lenses(c, folder, n)
     if not lenses:
         raise Stop("the repository declares no story lens that isn't on request: the integration review has no lens")
+    if note:  # a note round runs the first lens alone, which round 1's meta then fixes for every round
+        lenses = lenses[:1]
     target, remote = integration["target"], integration["remote"]
     git("fetch", "-q", remote, target)
     target_head = git("rev-parse", f"{remote}/{target}")
@@ -26021,8 +26379,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         if prior_candidate == candidate:
             raise Stop("HEAD is the candidate of the previous round; commit the fixes first")
         start, start_said = prior_candidate, "the previous round's candidate"
-    scope = integration_scope(start, candidate)
-    if not scope:
+    scope = [] if note else integration_scope(start, candidate)
+    if not scope and not note:
         raise Stop(f"nothing to review: no commit from {start[:10]} to HEAD {candidate[:10]}")
     preparation = dict(round=n, candidate=candidate, tree=tree, lenses=lenses)
     selection = model_review.prepare(folder, "integration", c.delivery, preparation, previous, c.lenses,
@@ -26048,7 +26406,7 @@ def integration_review_prepare(args, c, integration: dict) -> None:
                 remove_lens_checkout(checkout)
                 lens_removed(c, checkout, "lead-integrate review-prepare")
     briefs = []
-    conflicts = resolved_conflicts(candidate, start if n == 1 else None)
+    conflicts = "" if note else resolved_conflicts(candidate, start if n == 1 else None)
     for lens in lenses:
         short = c.lenses[lens][0]
         checkout = lens_checkout(f"{c.delivery}-integration", short)
@@ -26061,7 +26419,8 @@ def integration_review_prepare(args, c, integration: dict) -> None:
         prior = [next(e for e in r["entries"] if e["lens"] == lens) for r in prior_rounds]
         path = folder / f"brief-r{n}-{short}.md"
         path.write_text(integration_brief(c, n, lens, candidate, tree, checkout, prior, prior_candidate,
-                                          start if n == 1 else None, start_said, scope, target, conflicts))
+                                          start if n == 1 else None, start_said, scope, target, conflicts,
+                                          (note, why.strip()) if note else None))
         briefs.append((lens, path, result_path(folder, n, short)))
     # The round in flight, journalled before its meta: a failed write leaves the round unprepared, to prepare again.
     started = {"round": n, "head": candidate, "lenses": lenses, "restart": bool(previous),
@@ -26070,10 +26429,12 @@ def integration_review_prepare(args, c, integration: dict) -> None:
     state_tool("journal", "--kind", "review.started", "--subject", c.delivery, "--data", json.dumps(started),
                *causes(str(args.answer) if args.answer is not None else None))
     model_review.publish(meta_path, {**preparation, "startedAt": now(), "targetHead": target_head, "start": start,
-                                     "attempts": attempts, "restarts": restarts}, selection)
+                                     "attempts": attempts, "restarts": restarts, **({"note": note} if note else {})},
+                         selection)
     print(f"{c.delivery} integration round {n}: candidate {candidate[:10]}, tree {tree[:10]}, {target} at "
           f"{target_head[:10]}" + (f" (restart {len(restarts)})" if restarts else ""))
-    print(f"start: {start} ({start_said}); {len(scope)} commit{'' if len(scope) == 1 else 's'} to review")
+    print(f"start: {start} ({start_said}); " + (f"the note {note} alone, because {why.strip()}" if note else
+                                                 f"{len(scope)} commit{'' if len(scope) == 1 else 's'} to review"))
     print(f"lenses: {', '.join(lenses)}")
     print("\n".join(integration_proposal_lines(c)) + "\n")
     observation_handoff("integration-review", c.delivery, n, candidate, delivery=c.delivery)
@@ -26313,8 +26674,11 @@ def lead_decide(args) -> None:
 
 def lead_compound(args) -> None:
     """Record the delivery's compound-learning decision, which its close waits on: a learning preserved, with where it
-    is, or none needed, with why. Refused, with nothing journalled, for a missing or empty reference or reason, and
-    while work stands open, read as the close condition reads it, so the decision follows the work."""
+    is, or none needed, with why. Refused, with nothing journalled, for a missing or empty reference or reason, while
+    work stands open, read as the close condition reads it, so the decision follows the work, and while the friction
+    note's "What was hard" holds its placeholder or a prompt left to confirm, writing the note first when no pass has,
+    so the decision follows the write-up it is made on. On a record with an integration step, a note it names is said
+    to belong on the change request into the target, with what reviews it while no reduced integration round has."""
     c = cfg()
     if args.required:
         data = {"outcome": "required", "reference": worded(args.ref, "--ref").strip()}
@@ -26325,8 +26689,41 @@ def lead_compound(args) -> None:
     if standing:
         raise Stop(f"work is still open ({'; '.join(standing)}): record {DECISION_HOLD} once it is done, with every "
                    "gap noted")
+    stub = friction_stub_path(c)
+    if not stub.exists():
+        # Written as the supervisor writes it, so the refusal below names a note the lead can open.
+        write_friction_stub(c, [item["text"] for item in needs_you(c, doc) if not item["holding"]],
+                            gaps.gaps(doc["journal"], REOPENING))
+    unwritten = friction_unwritten(stub)
+    if unwritten:
+        raise Stop(f"the friction note {stub} is not written: \"What was hard\" still holds:\n"
+                   + "".join(f"  {line}\n" for line in unwritten)
+                   + "Write what was hard there, and why, confirming or deleting each prompt, or "
+                   f"\"Nothing was hard.\"; then record {DECISION_HOLD}")
     done = state_tool("journal", "--kind", COMPOUNDING_KIND, "--data", json.dumps(data))
     print(f"recorded {DECISION_HOLD}, {data['outcome']} (journal entry {journal_id(done)})")
+    integration = (doc["state"].get("meta") or {}).get("integration")
+    note = compounding_note({"data": data})
+    if isinstance(integration, dict) and note:
+        # The change request into the target carries the note: committed on the base, and reviewed by a round.
+        line = (f"next: commit {note} on {c.base_branch} if it isn't there yet; the change request into "
+                f"{integration['target']} must hold it")
+        if not note_reviewed(c, note):
+            line += f"; {note_review_command(c, integration_folder(c))}"
+        print(line)
+
+
+def lead_docs(args) -> None:
+    """Record the delivery's docs response: the docs that change, with the story, file or tracked follow-up that
+    carries them, or none, with why. Refused, with nothing journalled, for a missing or empty reference or reason. It
+    may be recorded while work is open, since a plan knows its docs response before the work ends; the latest
+    stands. No close waits on it."""
+    if args.required:
+        data = {"outcome": "required", "reference": worded(args.ref, "--ref").strip()}
+    else:
+        data = {"outcome": "not-required", "why": worded(args.why, "--why")}
+    done = state_tool("journal", "--kind", DOCS_KIND, "--data", json.dumps(data))
+    print(f"recorded the docs response, {data['outcome']} (journal entry {journal_id(done)})")
 
 
 def lead_block(args) -> None:
@@ -28886,9 +29283,12 @@ def lead_plan_headline(args) -> None:
     committed = raw.get("headline") != headline
     if committed:
         with plan_lock(c):
-            # An outcome whose summary is the old headline, as lead-setup drafts it, follows the headline.
-            if isinstance(raw.get("outcome"), dict) and raw["outcome"].get("summary") == raw.get("headline"):
-                raw["outcome"]["summary"] = headline
+            # An outcome whose summary is drafted from the old headline, as lead-setup drafts it, follows the
+            # headline at any length; one the lead wrote stays.
+            old = raw.get("headline")
+            if isinstance(raw.get("outcome"), dict) and isinstance(old, str) \
+                    and raw["outcome"].get("summary") == outcome_summary(old):
+                raw["outcome"]["summary"] = outcome_summary(headline)
             raw["headline"] = headline
             c.delivery_path.write_text(json.dumps(raw, indent=2) + "\n")
             git("add", str(c.delivery_path), cwd=root)
@@ -29901,6 +30301,8 @@ def main(argv: list[str] | None = None) -> None:
     one.add_argument("--why", help="the round's reason, which the record holds; required with --grace")
     one.add_argument("--answer", type=int, help="with --grace: the question.answered entry the round is run because of")
     one.add_argument("--since", help="round 1's start, in place of the record's meta.baseHead")
+    one.add_argument("--note", action="store_true", help="round 1 narrowed to the standing compound-learning "
+                     "decision's note, with one lens, when the integration review was skipped; needs --why")
     one = facts.add_parser("review-save", help="save an integration lens's final message to its result path, checked "
                            "against its brief")
     one.add_argument("--round", type=int, required=True, help="the round's number, from 1")
@@ -30053,6 +30455,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--ref", help="with --required: where the learning is, such as a solution note's path")
     p.add_argument("--why", help="with --not-required: why no learning needs preserving")
     p.set_defaults(fn=lead_compound)
+    p = command(sub, "lead-docs", help="record the delivery's docs response, which nothing waits on")
+    decided = p.add_mutually_exclusive_group(required=True)
+    decided.add_argument("--required", action="store_true", help="docs change: give --ref")
+    decided.add_argument("--not-required", action="store_true", help="no docs change: give --why")
+    p.add_argument("--ref", help="with --required: what carries the docs, such as a story, a file or a tracked item")
+    p.add_argument("--why", help="with --not-required: why no docs change")
+    p.set_defaults(fn=lead_docs)
     p = command(sub, "lead-close", help="close the delivery by hand, once delivery.closed is journalled")
     p.add_argument("--without-compounding", metavar="WHY",
                    help="close with the compound-learning decision recorded as skipped, for this reason")
@@ -30153,6 +30562,7 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(fn=doctor)
     # What follows `--` is the adapter's. Python 3.11's argparse refuses it after a positional taking any number of values.
     argv = list(sys.argv[1:] if argv is None else argv)
+    COMMAND_ARGS[:] = argv
     separator = argv.index("--") if "--" in argv else len(argv)
     # The command is the first word after the top-level option, which a value elsewhere may spell too.
     first = 2 if argv[:1] == ["--delivery"] else 1 if argv[:1] and argv[0].startswith("--delivery=") else 0

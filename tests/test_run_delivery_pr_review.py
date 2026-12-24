@@ -1170,6 +1170,9 @@ class SilentReviewerTests(PrReviewCase):
         self.assertIn("exits 3 with a `silent reviewer` line", brief)
         self.assertIn("--blocked pr-review=", brief)
         self.assertIn("don't run the wait again", brief)
+        # The reviewers' form of the wait names the delivery, as every brief command does.
+        self.assertIn("`python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py --delivery FX-1 "
+                      "pr-review <key> --wait`", brief)
 
 
 

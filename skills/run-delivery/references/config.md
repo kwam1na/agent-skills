@@ -694,7 +694,7 @@ seconds, and so is each `get` of `followup run`. run-delivery never retries `ope
 run`, after a `merge` that exited 75, reads the pull request again: one that reads merged is done, and one still open
 is waited on and merged again at its head, which an adapter answers without merging twice. `pr-review-current` exits 75 for a
 last call that failed transiently, with or without `--wait`, and 4 when its wait ended before every required review
-arrived, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
+arrived or with the pipeline still pending, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
 other command, refuse at once. The merge queue tries the binding's `candidate`, `ready`,
 `reviewGate` and `merge` steps again on exit 75 the same way, for the binding's `forgeRetrySeconds` (300 by default),
 then puts the candidate back to the queue as `forge_unavailable` and leaves the base alone. So a `reviewGate`'s `timeoutSeconds` must exceed `review.pr`'s `waitSeconds` by at least 120,

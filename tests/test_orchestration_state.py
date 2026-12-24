@@ -6322,7 +6322,7 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            # the files beside a record and in its flow log that "Which machine runs what" gives a rule
                            "state.json", "journal.jsonl", "sessions.json", "needs-you.json", "lane-changes.json",
                            "peer-waits.json", "live.json", "supervisor.json", "evidence-page.json",
-                           "evidence-notes.json", "friction.md", "supervisor.blockers.json", "supervisor.jsonl",
+                           "evidence-notes.json", "friction.md", "friction-default.md", "supervisor.blockers.json", "supervisor.jsonl",
                            "wait.json", "lead-wait.json", "lead-woke.json", "wakes.jsonl", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
                            "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json",
                            # the supervisor's mark beside the record that the delivery is parked, which serve reads
