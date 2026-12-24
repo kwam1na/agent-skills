@@ -4574,17 +4574,7 @@
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": {
-          "startedAt": "2026-12-24T00:43:36.573215Z",
-          "steps": [
-            {
-              "label": "sync",
-              "state": "running"
-            }
-          ],
-          "subject": "V26-4263",
-          "title": "Show a delivery's named waits and follow-ups on the hub"
-        }
+        "now": null
       }
     },
     {
