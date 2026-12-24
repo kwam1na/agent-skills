@@ -5,7 +5,8 @@ date: 2026-12-24
 topic: show-running
 reviewSlug: delivery-cost-show-running
 execution: code
-status: draft
+status: approved
+approved: 2026-12-24
 ---
 
 # Show what is running and what it waits for - Plan
