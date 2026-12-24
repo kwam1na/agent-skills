@@ -6324,7 +6324,7 @@ ADOPTER_FILES = frozenset({".agents/orchestration.json", ".agents/delivery-postu
                            "peer-waits.json", "live.json", "supervisor.json", "evidence-page.json",
                            "evidence-notes.json", "friction.md", "friction-default.md", "supervisor.blockers.json", "supervisor.jsonl",
                            "wait.json", "lead-wait.json", "lead-woke.json", "wakes.jsonl", "target-quiet.json", "hosted-identity.json", "hosted-status.json",
-                           "hosted-owner.json", "hosted-retry.json", "hosted-terminal.json",
+                           "hosted-owner.json", "hosted-starting.json", "hosted-retry.json", "hosted-terminal.json",
                            # the supervisor's mark beside the record that the delivery is parked, which serve reads
                            "parked.json",
                            # the last member card this machine pushed, kept beside the flow logs and in a preview's

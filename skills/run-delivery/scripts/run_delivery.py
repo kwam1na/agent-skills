@@ -195,6 +195,8 @@ def _terminate(signum, _frame):
 # Hosted publishing has its own process and private credential handoff. Generic
 # subprocesses inherit no publishing token, including bootstrap git/node calls.
 HOSTED_CLOSE_SECONDS = 30
+# How long hosted-retry waits for its publisher call, and then for the archive's final cut or the reason it is pending.
+HOSTED_RETRY_SECONDS = 60
 HOSTED_TOKENS: dict[tuple[str, str, str], str] = {}
 HOSTED_MODULES = {}
 HOSTED_BOOTSTRAPPING = True
@@ -289,6 +291,13 @@ def hosted_call(c,operation,folder,key,*,archive=True,resume=False,timeout=5,pro
     return answer
 
 
+def answered_call(*args,**kw):
+    """hosted_call for a caller that says what came back: a call a busy machine doesn't finish in time is an answer too.
+    What it started goes on, and says so itself."""
+    try:return hosted_call(*args,**kw)
+    except subprocess.TimeoutExpired:return {'state':'failed','code':'publisher_timeout'}
+
+
 def hosted_refusal(module,answer):
     """A publisher's refusal, as its own code when the publisher's safe set has it, with the configuration name it
     names, never a value; any other failure is publisher_unavailable."""
@@ -371,7 +380,7 @@ def hosted_info(c,*,archive=None):
             if identity and identity.get('receipt') is not None:info['receipt']=module.receipt(identity['receipt'])
         # A status its watcher wrote while it ran is never current once that watcher is gone.
         if info.get('state') in ('current','pending','retrying'):
-            if not module.process_matches(module.read_json(c.state/module.OWNER,optional=True)):
+            if not module.process_matches(module.read_json(c.state/module.OWNER,optional=True)) and module.starting(c.state) is None:
                 info={**info,'state':'stopped','code':'owner_gone','since':owner_gone_since(module,c.state,info)}
         return info
     except (ValueError,OSError,RuntimeError,Stop):return {'state':'failed','code':'hosted_status_unavailable'}
@@ -430,8 +439,8 @@ def owned_hosted_processes(c):
     try:
         module=hosted_module(c.release)
         owner=module.read_json(c.state/module.OWNER,optional=True)
-        if not module.process_matches(owner):return set()
-        kept={owner['pid']}
+        kept={record['pid'] for record in (owner if module.process_matches(owner) else None,module.starting(c.state)) if record}
+        if not kept:return set()
         result=run(['ps','-axo','pid=,ppid='],cwd=c.root,check=False)
         pairs=[tuple(map(int,line.split())) for line in result.stdout.splitlines() if len(line.split())==2]
         while True:
@@ -447,11 +456,31 @@ def hosted_retry(args):
         return
     if not args.archive:
         c=cfg()
-        print(json.dumps(hosted_call(c,'retry',c.state,c.delivery,resume=args.resume)))
+        print(json.dumps(answered_call(c,'retry',c.state,c.delivery,resume=args.resume,timeout=HOSTED_RETRY_SECONDS)))
         return
     # The current checkout supplies trusted collection configuration. An archive
     # supplies only its bounded record and identity, never executable commands.
-    print(json.dumps(retry_archive(Config(repo(),need_delivery=False,pick=False),archived_record(args.archive).resolve(),args.resume)))
+    c=Config(repo(),need_delivery=False,pick=False);record=archived_record(args.archive).resolve()
+    began=int(time.time()*1000);deadline=time.monotonic()+HOSTED_RETRY_SECONDS
+    module=hosted_module(c.release)
+    try:print(json.dumps(settled_archive(module,record,retry_archive(c,record,args.resume),began,deadline)))
+    except (module.PublishError,OSError,ValueError) as error:raise Stop(f"hosted: {getattr(error,'code',None) or error}") from None
+
+
+def settled_archive(module,record,answer,began,deadline):
+    """What an archive retry came to, waited for until `deadline`: the final cut published, or still pending with
+    the code of the newest failure since `began` and its `watcher`: `running` while it still tries, `halted` when it
+    waits for a retry with --resume, or `stopped`."""
+    if answer.get('state') not in ('pending','current','retrying','final-publication-pending'):return answer
+    while True:
+        # The lock is read first: a watcher that ends just after leaves its last word in the status read next.
+        running=module.locked(record/module.LOCK);info=module.archive_status(record)
+        if info['state']!='final-publication-pending':return info
+        watcher=(module.read_json(record/module.STATUS,optional=True) or {}).get('state')
+        if not running or watcher in ('failed','stopped') or time.monotonic()>=deadline:break
+        time.sleep(.2)
+    code=module.last_failure(record,began) or info.get('code') or 'final_publication_pending'
+    return {**info,'code':code,'watcher':'stopped' if not running else 'halted' if watcher=='failed' else 'running'}
 
 
 def pending_archive(module,record):
@@ -477,7 +506,7 @@ def retry_pending(c):
     return said or ['hosted: no pending final cut under '+str(root)]
 
 
-def retry_archive(c,record,resume,*,timeout=5):
+def retry_archive(c,record,resume,*,timeout=HOSTED_RETRY_SECONDS):
     """The archive retry: one watcher per archive, the archive's own identity, the current checkout's settings."""
     module=hosted_module(c.release)
     owner=module.read_json(record/module.OWNER,optional=True)
@@ -510,7 +539,7 @@ def retry_archive(c,record,resume,*,timeout=5):
     from types import SimpleNamespace
     proxy=SimpleNamespace(root=c.root,state=record,release=c.release,shelf=c.shelf,
                           delivery=identity['deliveryKey'],flow_raw={'cleanup':{'archive':str(record)}},main=c.main)
-    return hosted_call(proxy,'retry',proxy.state,proxy.delivery,resume=resume,timeout=timeout)
+    return answered_call(proxy,'retry',proxy.state,proxy.delivery,resume=resume,timeout=timeout)
 
 
 def finalize_hosted(c,archive,closed,*,seconds=HOSTED_CLOSE_SECONDS):
@@ -10047,7 +10076,7 @@ def preview_publisher_runs(c, folder: Path) -> bool:
     """Whether the hosted publisher the preview's folder records runs, as the publisher itself identifies it."""
     try:
         module = hosted_module(c.release)
-        return bool(module.process_matches(module.read_json(folder / module.OWNER, optional=True)))
+        return bool(module.process_matches(module.read_json(folder / module.OWNER, optional=True)) or module.starting(folder))
     except (OSError, ValueError, RuntimeError, ImportError):
         return False
 
@@ -11718,7 +11747,7 @@ def republish_archived(c, record: Path, link: dict, module) -> str | None:
         proxy = SimpleNamespace(root=c.root, state=record, release=c.release, shelf=c.shelf,
                                 delivery=identity["deliveryKey"], flow_raw={"cleanup": {"archive": str(record)}},
                                 main=c.main)
-        answer = hosted_call(proxy, "retry", record, identity["deliveryKey"], resume=True, timeout=10)
+        answer = answered_call(proxy, "retry", record, identity["deliveryKey"], resume=True, timeout=10)
         return f"hosted hub: republishing {record.name} with its hub link ({answer.get('state')})"
 
 
@@ -11757,7 +11786,7 @@ def program_links(c, plan: str) -> list[str]:
                 said.append(outcome)
             # A member whose final cut is still pending, with no watcher, is retried: the hub sweeps its own.
             elif found.get("source") == "archive" and pending_archive(module, record):
-                answer = retry_archive(c, record, True)
+                answer = retry_archive(c, record, True, timeout=10)
                 said.append(f"hosted hub: retrying {record.name}'s pending final cut ({answer.get('state')})")
         except (module.PublishError, OSError, ValueError, Stop) as error:
             said.append(f"hosted hub: {record.name} not linked: {getattr(error, 'code', None) or type(error).__name__}")
@@ -11800,7 +11829,9 @@ def publish_hub(c, plan: str, doc: dict) -> list[str]:
     key = hub_key(folder.name)
     adopted = hub_alive(c, folder)
     # A watcher that stopped on a failure stays stopped while it runs: a retry starts it again, where start adopts it.
-    failed = (load_json_quietly(folder / "hosted-status.json") or {}).get("state") == "failed"
+    # One still on its way hasn't written its own status yet, and start waits for it where a retry would end it.
+    failed = ((load_json_quietly(folder / "hosted-status.json") or {}).get("state") == "failed"
+              and not (folder.is_dir() and hosted_module(c.release).on_its_way(folder)))
     answer = hosted_call(c, "retry" if failed else "start", folder, key, archive=False, program=plan)
     registry = hub_registry_path(c, folder.name)
     # The registry names the checkout the watcher runs from: the one that started it, kept when a later call adopts it.
@@ -11969,10 +12000,15 @@ def kick_hub(c, plan) -> str | None:
 
 
 def hub_alive(c, folder: Path) -> bool:
-    """Whether the hub's watcher runs: its owner record names a live watcher holding the lock."""
+    """Whether the hub's watcher runs, or is on its way: its owner record names a live watcher holding the lock, or a
+    start launched one that still runs, which a second start would only end."""
     module = hosted_module(c.release)
     owner = load_json_quietly(folder / module.OWNER)
-    return bool(owner) and module.locked(folder / module.LOCK) and module.process_matches(owner)
+    if owner and module.locked(folder / module.LOCK) and module.process_matches(owner):
+        return True
+    with contextlib.suppress(module.PublishError):
+        return module.starting(folder) is not None
+    return False
 
 
 def hub_rooted_in(c, checkout: Path) -> str | None:
@@ -28978,6 +29014,7 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
     @contextlib.contextmanager
     def park(wait: float):
         deadline = time.monotonic() + wait
+        unsure = False
         while True:
             with tracker_publisher.ledger_lock(folder, wait=False) as free, \
                     messaging.ledger_lock(folder, wait=False) as channel_free:
@@ -28987,8 +29024,10 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
                 if busy is None:
                     busy = hosted_pending(c, folder)
                 if busy is None:
-                    hosted_call(c, "stop", folder, key, archive=False)
-                    busy = hosted_pending(c, folder)
+                    stopped = answered_call(c, "stop", folder, key, archive=False)
+                    # Only a publisher known to be down is handed over: one still up would publish beside the next seat's.
+                    unsure = stopped.get("state") not in ("stopped", "not_running", "disabled")
+                    busy = (hosted_pending(c, folder) if not unsure else f"the hosted publisher did not stop ({stopped.get('code') or stopped.get('state')})")
                     if busy is None:
                         # Held through the transfer's journal too, so no settle lands after the carry is read.
                         with target_settle_lock(folder):
@@ -29005,6 +29044,9 @@ def give_delivery(c, key: str, folder: Path, to: str, wait: float) -> dict:
                     with contextlib.suppress(Stop, OSError, ValueError, subprocess.SubprocessError):
                         hosted_call(c, "start", folder, key, archive=False)  # stopped mid-publication: it finishes it first
             if time.monotonic() >= deadline:
+                if unsure:  # it may yet end, and this seat still publishes: a retry sees it down and starts another
+                    with contextlib.suppress(Stop, OSError, ValueError, subprocess.SubprocessError):
+                        hosted_call(c, "retry", folder, key, archive=False, timeout=15)
                 raise Stop(f"scope.handover_busy: delivery is not idle on this machine: {busy}; hand it over once it "
                            "is, or wait longer")
             time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
