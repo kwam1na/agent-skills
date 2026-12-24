@@ -480,7 +480,7 @@ class LifecycleTests(unittest.TestCase):
                 before=(self.archive/hosted.STATUS).read_bytes()
                 with mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
                      mock.patch.object(module,'locked',return_value=True),mock.patch.object(module,'process_matches',return_value=True), \
-                     mock.patch.object(flow,'hosted_call',return_value={'state':'pending'}) as call, \
+                     mock.patch.object(flow,'hosted_call',return_value={'state':'pending'}) as call,mock.patch.object(flow,'HOSTED_RETRY_SECONDS',0), \
                      contextlib.redirect_stdout(io.StringIO()) as printed:
                     flow.hosted_retry(SimpleNamespace(archive=self.archive,resume=resume))
                 self.assertEqual(call.called,starts)
@@ -732,6 +732,7 @@ class OwnedProcessTests(unittest.TestCase):
         inputs=views_common.Inputs(self.root,self.config,{},self.state)
         popen=subprocess.Popen
         def switch(command,**kwargs):
+            if 'watch' not in command:return popen(command,**kwargs)
             alias.unlink();alias.symlink_to(other)
             child=popen(command,**kwargs);children.append(child);return child
         with mock.patch.object(hosted.subprocess,'Popen',side_effect=switch):
@@ -1618,6 +1619,13 @@ class HubTriggerTests(unittest.TestCase):
                 said=flow.publish_hub(self.c,'docs/plans/admin/plan.md',{})
             self.assertEqual(call.call_args.args[1],'retry')
             self.assertIn('hosted hub: failed (lease_held)',said[-1])
+            # one on its way up is waited for, never ended: the failure is still the last watcher's
+            with mock.patch.object(flow,'hosted_call',return_value={'state':'pending','url':url}) as call, \
+                 mock.patch.object(flow.hosted_module(ROOT),'starting',return_value={'pid':4242}):
+                for held,operation in ((False,'start'),(True,'retry')):
+                    with mock.patch.object(flow.hosted_module(ROOT),'locked',return_value=held):
+                        flow.publish_hub(self.c,'docs/plans/admin/plan.md',{})
+                    self.assertEqual(call.call_args.args[1],operation)
             # a publishing hub, or a Complete one, is no trouble
             (folder/'hosted-status.json').write_text(json.dumps({'spec':'hosted-delivery-status/1','state':'pending'}))
             self.assertEqual(flow.hub_troubles(self.c),[])
@@ -2253,6 +2261,259 @@ class SecretIntakeTests(unittest.TestCase):
         api=self.watch('one-run-of-0123456789-with-no-space')
         self.assertTrue(any(call[1]=='snapshots' for call in api.calls))
         self.assertEqual(hosted.read_json(self.state/hosted.STATUS)['state'],'current')
+
+class RetryUnderLoadTests(unittest.TestCase):
+    """What a busy machine does to a publisher: a slow call, a read that crosses a publish, and one that fails once."""
+    setUp=LifecycleTests.setUp
+    def finished_archive(self):
+        """A closed delivery's archive with its identity and its final cut requested but never captured."""
+        hosted.Publisher(self.archive,self.views['hosted'],'APP-1')
+        state=render.review_state.initial_state('Archived');at='2026-11-15T00:00:00Z'
+        state.setdefault('meta',{})['closing']={mark:{'entry':10,'at':at} for mark in ('started','finished')}
+        (self.archive/'state.json').write_text(json.dumps(state))
+        (self.archive/'journal.jsonl').write_text(json.dumps({'id':10,'kind':'delivery.closed','at':at,'subject':None,'lane':None,'data':{}})+'\n')
+        return hosted.request_terminal(self.archive,self.archive,self.archive,10,hosted.record_document(self.archive))
+    def retry(self,**kw):
+        with mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root), \
+             contextlib.redirect_stdout(io.StringIO()) as printed:
+            flow.hosted_retry(SimpleNamespace(archive=self.archive,resume=False,pending=False,**kw))
+        [line]=printed.getvalue().splitlines()
+        return json.loads(line)
+    def test_a_retry_whose_publisher_call_never_answers_says_so_in_one_line(self):
+        self.finished_archive();waits=[]
+        def slow(argv,**kw):
+            waits.append(kw['timeout']);raise subprocess.TimeoutExpired(argv,kw['timeout'])
+        with mock.patch.object(flow,'run',side_effect=slow):
+            self.assertEqual(self.retry(),{'state':'failed','code':'publisher_timeout'})
+            with mock.patch.object(flow,'Config',return_value=self.c),mock.patch.object(flow,'repo',return_value=self.root):
+                [line]=flow.retry_pending(self.c)
+        self.assertTrue(line.endswith('failed (publisher_timeout)'),line)
+        # Starting a watcher may itself take the whole of its own bound, so a retry waits longer than that.
+        self.assertGreater(min(waits),hosted.OWNER_START_SECONDS+5)
+    def test_a_retry_says_why_the_final_cut_is_still_pending(self):
+        self.finished_archive();module=flow.hosted_module(ROOT)
+        old={'at':1,'code':'writer_fenced','transient':False}
+        for running,watcher,logged,said in ((True,'retrying','transport',{'code':'transport','watcher':'running'}),
+                                            (True,'failed','resume_required',{'code':'resume_required','watcher':'halted'}),
+                                            (False,'retrying','source_unavailable',{'code':'source_unavailable','watcher':'stopped'}),
+                                            # A line an earlier watcher logged isn't this retry's reason.
+                                            (False,'stopped',None,{'code':'final_publication_pending','watcher':'stopped'})):
+            with self.subTest(running=running,watcher=watcher,logged=logged):
+                (self.archive/hosted.WATCH_LOG).write_text(json.dumps(old)+'\n')
+                def call(c,operation,folder,key,**kw):
+                    hosted.write_status(self.archive,{'spec':'hosted-delivery-status/1','state':watcher,'code':logged or 'final_publication_pending'})
+                    if logged:hosted.log_attempt(self.archive,logged,True)
+                    return {'state':'pending'}
+                held=iter([False])
+                with mock.patch.object(flow,'hosted_call',side_effect=call),mock.patch.object(flow,'HOSTED_RETRY_SECONDS',.3), \
+                     mock.patch.object(module,'locked',side_effect=lambda path:next(held,running)):
+                    answer=self.retry()
+                self.assertEqual(answer['state'],'final-publication-pending')
+                self.assertEqual({name:answer.get(name) for name in said},said)
+    def test_a_watcher_a_busy_machine_starts_slowly_is_waited_for_and_never_ended(self):
+        inputs=SimpleNamespace(state_directory=self.state,root=self.root,config={'hosted':self.views['hosted'],'scrubEnv':[]})
+        arguments=SimpleNamespace(operation='start',archive_root=None,resume=False,key='APP-1',generation=str(self.root),
+                                  config='views.json',binding='binding.json')
+        clock=[0.0];child=mock.Mock(pid=4242);child.poll.return_value=None
+        def sleep(seconds):
+            clock[0]+=seconds
+            if clock[0]>12 and not (self.state/hosted.OWNER).exists():
+                hosted.Publisher(self.state,self.views['hosted'],'APP-1');hosted.atomic(self.state/hosted.OWNER,{'pid':4242})
+        with mock.patch.object(hosted.subprocess,'Popen',return_value=child),mock.patch.object(hosted,'watcher_environment',return_value={}), \
+             mock.patch.object(hosted,'process_started',return_value='Mon Dec 21 00:00:00 2026'), \
+             mock.patch.object(hosted,'locked',side_effect=lambda path:clock[0]>12), \
+             mock.patch.object(hosted.time,'monotonic',side_effect=lambda:clock[0]),mock.patch.object(hosted.time,'sleep',side_effect=sleep):
+            self.assertIn('url',hosted.start(arguments,inputs))
+        child.terminate.assert_not_called()
+    def pending_publisher(self):
+        """A publisher whose cut is on its way: its identity names a pending body, as a reader finds it mid-publish."""
+        api=FakeAPI();publisher=hosted.Publisher(self.state,self.views['hosted'],'APP-1',api)
+        real=api.__class__.__call__
+        def lost(method,operation,body=None,headers=None):
+            if operation=='snapshots':raise hosted.PublishError('transport',transient=True)
+            return real(api,method,operation,body,headers)
+        publisher.api=lost
+        with self.assertRaises(hosted.PublishError):publisher.step(lambda:copy.deepcopy(VALID))
+        self.assertIsNotNone(publisher.identity['pending'])
+        publisher.api=api
+        return publisher
+    def test_a_status_read_that_crosses_a_publish_reads_the_cut_and_never_a_failure(self):
+        publisher=self.pending_publisher();module=flow.hosted_module(ROOT);real=module.regular;crossed=[]
+        def crossing(path,*args):
+            # The publisher's next pass lands between the reader's identity and the pending body it names.
+            if path.name.startswith(hosted.PENDING_PREFIX) and not crossed:
+                crossed.append(True);result=publisher.step(lambda:copy.deepcopy(VALID))
+                hosted.write_status(self.state,{'spec':'hosted-delivery-status/1',**result})
+            return real(path,*args)
+        with mock.patch.object(module,'regular',side_effect=crossing),mock.patch.object(module,'process_matches',return_value=True):
+            info=flow.hosted_info(self.c)
+        self.assertTrue(crossed);self.assertNotIn('hosted_status_unavailable',info.values());self.assertIn(info['state'],('pending','current'))
+    def test_an_archive_status_that_crosses_a_publish_reads_again(self):
+        publisher=self.pending_publisher();real=hosted.regular;crossed=[]
+        def crossing(path,*args):
+            if path.name.startswith(hosted.PENDING_PREFIX) and not crossed:
+                crossed.append(True);publisher.step(lambda:copy.deepcopy(VALID))
+            return real(path,*args)
+        with mock.patch.object(hosted,'regular',side_effect=crossing),mock.patch.object(hosted,'status',side_effect=hosted.status_once):
+            self.assertIn('url',hosted.archive_status(self.state))
+        self.assertTrue(crossed)
+    def launched(self):
+        """A process standing for a watcher a killed start left behind, recorded and without the lock."""
+        script=self.root/'hosted.py';script.write_text('import time\ntime.sleep(30)\n')
+        child=subprocess.Popen([sys.executable,'-B',str(script),'watch'],start_new_session=True)
+        self.addCleanup(child.wait,5);self.addCleanup(child.kill)
+        hosted.atomic(self.state/hosted.STARTING,{'pid':child.pid,'started':hosted.process_started(child.pid),
+            'scriptDigest':hashlib.sha256(script.read_bytes()).hexdigest(),'generation':'b'*64})
+        return child
+    def test_stop_ends_a_watcher_that_is_still_starting_and_the_status_does_not_call_it_gone(self):
+        self.assertFalse(hosted.stop(self.state))
+        hosted.Publisher(self.state,self.views['hosted'],'APP-1');child=self.launched()
+        hosted.atomic(self.state/hosted.STATUS,{'spec':'hosted-delivery-status/1','state':'pending'})
+        self.assertEqual(flow.hosted_info(self.c)['state'],'pending')
+        self.assertIn(child.pid,flow.owned_hosted_processes(self.c))
+        # A hub's or a preview's starting watcher counts as running: a restart would only end it.
+        self.assertTrue(flow.hub_alive(self.c,self.state));self.assertTrue(flow.preview_publisher_runs(self.c,self.state))
+        reaper=threading.Thread(target=child.wait);reaper.start();self.addCleanup(reaper.join,5)
+        self.assertTrue(hosted.stop(self.state));reaper.join(5)
+        self.assertEqual(child.returncode,-signal.SIGTERM);self.assertFalse(hosted.stop(self.state))
+        self.assertFalse(flow.hub_alive(self.c,self.state));self.assertFalse(flow.preview_publisher_runs(self.c,self.state))
+    def test_a_starting_watcher_is_known_though_ps_is_slow_and_no_member_starts_its_hub_again(self):
+        self.launched();real=hosted.process_matches;asked=[]
+        def slow(record):
+            asked.append(True);return len(asked)>1 and real(record)
+        with mock.patch.object(hosted,'process_matches',side_effect=slow):self.assertIsNotNone(hosted.starting(self.state))
+        arguments=SimpleNamespace(hub_folder=str(self.state),hub_root=str(self.root),hub_command='["true"]')
+        with mock.patch.object(hosted,'watcher_environment',side_effect=AssertionError('the hub on its way is left')):
+            self.assertIsNone(hosted.kick_hub(arguments,None,None))
+    def test_a_second_start_waits_for_the_one_on_its_way_and_a_resumed_one_replaces_it(self):
+        inputs=SimpleNamespace(state_directory=self.state,root=self.root,config={'hosted':self.views['hosted'],'scrubEnv':[]})
+        base=dict(archive_root=None,key='APP-1',generation=str(self.root),config='views.json',binding='binding.json')
+        digest=lambda data:hashlib.sha256(data).hexdigest()
+        record={'pid':4242,'started':'Mon Dec 21 00:00:00 2026','scriptDigest':digest(Path(hosted.__file__).read_bytes()),
+                'generation':digest(str(self.root.resolve()).encode()),'archiveRoot':digest(str(self.state).encode())}
+        hosted.Publisher(self.state,self.views['hosted'],'APP-1')
+        for resume,launches in ((False,0),(True,1)):
+            with self.subTest(resume=resume),mock.patch.object(hosted,'starting',return_value=record), \
+                 mock.patch.object(hosted,'locked',return_value=False),mock.patch.object(hosted,'came_up',return_value=True) as up, \
+                 mock.patch.object(hosted,'stop') as stop,mock.patch.object(hosted,'watcher_environment',return_value={}), \
+                 mock.patch.object(hosted.subprocess,'Popen',return_value=mock.Mock(pid=5151)) as popen, \
+                 mock.patch.object(hosted,'process_started',return_value='Mon Dec 21 00:00:01 2026'):
+                hosted.start(SimpleNamespace(operation='start',resume=resume,**base),inputs)
+                self.assertEqual((popen.call_count,stop.call_count),(launches,launches))
+                self.assertEqual(up.call_args.args[1],5151 if launches else 4242)
+    def test_an_identity_that_stays_corrupt_still_reads_as_unavailable(self):
+        publisher=self.pending_publisher()
+        publisher.pending_path(publisher.identity['pending']['digest']).unlink()
+        self.assertEqual(flow.hosted_info(self.c),{'state':'failed','code':'hosted_status_unavailable'})
+
+
+class WatcherSurvivesTests(unittest.TestCase):
+    """A watcher outlives one bad read, and one that can't go on says why."""
+    setUp=publisher_fixtures.CollectionTests.setUp
+    write_state=publisher_fixtures.CollectionTests.write_state
+    prepare_watch=publisher_fixtures.CollectionTests.prepare_watch
+    watch=WatchHarness.watch
+    def test_a_read_that_fails_once_does_not_stop_the_watcher(self):
+        real=hosted.monitor_liveness;seen=[]
+        def probed(alive,stop):
+            for error in (hosted.PublishError('source_invalid'),OSError('busy'),ValueError('half a line')):
+                with mock.patch.object(hosted,'read_terminal',side_effect=error):seen.append(alive())
+            return real(alive,stop)
+        with mock.patch.object(hosted,'monitor_liveness',side_effect=probed):
+            ended=self.watch(FakeAPI(),lambda status:(status or {}).get('state')=='current')
+        self.assertEqual(seen,[True]*3);self.assertEqual(ended['state'],'current')
+    def test_a_final_cuts_deadline_still_ends_the_watcher_when_its_request_cannot_be_read(self):
+        real=hosted.monitor_liveness;seen=[];now=int(time.time()*1000)
+        def probed(alive,stop):
+            with mock.patch.object(hosted,'read_terminal',return_value={'retryUntil':now-1}):seen.append(alive())
+            with mock.patch.object(hosted,'read_terminal',side_effect=OSError('busy')):seen.append(alive())
+            return real(lambda:True,stop)
+        with mock.patch.object(hosted,'monitor_liveness',side_effect=probed):
+            self.watch(FakeAPI(),lambda status:(status or {}).get('state')=='current')
+        self.assertEqual(seen,[False]*2)
+    def test_a_pass_or_retry_file_unreadable_once_is_tried_again_and_publishes(self):
+        arguments=self.prepare_watch();viewer=FakeAPI()
+        for name in (hosted.TERMINAL,hosted.RETRY):
+            with self.subTest(name),mock.patch.object(self,'prepare_watch',return_value=arguments):
+                self.write_state();(self.state/hosted.STATUS).unlink(missing_ok=True)
+                real=hosted.regular;failed=[]
+                def once(path,*args):
+                    if path.name==name and watching and not failed:
+                        failed.append(True);raise hosted.PublishError('sidecar_unreadable',transient=True)
+                    return real(path,*args)
+                watching=[];monitor=hosted.monitor_liveness
+                @contextlib.contextmanager
+                def quiet(alive,stop):
+                    watching.append(True);yield
+                with mock.patch.object(hosted,'regular',side_effect=once),mock.patch.object(hosted,'monitor_liveness',side_effect=quiet):
+                    ended=self.watch(viewer,lambda status:(status or {}).get('state')=='current')
+                self.assertTrue(failed);self.assertEqual(ended['state'],'current')
+    def test_a_halted_watcher_stays_failed_through_a_read_that_fails_once(self):
+        api=FakeAPI();api.code='writer_fenced';real=hosted.read_terminal;states=[]
+        def once(*args):
+            halted=(hosted.read_json(self.state/hosted.STATUS,optional=True) or {}).get('state')=='failed'
+            if halted and not failed:failed.append(True);raise hosted.PublishError('sidecar_unreadable',transient=True)
+            return real(*args)
+        failed=[]
+        def until(status):
+            if failed:states.append((status['state'],status['code']))
+            return len(states)>4
+        with mock.patch.object(hosted,'read_terminal',side_effect=once):self.watch(api,until)
+        self.assertTrue(failed);self.assertEqual(set(states),{('failed','writer_fenced')})
+    def test_a_record_reopened_while_a_failed_final_cut_waits_drops_its_old_request(self):
+        arguments=self.prepare_watch();approved=self.root/'approved';approved.mkdir();arguments.archive_root=str(approved)
+        intent={'entry':5,'source':'.','retryUntil':int(time.time()*1000)+600000};reads=[];dropped=[]
+        def reading(*args):return intent if (self.state/hosted.TERMINAL).exists() else None
+        def entry(document):
+            reads.append(True);return 5 if not failed else None
+        failed=[];clock=[]
+        def failing(*args,**kw):failed.append(True);raise hosted.PublishError('transport',transient=True)
+        (self.state/hosted.TERMINAL).write_text('{}')
+        def until(status):
+            if failed:dropped.append(not (self.state/hosted.TERMINAL).exists())
+            return len(dropped)>3
+        with mock.patch.object(self,'prepare_watch',return_value=arguments),mock.patch.object(hosted,'read_terminal',side_effect=reading), \
+             mock.patch.object(hosted,'finished_entry',side_effect=entry),mock.patch.object(hosted,'terminal_step',side_effect=failing), \
+             mock.patch.object(hosted,'retry_delay',return_value=60):
+            self.watch(FakeAPI(),until)
+        self.assertEqual(dropped[1:],[True]*(len(dropped)-1));self.assertEqual(len(failed),1)
+    def test_an_unreadable_sidecar_is_a_busy_moment(self):
+        with mock.patch.object(hosted.os,'open',side_effect=OSError('busy')),self.assertRaises(hosted.PublishError) as raised:
+            hosted.regular(self.state/hosted.STATUS)
+        self.assertEqual((raised.exception.code,raised.exception.transient),('sidecar_unreadable',True))
+    def test_a_fault_that_stays_is_tried_at_its_backoff_and_not_every_pass(self):
+        with mock.patch.object(hosted,'selected_files',side_effect=ValueError('stays')),self.assertRaisesRegex(AssertionError,'never reached'):
+            self.watch(FakeAPI(),lambda status:False)
+        self.assertLess(len((self.state/hosted.WATCH_LOG).read_text().splitlines()),20)
+    def test_a_new_watcher_does_not_keep_the_failure_an_earlier_one_left(self):
+        arguments=self.prepare_watch()
+        hosted.Publisher(self.state,self.config['hosted'],'APP-1')
+        hosted.write_status(self.state,{'spec':'hosted-delivery-status/1','state':'failed','code':'resume_required'})
+        since=hosted.read_json(self.state/hosted.STATUS)['since'];real=hosted.atomic;seen=[]
+        def owning(path,value,**kw):
+            if path.name==hosted.OWNER:seen.append(hosted.read_json(self.state/hosted.STATUS))
+            return real(path,value,**kw)
+        with mock.patch.object(self,'prepare_watch',return_value=arguments),mock.patch.object(hosted,'atomic',side_effect=owning):
+            self.watch(FakeAPI(),lambda status:(status or {}).get('state')=='current')
+        self.assertEqual([(status['state'],status.get('code'),status['since']) for status in seen],[('pending',None,since)])
+    def test_an_unexpected_error_in_a_pass_is_logged_and_the_next_pass_publishes(self):
+        real=hosted.selected_files;raised=[]
+        def once(directory):
+            if not raised:raised.append(True);raise ValueError('a fault no code names')
+            return real(directory)
+        with mock.patch.object(hosted,'selected_files',side_effect=once):
+            ended=self.watch(FakeAPI(),lambda status:(status or {}).get('state')=='current')
+        self.assertEqual(ended['state'],'current')
+        [line]=[json.loads(line) for line in (self.state/hosted.WATCH_LOG).read_text().splitlines()]
+        self.assertEqual((line['code'],line['transient']),('source_unavailable',True))
+    def test_a_watcher_that_cannot_go_on_leaves_its_reason(self):
+        arguments=self.prepare_watch();(self.state/hosted.RETRY).write_text('{"nonce":1}')
+        with mock.patch.object(self,'prepare_watch',return_value=arguments),self.assertRaisesRegex(hosted.PublishError,'retry_corrupt'):
+            self.watch(FakeAPI(),lambda status:False)
+        status=hosted.read_json(self.state/hosted.STATUS)
+        self.assertEqual((status['state'],status['code']),('failed','retry_corrupt'))
+        self.assertEqual(json.loads((self.state/hosted.WATCH_LOG).read_text())['code'],'retry_corrupt')
+
 
 class HostedStoppedTests(unittest.TestCase):
     """A publisher that stopped is said to have stopped wherever the lead looks, and never called current."""

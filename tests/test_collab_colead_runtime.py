@@ -1757,6 +1757,22 @@ class HandoverTests(PublisherFixture):
         self.assertEqual(archives[:2], [False, False])
         self.assertEqual(self.a.surfaces(self.remote), before)
         (self.a.directory / hosted.IDENTITY).write_text(json.dumps(identity))
+        # A publisher that isn't known to have stopped would publish beside the next seat's: nothing is handed over.
+        for outcome, code in ((subprocess.TimeoutExpired("hosted.py", 5), "publisher_timeout"),
+                              ({"state": "failed", "code": "owner_stop_timeout"}, "owner_stop_timeout")):
+            called = []
+
+            def unsure(c, operation, folder, key, **options):
+                called.append(operation)
+                if operation == "stop" and isinstance(outcome, Exception):
+                    raise outcome
+                return outcome if operation == "stop" else {"state": "pending"}
+            with self.subTest(code=code), mock.patch.object(rd, "hosted_call", side_effect=unsure):
+                with self.assertRaisesRegex(rd.Stop, f"^scope.handover_busy: .*did not stop .{code}"):
+                    rd.give_delivery(self.config(self.a), KEY, self.a.directory, self.second, 0.3)
+                self.assertEqual(self.a.surfaces(self.remote), before)
+                # The stop may yet land, so this seat, which still publishes, starts a fresh one before it refuses.
+                self.assertEqual(called[-1], "retry")
         self.assertEqual(self.hand_over(0.3)["data"], {"scope": "delivery", "from": self.first, "to": self.second})
         self.assertTrue(state_tool.holds(self.b.journal(), self.second, "delivery"))
 

@@ -45,7 +45,13 @@ the viewer already holds is final whatever the local state says, and a record
 written after its close, with the same finished entry, is cut again rather than
 refused; only a changed finished entry, or a reopened record, refuses with
 `terminal_source_changed`. Each watcher appends one line per failed attempt,
-`{at, code, transient}`, to `hosted-watch.log` beside the record it watches.
+`{at, code, transient}`, to `hosted-watch.log` beside the record it watches, and
+a fault that ends it leaves its code there and in the status. `hosted-retry
+--archive` waits up to 60 seconds for the final cut. It prints one line: the cut
+published, or `final-publication-pending` with the newest failure's `code` and
+`watcher`: `running` while it still tries, `halted` until a retry with
+`--resume`, or `stopped`. A publisher call that takes longer reads
+`failed` with `publisher_timeout`, and whatever it started goes on.
 `view --archive PATH` only reads the archived link and status and needs no
 credential.
 Terminal notification is independent of lifecycle-lock acquisition. It carries
