@@ -49,8 +49,10 @@ Read from main at `145d96fb`.
   record in it, so a pass reports that run as running, and `stop_full_health_run` waits 10s and refuses (V26-4303).
 - **Already fixed.** V26-4273's fix (`aaf58f99`) gives the peers row limits no machine reaches and pins them. V26-4160
   reports the same row and cause.
-- **The timings file has no skipped ids.** `scripts/run-tests.py --timings` writes each test's time and the number of
-  tests, but keeps skips only as a count.
+- **The timings file can't show what ran.** `scripts/run-tests.py --timings` writes each started test's time, which
+  includes a test skipped by its decorator, and counts skips without naming them. Tests under a class that skips or
+  fails in `setUpClass`, or in a unit that crashed or timed out, appear nowhere. `--list` prints units and counts, not
+  ids.
 
 ## Scope
 
@@ -63,17 +65,28 @@ Read from main at `145d96fb`.
    load" means beside a load run: a full suite of the same commit at `--workers 6`, in a detached checkout, started
    under `run_delivery.py claim --slots 6 --label <KEY>-load`.
    - **Fixed:** the test fails at least once in up to ten runs at the base under load, then passes in a row under the
-     same load at the fix. The number of passes is ten, or more when the base failed rarely: 10 for four or more
-     failures in ten, 20 for two or three, 30 for one.
-   - **Obsolete:** ten passes at the base, and a positive control failing in the same session at the same base.
+     same load at the fix. A base failure counts only when its failing line is the symptom the ticket records, and that
+     line is quoted in the evidence. The passes needed are 10 for four or more failures in ten, 20 for two or three, and
+     30 for one.
+   - **Obsolete:** 30 passes at the base, and a positive control failing in the same session. The control is another
+     load-flake of this epic failing at the same base with its recorded symptom, or this item's own test at a revision
+     where it was reported failing. In that second case the passes needed follow the table above, from how often it
+     failed there. A mutant, or a test that also fails idle, is no control.
    - **Neither:** the ticket stays open in the epic, with what was run.
-   An idle run closes nothing. Neither does moving a unit to `serial`, or a wider bound alone. Each session records the
-   commit, the load run's pid, and the five-minute load at its start and end, in the story's `load-evidence.md` and a
-   ticket comment. A ticket's own stricter criterion still applies (V26-4264 and V26-4407: five runs in a row at load
-   40 or more with `--workers 4`; V26-4389: ten beside `--workers 8`).
+   - **A run counts only if it was loaded.** Both before and after it, the load run's claim is admitted, its recorded pid
+     is alive with units still running, and the one-minute load is at or above the machine's core count, 10 on Olorin. A
+     run that misses any of these is discarded, not counted as a pass. The base and the fix meet the same floor.
+     `load-evidence.md` holds one line per run with these readings, the commit and the result, and a ticket comment sums
+     it up.
+   - A ticket's own stricter criterion still applies (V26-4264 and V26-4407: five runs in a row at load 40 or more with
+     `--workers 4`; V26-4389: ten beside `--workers 8`).
+   - An idle run closes nothing. Neither does moving a unit to `serial`, or a wider bound alone.
+   - **V26-4277 is proved differently,** because its fault is a pass that measured nothing. At the base, a viewer that
+     drops the bar at 300ms passes the old test when the draw is late. At the fix, that viewer fails the new test, and
+     the unchanged viewer passes it ten times in a row under load, in Chromium and WebKit. It can't close as obsolete.
 2. **A forced interleaving is the first proof.** Where the cause is an ordering, the story first makes it happen every
-   time, with a held write, a delayed child or a gate, and shows the old test failing on it. That proof stands beside
-   decision 1's evidence and doesn't replace it.
+   time, with a held write, a delayed child or a gate, and shows the old test failing on it and the new one passing.
+   That proof stands beside decision 1's evidence and doesn't replace it.
 3. **The fix keeps its teeth.** Each changed test names, in its docstring or a comment, the defect it guards. The story
    runs a mutant with that defect and shows the test failing.
 4. **A product cause is fixed in the product.** If a flake's cause turns out to be in a skill, the lane stops and tells
@@ -81,11 +94,16 @@ Read from main at `145d96fb`.
 5. **The baseline comes first.** The runner change merges, then one full suite runs on Olorin with nothing else running,
    before any other story merges. It runs at the integration base's head, `--workers 4`, with `--timings` and the
    budget. A failure in it is recorded, not rerun away. The operator is shown the wall time beside 3,000s and 3,300s.
-6. **Two-machine convergence.** V26-4266 measures first and changes no bound. From its times the lead records one of two
-   outcomes for V26-4275: the sync is as fast as its poll allows and the row waits on the entry it needs, with a bound
-   derived from the measured tick; or the product is slow, which is filed as a finding and the row keeps failing on it.
+6. **Two-machine convergence is judged in passes, fixed before the measurement.** A sync loop pushes and ingests once a
+   pass, so an entry needs one pass of its writer's loop and one of its peer's. A step may take two passes of each loop
+   after its last entry, and two more for each answer the step makes the other machine write, listed per step in the test
+   before V26-4266 runs. V26-4266 records passes and seconds. If every step converges within its passes, V26-4275's row
+   asserts the passes, with wall time only as a generous backstop that fails by name. Otherwise the product is slow: that
+   is filed as a finding, and the row keeps failing on it. Counting passes changes no product code; if it needs to,
+   decision 4 applies.
 7. **V26-4303 is confirmed first.** #716 may have narrowed it. If its two symptoms don't reproduce at the base, with the
-   lock held by a give and an old record in the file, it closes with that test kept as a pin.
+   lock held by a give and an old record in the file, it closes with that test kept as a pin. The give is recorded beside
+   the last run's record, never over it: that record is all that names a killed run's command and checkout.
 8. **V26-4283 reads its canaries before the per-unit filter,** so the `units/0` mutant still fails its case.
 9. **Epic 1 runs on Olorin,** where its baseline and load evidence belong. One load session runs at a time.
 
@@ -97,21 +115,23 @@ Read from main at `145d96fb`.
 
 ## Docs response
 
-Required. The solution note `docs/solutions/runtime-errors/tests-that-read-the-hosts-load-2026-11-18.md` gains the
+Required. The solution note `docs/solutions/test-failures/tests-that-read-the-hosts-load-2026-11-18.md` gains the
 patterns this epic settles: wait for content, not for a file; and don't act when a wait expires. The baseline story
 carries `AGENTS.md`'s line on the timings file. The hosted service's behaviour matches its docs once V26-4391 lands.
 
 ## Finish line
 
-1. The baseline is committed: the commit, machine, wall time, unit and serial times, and every test id run and skipped.
-   It was taken on Olorin with nothing else running, before any other story merged.
+1. The baseline is committed: the commit, machine, wall time, unit and serial times, and every discovered test id as
+   run, skipped or unreported, with nothing unreported, or each such id named with its unit's failure. It was taken on
+   Olorin with nothing else running, before any other story merged.
 2. The operator has confirmed or changed the 3,000s target and the 3,300s budget from it.
 3. Every load-flake story is Done on decision 1's evidence, closed as obsolete with its control, or still open in the
-   epic with what was run. None closed on an idle run, a wider bound alone, or a move to `serial`.
+   epic with what was run. The program can't finish while one is open, so the operator then decides it. None closed on
+   an idle run, a wider bound alone, or a move to `serial`.
 4. Every changed test names its defect and fails on a mutant with that defect.
 5. A signal sent the moment the hosted server announces itself makes it exit 0.
-6. While a give holds the full-health lock, a pass names the give, and `stop_full_health_run` doesn't stop or wait on a
-   run that isn't there.
+6. While a give holds the full-health lock, a pass names the give, and `stop_full_health_run` neither signals a process
+   nor waits on a run that isn't there. The last run's record survives every give.
 7. V26-4266's times are posted and V26-4275 follows decision 6.
 8. A second full suite passes on Olorin at the integration candidate while a load run occupies the machine, apart from
    the units listed `serial` at `145d96fb`. A test left open under item 3 is named beside the result.
@@ -124,7 +144,7 @@ carries `AGENTS.md`'s line on the timings file. The hosted service's behaviour m
 | 1 | 1 | BASE-1 | `scripts/run-tests.py`, `tests/test_run_tests.py`, `docs/plans/delivery-cost/baseline/`, `AGENTS.md` |
 | 2 | 1 | V26-4388, V26-4389, V26-4328, V26-4267, V26-4303 | `tests/test_run_delivery_supervisor.py`, `skills/run-delivery/scripts/run_delivery.py`, `provenance.lock.json` |
 | 2 | 2 | V26-4391, V26-4277, V26-4407, V26-4297, V26-4405 | `hosted/delivery-viewer/src/node/main.ts`, `hosted/delivery-viewer/test/`, `tests/test_run_delivery_hosted.py` |
-| 2 | 3 | V26-4266, V26-4275, V26-4278, V26-4280, V26-4264, V26-4283, V26-4257 | `tests/test_collab_two_machines.py`, `tests/test_merge_queue.py`, `tests/test_run_delivery.py`, `tests/test_lead_wait.py`, `scripts/measure-test-writes.py`, `tests/test_measure_test_writes.py`, `tests/delivery_views_page/`, `docs/solutions/runtime-errors/` |
+| 2 | 3 | V26-4266, V26-4275, V26-4278, V26-4280, V26-4264, V26-4283, V26-4257 | `tests/test_collab_two_machines.py`, `tests/test_merge_queue.py`, `tests/test_run_delivery.py`, `tests/test_lead_wait.py`, `scripts/measure-test-writes.py`, `tests/test_measure_test_writes.py`, `tests/delivery_views_page/`, `docs/solutions/test-failures/` |
 
 ## Stories
 
@@ -133,13 +153,18 @@ carries `AGENTS.md`'s line on the timings file. The hosted service's behaviour m
 Lane 1, tier 1, not blocked. Test-first. Files: `scripts/run-tests.py`, `tests/test_run_tests.py`,
 `docs/plans/delivery-cost/baseline/` and `AGENTS.md`.
 
-`--timings` gains `skippedTests`, each skipped id with its reason; a class or module skipped whole is listed by its own
-id. The lead then runs decision 5's suite on the merged base and commits the result.
+The timings file gains three lists. `discoveredTests` holds every id discovery found, taken from the units and not from
+the results. `skippedTests` holds each skipped id with its reason, every test under a class or module skipped whole
+included; a module that skips on import is listed by its own id. `unreportedTests` holds the rest, each with its unit's
+failure. The ids run are those in `testTimes` and not in `skippedTests`. After the merge, the lead runs decision 5's
+suite on the merged base and commits the result, and no other lane starts before that.
 
 Done when:
 
-- the timings file lists every skipped id, and the ids run and skipped together match what `--list` discovers;
-- a skipped test, class and module each appear in it, and a reader of today's keys reads the same values;
+- `discoveredTests` equals the ids run, skipped and unreported together, on a fixture holding a method skip, a decorated
+  class, a `setUpClass` skip, a `setUpClass` failure, a `setUpModule` skip, a skip on import and a crashed unit;
+- removing any one test from that fixture changes `discoveredTests`;
+- a reader of today's keys reads the same values;
 - the baseline is committed with its commit, machine, load at start and end, and exit code.
 
 ### V26-4388. Make the lead listener test wait for its first supervisor to stop before resuming
@@ -189,8 +214,14 @@ Done when:
 
 - decision 7's confirmation is recorded;
 - during a give, a pass says the queue is being handed over and names no run;
-- `stop_full_health_run` returns without signalling any process, and the last run's result stays readable after the
-  give, whether it succeeds, is refused or is killed.
+- during a give, `stop_full_health_run` signals no process and says at once that a hand-over holds the lock; the commands
+  that call it, a close or a record's replacement, then refuse and name the give;
+- the last run's lock record, with its `command`, `commandStarted` and `checkout`, survives the give whether it succeeds,
+  is refused or is killed by SIGKILL;
+- a run killed outright, then a give with each of those endings, then a new start: the start stops the orphaned command
+  and removes its checkout;
+- a give killed mid-way isn't reported once its lock is free, and a real run that takes the lock after a give can still be
+  stopped.
 
 ### V26-4391. Install the hosted server's signal handlers before it says it is listening
 
@@ -203,7 +234,7 @@ Done when:
 
 - a signal sent on the "listening" line exits 0, for SIGTERM and SIGINT, with the announcement held open so that the old
   order fails every time;
-- a signal during start-up closes what was opened and exits 0;
+- a signal during start-up exits 0 and closes what was opened: a second server opens the same data directory at once;
 - a request in flight at the signal still finishes.
 
 ### V26-4277. Always measure the pending bar's 400ms minimum
@@ -252,7 +283,8 @@ Lane 3, tier 2, after BASE-1. Characterization-first. Files: `tests/test_collab_
 
 Done when:
 
-- each convergence step's seconds, over ten runs under load, are posted on the ticket;
+- the passes each step may take are written in the test before the measurement;
+- each step's passes and seconds, over ten runs under load, are posted on the ticket;
 - decision 6's outcome is recorded.
 
 ### V26-4275. Follow the measured convergence in the first-draft row
@@ -264,7 +296,8 @@ Carries V26-4404.
 Done when:
 
 - the row follows decision 6's outcome;
-- records that never converge, and a sync loop that stops after the merge, each still fail it.
+- records that never converge, a sync loop that stops after the merge, and a loop that acts only on every third poll each
+  still fail it.
 
 ### V26-4278. Act in the stopped re-run row only once its pid file is there
 
@@ -272,7 +305,8 @@ Lane 3, tier 2, after V26-4275. Characterization-first. Files: `tests/test_merge
 
 Done when:
 
-- `when` fails the test, naming what it waited for, when its condition never holds, and never acts then;
+- `when` fails the test, naming what it waited for, when its condition never holds, and never acts then. A
+  row with such a condition shows the test itself red, though the wait runs in a thread;
 - every other user of `when` still passes;
 - a queue that journals a second break still fails the row.
 
@@ -292,8 +326,9 @@ Lane 3, tier 2, after V26-4280. Characterization-first. Files: `tests/test_lead_
 
 Done when:
 
-- the rows wait for the wait process to say it is listening before they journal, and it lasts until the event;
-- a wait that misses its event still fails them.
+- the rows journal only once the wait process has made its first read, told by a shim in the test and not by a sleep, and
+  the process lasts until the event;
+- a wait that reads the journal only once, or misses its event, still fails them.
 
 ### V26-4283. Say when a unit's file events were lost
 
@@ -302,20 +337,22 @@ Lane 3, tier 2, after V26-4264. Test-first. Files: `scripts/measure-test-writes.
 
 Done when:
 
-- a run that lost one unit's events carries a caveat naming that unit;
+- a run that lost one unit's events carries a caveat naming that unit, and a unit that writes nothing but whose canaries
+  arrived carries none;
 - the `units/0` mutant still fails the case, naming the module (decision 8);
 - ten loaded runs hold passes and skips only.
 
 ### V26-4257. Close the last overtaken tickets on evidence
 
 Lane 3, tier 2, after V26-4283. Characterization-first. Files: `tests/delivery_views_page/` and
-`docs/solutions/runtime-errors/`.
+`docs/solutions/test-failures/`.
 
 Carries V26-4160, whose fix has landed, and the solution note.
 
 Done when:
 
-- the navigation page file has ten passes under load beside a failing control, or is fixed under decision 1;
+- the navigation page file closes as obsolete or is fixed, under decision 1. Its control is run at a revision where that
+  control was reported failing, since this lane's own flakes are fixed by then;
 - the peers row fails under load at `aaf58f99^` and passes in a row at the base;
 - the solution note holds the patterns the Docs response names.
 
@@ -324,7 +361,7 @@ Done when:
 - **File BASE-1** through the ticketing skill once this plan is approved, and put its key in place of `BASE-1` here.
 - **Close as duplicates:** V26-4404 into V26-4275, V26-4284 into V26-4391, V26-4310 into V26-4277, V26-4268 into
   V26-4166. The story named carries the duplicate's criteria.
-- **Close with the evidence their comments hold:** V26-4282 (fixed by #716), V26-4092 and V26-3705 (obsolete), V26-4166
+- **Close with the evidence their comments hold,** taken under the suite-budget plan's rule and not run again: V26-4282 (fixed by #716), V26-4092 and V26-3705 (obsolete), V26-4166
   and V26-3929 (V26-4191's session: 20 of 20 under load at the fix, failing at the base).
 - V26-4273 is Done already.
 
@@ -337,7 +374,7 @@ Done when:
 
 ## Record shape and release
 
-`skippedTests` is an added key in a development file that no release carries. No record or binding changes shape. The
+The three lists are added keys in a development file that no release carries. No record or binding changes shape. The
 hosted service is redeployed with V26-4391 at the wave's release.
 
 ## Sensors
