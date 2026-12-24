@@ -5,7 +5,8 @@ date: 2026-12-24
 topic: check-selection
 reviewSlug: delivery-cost-check-selection
 execution: code
-status: draft
+status: approved
+approved: 2026-12-24
 ---
 
 # Propose the checks that read a change - Plan
@@ -137,7 +138,7 @@ against today's test modules. The counts are caller matches only and estimate, n
 ## Docs response
 
 Required. V26-4418 changes `docs/own-deliveries.md`: the readers, and "the six corpus tests". V26-4416 changes its text
-on proposals, `skills/run-delivery/references/config.md`, and the solution note on selecting by what reads a change. MAP-1
+on proposals, `skills/run-delivery/references/config.md`, and the solution note on selecting by what reads a change. V26-4426
 documents `selection.callers` in the orchestration guide and the schema. The release notes name every step adopted: that
 prose no longer brings a test, which commands count, and step (c) if the operator approved it.
 
@@ -160,7 +161,7 @@ prose no longer brings a test, which commands count, and step (c) if the operato
 | --- | --- | --- | --- |
 | 1 | 1 | V26-4416 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/references/config.md`, `tests/test_run_delivery.py`, `docs/plans/delivery-cost/replay/`, `docs/solutions/`, `provenance.lock.json`; for a declared lost reader, after V26-4418 lands: `.agents/orchestration.json`, `tests/test_own_deliveries.py`, `docs/own-deliveries.md` |
 | 1 | 2 | V26-4418 | `.agents/orchestration.json`, `tests/test_own_deliveries.py`, `docs/own-deliveries.md` |
-| 2 | 1 | MAP-1 | `skills/run-delivery/scripts/run_delivery.py`, `tests/test_run_delivery.py`, `provenance.lock.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_merge_queue.py` |
+| 2 | 1 | V26-4426 | `skills/run-delivery/scripts/run_delivery.py`, `tests/test_run_delivery.py`, `provenance.lock.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_merge_queue.py` |
 
 ## Stories
 
@@ -170,7 +171,7 @@ Lane 1, tier 1, not blocked. Test-first. Files: `skills/run-delivery/scripts/run
 `skills/run-delivery/references/config.md`, `tests/test_run_delivery.py`, `docs/plans/delivery-cost/replay/`,
 `docs/solutions/` and `provenance.lock.json`.
 
-The mapping half of this ticket moves to MAP-1. The replay is built first and run against today's rule. Any reader
+The mapping half of this ticket moves to V26-4426. The replay is built first and run against today's rule. Any reader
 decision 5 declares is added by this story once V26-4418 has landed, when the lead moves the binding, its test and
 `docs/own-deliveries.md` to lane 1.
 
@@ -216,7 +217,7 @@ Done when:
 - the hosted recipe still refuses every mode it refuses today;
 - `docs/own-deliveries.md` names both tests and what brings them.
 
-### MAP-1. Let a binding declare how a change maps to the tests that read it
+### V26-4426. Let a binding declare how a change maps to the tests that read it
 
 Lane 1, tier 2, after V26-4416. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/scripts/merge_queue.py`,
@@ -237,9 +238,10 @@ Done when:
 
 ## Tracker changes before setup
 
-- **File MAP-1** through the ticketing skill once this plan is approved, move V26-4416's mapping criteria to it, and put
-  its key in place of `MAP-1` here.
-- **Widen V26-4418** with the tool-commit test's reader.
+Done on 2026-12-24:
+
+- **Filed** V26-4426, with V26-4416's mapping criteria moved to it.
+- **Widened** V26-4418 with the tool-commit test's reader.
 
 ## Shared resources
 
@@ -258,7 +260,7 @@ wouldn't propose.
 
 - V26-4416: `tests.test_run_delivery`, and the replay's own command.
 - V26-4418: `tests.test_own_deliveries` and `tests.test_core_boundary`.
-- MAP-1: `tests.test_merge_queue`, `tests.test_run_delivery`, `tests.test_core_boundary` and the corpus tests that read
+- V26-4426: `tests.test_merge_queue`, `tests.test_run_delivery`, `tests.test_core_boundary` and the corpus tests that read
   skill prose.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite against its budget, on Olorin.

@@ -5,7 +5,8 @@ date: 2026-12-24
 topic: steady-tests
 reviewSlug: delivery-cost-steady-tests
 execution: code
-status: draft
+status: approved
+approved: 2026-12-24
 ---
 
 # Make every test hold on a busy machine - Plan
@@ -145,14 +146,14 @@ carries `AGENTS.md`'s line on the timings file. The hosted service's behaviour m
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | BASE-1 | `scripts/run-tests.py`, `tests/test_run_tests.py`, `docs/plans/delivery-cost/baseline/`, `AGENTS.md` |
+| 1 | 1 | V26-4425 | `scripts/run-tests.py`, `tests/test_run_tests.py`, `docs/plans/delivery-cost/baseline/`, `AGENTS.md` |
 | 2 | 1 | V26-4388, V26-4389, V26-4328, V26-4267, V26-4303 | `tests/test_run_delivery_supervisor.py`, `skills/run-delivery/scripts/run_delivery.py`, `provenance.lock.json` |
 | 2 | 2 | V26-4391, V26-4277, V26-4407, V26-4297, V26-4405 | `hosted/delivery-viewer/src/node/main.ts`, `hosted/delivery-viewer/test/`, `tests/test_run_delivery_hosted.py` |
 | 2 | 3 | V26-4266, V26-4275, V26-4278, V26-4280, V26-4264, V26-4283, V26-4257 | `tests/test_collab_two_machines.py`, `tests/test_merge_queue.py`, `tests/test_run_delivery.py`, `tests/test_lead_wait.py`, `scripts/measure-test-writes.py`, `tests/test_measure_test_writes.py`, `tests/delivery_views_page/`, `docs/solutions/test-failures/` |
 
 ## Stories
 
-### BASE-1. Record the program's baseline, with every test id run and skipped
+### V26-4425. Record the program's baseline, with every test id run and skipped
 
 Lane 1, tier 1, not blocked. Test-first. Files: `scripts/run-tests.py`, `tests/test_run_tests.py`,
 `docs/plans/delivery-cost/baseline/` and `AGENTS.md`.
@@ -173,7 +174,7 @@ Done when:
 
 ### V26-4388. Make the lead listener test wait for its first supervisor to stop before resuming
 
-Lane 1, tier 2, after BASE-1. Characterization-first. Files: `tests/test_run_delivery_supervisor.py`.
+Lane 1, tier 2, after V26-4425. Characterization-first. Files: `tests/test_run_delivery_supervisor.py`.
 
 Done when:
 
@@ -229,7 +230,7 @@ Done when:
 
 ### V26-4391. Install the hosted server's signal handlers before it says it is listening
 
-Lane 2, tier 2, after BASE-1. Test-first. Files: `hosted/delivery-viewer/src/node/main.ts` and
+Lane 2, tier 2, after V26-4425. Test-first. Files: `hosted/delivery-viewer/src/node/main.ts` and
 `hosted/delivery-viewer/test/`.
 
 Carries V26-4284.
@@ -283,7 +284,7 @@ Done when:
 
 ### V26-4266. Measure how long the two machines take to converge
 
-Lane 3, tier 2, after BASE-1. Characterization-first. Files: `tests/test_collab_two_machines.py`.
+Lane 3, tier 2, after V26-4425. Characterization-first. Files: `tests/test_collab_two_machines.py`.
 
 Done when:
 
@@ -362,10 +363,12 @@ Done when:
 
 ## Tracker changes before setup
 
-- **File BASE-1** through the ticketing skill once this plan is approved, and put its key in place of `BASE-1` here.
-- **Close as duplicates:** V26-4404 into V26-4275, V26-4284 into V26-4391, V26-4310 into V26-4277, V26-4268 into
+Done on 2026-12-24:
+
+- **Filed** V26-4425, the baseline.
+- **Closed as duplicates:** V26-4404 into V26-4275, V26-4284 into V26-4391, V26-4310 into V26-4277, V26-4268 into
   V26-4166. The story named carries the duplicate's criteria.
-- **Close with the evidence their comments hold,** taken under the suite-budget plan's rule and not run again: V26-4282 (fixed by #716), V26-4092 and V26-3705 (obsolete), V26-4166
+- **Closed with the evidence their comments hold,** taken under the suite-budget plan's rule and not run again: V26-4282 (fixed by #716), V26-4092 and V26-3705 (obsolete), V26-4166
   and V26-3929 (V26-4191's session: 20 of 20 under load at the fix, failing at the base).
 - V26-4273 is Done already.
 
