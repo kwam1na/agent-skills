@@ -1,0 +1,115 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-cost/steady-tests.md",
+  "planSha256": "147d6d2c779254477935348bbe1a38ad6b23fa6938ea73272e39ed50083355fb",
+  "planCommit": "5d524a52f8e7718e006922425011941184e0d986",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "337d81b694ac1633f8d3bf50fd27bc3c5f223c64",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-24T13:52:01.532399Z",
+      "finishedAt": "2026-12-24T13:55:34.798230Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "bb7e752761ff3f9be42065e9a43bd8cd66634db9",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-24T13:56:37.927425Z",
+      "finishedAt": "2026-12-24T13:58:23.801097Z",
+      "open": [
+        "outcome-correctness-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "5d524a52f8e7718e006922425011941184e0d986",
+      "outcome": "aligned",
+      "startedAt": "2026-12-24T13:58:51.389942Z",
+      "finishedAt": "2026-12-24T14:00:01.305164Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-cost-steady-tests.plan",
+        "candidateRef": "5d524a52f8e7718e006922425011941184e0d986",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r2-1",
+            "state": "fixed",
+            "resolution": "Decision 6 no longer judges a supervisor's answer in sync passes. The row waits for the answer's entry in that machine's own journal, under a wall-time backstop that fails by name, and counts the two passes of each loop again from it. The time to write the answer is recorded apart (docs/plans/delivery-cost/steady-tests.md:97-107). This is the change proposed."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 214a77e240c76210d82b252dde4e102f62441049. Start check: HEAD^{tree} equalled it and git status --porcelain was empty. End check: the same, both successful.",
+          "Delta derived with git diff between the two resolved commits: docs/plans/delivery-cost/steady-tests.md and docs/plans/delivery-cost/check-selection.md. The first is the subject and all its changes were reviewed. The second is another plan with its own review, so it was read only for effects on this one, and none was found that needs a change here.",
+          "Re-check of the carried finding: outcome-correctness-r2-1 is fixed and its approval condition is met.",
+          "Decision 6's new sentence that a poll that did nothing counts as a pass agrees with V26-4275's criterion: a loop that acts only on every third poll goes past its two passes and fails. A loop that stops polling uses up no passes, and the wall-time backstop fails it by name.",
+          "The other changes in the subject tighten criteria. BASE-1's fixture test asserts which list each id lands in, and V26-4303 also requires a pass to name a real run that takes the lock after a give.",
+          "No checks, mutants or probes were run this round: the brief names none, and the plan is the whole subject.",
+          "Declined: none.",
+          "Model class: Claude Opus 5.6 (claude-opus-5-6). Realization basis: host-convention.",
+          "Host limitation: a native subagent, with no progress or permission signals exposed. No run ID, because the brief declares no run-event command.",
+          "Approval conditions: none, because this round raises no finding."
+        ]
+      },
+      "resultSha256": "f110479958d4e9d33a700daeacb0affc335c0cd41d2b38421f13978a89d4813d"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-cost-steady-tests.plan",
+        "candidateRef": "5d524a52f8e7718e006922425011941184e0d986",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree 214a77e240c76210d82b252dde4e102f62441049. Start and end checks passed: `git rev-parse HEAD^{tree}` equalled it and `git status --porcelain` was empty both times.",
+          "No finding of this lens was open. The delta touches none of the text that closed adversarial-testing-r1-1 to r1-4, except to strengthen r1-1's fixture and r1-4's last criterion. For r1-5, the allowance is still fixed in passes before the measurement and the every-third-poll defect must still fail the row, so it stays closed.",
+          "Reviewed the delta to docs/plans/delivery-cost/steady-tests.md, which I derived from the two resolved commits. It adopts round 2's three notes: the fixture asserts which list each id lands in; a poll that did nothing counts as a pass, and the lead compares seconds with the two-second poll; and a pass names a real run that takes the lock after a give. No P0 or P1 found.",
+          "P2 note, decision 6 (docs/plans/delivery-cost/steady-tests.md:100-102): the time a supervisor takes to write an answer, such as a grant, is now recorded but judged by nothing except a generous backstop. A supervisor that answers only every several passes would stay green. Not raised as a finding because that work is outside the sync loop this story judges, and its time is posted. The lead should read that figure too and file it if it is out of line with the supervisor's own pass interval.",
+          "The same commit range also changes docs/plans/delivery-cost/check-selection.md. That is a different plan with its own review, so I didn't judge it here.",
+          "Scope: no repository test module ran and no mutant was planted, as the brief sets no checks for a plan review. The mutations considered are reasoned from the plan's changed lines, not executed.",
+          "Model class: Claude Opus 5.6. Realization basis: host-convention. Host: a native subagent, with no progress or permission signals exposed.",
+          "Approval conditions: none, as this round raises no finding. The note above doesn't hold approval."
+        ]
+      },
+      "resultSha256": "c16bdfd8ae07f382a7837161bdf21024f2c2c95a8834df1c97364e7b0deb11a3"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 9, 1, 0."
+  ]
+}

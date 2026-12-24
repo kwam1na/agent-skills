@@ -1,0 +1,114 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-cost/check-selection.md",
+  "planSha256": "61007384cd99e7503920ac33ce3d486665852fc6c38b5333398f3d5599322722",
+  "planCommit": "5b1dbddec7bc4869f02eac9baccaab10b940f71c",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "337d81b694ac1633f8d3bf50fd27bc3c5f223c64",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-24T13:52:30.153128Z",
+      "finishedAt": "2026-12-24T13:57:33.991704Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "outcome-correctness-r1-5",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "047616d1a35e2fda78a862dd70e6ebab161af15c",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-24T13:58:01.264097Z",
+      "finishedAt": "2026-12-24T13:59:16.861688Z",
+      "open": [
+        "adversarial-testing-r2-1"
+      ]
+    },
+    {
+      "round": 3,
+      "candidate": "5b1dbddec7bc4869f02eac9baccaab10b940f71c",
+      "outcome": "aligned",
+      "startedAt": "2026-12-24T13:59:45.131646Z",
+      "finishedAt": "2026-12-24T14:00:31.114058Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-cost-check-selection.plan",
+        "candidateRef": "5b1dbddec7bc4869f02eac9baccaab10b940f71c",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [],
+        "evidence": [
+          "Reviewed tree SHA 956cd283a9b7e1f41e20cf89fb277137e6ec13c5. At the start and at the end, `git rev-parse HEAD^{tree}` matched it and `git status --porcelain` was empty.",
+          "Re-check: no finding of this lens is still open. The five from round 1 closed in round 2, and the delta doesn't touch the lines that resolved them.",
+          "Delta review: `git diff 047616d1a35e2fda78a862dd70e6ebab161af15c..5b1dbddec7bc4869f02eac9baccaab10b940f71c` changes one criterion of the plan under review, the `test_dunder` fixture (docs/plans/delivery-cost/check-selection.md:183-186). I raise no finding on it.",
+          "The new wording is right by reading the code. `test_a_changed_dunder_method_is_never_matched_though_its_class_is` changes `Board.__init__`, which also makes `Board` a changed name, and asserts that `tests.test_dunder` isn't found (tests/test_run_delivery.py:22763-22768). A fixture calling `app.Board.__init__` would have been proposed through `Board` and failed that test. One reading `app.__init__` names only the dunder, so the filter alone keeps it out, and removing the filter turns the test red. This lens missed the earlier wording's fault in round 2.",
+          "The delta also changes `docs/plans/delivery-cost/steady-tests.md`, which is another plan's subject. I read that diff only for effects on this plan and found none.",
+          "No sensors, test modules or mutants ran: the brief sets none for a plan review.",
+          "Model class: Claude Opus (claude-opus-5-6). Realization basis: host-convention. The host exposes no progress or permission signals to this subagent.",
+          "Approval conditions: none, since this round raises no finding."
+        ]
+      },
+      "resultSha256": "146a30aafab305e37d26fe16315383bcb4beb527d4d1628360ce663f742f5afc"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 3,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-cost-check-selection.plan",
+        "candidateRef": "5b1dbddec7bc4869f02eac9baccaab10b940f71c",
+        "round": 3,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r2-1",
+            "state": "fixed",
+            "resolution": "Adopted as written: `test_dunder` reads `app.__init__`, which names no changed definition but the dunder (docs/plans/delivery-cost/check-selection.md:183-186). The correct rule keeps it out, and removing the dunder filter proposes it when `Board.__init__` changes."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree 956cd283a9b7e1f41e20cf89fb277137e6ec13c5. Start check: `git rev-parse HEAD^{tree}` matched and `git status --porcelain` was empty. End check: both repeated with the same result.",
+          "Re-checked adversarial-testing-r2-1, the only carried finding still open: its approval condition is met as written.",
+          "Delta reviewed: one bullet of V26-4416's done-when (docs/plans/delivery-cost/check-selection.md:183-186). It raises no new finding. `docs/plans/delivery-cost/steady-tests.md` also changed, but it is another plan's subject and was not reviewed.",
+          "Note, not a finding: because the new result is intersected with today's (docs/plans/delivery-cost/check-selection.md:75), the need to name the file is enforced twice. The proof that removing it turns a test red must remove it from both rules, or from a part they share.",
+          "No checks or mutants were run: the round names none, and the change was judged by reading.",
+          "Model class: Claude Opus 5.6 (claude-opus-5-6). Realization basis: host-convention. Native subagent: no progress or permission signals are exposed to this lens.",
+          "Approval conditions: none, because this round raises no finding."
+        ]
+      },
+      "resultSha256": "fac649640b5678306234105e79a116038dc5c2ea6f10215e1e591d2595493c39"
+    }
+  ],
+  "residualRisks": [
+    "3 review rounds; findings open after each round: 11, 1, 0."
+  ]
+}
