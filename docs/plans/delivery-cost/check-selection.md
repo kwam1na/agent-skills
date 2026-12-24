@@ -181,9 +181,9 @@ Done when:
 - a name 26 modules hold as text and 20 as code proposes none and is listed; a module that reaches the tool only through a
   helper, with no mention of its own, isn't proposed; and the replay fails on any check today's rule doesn't propose;
 - each existing negative caller fixture whose mention is only a comment holds a real code reference instead, so only the
-  rule it tests keeps it out: `test_dunder` calls `app.Board.__init__`, and `test_name_only` uses `lead_assign` without
-  naming the file. Removing the dunder filter, or the need to name the file, turns a test red. Separate fixtures cover
-  comment-only mentions;
+  rule it tests keeps it out: `test_dunder` reads `app.__init__`, a real attribute reference that names no changed
+  definition but the dunder, and `test_name_only` uses `lead_assign` without naming the file. Removing the dunder
+  filter, or the need to name the file, turns a test red. Separate fixtures cover comment-only mentions;
 - the integration merge's proposal shows its reasons in the new form;
 - a test file that doesn't parse is read by today's rule, and the proposal says so;
 - proposing for the largest replayed story takes no longer than twice what it takes today.
