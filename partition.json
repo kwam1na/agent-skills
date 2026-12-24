@@ -3300,12 +3300,12 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1739
+        "seq": 1814
       },
       "path": "knownFailures",
       "value": [
         {
-          "baseHead": "9a88d987e25de56b0b284b6e8a260b9673c91449",
+          "baseHead": "30b9cd51c45a6f42c8436e787b45908e45f7bcc4",
           "check": "tests.test_collab_two_machines",
           "decision": {
             "seat": "s-8858c5832b25",
@@ -3722,10 +3722,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1739
+        "seq": 1814
       },
       "path": "meta/baseHead",
-      "value": "9a88d987e25de56b0b284b6e8a260b9673c91449"
+      "value": "30b9cd51c45a6f42c8436e787b45908e45f7bcc4"
     },
     {
       "origin": {
@@ -84361,5 +84361,5 @@
       "removed": true
     }
   ],
-  "through": 1814
+  "through": 1815
 }
