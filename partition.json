@@ -215,6 +215,16 @@
               "tenure": null
             }
           ],
+          "V26-4263": [
+            {
+              "at": "2026-12-24T00:43:09.519859Z",
+              "blocked": {},
+              "by": "s-8858c5832b25",
+              "head": "0a50746636dbfd06f33a269335abeb16adf87f4c",
+              "ready": true,
+              "tenure": null
+            }
+          ],
           "V26-4403": [
             {
               "at": "2026-12-23T10:41:14.357579Z",
@@ -4559,12 +4569,22 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1739
+        "seq": 1772
       },
       "path": "meta/checking",
       "value": {
         "next": [],
-        "now": null
+        "now": {
+          "startedAt": "2026-12-24T00:43:36.573215Z",
+          "steps": [
+            {
+              "label": "sync",
+              "state": "running"
+            }
+          ],
+          "subject": "V26-4263",
+          "title": "Show a delivery's named waits and follow-ups on the hub"
+        }
       }
     },
     {
