@@ -29,15 +29,15 @@ machine or several, without the lead or the operator patching the hub, the Epics
 
 This is epic 7 of the workflow hardening program (`docs/plans/workflow-hardening/plan.md`) and answers epic V26-4253.
 Its items are V26-4234, V26-4255, V26-4240, V26-4215, V26-4213, V26-4181, V26-4172, V26-4247, V26-4246, V26-4245,
-V26-4208, V26-4332 (the hub's membership design, settled here as decisions 24 to 28), V26-4330 (folded into PL-1) and
-the pins V26-4080, V26-4082 to V26-4087, V26-4090, V26-4091, V26-4093, V26-4095, V26-4096, V26-3944,
-V26-3945 and V26-3947. V26-4092 and V26-4094 moved to epic 1 (V26-4174) and are not planned here.
+V26-4208, V26-4332 (the hub's membership design, settled here as decisions 24 to 28), V26-4330 (folded into V26-4403)
+and the pins V26-4080, V26-4082 to V26-4087, V26-4090, V26-4091, V26-4093, V26-4095, V26-4096, V26-3944, V26-3945 and
+V26-3947. V26-4092 and V26-4094 moved to epic 1 (V26-4174) and are not planned here.
 
 It also delivers what this program agreed with the operator-experience program on GitHub issue #743 (op-025 to
 op-031), as pinned public interfaces that program's code already calls when they exist: `delivery_state.merge_held`
 and `delivery_state.approvals_current` (V26-4240, V26-4215), `program.current_members` and the shared membership test
-(PL-1), the digest's `entry` (V26-4263), and the hub page's "Ready for release" line and mark words in the regions
-agreed (V26-4246, V26-4234, PL-1). Decision 29 lists them.
+(V26-4403), the digest's `entry` (V26-4263), and the hub page's "Ready for release" line and mark words in the regions
+agreed (V26-4246, V26-4234, V26-4403). Decision 29 lists them.
 
 ## How it works today
 
@@ -238,8 +238,8 @@ and `best-practices/set-new-binding-keys-after-their-release-is-applied-2026-11-
 reads Closed or Ended from its card, through its hosted page when the card names one. One whose card can't be read
 keeps its last built line and says where its archive lives.
 
-**PL-1: the hub's members are reconciled with the deliveries that claim its program** (filed before setup; V26-4332's
-implementation, with V26-4330 folded in).
+**V26-4403: the hub's members are reconciled with the deliveries that claim its program** (filed before setup;
+V26-4332's implementation, with V26-4330 folded in).
 
 - A record and a card name the program plan they belong to (decision 24).
 - Every build compares the table with those claims: a claim with no row is an `unlisted` line, a row with no evidence
@@ -493,13 +493,12 @@ The lead's rulings of 2026-12-17, under the operator's standing grant for this p
       request with `--after`. Its forge calls go through epic 6's shared budget, as every adapter call does.
 21. **Three lanes, split by function** (see Units and order and Shared resources). Lane 1 owns the hub: `program.py`,
     `program_state.py`, `program.js`, the `program_*` and `hub_*` functions, cards, `program-ready` and one line of
-    `hosted.child_transport`. Lane 2 owns
-    waits, approvals and plan homes: `needs_you`, `lead_close`, `lead_init`, `plan_approval`, `merge_queue.serve`,
-    `push_guards`, `handoff`, `lead_sync`, `lead_decide`, the line map. Lane 3 owns sharing, bases and follow-ups:
-    `collab.py`, `lead_share`, `shelf_for`, `lead_setup`'s join, `retire_lead`, `followup`, `review_gate`. V26-4263 is
-    lane 1's because it edits the program files; it waits on lane 2's V26-4240 and lane 3's V26-4245. PL-1 is lane 1's
-    for the same reason; its one call each in `plan_open`, `lead_setup` and `lead_init` and its one `needs_you` item are
-    single lines in lane 2's and lane 3's functions (Shared resources).
+    `hosted.child_transport`. Lane 2 owns waits, approvals and plan homes: `needs_you`, `lead_close`, `lead_init`,
+    `plan_approval`, `merge_queue.serve`, `push_guards`, `handoff`, `lead_sync`, `lead_decide`, the line map. Lane 3
+    owns sharing, bases and follow-ups: `collab.py`, `lead_share`, `shelf_for`, `lead_setup`'s join, `retire_lead`,
+    `followup`, `review_gate`. V26-4263 is lane 1's because it edits the program files; it waits on lane 2's V26-4240
+    and lane 3's V26-4245. V26-4403 is lane 1's for the same reason; its one call each in `plan_open`, `lead_setup` and
+    `lead_init` and its one `needs_you` item are single lines in lane 2's and lane 3's functions (Shared resources).
 22. **Decision 5 (machines) after this epic.** This epic runs on Olorin, as decision 5 says. Once its release is
     applied, a lead can share a running delivery with a second machine (V26-4172) and the hub reads every member
     wherever it closed (V26-4255), which is the condition decision 5 named. Wave 4 is the program's last, so no later
@@ -524,18 +523,25 @@ operator-experience program on issue #743 (29, 30). V26-4330's warning is placed
       field. A record set up before the release gains it at its next `lead-init` or supervisor `card` step.
     - When the table and a claim disagree, the table keeps a line's place, title, dependencies and plan link; the claim
       is evidence, never an edit. A claim with no row is an `unlisted` line; a row with no evidence, or naming a key
-      but linking no plan, is `unfound` (decision 25); a claim naming a different program plan for a row's key leaves
-      the row as it reads and warns, naming both plans.
+      but linking no plan, is `unfound` (decision 25); a claim naming a different program plan for a row's key (a
+      foreign claim, which `program_claims` returns with its row, decision 25) leaves the row as it reads, draws no
+      `unlisted` line, and warns, naming both plans.
     - Rejected: keeping the table as the only source (it is what read "0 members" for three days, and a removed row
       leaves no trace); making the claim the only source (a member being planned has no record, and the table carries
       order, dependencies and other repositories); writing `programRow` beside the plan (a row number moves whenever
       the table is edited, so it would go stale where the key and plan don't).
 25. **Reconciliation runs in `program.build`, on every build, and produces marks and a membership summary.**
-    - `build` takes a new `claims` input, the claims `build_program_view` gathers: each local record and archive under
-      the work folder whose `meta.program` is this plan, and each card on the fetched remotes whose `program` is it,
-      each `{key, plan, slug, source, path}`. Every rebuild runs it: `program-view`, `kick_hub`, the hub watcher's
+    - `build` takes a new `claims` input, the claims `build_program_view` gathers through `program_claims`: each local
+      record whose `meta.program` is this plan, read from every place `program_record` reads a record from (each
+      `<work>/deliveries/*/<state_rel>`, each lead checkout matching the binding's lane pattern with `{key}` as a
+      wildcard joined to `<state_rel>`, and each delivery file's `stateDirectory`, an absolute state directory being
+      one folder), each archive under `cleanup.archive` whose `meta.program` is this plan, and each card on the fetched
+      remotes whose `program` is it, each `{key, plan, slug, source, path}`. It also returns, flagged `foreign` with
+      the row that names its key, each such record, archive or card whose `meta.program` or `program` is another plan
+      while a row of this plan names its key. Every rebuild runs it: `program-view`, `kick_hub`, the hub watcher's
       pass, each `program-wait` poll and the supervisor's rebuild (decision 26).
-    - A claim whose key and plan no row names is drawn as a line after the table's rows, marked
+    - A claim is matched to a row by key, else by plan, so a keyless planning claim whose plan a row links is that
+      row's. A claim whose key and plan no row names is drawn as a line after the table's rows, marked
       `{kind: "unlisted", why}` ("claims <plan> but no Epics row names <KEY>"), read from its claim's source as any
       member is, with `listed: false` on the line. It is counted, never dropped.
     - A keyed row that links no plan is no longer left out: it is a member line reading `Proposed`, marked `unfound`
@@ -550,10 +556,11 @@ operator-experience program on issue #743 (29, 30). V26-4330's warning is placed
       days); in each member supervisor (no member owns the program, and many writers would race on one hub); making a
       mismatch a hub error (the hub would stop drawing exactly when it's needed).
 26. **A member's progress rebuilds its hub within one supervisor pass; a journal entry alone does not.**
-    - The supervisor's `card` step (decision 1) also reads its program's `program.json`: when the member's last
-      journal entry is later than the hub's `updated` and the hub is older than `HUB_REBUILD_SECONDS` (60), it starts
-      a local rebuild in the background. `kick_hub` gains that local path: where no hosted view or credential is held it
-      still rebuilds `program.json`, as `program-view` does, rather than doing nothing.
+    - The supervisor's `card` step (decision 1) also reads its program's `program.json`: when the member's last journal
+      entry is later than the hub's `updated` and the hub is older than `HUB_REBUILD_SECONDS` (60), it starts a local
+      rebuild in the background. An absent or unreadable `program.json` counts as older than any entry, so a program
+      whose hub was never built gets one. `kick_hub` gains that local path: where no hosted view or credential is held
+      it still rebuilds `program.json`, as `program-view` does, rather than doing nothing.
     - The hub shows when it was last rebuilt (`updated`, already shown as the coverage line's report age) and how far
       behind its members its evidence is (`program.membership.oldest`, and a `stale` mark on each running line read
       from evidence older than `STALE_SECONDS`, as today). The coverage line is the operator-experience program's
@@ -595,12 +602,13 @@ operator-experience program on issue #743 (29, 30). V26-4330's warning is placed
       naming no waiting merge-gating approval; an approval naming a story the delivery lacks. `plan_approval` writes
       `plan.json` before it journals, so a delivery-file commit followed by a failed `wait.named` append reads as a
       mismatch, though the journal is the same as before.
-    - `program.current_members(root, plan) -> {complete, members, problems}` (op-026, op-029), PL-1. A fresh read on
+    - `program.current_members(root, plan) -> {complete, members, problems}` (op-026, op-029), V26-4403. A fresh read on
       every call with no cache: it runs the same release's `run_delivery.py program-members --plan PLAN` in `root`,
       which builds the hub's document as `program-view` does, fetching cards, without writing the hub's folder or
       publishing, and prints `program-members/1`. Each member is `{key, plan, slug, stage, revision, source, marks}`:
       `stage` is `planning`, `running`, `closed` or `ended`; `source` the line's found source; `revision` the source's
-      commit (a record's `meta.baseHead`, else its last journal entry as `entry:<id>`; an archive's close commit; the
+      commit or position (a record's last journal entry as `entry:<id>`, optionally prefixed with its `meta.baseHead`
+      as `<baseHead>/entry:<id>`, so it moves with every journal entry; an archive's close commit; the
       card ref's commit; the preview's `commit`; the plan blob's last commit), never empty; `marks` the line's
       `unfound`, `stale` and `unlisted` marks, each with its `why`. `complete` is `program.membership.complete`;
       `problems` its failed reads. A failure of the read itself returns `{complete: false, members: [], problems:
@@ -608,7 +616,7 @@ operator-experience program on issue #743 (29, 30). V26-4330's warning is placed
     - `program-digest/1` items gain `entry` (op-031), V26-4263: the source journal entry's id, beside `token`, on an
       item that comes from one (a need whose "Needs you" item names `fields.entry`); absent otherwise. `token` stays
       the wake key only.
-    - The shared membership test (op-026) lives in `tests/test_program_view.py`'s `MembershipTests`, PL-1.
+    - The shared membership test (op-026) lives in `tests/test_program_view.py`'s `MembershipTests`, V26-4403.
     - Each one's first reviewed commit on `integrate/program-lifecycle` is posted on #743 before any release (op-032).
 30. **The hub page keeps to the regions agreed with the operator-experience program** (op-027, op-028).
     - That program owns `phraseOf`, where bare "Ready" means a reviewed plan, and reserves presentation near
@@ -703,19 +711,19 @@ operator-experience program on issue #743 (29, 30). V26-4330's warning is placed
 
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
-| 1 | 1 | V26-4095, V26-4091, V26-4084, V26-4085, V26-4086, V26-4234, V26-4255, PL-1, V26-4096, V26-4246, V26-4263 | `skills/delivery-views/scripts/program.py`, `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/scripts/hosted.py`, `skills/delivery-views/scripts/public_projection.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/assets/program.css`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/references/member-card.schema.json`, `skills/delivery-views/SKILL.md`, `skills/orchestrate-work/scripts/render_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/plan-work/SKILL.md`, `hosted/delivery-viewer/`, `tests/test_program_view.py`, `tests/test_program_state.py`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery_hosted.py`, `tests/test_delivery_views_hosted.py`, `tests/test_program_hub_docs.py`, `tests/test_orchestration_render.py`, `tests/test_collab_colead_runtime.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_run_delivery_supervisor.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_orchestration_state.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
+| 1 | 1 | V26-4095, V26-4091, V26-4084, V26-4085, V26-4086, V26-4234, V26-4255, V26-4403, V26-4096, V26-4246, V26-4263 | `skills/delivery-views/scripts/program.py`, `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/render.py`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/scripts/hosted.py`, `skills/delivery-views/scripts/public_projection.py`, `skills/delivery-views/assets/program.js`, `skills/delivery-views/assets/program.css`, `skills/delivery-views/references/program.schema.json`, `skills/delivery-views/references/hosted-program-snapshot.schema.json`, `skills/delivery-views/references/member-card.schema.json`, `skills/delivery-views/SKILL.md`, `skills/orchestrate-work/scripts/render_state.py`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/plan-work/SKILL.md`, `hosted/delivery-viewer/`, `tests/test_program_view.py`, `tests/test_program_state.py`, `tests/test_run_delivery_plan_preview.py`, `tests/test_run_delivery_hosted.py`, `tests/test_delivery_views_hosted.py`, `tests/test_program_hub_docs.py`, `tests/test_orchestration_render.py`, `tests/test_collab_colead_runtime.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `tests/test_run_delivery_supervisor.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_orchestration_state.py`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 2 | V26-4240, V26-4215, V26-4247 | `skills/run-delivery/scripts/run_delivery.py`, `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/wait-words.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `skills/delivery-views/scripts/views_common.py`, `skills/delivery-views/references/delivery-plan.schema.json`, `skills/delivery-views/assets/line-map.js`, `skills/delivery-views/assets/line-map.css`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `skills/run-delivery/references/adopting.md`, `skills/plan-work/SKILL.md`, `tests/test_run_delivery.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_merge_queue.py`, `tests/test_lead_plan_changes.py`, `tests/test_delivery_views_plan.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`, `tests/test_declared_mechanics_corpus.py`, `tests/delivery_views_page/`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 | 1 | 3 | V26-4208, V26-3947, V26-3944, V26-3945, V26-4172, V26-4213, V26-4245 | `skills/orchestrate-work/scripts/collab.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/adopting.md`, `skills/run-delivery/references/config.md`, `tests/test_collab_partitions.py`, `tests/test_collab_two_machines.py`, `tests/test_collab_colead_runtime.py`, `tests/test_run_delivery_compounding.py`, `tests/test_run_delivery.py`, `tests/test_run_delivery_pr_review.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `catalog.json`, `profiles/`, `provenance.lock.json` |
 
-`skills/delivery-views/references/member-card.schema.json` is new; every other path exists at `f3db06e4`. No Python
-test module, script or catalogue check is added: new cases join existing classes, so no catalogue entry, registry
-list or lock output is added by hand except the schema, which V26-4234 adds to delivery-views' outputs in
-`provenance.lock.json` before the writer runs. Shared files are split by function under Shared resources. Lane 1's
-V26-4096 waits on lane 2's V26-4247 and its V26-4263 on lane 2's V26-4240 and lane 3's V26-4245; V26-4246 waits on
-V26-4247 for its plan-conflict resolver. Lane 3's V26-4213 waits on lane 2's V26-4247 for the exemption its join
-under `plans.home: default` pushes through. V26-4263 is a placeholder key, filed before setup (see Tracker changes).
-Lane 1's PL-1 waits on its own V26-4255 (cards and the `card` step) and on lane 2's V26-4240, whose `needs_you` block
-and `wait-words.json` rows its `programMembership` item sits beside; PL-1 is also a placeholder key, filed before setup.
+`skills/delivery-views/references/member-card.schema.json` is new; every other path exists at `f3db06e4`. No Python test
+module, script or catalogue check is added: new cases join existing classes, so no catalogue entry, registry list or
+lock output is added by hand except the schema, which V26-4234 adds to delivery-views' outputs in `provenance.lock.json`
+before the writer runs. Shared files are split by function under Shared resources. Lane 1's V26-4096 waits on lane 2's
+V26-4247 and its V26-4263 on lane 2's V26-4240 and lane 3's V26-4245; V26-4246 waits on V26-4247 for its plan-conflict
+resolver. Lane 3's V26-4213 waits on lane 2's V26-4247 for the exemption its join under `plans.home: default` pushes
+through. V26-4263 is a placeholder key, filed before setup (see Tracker changes). Lane 1's V26-4403 waits on its own
+V26-4255 (cards and the `card` step) and on lane 2's V26-4240, whose `needs_you` block and `wait-words.json` rows its
+`programMembership` item sits beside; V26-4403 was filed before setup.
 
 ## Stories
 
@@ -916,7 +924,7 @@ machine: its own work folder, archive folder and `HOME`.
   reads, keeps Closed and its warning names the card's archive machine and path; a cross-repository line built from
   its row alone is not kept, as today.
 
-### PL-1. Reconcile a hub's members with the deliveries that claim its program, and report what it can't place
+### V26-4403. Reconcile a hub's members with the deliveries that claim its program, and report what it can't place
 
 Lane 1, tier 1, after V26-4255 and lane 2's V26-4240. Test-first. Files: `skills/delivery-views/scripts/program.py`,
 `skills/delivery-views/scripts/program_state.py`, `skills/delivery-views/scripts/public_projection.py`,
@@ -929,9 +937,9 @@ Lane 1, tier 1, after V26-4255 and lane 2's V26-4240. Test-first. Files: `skills
 `skills/orchestrate-work/references/journal-kinds.json`, `skills/orchestrate-work/references/wait-words.json`,
 `skills/orchestrate-work/references/orchestration-guide.md`, `skills/plan-work/SKILL.md`, `hosted/delivery-viewer/`,
 `tests/test_program_view.py`, `tests/test_program_state.py`, `tests/test_run_delivery_plan_preview.py`,
-`tests/test_run_delivery_supervisor.py`, `tests/test_journal_kinds.py`, `tests/test_journal_shape.py`,
-`tests/fixtures/journal-kinds/vectors.json`, `tests/test_waits.py`, `tests/test_needs_kinds_docs.py`,
-`tests/test_orchestration_state.py`, `tests/test_program_hub_docs.py`,
+`tests/test_run_delivery_hosted.py`, `tests/test_run_delivery_supervisor.py`, `tests/test_journal_kinds.py`,
+`tests/test_journal_shape.py`, `tests/fixtures/journal-kinds/vectors.json`, `tests/test_waits.py`,
+`tests/test_needs_kinds_docs.py`, `tests/test_orchestration_state.py`, `tests/test_program_hub_docs.py`,
 `tests/delivery_views_page/program-page.test.mjs`, `catalog.json`, `profiles/` and `provenance.lock.json`.
 
 V26-4332's implementation; carries V26-4330 (its warning is the first line of `unfound`'s why) and the op-026 and
@@ -943,15 +951,21 @@ op-029 commitments.
   sets `meta.program` and journals `program.claimed` (`data: {program}`), once, and again only when the program plan
   changes; `schemas.json` gains `meta.program` and the kind its `TABLE` row. `plan_open`, `lead_setup` and `lead_init`
   each call `record_claim(c)` in one line after the record exists; the `card` step calls it for a record without one.
+  `claim-program` with a different plan changes `meta.program` and journals a second `program.claimed`.
   `member_card` sets the card's `program` from the claim (null under `program.cards`).
-- **Gathering claims.** `program_claims(c, plan, fetched)` reads each record under `<work>/deliveries/*/` and each
-  archive under `cleanup.archive` whose `meta.program` is the plan, and each card on the refs `build_program_view`
-  fetched whose `program` is it; `build_program_view` passes them to `build` as `claims`.
+- **Gathering claims.** `program_claims(c, plan, fetched)` reads every place `program_record` reads a record from:
+  each `<work>/deliveries/*/<state_rel>`, each lead checkout matching the binding's lane pattern with `{key}` as a
+  wildcard joined to `<state_rel>`, and each delivery file's `stateDirectory` (an absolute state directory being one
+  folder). It keeps each record and each archive under `cleanup.archive` whose `meta.program` is the plan, and each
+  card on the refs `build_program_view` fetched whose `program` is it. It also returns, flagged `foreign` with its
+  row, each record, archive or card whose `meta.program` or `program` is another plan while a row of this plan names
+  its key. `build_program_view` passes them to `build` as `claims`.
 - **In `build`.** A keyed row with no plan link becomes a member line, `Proposed` with `unfound` ("row N names <KEY>
   but links no plan", then the claim's place when one claims it), in place of today's "no member" path; its old
-  warning stays, reworded to the same words. Each claim no row names by key or plan becomes a line numbered after the
-  last row, `listed: false`, marked `unlisted`, found and read through its claim's source by the existing `facts` and
-  card paths. A claim for a row's key naming another program plan warns. `program.membership` is computed last, from
+  warning stays, reworded to the same words. A claim is matched to a row by key, else by plan. Each claim no row
+  names by key or plan becomes a line numbered after the last row, `listed: false`, marked `unlisted`, found and read
+  through its claim's source by the existing `facts` and card paths. A foreign claim leaves its row as it reads, draws
+  no `unlisted` line, and warns, naming both plans. `program.membership` is computed last, from
   the lines and the read failures `build_program_view` passes in.
 - **Contract.** `MARKS` gains `unlisted`, which carries `why` like `unfound` and `page`; `validate` allows `unlisted`
   on any line with `listed: false`, takes `listed` and `program.membership`, and allows `unfound` on a `Proposed` line
@@ -962,9 +976,11 @@ op-029 commitments.
   `write=False` path that leaves the hub's folder untouched and never publishes. `stale` marks gain a `why` in the
   members' list only ("evidence from <since>").
 - **Rebuild and attention.** `card_step` reads the hub's `program.json` after writing its card: it starts the local
-  rebuild decision 26 describes, and sets or clears the member's `programMembership` item. `kick_hub` rebuilds
-  locally when no hosted view or credential is held. `MARK_WORDS` gains `unfound` and `unlisted`. `needs_you` adds the
-  `programMembership` item in one block; `wait-words.json` gives it headline, why and clears.
+  rebuild decision 26 describes (an absent or unreadable `program.json` counting as older than any entry), and sets or
+  clears the member's `programMembership` item from its own key's line only. `kick_hub` rebuilds locally when no hosted
+  view or credential is held, starting one `program-view` with no publishing token in its environment. `MARK_WORDS`
+  gains `unfound` and `unlisted`. `needs_you` adds the `programMembership` item in one block; `wait-words.json` gives it
+  headline, why and clears.
 - **Page.** `healthOf` words `unlisted` ("not in the Epics table") beside `unfound`, on any line; an unlisted line is
   drawn after the table's lines, with its `mark-unlisted` class. No other function body changes (decision 30).
 - **Docs.** plan-work's "Plan Format for a Program" says a delivery claims its program, what `unlisted` means, and that
@@ -981,31 +997,57 @@ row for `card`, unchanged but for its description; the skill page's commands tab
 
 - **The shared membership test (op-026),** in `MembershipTests` (`tests/test_program_view.py`), in-process over
   `program.build` with the `Repository` stubs and two running records that claim the program:
-  - both rows linked: two member lines, `complete: true`;
+  - both rows linked: two member lines, `complete: true`, and `oldest` equal to the earlier of the two records'
+    evidence times;
   - one row's plan link removed: both still listed, that one `Proposed` with `unfound` whose why names "links no plan"
     and its claiming record, `complete: false`;
   - the other row removed entirely: one listed line and one `unlisted` line read from its record, `complete: false`,
-    with no previous hub document (a new seat).
+    with no previous hub document (a new seat);
+  - one running line read from evidence older than `STALE_SECONDS`: `stale` 1, `complete: false`;
+  - an archive claiming the program with no row: exactly one more line, `unlisted`, read from the archive;
+  - a card whose `program` is this plan with no row: exactly one more line, `unlisted`, read from the card;
+  - a keyless claim whose plan a row links: exactly the row's one line, with no `unlisted` line;
+  - a record whose `meta.program` is another plan while a row of this plan names its key: the row reads as it does
+    without it, no `unlisted` line is drawn, and `warnings` names both plans.
+  Each case asserts the exact line count.
   The operator-experience program asserts its own "incomplete, refuse confirmation" against this same fixture, so it
   is a module-level helper, not a private one.
 - `program.current_members` over a repository fixture (`ProgramViewTests`' repository and origin), run for real
-  through `program-members`: the members' fields for a record, a card, a preview and a plan member; a second call after
-  a record's journal moves gives a new `revision`; `program.json` and the hub's folder are byte-equal after it; a
+  through `program-members`: the members' fields for a record, a card, a preview and a plan member; with the record's
+  `meta.baseHead` set to a real commit, a second call after one journal append, `baseHead` unchanged, gives a
+  different `revision`; `program.json` and the hub's folder are byte-equal after it; a
   `program-members` that can't run gives `{complete: false, members: [], problems: [...]}` with no exception.
-- Finish line 13, in `ProgramViewTests` on its repository: one plan-opened and one set-up record, each with its
-  `meta.program` claim, and a program plan whose rows name their keys with no links; one supervisor pass of the set-up
-  member (in-process `card_step`, the
-  rebuild's `Popen` run to completion) rebuilds the hub; the document has two `unfound` member lines naming their
-  records and `complete: false`; `attention_tokens` holds two `@unfound@` mark items; the set-up member's needs hold
-  a `programMembership` item. The lane proves the row red against the base first, where the same fixture builds 0
-  members and no item.
+- Finish line 13, in `ProgramViewTests` on its repository, with a program plan whose rows name two keys with no links:
+  the two records are made through the real commands, one by `plan-open` on its plan and one by `lead-setup` and
+  `lead-init`, which keep it in its lead checkout. Before any supervisor pass, each record's `meta.program` names the
+  program plan and its journal holds exactly one `program.claimed`. Then one supervisor pass of the set-up member
+  (in-process `card_step`, the rebuild's `Popen` run to completion) rebuilds the hub; the document has two `unfound`
+  member lines naming their records and `complete: false`; `attention_tokens` holds two `@unfound@` mark items; the
+  set-up member's needs hold a `programMembership` item. The lane proves the row red against the base first, where the
+  same fixture builds 0 members and no item.
 - `program_claim`, in-process: a member the table links; a plan in a folder with one program plan whose table doesn't
   name it; a folder with two program plans and no table naming it (none); a plan outside any program folder (none).
-- `card_step` in-process: a hub older than 60 seconds and older than the member's last entry starts one rebuild; a
-  fresh hub starts none; the item appears when its line is `unlisted` and clears when it reads plain.
+- A record started by `lead-init` in its lead checkout, claiming the program, with no row naming it, run for real
+  through `build_program_view` on `ProgramViewTests`' repository: the hub draws it `unlisted`, `complete` is false,
+  and `program-members` lists it. A second `subTest` does the same for a delivery file whose `stateDirectory` names a
+  folder holding a record that claims the program, with no row naming its key: it is drawn `unlisted`, read from that
+  folder, and `program-members` lists it.
+- `card_step` in-process, one `subTest` each: a hub older than 60 seconds and older than the member's last entry starts
+  one rebuild; a fresh hub starts none; a hub older than 60 seconds whose `updated` is later than the member's last
+  entry starts none; an absent `program.json` starts one; a `program.json` that is not JSON starts one and raises no
+  exception; a record with no `meta.program` gains it, with one
+  `program.claimed`; the item appears when its own line is `unlisted` and clears when it reads plain; with its own
+  line plain and another member's line `unfound`, no `programMembership` item for this member.
+- `lead-init` on a record whose plan claims a program and that has no claim yet journals one `program.claimed`.
+- `kick_hub`, in `tests/test_run_delivery_hosted.py`: the two cases that today assert `popen.assert_not_called()` for
+  `hosted_settings` returning None and for no credential are rewritten so that `kick_hub` starts one local
+  `program-view` rebuild with no publishing token in its environment; the case of a plan in no program still starts
+  nothing.
 - A card with `program: null` and no row naming it draws no line and no `unlisted` mark; a cross-repository member
-  whose cards can't be fetched keeps its last line, and `problems` names the remote.
-- The state tool's `claim-program`: sets `meta.program` and journals once; again with the same plan, nothing.
+  whose cards can't be fetched keeps its last line, `problems` names the remote, and `program.membership.complete` is
+  false while every line is otherwise unmarked.
+- The state tool's `claim-program`: sets `meta.program` and journals once; again with the same plan, nothing; with a
+  different plan, `meta.program` changes and a second `program.claimed` is journalled.
 - Page (`program-page.test.mjs`): a Proposed line with `unfound` shows its words and why; an unlisted line is drawn
   after the table's, with its words.
 
@@ -1227,12 +1269,20 @@ Lane 2, tier 1, after V26-4240. Test-first. Files: `skills/run-delivery/scripts/
   story the delivery lacks, refused, naming it; with one that has no `id`, refused, naming it.
 - Doctor: a hand-edited approval naming a missing story is `wrong`, naming it, once the record's `plan.json` is
   rebuilt from it.
-- The shared approvals test (op-025), in `tests/test_lead_plan_changes.py` on its fixture, one `subTest` per case,
-  each asserting `approvals_current(journal, record)` is `True` exactly when the doctor row is `ok`: no approvals; a
-  waiting merge-gating approval and its wait; the approval done and its wait cleared; an approval wait whose approval
-  was set `start` by hand; a wait whose `stories` differ from the approval's; a missing `plan.json`; and the agreed
-  case, `lead-plan approval ID --gates merge` with the state tool's journal append patched to fail after the commit,
-  where the journal is byte-equal to before and both report a mismatch.
+- The shared approvals test (op-025), in `tests/test_lead_plan_changes.py` on its fixture, one `subTest` per case.
+  Each asserts the expected value by name, `approvals_current(journal, record)` `True` or `False` and the doctor row
+  `ok`, `wrong` or `missing`, as well as that `approvals_current` is `True` exactly when the doctor row is `ok`:
+  - no approvals: `True`, `ok`;
+  - a waiting merge-gating approval and its wait: `True`, `ok`;
+  - the approval done and its wait cleared: `True`, `ok`;
+  - an approval wait whose approval was set `start` by hand: `False`, `wrong`;
+  - a wait whose `stories` differ from the approval's: `False`, `wrong`;
+  - a standing wait whose `on` differs from the approval's: `False`, `wrong`;
+  - a merge-gating approval set `done` by hand while its wait stands: `False`, `wrong`;
+  - a missing `plan.json`: `False`, `missing`;
+  - a `plan.json` that is not JSON: `False`, with no exception;
+  - the agreed case, `lead-plan approval ID --gates merge` with the state tool's journal append patched to fail after
+    the commit, where the journal is byte-equal to before: `False`, `wrong`.
 - Page: the plan chapter's approval and the held row.
 
 ### V26-4247. Give a program's plans one home, resolve plan conflicts to it, and mark superseded passages
@@ -1434,6 +1484,22 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
 - `followup run` interrupted after A merged: run again, it starts at B.
 - `pr-review-current --url`: the same verdicts as `--branch`, with no `find`.
 
+### V26-4408. Make approvals_current refuse a mismatched hold and an invalid or missing plan shape
+
+Lane 2, tier 1, after V26-4215 and V26-4247. Added mid-delivery: The operator-experience lead's consumer trial (#743 op-037) found approvals_current answers True for these three cases; a corrective story on V26-4215's reader, which epic 7 doesn't integrate without.
+
+### V26-4409. Repair the program-lifecycle base: list the member card's files in the skill-text test
+
+Lane 3, tier 1, not blocked. Added mid-delivery: The base at 300c0682 fails SkillTextTests for the two card file names V26-4234 added to the skill page's Input table; the queue named it broken (entry 843). A one-line test repair on idle lane 3.
+
+### V26-4412. Read a hub member's slug and plan revision from the source the hub was built from
+
+Lane 2, tier 1, not blocked. Added mid-delivery: The operator-experience lead's op-046 and op-047 on #743: with plans.home set, member_slug reads the working checkout and member_revision logs without the home ref, so plan drift between preview and confirmation goes unseen. They hold the v4.16.0 candidate for this correction.
+
+### V26-4417. Word the guide's follow-up section in core terms, so the core boundary test passes
+
+Lane 3, tier 1, not blocked. Added mid-delivery: V26-4245's new guide section says 'pull request', which the core boundary test forbids in orchestration text; it fails at the base 69dbf79e for every story and held V26-4246's hand-off check. A repair story mends the base.
+
 ## Tracker changes before setup
 
 **Close as obsolete**, each with its reason in the ticket:
@@ -1496,19 +1562,20 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
 **Re-parent and close:**
 
 - **V26-4332** joins epic 7 (V26-4253) as one of its items. Its outcome is a written design: decisions 24 to 28 record
-  each of its questions with the decision and the alternatives rejected, and PL-1 is its implementation story. It
-  closes when this amendment merges, with a comment linking decisions 24 to 28 and PL-1's key.
-- **V26-4330** is folded into PL-1: its warning is the first line of `unfound`'s why for a keyed row that links no plan
-  (decision 25). It closes with PL-1, as a duplicate of it, once PL-1 is filed.
+  each of its questions with the decision and the alternatives rejected, and V26-4403 is its implementation story. It
+  closes when this amendment merges, with a comment linking decisions 24 to 28 and V26-4403's key.
+- **V26-4330** is folded into V26-4403: its warning is the first line of `unfound`'s why for a keyed row that links no
+  plan (decision 25). It closes with V26-4403, as a duplicate of it.
 
 **File:**
 
-- **V26-4263** under V26-4253: "Show a delivery's named waits and follow-ups on the hub", with this plan's V26-4263 design,
-  scenarios and V26-4240's moved criteria. Filed as V26-4263.
-- **PL-1** under V26-4253: "Reconcile a hub's members with the deliveries that claim its program, and report what it
-  can't place", with this plan's PL-1 design, scenarios and finish lines 13 and 14, related to V26-4332 and
-  V26-4330. To be filed before setup; its key then replaces PL-1 throughout this plan before `lead-setup`, as
-  V26-4263's did.
+- **V26-4263** under V26-4253: "Show a delivery's named waits and follow-ups on the hub", with this plan's V26-4263
+  design, scenarios and V26-4240's moved criteria. Filed as V26-4263.
+- **V26-4403** under V26-4253: "Reconcile a hub's members with the deliveries that claim its program, and report what it
+  can't place", with this plan's V26-4403 design, scenarios and finish lines 13 and 14, related to V26-4332 and
+  V26-4330. Filed as V26-4403, which replaced its placeholder key, PL-1, throughout this plan, as V26-4263's did.
+  The delivery file set up before it was filed still names the placeholder; the lead carries V26-4403's key and
+  criteria into it through `lead-plan` before the story starts.
 
 ## Shared resources
 
@@ -1516,7 +1583,7 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
   - Lane 1: `program_found`, `program_hosted`'s callers, `build_program_view`, `program_view_command`, `hub_folder`,
     `hub_after`, `plan_view_command`'s hosted publish (one call), new `member_card`, `publish_card`, `program_card`,
     `card_remote`, `card_step` and `program_ready_command`, `Supervisor.one_pass`'s steps tuple (one entry) and
-    `SHARED_STEPS` (one key), the `program-ready` parser entry. For PL-1: new `program_claim`, `record_claim`,
+    `SHARED_STEPS` (one key), the `program-ready` parser entry. For V26-4403: new `program_claim`, `record_claim`,
     `program_claims` and `program_members_command` and its parser entry; `kick_hub` (its local rebuild);
     `MARK_WORDS`; one `record_claim(c)` line each in `plan_open`, `lead_setup` and `lead_init`; one `needs_you` block.
     For V26-4263: `attention_tokens` and `notify_digest`.
@@ -1529,8 +1596,8 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
     `retire_lead`, `review_gate` (its `find`), `pr_review_current`'s parser entry, the parser entries for `lead-share`
     and `followup`.
   - The tool's usage text at the top of the file: each lane adds its own commands' lines.
-  - Where one lane's line sits in another's function (PL-1's `record_claim` calls in lane 2's `lead_init` and lane 3's
-    `lead_setup`, its `needs_you` block beside lane 2's), it is one line or one block at the function's end, and the
+  - Where one lane's line sits in another's function (V26-4403's `record_claim` calls in lane 2's `lead_init` and lane
+    3's `lead_setup`, its `needs_you` block beside lane 2's), it is one line or one block at the function's end, and the
     later story rebases onto the earlier.
 - **Other epics' functions this epic meets, all merged before wave 4.**
   - Epic 2 edits `merge_queue.serve` (its turn-join) and `review_gate`/`pr_review_current` (exits 4 and 75). Lane 2
@@ -1540,7 +1607,7 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
     mark with `why`, overdue items in `record_facts`), `hosted.py`'s watcher and `program_links`, and added
     `program-wait`, `program-wake` and `notify_digest`. Lane 1 builds on them as merged: `unfound` and `unlisted`
     follow `page`'s shape, and `card_facts` returns the shape `record_facts` now returns. `program-wait` reads only the
-    marks `MARK_WORDS` names, so PL-1 adds `unfound` and `unlisted` there (decision 27).
+    marks `MARK_WORDS` names, so V26-4403 adds `unfound` and `unlisted` there (decision 27).
   - Epic 4 edits `handoff` (its `--checks` refusal and merge-base line) and `lead_plan`'s `change` branch. Lane 2's
     hand-off refusal is one call before epic 4's checks; `lead_plan`'s `approval` branch is apart from `change`.
   - Epic 5 adds the alive-or-left-behind owner-file helper lane 1's `program-ready` checkout uses.
@@ -1564,8 +1631,8 @@ Lane 3, tier 1, after V26-4213. Test-first. Files: `skills/run-delivery/scripts/
   `ProgramWaitTests` and the rest it already has); the shared membership fixture is a module-level helper the
   operator-experience program's tests may import. `unittest.main()` stays the file's last block.
 - **`program.py`, `program_state.py`, `program.js`, the program schemas, `public_projection.py`.** Lane 1 alone, in
-  story order. In `program.js`, lane 1 edits `healthOf` (V26-4234, PL-1), adds `drawReadiness` and its one call line in
-  `draw` (V26-4246), and draws unlisted lines and follow-ups in its own functions; `phraseOf`, `attentionOf` and
+  story order. In `program.js`, lane 1 edits `healthOf` (V26-4234, V26-4403), adds `drawReadiness` and its one call line
+  in `draw` (V26-4246), and draws unlisted lines and follow-ups in its own functions; `phraseOf`, `attentionOf` and
   `drawAttention` are the operator-experience program's (decision 30). `program.css` classes are prefixed
   `program-ready` and `mark-`.
 - **`hosted.py`.** Lane 1 alone: one line in `child_transport` (V26-4096). Epic 3's watcher and `program_links`
@@ -1656,7 +1723,8 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 - **V26-4234:** `test_program_view.py`, `test_program_state.py`, `test_run_delivery_plan_preview.py`,
   `test_run_delivery_hosted.py`, `test_program_hub_docs.py`, `test_collab_colead_runtime.py`,
   `test_delivery_views_page.py`, and in `hosted/delivery-viewer`, `npm run typecheck` and `npm test`.
-- **PL-1:** `test_program_view.py`, `test_program_state.py`, `test_run_delivery_plan_preview.py`,
+- **V26-4403:** `test_program_view.py`, `test_program_state.py`, `test_run_delivery_plan_preview.py`,
+  `test_run_delivery_hosted.py`,
   `test_run_delivery_supervisor.py`, `test_journal_kinds.py`, `test_journal_shape.py`, `test_waits.py`,
   `test_needs_kinds_docs.py`, `test_orchestration_state.py`, `test_program_hub_docs.py`,
   `test_collab_colead_runtime.py`, `test_delivery_views_page.py`, and the viewer's `npm run typecheck` and `npm test`.
@@ -1699,7 +1767,7 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 - `program-ready`'s suite-failing and base-moved rows run the same one-line suite and builds as its other rows.
 - V26-4213's cases join the integration setup class's repository.
 - `program-ready`'s cases run a one-line suite and builds.
-- PL-1's membership and claim rows are in-process over `program.build`, `program_claim` and `card_step`; its two
+- V26-4403's membership and claim rows are in-process over `program.build`, `program_claim` and `card_step`; its two
   real runs (`program-members` and finish line 13's rebuild) reuse `ProgramViewTests`' repository and origin.
 - Page cases run in the page lane's one Node run.
 - If a full run still goes over, the story that tips it makes its own cases cheaper before it merges.
@@ -1708,8 +1776,8 @@ Discovered from `AGENTS.md` and `.agents/orchestration.json`. A module runs as
 
 1. The lead approves this plan under the operator's standing grant after its review aligns. Decisions 1 to 30 are the
    lead's rulings, recorded, not pending; 29 and 30 are also agreed with the operator-experience program on #743.
-2. The tracker edits above, V26-4263's and PL-1's filing and V26-4332's close among them, are made before `lead-setup`.
-   Epics 3 and 6 are merged before setup; epic 8 runs beside it.
+2. The tracker edits above, V26-4263's and V26-4403's filing and V26-4332's close among them, are made before
+   `lead-setup`. Epics 3 and 6 are merged before setup; epic 8 runs beside it.
 3. The operator approves cutting the candidate that carries wave 4, deploying its hosted service bundle, and applying
    it here.
 4. After the candidate is applied here, a follow-up outside this epic's stories sets `plans: {folder: "docs/plans",

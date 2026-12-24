@@ -1834,7 +1834,7 @@ class StandingTextTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, wake)
         rows = [" ".join(line.split()) for line in RUN_DELIVERY_SKILL.read_text(encoding="utf-8").splitlines()
-                if line.startswith("| Lead | `lead-wait")]
+                if line.startswith(("| Lead | `lead-wait`", "| Lead | `lead-wait "))]
         self.assertEqual(len(rows), 1, "run-delivery's SKILL.md has no Lead row for lead-wait")
         for phrase in (
             "The lead's wake: `delivery_state.py wait`, which it wraps",

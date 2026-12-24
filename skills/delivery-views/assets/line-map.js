@@ -3657,6 +3657,34 @@
   }
 
   /**
+   * The standing named wait that holds a story's merge, as the queue reads it: a wait on the story itself, or an
+   * approval's wait naming it or naming no story at all. The latest such wait, or null when none holds it.
+   */
+  function mergeWaitFor(doc, subject) {
+    var journal = list(doc.journal).filter(isObject);
+    var cleared = {};
+    journal.forEach(function (entry) {
+      if (entry.kind === "wait.cleared") { list(entry.answers).forEach(function (id) { cleared[id] = true; }); }
+    });
+    return journal.filter(function (entry) {
+      if (entry.kind !== "wait.named" || cleared[entry.id] || !isObject(entry.data) || entry.data.holds !== "merge") { return false; }
+      if (!Object.prototype.hasOwnProperty.call(entry.data, "approval")) { return entry.subject === subject; }
+      var stories = list(entry.data.stories);
+      return !stories.length || stories.indexOf(subject) >= 0;
+    }).pop() || null;
+  }
+
+  /**
+   * What a held row says of the wait that holds it: the party and the words for a named wait, and for an approval's
+   * wait the approval, with whom it waits on when that is someone rather than the approval itself.
+   */
+  function mergeHeldWords(wait) {
+    if (!Object.prototype.hasOwnProperty.call(wait.data, "approval")) { return "Held for " + text(wait.data.on) + ": " + text(wait.data.text); }
+    var named = "approval " + text(wait.data.approval);
+    return "Held for " + named + (text(wait.data.on) === named ? "" : " (" + text(wait.data.on) + ")");
+  }
+
+  /**
    * Where a story stands before it lands, as a state line with a dot: green while its lane moves it, amber while it
    * waits on something, grey while the merge queue checks it. Before hand-off, how its review ended; and, while its
    * lane is on it, the lane's own words and how long ago it said them. Null for a story that has landed, stopped or not
@@ -3666,7 +3694,9 @@
     var item = piece.item, subject = item.subject, key = stageKey(item);
     var queued = !piece.planned && list(doc.state.queue).some(function (entry) { return isObject(entry) && entry.subject === subject; });
     var words, tone, review = null;
+    var held = queued && key === "queued" ? mergeWaitFor(doc, subject) : null;
     if (queued && key === "pending") { words = "Waiting for the lead to accept"; tone = "waiting"; }
+    else if (held) { words = mergeHeldWords(held); tone = "waiting"; }
     else if (queued && (key === "queued" || IN_CHECKS[key])) { words = "Being checked before it lands"; tone = "checked"; }
     else if (!queued && (key === "building" || key === "review")) {
       var entries = journalFor(doc, subject, { "review.started": true, "review.round": true, "candidate.handed": true, "lane.assigned": true });
@@ -3946,7 +3976,7 @@
   // The steps of a piece's merge check: which kinds belong to it. What each says, and its label, come from the story.
   var HISTORY = table({ "candidate.handed": true, "check.started": true, "check.finished": true, "check.failed": true, "check.retried": true, "check.excused": true,
     "check.reused": true, "check.carried": true, "base.rerun.started": true, "base.rerun.finished": true, "base.rerun.stopped": true,
-    "candidate.stopped": true, "candidate.merged": true });
+    "candidate.stopped": true, "candidate.merged": true, "wait.named": true, "wait.cleared": true });
   /** One step as the story tells it: its head and line. */
   function stepSaid(doc, entry) {
     var words = entryWords(doc, entry);
@@ -4928,6 +4958,26 @@
     return box;
   }
 
+  /** What decisions supersede in the plan: each `## ` or `### ` heading a decision.recorded names, to that decision's
+   * journal id, a later decision taking a heading over from an earlier one. */
+  function supersededHeadings(doc) {
+    var said = Object.create(null);
+    list(doc && doc.journal).filter(function (entry) { return isObject(entry) && entry.kind === "decision.recorded" && isObject(entry.data); })
+      .forEach(function (entry) { list(entry.data.supersedes).forEach(function (heading) { if (text(heading)) { said[text(heading)] = entry.id; } }); });
+    return said;
+  }
+
+  function supersededWords(id) { return "Superseded by decision " + id; }
+
+  /** The superseded heading that is a unit's story section: its key alone, the key and its title, or a heading that
+   * names the key in parentheses, as "S1 (KEY). Title" does. */
+  function unitHeading(said, subject) {
+    return Object.keys(said).filter(function (heading) {
+      return heading === subject || heading.indexOf(subject + ".") === 0 || heading.indexOf(subject + " ") === 0
+        || heading.indexOf("(" + subject + ")") >= 0;
+    })[0];
+  }
+
   /** Show the plan in order, then unmatched record lines. The tally is the record's, even during a plan edit. */
   function planMeters(doc) {
     var counts = planCounts(doc);
@@ -4939,6 +4989,8 @@
     var met = record.filter(function (line) { return line.met === true; }).length;
     var count = record.length ? met + " of " + record.length + (record.length === 1 ? " outcome" : " outcomes") + " complete" : "No recorded outcomes";
     row.appendChild(add(el("div", "pm-title"), el("h2", null, "The finish line"), el("span", "pm-total", count)));
+    var finishSuperseded = supersededHeadings(doc)["Finish line"];
+    if (finishSuperseded !== undefined) { row.appendChild(el("p", "say pm-superseded", supersededWords(finishSuperseded))); }
     lines.forEach(function (line) { row.appendChild(meter(doc, counts, line, record.find(function (entry) { return entry.id === line.id; }), closed)); });
     record.filter(function (entry) { return !lines.some(function (line) { return line.id === entry.id; }); })
       .forEach(function (entry) { row.appendChild(meter(doc, counts, null, entry, closed)); });
@@ -5037,6 +5089,13 @@
     var cut = words.lastIndexOf(" ", 96);
     return { title: words.slice(0, cut > 40 ? cut : 96) + "…", rest: words };
   }
+  /** What a merge-gating approval holds: the merges of the stories it names, or every merge. Empty for any other. */
+  function gatesSaid(entry) {
+    if (entry.gates !== "merge") { return ""; }
+    var stories = list(entry.stories).map(text).filter(Boolean);
+    return stories.length ? " · gates merges of " + stories.join(", ") : " · gates every merge";
+  }
+
   /** The blocking approvals: who holds how many, then one folded row per approval, opened to read the whole of it. */
   function approvalList(entries) {
     var owners = [];
@@ -5632,6 +5691,16 @@
     }
     var flagged = flagList(planFlags(doc, counts), Boolean(closedEntry(doc)));
     if (flagged) { nodes.push(flagged); }
+    // A decision that supersedes plan text: a story's row and the finish line say so where they stand; every other
+    // heading it names is listed here.
+    var superseded = supersededHeadings(doc);
+    var unitHeadings = planUnits(plan.units).map(function (unit) { return unitHeading(superseded, text(unit.subject)); });
+    var otherHeadings = Object.keys(superseded).filter(function (heading) { return heading !== "Finish line" && unitHeadings.indexOf(heading) < 0; });
+    if (otherHeadings.length) {
+      var supersededList = el("ul", "plan-superseded");
+      otherHeadings.forEach(function (heading) { supersededList.appendChild(add(el("li"), el("b", null, heading), " · " + supersededWords(superseded[heading]))); });
+      nodes.push(supersededList);
+    }
     var open = counts.units.filter(function (unit) { return !counts.proofs[text(unit.subject)].proven; });
     if (open.length) {
       var ul = el("ul", "plan-open");
@@ -5675,6 +5744,9 @@
     var allProofs = planProofs(doc, shownUnits);
     shownUnits.forEach(function (unit) {
       var row = unitRow(allProofs[text(unit.subject)], kinds, planAsApproved);
+      var heading = unitHeading(superseded, text(unit.subject));
+      var nameCell = heading === undefined ? null : row.querySelector(".pu-name");
+      if (nameCell) { nameCell.appendChild(el("span", "pu-removed pu-superseded", supersededWords(superseded[heading]))); }
       row.setAttribute("tabindex", "-1");
       withKey(row, "plan-unit-row", text(unit.subject));
       planRows["all:" + text(unit.subject)] = row;
@@ -5715,7 +5787,7 @@
       var ahead = plan.approvals.filter(function (entry) { return isObject(entry) && entry.state === "waiting"; });
       plan.approvals.filter(isObject).forEach(function (entry) {
         approvals.appendChild(add(el("li", entry.state === "done" ? "done" : closedEntry(doc) ? "lapsed" : "waiting"), el("span", null, entry.state === "done" ? "Done" : closedEntry(doc) ? "Not recorded" : "Waiting"),
-          " ", text(entry.text), text(entry.who) ? " · " + text(entry.who) : ""));
+          " ", text(entry.text), text(entry.who) ? " · " + text(entry.who) : "", gatesSaid(entry)));
       });
       folds.appendChild(closedEntry(doc) ? fold("approvals", "Approvals", plan.approvals.filter(isObject).length, approvals) : fold("approvals", "Approvals ahead", ahead.length, approvals));
     }

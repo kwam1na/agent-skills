@@ -7521,6 +7521,26 @@ class InAppServerAndPortTests(CharacterizationCase):
         self.assertNotIn("is free", out, "a held lease was reported free")
         self.assertIsNone(listener.poll(), "lead-close stopped the server a live check holds")
 
+    def test_lead_close_with_a_standing_release_wait_closes_warns_naming_the_party_and_keeps_it(self) -> None:
+        fx = self.closable()
+        code, out = fx.flow("lead-wait-on", "--on", "Legal", "--text", "the terms", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        # A merge wait still standing, on a story that never queued, is no release wait: the close leaves it out.
+        sh(sys.executable, "-B", fx.release / "skills/orchestrate-work/scripts/delivery_state.py", "--dir", fx.tmp / "record",
+           "journal", "--kind", "wait.named", "--subject", "FX-9", "--data",
+           json.dumps({"on": "Ops", "text": "the rota", "holds": "merge"}), cwd=fx.main)
+        code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=fx.main)
+        self.assertIn("closed out", out)
+        [warning] = [line for line in out.splitlines() if line.startswith("  warning: ")]
+        self.assertRegex(warning, r"^  warning: the release still waits on Legal: the terms \(journal entry \d+\); the "
+                                  r"close keeps it in closed\.json$")
+        self.assertNotIn("Legal", "\n".join(line for line in out.splitlines() if line.startswith("  left: ")))
+        self.assertNotIn("Ops", out)
+        [closed] = (fx.tmp / "flow-log").glob("*.closed.json")
+        waits = json.loads(closed.read_text())["releaseWaits"]
+        self.assertEqual([(wait["on"], wait["text"]) for wait in waits], [("Legal", "the terms")])
+        self.assertEqual(set(waits[0]), {"entry", "on", "text", "since"})
+
     def test_lead_close_with_the_lease_free_names_the_ports_listener_and_the_kill_hint(self) -> None:
         fx = self.closable()
         listener = self.listener(fx.port, "free-lease-mark")  # a build served by hand, outside the lease
@@ -8568,6 +8588,12 @@ def plan_format_example() -> str:
     found = re.findall(r"^```markdown example plan-format\n(.*?)^```$", text, re.MULTILINE | re.DOTALL)
     assert len(found) == 1, "plan-work's SKILL.md documents one plan-format example"
     return found[0]
+
+
+def joined_plan(first: int) -> str:
+    """The fixture's plan for a delivery joining a base: its two stories keyed FX-<first> and the next, each in lane 1."""
+    return (PLAN.replace("(FX-2)", f"(FX-{first})").replace("(FX-3)", f"(FX-{first + 1})")
+            .replace("\n\n- Scenarios:", "\n\nLane 1, tier 1, not blocked.\n\n- Scenarios:"))
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -9862,6 +9888,208 @@ class RunDeliveryPlanFormatTests(unittest.TestCase):
             self.assertEqual(code, 2, out)
             self.assertIn("FX-3 (Compounding Opportunity)", out)
             cut_nothing("FX-8", "integrate/eight")
+
+    def test_a_delivery_joins_another_deliverys_integration_base_by_command_with_no_checkout_of_it(self) -> None:
+        """lead-setup KEY --base B, B a served base another delivery cut and published, makes lead/KEY at B's remote tip
+        in KEY's own checkout while B stays checked out where it is, and every lead command reads that checkout's
+        delivery file; under plans.home default, a base cut before the plan reached the default branch gets the default
+        branch's bytes of it with the join."""
+        fx = self.fixture()
+        m = fx.main
+        binding = doctor_binding()
+        binding["bases"] = ["integrate/*"]
+        del binding["state"]["trackerSnapshot"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]  # the binding's fallback checks are the gates
+        conf["plans"] = {"home": "default"}
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        (m / "docs/plans").mkdir(parents=True)
+
+        def plan(key: str, first: int) -> str:
+            path = f"docs/plans/join-{key}.md"
+            (m / path).write_text(joined_plan(first))
+            return path
+
+        joining = plan("FX-21", 24)
+        commit(m, "The standing binding serves integration bases, and a plan to join one")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+
+        def setup(key: str, path: str, *how: str, cwd: Path = m) -> tuple[int, str]:
+            return fx.flow("lead-setup", key, "--plan", path, *how, "--base-chosen-by", "the operator", "--pattern",
+                           PATTERN, "--no-authority", cwd=cwd)
+
+        def lead(key: str, *command: str) -> tuple[int, str]:
+            return fx.flow("--delivery", key, *command, cwd=m / "lanes" / key)
+
+        def on_base(path: str) -> str | None:
+            shown = sh("git", "show", f"origin/integrate/x:{path}", cwd=m, check=False)
+            return shown.stdout if shown.returncode == 0 else None
+
+        # FX-1 cuts integrate/x and publishes it: its own checkout holds the base.
+        code, out = setup("FX-1", "docs/plan.md", "--integration", "integrate/x")
+        self.assertEqual(code, 0, out)
+        first = m / "lanes/FX-1"
+        commit(first, "FX-1: draft the delivery")
+        code, out = lead("FX-1", "lead-push")
+        self.assertEqual(code, 0, out)
+        sh("git", "fetch", "-q", "origin", cwd=m)
+        # Default-branch work after the cut: FX-22's plan reaches main, which integrate/x lacks.
+        late = "docs/plans/join-FX-22.md"
+        sh("git", "checkout", "-q", "main", cwd=m)
+        (m / "docs/plans").mkdir(parents=True, exist_ok=True)
+        (m / late).write_text(joined_plan(28))
+        late_review = "docs/plans/join-FX-22.review.json"
+        (m / late_review).write_text(json.dumps({"reviewSlug": "join-fx-22"}, indent=2) + "\n")
+        commit(m, "FX-22: the plan and its review record, on the default branch")
+        sh("git", "push", "-q", "origin", "main", cwd=m)
+        sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
+
+        with self.subTest("a joiner, while another checkout holds the base"):
+            code, out = setup("FX-21", joining, "--base", "integrate/x")
+            self.assertEqual(code, 0, out)
+            own = m / "lanes/FX-21"
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=own).stdout.strip(), "lead/FX-21")
+            self.assertEqual(sh("git", "branch", "--show-current", cwd=first).stdout.strip(), "integrate/x")
+            self.assertIn(f"integrate/x is checked out in {first.resolve()}", out)
+            # Its base: its delivery file's baseBranch, or the binding the base carries, which names it.
+            drafted_file = own / ".agents/deliveries/FX-21.json"
+            drafted = json.loads(drafted_file.read_text())
+            carried = json.loads((own / ".agents/orchestration.json").read_text())["base"]["ref"]
+            self.assertEqual((drafted.get("baseBranch"), carried), (None, "integrate/x"))
+            # Until its delivery file is on the base, the joiner reads its own working tree; never for a base the
+            # binding doesn't serve, or under a base a lane names.
+            tool = load_tool("run_delivery_joiner_shelf")
+            self.assertIsNone(tool.shelf_for(own).ref)
+            drafted_file.write_text(json.dumps(dict(drafted, baseBranch="elsewhere/q"), indent=2) + "\n")
+            self.assertEqual(tool.shelf_for(own).ref, "origin/integrate/x")
+            drafted_file.write_text(json.dumps(dict(drafted, baseBranch="integrate/x"), indent=2) + "\n")
+            self.assertIsNone(tool.shelf_for(own).ref)
+            with unittest.mock.patch.dict(os.environ, {"RUN_DELIVERY_BASE": "integrate/x"}):
+                self.assertEqual(tool.shelf_for(own).ref, "origin/integrate/x")
+            drafted_file.write_text(json.dumps(drafted, indent=2) + "\n")
+            self.assertEqual({ident: (item["madeBy"], item["role"]) for ident, item in ledger_of(m, "FX-21").items()},
+                             {("checkout", str(own.resolve())): ("lead-setup", "lead"),
+                              ("branch", "lead/FX-21"): ("lead-setup", "lead")})
+            commit(own, "FX-21: draft the delivery")
+            head = sh("git", "rev-parse", "HEAD", cwd=own).stdout.strip()
+            for command in (("lead-push",), ("lead-init",), ("lead-brief",)):
+                code, out = lead("FX-21", *command)
+                self.assertEqual(code, 0, (command, out))
+            self.assertEqual(sh("git", "ls-remote", "origin", "refs/heads/integrate/x", cwd=m).stdout.split()[0], head)
+            sh("git", "fetch", "-q", "origin", cwd=m)
+            self.assertIsNotNone(on_base(".agents/deliveries/FX-21.json"))
+            # The same command again uses the checkout it made, whose drafted delivery it then won't redraft.
+            code, out = setup("FX-21", joining, "--base", "integrate/x")
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{own.resolve() / '.agents/deliveries/FX-21.json'} exists; edit it, or pass --force", out)
+            self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=own).stdout.strip(), head)
+        with self.subTest("plans.home default: a base that lacks the plan gets the default branch's bytes of it"):
+            self.assertIsNone(on_base(late))
+            code, out_brought = setup("FX-22", late, "--base", "integrate/x")
+            self.assertEqual(code, 0, out_brought)
+            joined = m / "lanes/FX-22"
+            self.assertEqual(sh("git", "log", "-1", "--format=%s", "HEAD", cwd=joined).stdout.strip(),
+                             f"FX-22: bring {late} from main")
+            commit(joined, "FX-22: draft the delivery")
+            code, out = lead("FX-22", "lead-push")
+            self.assertEqual(code, 0, out)
+            sh("git", "fetch", "-q", "origin", cwd=m)
+            self.assertEqual(on_base(late), sh("git", "show", f"origin/main:{late}", cwd=m).stdout)
+            self.assertEqual(on_base(late_review), sh("git", "show", f"origin/main:{late_review}", cwd=m).stdout)
+            self.assertIn(f"brought {late}, {late_review} from origin/main", out_brought)
+        with self.subTest("a plan on neither branch is refused with nothing made, and the rerun joins once it's on main"):
+            nowhere = "docs/plans/join-FX-23.md"
+            (m / nowhere).write_text(joined_plan(32))
+            code, out = setup("FX-23", nowhere, "--base", "integrate/x")
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"{nowhere} is on neither integrate/x's tip nor origin's default branch; commit it there "
+                          "first", out)
+            self.assertFalse((m / "lanes/FX-23").exists())
+            self.assertEqual(sh("git", "branch", "--list", "lead/FX-23", cwd=m).stdout, "")
+            self.assertEqual(ledger_of(m, "FX-23"), {})
+            sh("git", "checkout", "-q", "main", cwd=m)
+            commit(m, "FX-23: the plan, on the default branch")
+            # It reaches main on the remote only, as a merge from another clone does: the join fetches to see it.
+            behind = sh("git", "rev-parse", "origin/main", cwd=m).stdout.strip()
+            sh("git", "push", "-q", "origin", "main", cwd=m)
+            sh("git", "update-ref", "refs/remotes/origin/main", behind, cwd=m)
+            sh("git", "checkout", "-q", "feature/FX-1", cwd=m)
+            code, out = setup("FX-23", nowhere, "--base", "integrate/x")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(sh("git", "log", "-1", "--format=%s", "HEAD", cwd=m / "lanes/FX-23").stdout.strip(),
+                             f"FX-23: bring {nowhere} from main")
+        with self.subTest("a lead/KEY left with no checkout is refused by name"):
+            sh("git", "branch", "lead/FX-24", "origin/integrate/x", cwd=m)
+            code, out = setup("FX-24", joining, "--base", "integrate/x")
+            self.assertEqual(code, 2, out)
+            self.assertIn(f"lead/FX-24 exists here with no checkout at {(m / 'lanes/FX-24').resolve()}; remove it, or "
+                          "check it out there, and rerun", out)
+        with self.subTest("no join: a served base not on the remote, or the binding's own base"):
+            for key, base in (("FX-25", "integrate/unpublished"), ("FX-26", "feature/FX-1")):
+                # From a checkout on another branch that carries the binding, so only the rule under test says no.
+                sh("git", "checkout", "-q", "-b", f"aside/{key}", "feature/FX-1", cwd=m)
+                code, out = setup(key, joining, "--base", base)
+                # Drafted here, as a delivery on a base of its own is.
+                self.assertEqual(code, 0, out)
+                self.assertTrue((m / ".agents/deliveries" / f"{key}.json").is_file(), out)
+                self.assertFalse((m / "lanes" / key).exists(), out)
+                self.assertEqual(sh("git", "branch", "--list", f"lead/{key}", cwd=m).stdout, "", out)
+                sh("git", "checkout", "-q", "-f", "feature/FX-1", cwd=m)
+                sh("git", "clean", "-q", "-fd", ".agents", cwd=m)
+
+    def test_two_joiners_cut_at_one_tip_publish_in_turn_the_second_once_rebased(self) -> None:
+        """Two deliveries join integrate/x at the same tip; the first publishes, the second is refused as behind, and
+        publishes once it rebases onto the base."""
+        fx = self.fixture()
+        m = fx.main
+        binding = doctor_binding()
+        binding["bases"] = ["integrate/*"]
+        del binding["state"]["trackerSnapshot"]
+        (m / ".agents/orchestration.json").write_text(json.dumps(binding, indent=2))
+        conf = json.loads((m / ".agents/run-delivery.json").read_text())
+        del conf["gates"]
+        (m / ".agents/run-delivery.json").write_text(json.dumps(conf, indent=2))
+        (m / ".gitignore").write_text(".orchestration/\nout/\nlanes/\n")
+        (m / "docs/plans").mkdir(parents=True)
+        plans = {}
+        for key, first in (("FX-21", 24), ("FX-23", 26)):
+            plans[key] = f"docs/plans/join-{key}.md"
+            (m / plans[key]).write_text(joined_plan(first))
+        commit(m, "The standing binding serves integration bases, and two plans to join one")
+        sh("git", "push", "-q", "origin", "feature/FX-1", cwd=m)
+
+        def flow(*args: str, cwd: Path = m) -> tuple[int, str]:
+            return fx.flow(*args, cwd=cwd)
+
+        code, out = flow("lead-setup", "FX-1", "--plan", "docs/plan.md", "--integration", "integrate/x",
+                         "--base-chosen-by", "the operator", "--pattern", PATTERN, "--no-authority")
+        self.assertEqual(code, 0, out)
+        commit(m / "lanes/FX-1", "FX-1: draft the delivery")
+        code, out = flow("--delivery", "FX-1", "lead-push", cwd=m / "lanes/FX-1")
+        self.assertEqual(code, 0, out)
+        for key in ("FX-21", "FX-23"):
+            code, out = flow("lead-setup", key, "--plan", plans[key], "--base", "integrate/x", "--base-chosen-by",
+                             "the operator", "--pattern", PATTERN, "--no-authority")
+            self.assertEqual(code, 0, out)
+            commit(m / "lanes" / key, f"{key}: draft the delivery")
+        code, out = flow("--delivery", "FX-21", "lead-push", cwd=m / "lanes/FX-21")
+        self.assertEqual(code, 0, out)
+        behind = m / "lanes/FX-23"
+        code, out = flow("--delivery", "FX-23", "lead-push", cwd=behind)
+        self.assertEqual(code, 2, out)
+        self.assertIn("cannot fast-forward origin/integrate/x", out)
+        sh("git", "fetch", "-q", "origin", "integrate/x", cwd=behind)
+        sh("git", "rebase", "-q", "origin/integrate/x", cwd=behind)
+        code, out = flow("--delivery", "FX-23", "lead-push", cwd=behind)
+        self.assertEqual(code, 0, out)
+        published = sh("git", "ls-remote", "origin", "refs/heads/integrate/x", cwd=m).stdout.split()[0]
+        self.assertEqual(published, sh("git", "rev-parse", "HEAD", cwd=behind).stdout.strip())
+        sh("git", "fetch", "-q", "origin", cwd=m)
+        for key in ("FX-1", "FX-21", "FX-23"):
+            self.assertEqual(sh("git", "cat-file", "-t", f"origin/integrate/x:.agents/deliveries/{key}.json",
+                                cwd=m).stdout.strip(), "blob")
 
     def test_integration_setup_merges_named_work_into_the_base(self) -> None:
         """lead-setup --integration --merge REF merges each named branch or open change request into the start, in
@@ -11516,6 +11744,57 @@ class RunDeliveryPlanTests(unittest.TestCase):
                                "runId": None, "checks": []})
         (record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
         refused("FX-4", "--text", "a reason", said="FX-4 has started")
+        # The refusal names the command that holds a started story's merge on a named party.
+        self.assertIn("lead-wait-on FX-4 --on PARTY --text TEXT", flow("lead-hold", "FX-4", "--text", "r", code=2))
+
+        # lead-wait-on: a started story's merge waits on a named party, and the lane's row is left as it was.
+        def waited(*argv: str, said: str) -> None:
+            before = ((record / "state.json").read_bytes(), (record / "journal.jsonl").read_bytes())
+            self.assertIn(said, flow("lead-wait-on", *argv, code=2))
+            self.assertEqual(((record / "state.json").read_bytes(), (record / "journal.jsonl").read_bytes()), before, argv)
+
+        lanes = read()["state"]["lanes"]
+        out = flow("lead-wait-on", "FX-4", "--on", " Finance ", "--text", "the budget")
+        [merge] = [e for e in read()["journal"] if e["kind"] == "wait.named"]
+        self.assertEqual((merge["subject"], merge["data"]), ("FX-4", {"on": "Finance", "text": "the budget", "holds": "merge"}))
+        self.assertIn(f"lead-wait-on --clear {merge['id']}", out)
+        self.assertEqual(read()["state"]["lanes"], lanes)
+        self.assertEqual(state_tool.merge_held(read()["journal"]), {"FX-4"})
+        self.assertNotIn("already", out)
+        # Once the queue has taken a story, the wait holds its merge only if it comes back to queued, and says so.
+        state = read()["state"]
+        next(item for item in state["queue"] if item["subject"] == "FX-4")["stage"] = "checking"
+        (record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        out = flow("lead-wait-on", "FX-4", "--on", "Ops", "--text", "the rota")
+        self.assertIn("the queue has already taken FX-4 (checking): the wait holds its merge only if it returns to "
+                      "queued", out)
+        taken = [e for e in read()["journal"] if e["kind"] == "wait.named"][-1]
+        flow("lead-wait-on", "--clear", str(taken["id"]))
+        state = read()["state"]
+        next(item for item in state["queue"] if item["subject"] == "FX-4")["stage"] = "queued"
+        (record / "state.json").write_text(json.dumps(state, indent=2) + "\n")
+        # Without a story, the delivery's release waits, and no merge.
+        flow("lead-wait-on", "--on", "Legal", "--text", "the terms")
+        release = [e for e in read()["journal"] if e["kind"] == "wait.named"][-1]
+        self.assertEqual((release["subject"], release["data"]), (None, {"on": "Legal", "text": "the terms", "holds": "release"}))
+        self.assertEqual(state_tool.merge_held(read()["journal"]), {"FX-4"})
+        waited("FX-9", "--on", "Finance", "--text", "t", said="FX-9 is not in the record")
+        waited("FX-2", "--on", "Finance", "--text", "t", said="FX-2 has landed")
+        waited("FX-3", "--on", "Finance", "--text", "t", said="FX-3 has settled")
+        for party in ("F" * 121, "Fin\nance", "", "   "):
+            waited("FX-4", "--text", "t", "--on", party, said="--on must be one line of 1 to 120 characters")
+        waited("FX-4", "--text", "t", said="--on must be one line of 1 to 120 characters")
+        waited("FX-4", "--on", "Finance", "--text", "  ", said="--text is required")
+        waited("--clear", str(merge["id"]), "--on", "Finance", said="--clear names the wait by its journal entry")
+        waited("FX-4", "--clear", str(merge["id"]), said="--clear names the wait by its journal entry")
+        waited("--clear", str(held["id"]), said=f"journal entry {held['id']} is no standing wait")
+        flow("lead-wait-on", "--clear", str(merge["id"]))
+        cleared = [e for e in read()["journal"] if e["kind"] == "wait.cleared"][-1]
+        self.assertEqual((cleared["subject"], cleared["data"], cleared["answers"]), ("FX-4", {"on": "Finance"}, [merge["id"]]))
+        self.assertEqual(state_tool.merge_held(read()["journal"]), set())
+        waited("--clear", str(merge["id"]), said=f"journal entry {merge['id']} is no standing wait")
+        flow("lead-wait-on", "--clear", str(release["id"]))
+        self.assertEqual(state_tool.standing_waits(read()["journal"]), [])
 
     def test_concurrent_rebuilds_lose_no_update(self) -> None:
         fx = self.fixture()
@@ -11612,7 +11891,7 @@ DOCTOR_LABELS = ["host and tools", "orchestration binding", "merge queue candida
                  "tracker snapshot token", "tracker create fields", "snapshots and publishers", "messaging channel",
                  "hosted delivery", "in-app adapters", "in-app adapter contract", "video evidence tools",
                  "Node", "keep awake", "harness configuration", "knowledge library properties", "delivery file", "formatting", "delivery record folder", "plan chapter", "added stories' reasons",
-                 "plan sections", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
+                 "plan sections", "approvals and their waits", "story files", "story readiness", "story assignments", "story summaries", "headline and outcome", "context sections", "finish lines",
                  "configuration on the remote base", "pull requests marked ready", "delivery supervisor", "deliveries on this base", "merge slot",
                  "gates on the base"]
 
@@ -13655,6 +13934,116 @@ tool.main(sys.argv[2:])
         sh(*writer, "--check", cwd=fx.main)
         self.assertIn("start from", out)
 
+    def plans_on_both_sides(self, fx, *, home: str = "default", ours: dict, theirs: dict,
+                            brought: str | None = None, amendment: dict | None = None) -> None:
+        """The plans folder `docs` homed on `home`. The default branch first holds `brought` as the delivery's plan when
+        given, which the integration base then brings byte for byte; then each side commits its files, the integration
+        base's `amendment` after `ours` as this delivery's lead-plan commit, and publishes them, the record's base
+        following its own."""
+        default = fx.tmp / "default"
+
+        def write(root, files):
+            for path, words in files.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(words)
+
+        def on_default(files, message):
+            write(default, files)
+            commit(default, message)
+            sh("git", "push", "-q", "origin", "main", cwd=default)
+
+        def on_integration(files, message):
+            write(fx.main, files)
+            commit(fx.main, message)
+            sh("git", "push", "-q", "origin", "integrate/fixture", cwd=fx.main)
+            path = fx.record / "state.json"
+            state = json.loads(path.read_text())
+            state["meta"]["baseHead"] = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+            path.write_text(json.dumps(state, indent=2) + "\n")
+
+        config = json.loads((fx.main / ".agents/run-delivery.json").read_text())
+        config["plans"] = {"folder": "docs", "home": home}
+        on_integration({".agents/run-delivery.json": json.dumps(config, indent=2) + "\n"}, "Plans live on " + home)
+        if brought is not None:
+            on_default({"docs/plan.md": brought}, "The delivery's plan on the default branch")
+            on_integration({"docs/plan.md": brought}, "Bring the plan")
+        if ours:
+            on_integration(ours, "Integration plans")
+        if amendment:
+            on_integration(amendment, "FX-1: plan change c1 (an amendment)")
+        on_default(theirs, "Default plans")
+
+    def plans_resolved(self, fx) -> list | None:
+        moved = [json.loads(line) for line in (fx.record / "journal.jsonl").read_text().splitlines()
+                 if json.loads(line)["kind"] == "base.moved"]
+        return moved[-1]["data"].get("plansResolved") if moved else None
+
+    def test_a_sync_takes_each_conflicted_plan_from_the_default_home_lists_it_and_a_brought_copy_holds_nothing(self) -> None:
+        fx, old = self.fixture()
+        self.plans_on_both_sides(fx, brought="the plan as the default branch had it\n",
+                                 ours={"docs/program.md": "the program, as integration has it\n"},
+                                 theirs={"docs/program.md": "the program, as the default branch has it\n",
+                                         "docs/plan.md": "the plan, edited on the default branch\n"})
+        code, out = self.move(fx)
+        self.assertEqual(code, 0, out)
+        self.assertIn("plans resolved to main's side, their home (plans.home: default): docs/plan.md, docs/program.md", out)
+        self.assertEqual((fx.main / "docs/program.md").read_text(), "the program, as the default branch has it\n")
+        self.assertEqual((fx.main / "docs/plan.md").read_text(), "the plan, edited on the default branch\n")
+        self.assertEqual(self.plans_resolved(fx), ["docs/plan.md", "docs/program.md"])
+
+    def test_with_another_conflict_the_sync_stops_for_the_lead_with_the_plans_already_resolved(self) -> None:
+        fx, old = self.fixture()
+        self.plans_on_both_sides(fx, ours={"docs/plan.md": "the plan, edited by hand on integration\n",
+                                           "docs/program.md": "the program, as integration has it\n",
+                                           "src/other.txt": "integration other\n"},
+                                 theirs={"docs/program.md": "the program, as the default branch has it\n"})
+        # The default branch deleted the delivery's plan: its home's side is the deletion.
+        sh("git", "rm", "-q", "docs/plan.md", cwd=fx.tmp / "default")
+        commit(fx.tmp / "default", "Drop the plan on the default branch")
+        sh("git", "push", "-q", "origin", "main", cwd=fx.tmp / "default")
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn("plans resolved to main's side, their home (plans.home: default): docs/plan.md, docs/program.md", out)
+        self.assertIn("resolve and stage these conflicts: src/other.txt.", out)
+        self.assertFalse((fx.main / "docs/plan.md").exists())
+        self.assertEqual((fx.main / "docs/program.md").read_text(), "the program, as the default branch has it\n")
+        self.assertEqual(sh("git", "diff", "--name-only", "--diff-filter=U", cwd=fx.main).stdout.split(), ["src/other.txt"])
+        self.assertEqual(self.published(fx), sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip())
+        # Resumed once the lead resolves the rest, the move journals the plans it took before the stop.
+        (fx.main / "src/other.txt").write_text("integration and default other\n")
+        sh("git", "add", "src/other.txt", cwd=fx.main)
+        code, out = self.move(fx, "--resume")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.plans_resolved(fx), ["docs/plan.md", "docs/program.md"])
+
+    def test_under_an_integration_home_a_sync_takes_each_conflicted_plan_from_the_integration_base(self) -> None:
+        fx, old = self.fixture()
+        self.plans_on_both_sides(fx, home="integration", ours={"docs/program.md": "the program, as integration has it\n"},
+                                 amendment={"docs/plan.md": "the plan, amended by lead-plan\n"},
+                                 theirs={"docs/program.md": "the program, as the default branch has it\n",
+                                         "docs/plan.md": "the plan, edited on the default branch\n"})
+        code, out = self.move(fx)
+        self.assertEqual(code, 0, out)
+        # Its home is the integration base, so the amended plan is taken from there, not held.
+        self.assertIn("plans resolved to integrate/fixture's side, their home (plans.home: integration): docs/plan.md, "
+                      "docs/program.md", out)
+        self.assertEqual((fx.main / "docs/program.md").read_text(), "the program, as integration has it\n")
+        self.assertEqual((fx.main / "docs/plan.md").read_text(), "the plan, amended by lead-plan\n")
+        self.assertEqual(self.plans_resolved(fx), ["docs/plan.md", "docs/program.md"])
+
+    def test_a_sync_stops_rather_than_drop_the_workflows_amendment_to_the_deliverys_own_plan(self) -> None:
+        fx, old = self.fixture()
+        self.plans_on_both_sides(fx, ours={}, amendment={"docs/plan.md": "the plan, amended by lead-plan\n"},
+                                 theirs={"docs/plan.md": "the plan, edited on the default branch\n"})
+        amendment = sh("git", "rev-parse", "HEAD", cwd=fx.main).stdout.strip()
+        code, out = self.move(fx)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"resolve and stage docs/plan.md, which {amendment[:12]} (FX-1: plan change c1 (an amendment)) "
+                      "amended on integrate/fixture: taking main's side would drop that amendment", out)
+        self.assertNotIn("plans resolved", out)
+        self.assertEqual(sh("git", "diff", "--name-only", "--diff-filter=U", cwd=fx.main).stdout.split(), ["docs/plan.md"])
+        self.assertIn("the plan, amended by lead-plan", (fx.main / "docs/plan.md").read_text())
+
     def test_a_substantive_conflict_names_the_path_and_resumes_the_existing_merge(self) -> None:
         fx, old = self.fixture(conflict=True)
         code, out = self.move(fx)
@@ -14917,6 +15306,59 @@ class RunDeliveryLeadWorktreeTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("the lead has no checkout of its own to remove", out)
 
+    def closed_on_its_base(self, merged: bool, target: str | None = None) -> tuple[Fixture, str]:
+        """The fixture's delivery closed from its own lead checkout on its base, feature/FX-1, with that base's tip
+        merged into its target or not: the delivery's integrationTarget when `target` names one, published at the base's
+        tip while main stays behind it, else the default branch, main. The merge reaches the remote only, so this
+        checkout's tracking ref lags until the close fetches it. What lead-close said."""
+        fx, _, _ = self.fixture()
+        m = fx.main
+        sh("git", "checkout", "-q", "main", cwd=m)
+        lead = m / "lanes/FX-1"
+        sh("git", "worktree", "add", "-q", lead, "feature/FX-1", cwd=m)
+        if target:
+            delivery = lead / ".agents/deliveries/FX-1.json"
+            data = json.loads(delivery.read_text())
+            data["integrationTarget"] = target
+            delivery.write_text(json.dumps(data, indent=2) + "\n")
+            commit(lead, "FX-1: integrate into " + target)
+            sh("git", "push", "-q", "origin", "feature/FX-1", cwd=lead)
+        into = target or "main"
+        if merged:
+            behind = sh("git", "rev-parse", f"origin/{into}", cwd=m, check=False).stdout.strip()
+            sh("git", "push", "-q", "origin", f"origin/feature/FX-1:refs/heads/{into}", cwd=m)
+            if behind:
+                sh("git", "update-ref", f"refs/remotes/origin/{into}", behind, cwd=m)
+            else:
+                sh("git", "update-ref", "-d", f"refs/remotes/origin/{into}", cwd=m)
+        state_tool = fx.release / "skills/orchestrate-work/scripts/delivery_state.py"
+        sh(sys.executable, "-B", state_tool, "--dir", fx.tmp / "record", "journal", "--kind", "delivery.closed",
+           "--data", "{}", cwd=m)
+        code, out = fx.flow("lead-close", "--without-compounding", "an early close in the fixture", cwd=lead)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"removed the lead's checkout {lead.resolve()}", out)
+        return fx, out
+
+    def test_the_close_keeps_a_local_base_branch_not_yet_merged_into_the_target_and_says_so(self) -> None:
+        fx, out = self.closed_on_its_base(merged=False)
+        tip = sh("git", "rev-parse", "origin/feature/FX-1", cwd=fx.main).stdout.strip()
+        self.assertIn(f"kept the local feature/FX-1: its tip {tip[:12]} isn't merged into main yet", out)
+        self.assertNotIn("deleted the local feature/FX-1", out)
+        self.assertEqual(sh("git", "rev-parse", "feature/FX-1", cwd=fx.main).stdout.strip(), tip)
+
+    def test_the_close_deletes_a_local_base_branch_merged_into_the_target_and_says_so(self) -> None:
+        fx, out = self.closed_on_its_base(merged=True)
+        self.assertIn("deleted the local feature/FX-1 (merged into main; origin/feature/FX-1 is kept)", out)
+        self.assertEqual(sh("git", "branch", "--list", "feature/FX-1", cwd=fx.main).stdout.strip(), "")
+
+    def test_the_close_judges_a_local_base_branch_against_the_deliverys_integration_target(self) -> None:
+        """integrationTarget, not the default branch, says whether the base has landed: merged into the target while
+        main lacks it, the local base goes."""
+        fx, out = self.closed_on_its_base(merged=True, target="integrate/t")
+        self.assertIn("deleted the local feature/FX-1 (merged into integrate/t; origin/feature/FX-1 is kept)", out)
+        self.assertFalse(sh("git", "merge-base", "--is-ancestor", "origin/feature/FX-1", "origin/main", cwd=fx.main,
+                            check=False).returncode == 0)
+
     def test_lead_made_records_a_hand_made_branch_and_checkout_for_lead_retire_and_refuses_what_isnt_the_deliverys(self) -> None:
         fx, _, _ = self.fixture()
         m = fx.main
@@ -15957,6 +16399,24 @@ class RunDeliverySetupTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.record(fx)["journal"][0]["id"], 1)
 
+    def test_lead_init_refuses_a_waiting_merge_gating_approval_with_no_id_or_naming_a_story_it_lacks(self) -> None:
+        fx = self.fixture()
+        m = fx.main
+        path = setup_delivery(fx)
+        d = json.loads(path.read_text())
+        for approval, said in (
+                ({"text": "Legal clears the terms", "state": "waiting", "gates": "merge"},
+                 "approvals[0] gates merges with no `id`"),
+                ({"id": "legal", "text": "Legal clears the terms", "state": "waiting", "gates": "merge",
+                  "stories": ["FX-2", "FX-99"]}, "approval legal gates FX-99, which isn't a story of FX-1")):
+            with self.subTest(approval=approval):
+                path.write_text(json.dumps({**d, "approvals": [approval]}, indent=2))
+                commit(m, "FX-1: a merge-gating approval")
+                code, out = fx.flow("lead-init", cwd=m)
+                self.assertEqual(code, 2, out)
+                self.assertIn(said, out)
+                self.assertFalse((fx.tmp / "record/state.json").exists())
+
     def test_lead_init_and_the_doctor_refuse_a_headline_that_is_missing_empty_or_the_key(self) -> None:
         fx = self.fixture()
         m = fx.main
@@ -16584,7 +17044,7 @@ class DoctorWholeReportTests(DoctorCase):
         lines = doctor_lines(out)
         self.assertEqual(list(lines), DOCTOR_LABELS, out)
         expected_skips = {"pipeline PR review", "gh", "forge write access", "forge rate budget", "tracker snapshot scope",
-                          "plan chapter", "added stories' reasons",
+                          "plan chapter", "added stories' reasons", "approvals and their waits",
                           "story summaries", "pull requests marked ready", "delivery supervisor", "hosted delivery",
                           "formatting"}
         expected_skips |= set() if self.ffmpeg else {"video evidence tools"}
@@ -18303,7 +18763,7 @@ class RunDeliveryAdoptionGuideTests(unittest.TestCase):
         help_text = sh(sys.executable, "-B", self.tool, "--help", cwd=tempfile.gettempdir(), env=clean_environment()).stdout
         commands = set(re.search(r"\{([a-z,-]+)\}", help_text).group(1).split(","))
         self.assertTrue(named)
-        self.assertLessEqual({"plan-sync", "plan-watch", "plan-open", "plan-rekey", "collab"}, named & commands)
+        self.assertLessEqual({"plan-sync", "plan-watch", "plan-open", "plan-rekey", "collab", "lead-wait-on"}, named & commands)
         self.assertLessEqual(named, commands, f"the guide or skill text names commands the tool lacks: {named - commands}")
         # Its queue and state commands are the release's own.
         for script, command in re.findall(r"orchestrate-work/scripts/(\w+\.py) [^\n]*? (run|journal) ", text):
@@ -20211,7 +20671,8 @@ class LiveDeliveryOutOfReachTests(unittest.TestCase):
         # setting()'s earlier names, from the tool's own table of them.
         legacy = re.search(r"^LEGACY_NAMES = \((.*?)^\)", source, re.MULTILINE | re.DOTALL).group(1)
         read |= {name for pair in re.findall(r"\(" + quoted + r"\s*," + quoted + r"\s*\)", legacy) for name in pair}
-        read -= {"PATH"}  # the runner's own, which every case needs
+        # the runner's own, which every case needs, and where this machine keeps its private archive-locator map
+        read -= {"PATH", "XDG_STATE_HOME"}
         self.assertLessEqual(read, set(TOOL_SETTINGS), "the tool reads a setting this list doesn't name")
         probe = ("os.getenv('A_ONE')\nos.environ.get(\"A_TWO\")\nos.environ['A_THREE']\nif 'A_FOUR' in os.environ: pass\n"
                  "os.environ.pop(\"A_FIVE\", None)\nsetting('A_SIX')\n")
@@ -22442,7 +22903,8 @@ class FactReaderTests(unittest.TestCase):
     def test_the_skill_names_lead_decide_and_lead_block_as_the_way_to_record_a_decision_or_a_blocker(self) -> None:
         normal = lambda path: " ".join((ROOT / path).read_text(encoding="utf-8").split())
         skill = normal("skills/run-delivery/SKILL.md")
-        for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY] [--carries FINDING --into KEY]` |",
+        for phrase in ("| Lead | `lead-decide --text T --why W [--because N] [--subject KEY] [--carries FINDING --into KEY] "
+                       "[--supersedes HEADING]...` |",
                        "once `KEY` merges, the close files no follow-up for it, and the friction note lists it under "
                        "\"Carried, not filed\"",
                        "It is the way to record a decision. It refuses a reason that is absent, empty or only spaces",

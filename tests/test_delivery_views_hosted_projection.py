@@ -1646,6 +1646,40 @@ class ProgramProjectionTests(unittest.TestCase):
         with self.assertRaises(public.ProjectionError):
             public.validate_program(refused)
 
+    def test_release_readiness_reaches_the_cut_as_the_hub_holds_it_without_a_local_address_or_a_secret(self) -> None:
+        """A hub's readiness reaches its public cut whole, an error's last line naming a local address left out of its
+        item, and the configured secrets refused in it as anywhere in the cut; a document without it projects none."""
+        self.assertNotIn('ready', public.project_program(self.doc(), {}, {}, source_fingerprint='c' * 64)['program'])
+        doc = self.doc()
+        doc['program']['ready'] = {
+            'state': 'failing', 'base': 'integrate/hub', 'default': 'main', 'behind': 2, 'at': '2026-12-03T11:00:00Z',
+            'items': [{'kind': 'conflict', 'name': 'skills/a/SKILL.md', 'why': None},
+                      {'kind': 'build', 'name': 'linear', 'why': 'release.source_validation: source corpus is invalid'},
+                      {'kind': 'suite', 'name': 'fullHealth', 'why': 'FAILED /Users/operator/repo/tests/test_x.py'}],
+            'resolved': ['docs/plans/p/epic-1.md']}
+        cut = public.project_program(doc, {}, {}, source_fingerprint='c' * 64)
+        Draft202012Validator(self.SCHEMA).validate(cut)
+        expected = copy.deepcopy(doc['program']['ready'])
+        expected['items'][2]['why'] = None
+        self.assertEqual(cut['program']['ready'], expected)
+        self.assertNotIn('/Users/', json.dumps(cut))
+        # The hub's own document keeps the line: only its public cut leaves it out.
+        self.assertEqual(doc['program']['ready']['items'][2]['why'], 'FAILED /Users/operator/repo/tests/test_x.py')
+        with self.assertRaises(public.ProjectionError) as secret:
+            public.project_program(doc, {}, {}, source_fingerprint='c' * 64, secret_values=['source corpus'])
+        self.assertEqual(str(secret.exception), 'snapshot.configured_secret')
+        unchecked = {'state': 'unchecked', 'base': None, 'default': None, 'behind': None, 'at': None, 'items': [],
+                     'resolved': []}
+        doc['program']['ready'] = unchecked
+        self.assertEqual(public.project_program(doc, {}, {}, source_fingerprint='c' * 64)['program']['ready'], unchecked)
+        for change in (lambda ready: ready.update(state='green'), lambda ready: ready.update(behind=-1),
+                       lambda ready: ready['items'].append({'kind': 'lint', 'name': 'x', 'why': None}),
+                       lambda ready: ready.update(base='b' * 256), lambda ready: ready.update(extra=True)):
+            refused = copy.deepcopy(cut)
+            change(refused['program']['ready'])
+            with self.subTest(ready=refused['program']['ready']), self.assertRaises(public.ProjectionError):
+                public.validate_program(refused)
+
     def test_a_member_link_is_a_hosted_delivery_page_or_nothing(self) -> None:
         held = {'PH-1': 'https://views.example/d/' + 'a' * 64}
         for link in ('http://views.example/d/' + 'a' * 64, 'https://views.example/p/' + 'a' * 64,

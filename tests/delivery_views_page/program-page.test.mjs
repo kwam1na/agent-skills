@@ -982,3 +982,148 @@ test("a line whose hosted page has fallen behind says so after its key, running 
   expect([1, 2, 3, 4, 5].map(health)).toEqual([["page out of date since 10:00"], ["page out of date since 10:00"], [],
     ["page out of date"], []]);
 });
+
+test("a member not seen yet says Not found and why, while a plan-side stale line still says nothing", async () => {
+  const why = "not seen yet: no record, archive or preview here, no card on origin, and no plan at docs/plans/program/epic-1.md";
+  const doc = program([line(1, "Proposed", { marks: [{ kind: "unfound", why }] }),
+    line(2, "Planning", { marks: [{ kind: "stale" }] })], { state: "Drafting", headline: "Nothing has started." });
+  const [shown] = await open(renderProgram(doc));
+  const health = (row) => [...shown.app.querySelectorAll(`.program-line[data-row="${row}"] .line-health`)].map((node) => node.textContent);
+  expect([1, 2].map(health)).toEqual([[`Not found: ${why}`], []]);
+});
+
+test("a row naming its key but linking no plan says Not found and why, and a line no row names follows the table's", async () => {
+  const unlinked = "row 1 names PH-1 but links no plan; PH-1's record claims it for this program";
+  const unlisted = "PH-3's record claims docs/plans/program/plan.md but no Epics row names PH-3";
+  const closed = "PH-4's archive claims docs/plans/program/plan.md but no Epics row names PH-4";
+  const doc = program([line(1, "Proposed", { plan: null, planFile: false, marks: [{ kind: "unfound", why: unlinked }] }),
+    line(2, "Planning"),
+    line(3, "Idle", { listed: false, marks: [{ kind: "unlisted", why: unlisted }] }),
+    line(4, "Closed", { stops: [2, 2], listed: false, marks: [{ kind: "unlisted", why: closed }] })],
+  { state: "Underway", headline: "Line 3 is running." });
+  const [shown] = await open(renderProgram(doc));
+  const rows = [...shown.app.querySelectorAll(".program-line")];
+  const health = (row) => [...shown.app.querySelectorAll(`.program-line[data-row="${row}"] .line-health`)].map((node) => node.textContent);
+  // A closed line says it too: a line no Epics row names says so whatever its state.
+  expect([1, 2, 3, 4].map(health)).toEqual([[`Not found: ${unlinked}`], [], [`Not in the Epics table: ${unlisted}`],
+    [`Not in the Epics table: ${closed}`]]);
+  // The lines no Epics row names are drawn after the table's lines, marked as such.
+  expect(rows.map((node) => node.getAttribute("data-row"))).toEqual(["1", "2", "3", "4"]);
+  expect(rows.map((node) => node.classList.contains("mark-unlisted"))).toEqual([false, false, true, true]);
+});
+
+/** A rendered hub whose program document carries `ready`, as program-view writes it beside the rest. */
+function withReady(ready, doc = BOARDS.releasing()) {
+  doc.program.ready = ready;
+  return renderProgram(doc);
+}
+const CHECKED = { base: "integrate/admin-data", default: "main", behind: 0, at: "2026-12-03T11:00:00Z", items: [], resolved: [] };
+/** The readiness line: its state's class, what it says, the base it names, each item and the resolved plan files. */
+function readiness(app) {
+  const box = app.querySelector(".program-ready");
+  if (!box) return null;
+  return { state: [...box.classList].find((name) => name.startsWith("program-ready-")) ?? null,
+    said: box.querySelector(".program-ready-said").textContent,
+    base: box.querySelector(".program-ready-base")?.textContent ?? null,
+    items: [...box.querySelectorAll(".program-ready-item")].map((item) => [item.getAttribute("data-kind"), item.textContent]),
+    resolved: box.querySelector(".program-ready-resolved")?.textContent ?? null };
+}
+/** No part of the readiness line says Ready on its own: every element's words that name it say Ready for release. */
+function neverBareReady(app) {
+  const box = app.querySelector(".program-ready");
+  for (const node of [box, ...box.querySelectorAll("*")]) {
+    const text = node.textContent.trim();
+    expect(text === "Ready").toBe(false);
+    if (/\bReady\b/.test(text)) expect(text.includes("Ready for release")).toBe(true);
+  }
+}
+
+test("readiness ready: \"Ready for release: yes\", naming the base it checked and when, with nothing listed", async () => {
+  const [shown] = await open(withReady({ state: "ready", ...CHECKED }));
+  expect(readiness(shown.app)).toEqual({ state: "program-ready-ready", said: "Ready for release: yes",
+    base: "integrate/admin-data, merged with main · checked 3 Dec 11:00 UTC", items: [], resolved: null });
+  neverBareReady(shown.app);
+  // It stands under the attention list, before the map.
+  expect(shown.app.querySelector(".program-attention + .program-ready + .program-map-holder")).toBeTruthy();
+});
+
+test("readiness failing: \"Ready for release: no\", each failing item listed under it, and how far the base is behind", async () => {
+  const ready = { ...CHECKED, state: "failing", behind: 3, items: [
+    { kind: "conflict", name: "skills/delivery-views/assets/program.js", why: null },
+    { kind: "build", name: "linear", why: "release.source_validation: source corpus is invalid" },
+    { kind: "suite", name: "fullHealth", why: "FAILED (failures=2)" }],
+  resolved: ["docs/plans/program/epic-1.md", "docs/plans/program/epic-2.md"] };
+  const [shown] = await open(withReady(ready));
+  expect(readiness(shown.app)).toEqual({ state: "program-ready-failing", said: "Ready for release: no",
+    base: "integrate/admin-data is 3 commits behind main · checked 3 Dec 11:00 UTC",
+    items: [["conflict", "conflict in skills/delivery-views/assets/program.js"],
+      ["build", "build linear failed: release.source_validation: source corpus is invalid"],
+      ["suite", "the full suite failed: FAILED (failures=2)"]],
+    resolved: "Plan files resolved to their home's side: docs/plans/program/epic-1.md, docs/plans/program/epic-2.md" });
+  neverBareReady(shown.app);
+  // One commit is said in the singular, and an item with no line says only what failed.
+  const [one] = await open(withReady({ ...ready, behind: 1, items: [{ kind: "build", name: "linear", why: null },
+    { kind: "suite", name: "fullHealth", why: null }], resolved: [] }));
+  expect(readiness(one.app).base).toBe("integrate/admin-data is 1 commit behind main · checked 3 Dec 11:00 UTC");
+  expect(readiness(one.app).items).toEqual([["build", "build linear failed"], ["suite", "the full suite failed"]]);
+  expect(readiness(one.app).resolved).toBeNull();
+});
+
+test("readiness stale: \"Ready for release: out of date\" with when it was checked, keeping the last run's items", async () => {
+  const [shown] = await open(withReady({ ...CHECKED, state: "stale", behind: 2,
+    items: [{ kind: "conflict", name: "README.md", why: null }] }));
+  expect(readiness(shown.app)).toEqual({ state: "program-ready-stale", said: "Ready for release: out of date, checked 3 Dec 11:00 UTC",
+    base: "integrate/admin-data is 2 commits behind main", items: [["conflict", "conflict in README.md"]], resolved: null });
+  neverBareReady(shown.app);
+});
+
+test("readiness unchecked: \"Ready for release: not checked yet\", naming no base; a document without readiness draws none", async () => {
+  const [shown] = await open(withReady({ state: "unchecked", base: null, default: null, behind: null, at: null, items: [], resolved: [] }));
+  expect(readiness(shown.app)).toEqual({ state: "program-ready-unchecked", said: "Ready for release: not checked yet",
+    base: null, items: [], resolved: null });
+  neverBareReady(shown.app);
+  const [older] = await open(renderProgram(BOARDS.releasing()));
+  expect(readiness(older.app)).toBeNull();
+});
+
+test("readiness's words are text, never markup", async () => {
+  const [shown] = await open(withReady({ ...CHECKED, state: "failing", base: "<b>base</b>",
+    items: [{ kind: "build", name: "<img src=x onerror=alert(1)>", why: "<i>why</i>" }] }));
+  expect(shown.app.querySelectorAll(".program-ready b, .program-ready img, .program-ready i")).toHaveLength(0);
+  expect(readiness(shown.app).items).toEqual([["build", "build <img src=x onerror=alert(1)> failed: <i>why</i>"]]);
+});
+
+test("a closed line names whom its release still waits on and how far its follow-up has come", async () => {
+  const closedLine = line(1, "Closed", { stops: [2, 2], dashed: false, waitingOn: ["Finance"],
+    followUp: { key: "PH-9", merged: 1, total: 2, state: "waiting" } });
+  // Its record, read afresh, holds a standing release wait on Finance from before its close.
+  const held = recordFor({ ...closedLine, waitingOn: null });
+  held.journal.splice(held.journal.length - 1, 0, { id: 90, at: "2026-12-03T03:00:00Z", kind: "wait.named", subject: null,
+    data: { on: "Finance", text: "Finance signs off the release", holds: "release" } });
+  const doc = program([closedLine, line(2, "In review", { stops: [1, 3], dashed: false })],
+    { state: "Underway", headline: "Line 2 is running: 1 of 3 stops." });
+  const [shown] = await open(renderProgram(doc, { records: { 1: held } }));
+  expect(rows(shown.app)).toEqual([["1", "Epic 1", "Closed · waiting on Finance"], ["2", "Epic 2", "In review"]]);
+  const closed = shown.app.querySelector('.program-line[data-row="1"]');
+  expect(closed.querySelector(".mark-follow-up").textContent).toBe("follow-up PH-9: 1 of 2 merged");
+  expect(closed.querySelector(".line-facts").classList.contains("wait")).toBe(true);
+  expect(shown.app.querySelector('.program-line[data-row="2"] .mark-follow-up')).toBe(null);
+  // A follow-up that stopped says so, on main too.
+  const later = program([
+    line(1, "On main", { stops: [2, 2], dashed: false, followUp: { key: "PH-9", merged: 1, total: 2, state: "stopped" } }),
+    line(2, "Building", { stops: [1, 3], dashed: false })],
+    { state: "Underway", headline: "Line 2 is running: 1 of 3 stops." });
+  const [again] = await open(renderProgram(later));
+  expect(rows(again.app)).toEqual([["1", "Epic 1", "On main"], ["2", "Epic 2", "Building"]]);
+  expect(again.app.querySelector('.program-line[data-row="1"] .mark-follow-up').textContent)
+    .toBe("follow-up PH-9: 1 of 2 merged, stopped");
+  expect(again.app.querySelector('.program-line[data-row="2"] .mark-follow-up')).toBe(null);
+  // Two parties are counted, and In QA says it too.
+  const twice = recordFor({ ...closedLine, state: "In QA", waitingOn: null });
+  twice.journal.splice(twice.journal.length - 1, 0, ...["Finance", "Legal"].map((on, index) => ({ id: 90 + index,
+    at: "2026-12-03T03:00:00Z", kind: "wait.named", subject: null, data: { on, text: `${on} signs off`, holds: "release" } })));
+  const qa = program([line(1, "In QA", { stops: [2, 2], dashed: false, waitingOn: ["Finance", "Legal"] }),
+    line(2, "In review", { stops: [1, 3], dashed: false })], { state: "Underway", headline: "Line 2 is running: 1 of 3 stops." });
+  const [both] = await open(renderProgram(qa, { records: { 1: twice } }));
+  expect(rows(both.app)[0]).toEqual(["1", "Epic 1", "In QA · waiting on 2 people"]);
+});

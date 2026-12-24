@@ -561,6 +561,11 @@ class DeclaredMechanicsCorpusTests(unittest.TestCase):
         text = (ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")
         section = " ".join(markdown_section(text, "Handoff").split())
         self.assertIn("Save the plan in the planning folder", section)
+        # Where the configuration gives plans a home, the Handoff says a plan is saved and edited only there.
+        self.assertIn("Where the configuration sets `plans.home`, save and edit a plan only on its home: the default "
+                      "branch under `default`; under `integration`, a delivery's own plan on its integration base and "
+                      "every other plan on the default branch. The other branch's copy is never edited; a sync brings "
+                      "it.", section)
 
     def test_plan_work_names_its_template_and_the_template_marks_every_section(self) -> None:
         text = (ROOT / "skills/plan-work/SKILL.md").read_text(encoding="utf-8")

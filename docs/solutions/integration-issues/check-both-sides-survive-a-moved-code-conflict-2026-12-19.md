@@ -1,6 +1,7 @@
 ---
 title: Check that both sides survive a conflict where one side moved the code the other edited
 date: 2026-12-19
+last_updated: 2026-12-24
 category: integration-issues
 module: tests
 problem_type: integration_issue
@@ -95,6 +96,13 @@ delivery record names them; the integration review reads each resolution with
 `git show --cc`. When two parallel epics plan to change one test module, and one
 of them restructures it, land the restructuring first or tell the other epic's lanes, so
 their additions go into the new layout.
+
+The check compares lines verbatim, so it reports a hunk as missing whenever a resolution merges a line both sides
+changed. That happens with a table row in a command reference that one side extended and the other reworded. It
+can also report a hunk that is in the result byte for byte at a shifted position. Confirm each named hunk by
+reading the result, not the report, and record the ones that are merged or moved with `--keep PATH:LINE --why`,
+saying for each how it survives. When both sides changed the same row, a character-level three-way merge of that
+row against the merge base keeps both changes where they don't overlap; resolve it by hand where they do.
 
 ## Related Issues
 

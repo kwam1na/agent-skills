@@ -99,7 +99,7 @@
             "needs",
             "waiting"
           ],
-          "description": "What needs the operator. needs: every operator item of a running line and each lead's item overdue at the operator's level, in line order, and a closed line's open ship pull request (kind shipPullRequest). waiting: one row per named party the lines wait on, with every row it holds and its earliest since, longest wait first.",
+          "description": "What needs the operator. needs: every operator item of a running line and each lead's item overdue at the operator's level, in line order, and a closed line's open ship pull request (kind shipPullRequest). Each need names the journal entry it came from when it has one. waiting: one row per named party the lines wait on, a closed line's release waits among them, with every row it holds and its earliest since, longest wait first.",
           "properties": {
             "needs": {
               "type": "array",
@@ -151,6 +151,11 @@
                       "operator"
                     ],
                     "description": "Whom the item waits on: the operator, or the lead, for a lead's item that stood past the operator's limit."
+                  },
+                  "entry": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The journal entry the need came from, in its member's record: with the member's key, a question's identity. The wait's key stays its token."
                   }
                 }
               }
@@ -194,6 +199,186 @@
               }
             }
           }
+        },
+        "membership": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "complete",
+            "listed",
+            "unlisted",
+            "unfound",
+            "stale",
+            "problems",
+            "oldest"
+          ],
+          "properties": {
+            "complete": {
+              "type": "boolean",
+              "description": "True only with no unlisted, unfound or stale line and no problem: the hub holds every member it can see, read from evidence under an hour old."
+            },
+            "listed": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The member lines the Epics table names."
+            },
+            "unlisted": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The lines drawn from a delivery that claims the program while no Epics row names it."
+            },
+            "unfound": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The member lines not seen yet, a row naming its key but linking no plan among them."
+            },
+            "stale": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The member lines read from evidence over an hour old, or from a record that can't be read."
+            },
+            "problems": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+                  },
+                  "plan": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 600
+                  },
+                  "cause": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              },
+              "description": "The reads that failed while the hub was built, such as a member repository whose cards couldn't be fetched, each with the member's key or plan when it names one."
+            },
+            "oldest": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The earliest time the running lines' evidence was heard from; null with no running line."
+            }
+          },
+          "description": "The program's membership as the build reconciled its Epics table with the deliveries that claim it."
+        },
+        "ready": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "base",
+            "default",
+            "behind",
+            "at",
+            "items",
+            "resolved"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "ready",
+                "failing",
+                "stale",
+                "unchecked"
+              ],
+              "description": "Ready with nothing failing, failing with at least one item, stale when the check is older than either remote head, unchecked before any check ran."
+            },
+            "base": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The integration branch checked; null when unchecked."
+            },
+            "default": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 255,
+              "description": "The default branch it was merged with; null when unchecked."
+            },
+            "behind": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "The commits the base lacks from the default branch; null when unchecked."
+            },
+            "at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "description": "When the check ran, in UTC; null when unchecked."
+            },
+            "items": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "name",
+                  "why"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "conflict",
+                      "build",
+                      "suite"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 600
+                  },
+                  "why": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 600
+                  }
+                }
+              },
+              "description": "What failed: a conflicting file, a build and its error's last line, or the full suite and its last line."
+            },
+            "resolved": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 600
+              },
+              "description": "The plan files the check resolved to their home's side."
+            }
+          },
+          "description": "Whether the program's integration base is ready for release, as its last check found it."
         }
       }
     },
@@ -262,11 +447,16 @@
           "member": {
             "type": "boolean"
           },
+          "listed": {
+            "const": false,
+            "description": "False on a line no Epics row names, drawn after the table's lines from a delivery that claims the program; absent on every other line."
+          },
           "source": {
             "enum": [
               "record",
               "archive",
               "hosted",
+              "card",
               "preview",
               "plan",
               "none"
@@ -293,7 +483,7 @@
           },
           "marks": {
             "type": "array",
-            "maxItems": 4,
+            "maxItems": 5,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -306,7 +496,9 @@
                     "listener",
                     "stale",
                     "quiet",
-                    "page"
+                    "page",
+                    "unfound",
+                    "unlisted"
                   ]
                 },
                 "since": {
@@ -317,11 +509,11 @@
                 "why": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 64
+                  "maxLength": 2000
                 }
               }
             },
-            "description": "A line's health marks, each once in the order listener, stale, quiet, page: the lead's not-listening item is on its list, the hub's copy is over an hour behind, no journal entry for 6 hours while it waits on nobody, or its hosted page has fallen behind (its publisher failed or stopped, its watcher is gone, its final cut isn't published, or its viewer hasn't confirmed it for over an hour), with why. A running line carries any of them; a closed line only page. A mark never changes the state."
+            "description": "A line's health marks, each once in the order listener, stale, quiet, page, unfound, unlisted: the lead's not-listening item is on its list, the hub's copy is over an hour behind, no journal entry for 6 hours while it waits on nobody, its hosted page has fallen behind (its publisher failed or stopped, its watcher is gone, its final cut isn't published, or its viewer hasn't confirmed it for over an hour), with why, a member the hub looked for and hasn't seen yet, with why: what it looked for and where, or a line no Epics row names, drawn from a delivery that claims the program, with why. A running line carries any of them but unfound; a closed line only page; a plan-side line stale, when its record can't be read, or unfound; and a line no Epics row names unlisted beside those. A mark never changes the state."
           },
           "stops": {
             "type": [
@@ -466,7 +658,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "The parties a line that hasn't closed waits on, each once, longest wait first: whom its lanes are held on and whom its story holds name, as its record names them; null for none."
+            "description": "The parties a line waits on, each once, longest wait first: whom its lanes are held on, whom its story holds and its standing named waits name, as its record names them, and on a closed line that doesn't read On main, whom its standing release waits name; null for none."
           },
           "asks": {
             "type": [
@@ -490,6 +682,40 @@
               ]
             },
             "description": "What an earlier build set beside a line's state; a new document leaves it out."
+          },
+          "followUp": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "merged",
+              "total",
+              "state"
+            ],
+            "description": "A closed line's follow-up, as the follow-up's own record says: its key, how many of its pull requests merged of how many, and its state, stopped when one stopped, merged once every one merged, else waiting. Only on a closed line.",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9]*-[0-9]+$"
+              },
+              "merged": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 200
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              },
+              "state": {
+                "enum": [
+                  "waiting",
+                  "merged",
+                  "stopped"
+                ]
+              }
+            }
           }
         }
       }

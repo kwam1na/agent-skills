@@ -221,6 +221,29 @@ class StatesFromRecordsTests(unittest.TestCase):
         self.assertEqual(ps.attention([drawn]), {"needs": [], "waiting": []})
 
 
+class CardFactsTests(unittest.TestCase):
+    """`card_facts`: the state a member card alone gives, for a member whose page can't be read."""
+
+    def read(self, **card) -> dict:
+        return ps.line(1, "Ready", ps.card_facts({"spec": "member-card/1", "key": "PH-1", **card}, NOW), None, NOW)
+
+    def test_a_closed_card_reads_closed_or_ended_and_a_running_one_idle_and_stale_once_an_hour_old(self) -> None:
+        closed = self.read(phase="closed", at=ago(hours=3), stops=[4, 4])
+        self.assertEqual((closed["state"], closed["marks"], closed["stops"]), ("Closed", [], [4, 4]))
+        self.assertEqual(self.read(phase="ended", at=ago(hours=3))["state"], "Ended")
+        old = self.read(phase="running", at=ago(hours=2), stops=[1, 3])
+        self.assertEqual((old["state"], old["marks"], old["stops"], old["needs"], old["waits"]),
+                         ("Idle", [{"kind": "stale", "since": ago(hours=2)}], [1, 3], [], []))
+        self.assertEqual(self.read(phase="running", at=ago(minutes=5))["marks"], [])
+        # A card stamped ahead of the hub's clock is heard from now.
+        self.assertEqual(self.read(phase="running", at=ago(hours=-2))["marks"], [])
+        self.assertEqual(ps.card_facts({"phase": "running", "at": ago(hours=-2)}, NOW)["lastEntry"], ago())
+        self.assertEqual(ps.card_facts({"phase": "running", "at": ago(minutes=5), "integration": "integrate/x",
+                                        "stops": [3, 1]}, NOW)["integration"], "integrate/x")
+        self.assertEqual(ps.card_facts({"phase": "running", "at": ago(minutes=5), "stops": [3, 1]}, NOW)["stops"],
+                         [0, 0])
+
+
 class NeedsTests(unittest.TestCase):
     def test_only_an_item_for_the_operator_is_a_need(self) -> None:
         odd = {"text": "Sign the release note.", "kind": "signature", "who": "operator", "since": ago(hours=3)}
@@ -373,6 +396,132 @@ class WaitsTests(unittest.TestCase):
                                     [{**held, "data": {"on": "Legal"}}]), [{"party": "Legal", "since": ago(hours=6)}])
 
 
+def named(entry_id: int, on: str, holds: str, *, subject: str | None = None, at: str | None = None) -> dict:
+    """A `wait.named` entry as `lead-wait-on` journals it."""
+    return {"id": entry_id, "kind": "wait.named", "at": at or ago(hours=3), **({"subject": subject} if subject else {}),
+            "data": {"on": on, "text": f"{on} has to answer", "holds": holds}}
+
+
+def named_item(entry: dict) -> dict:
+    """The `namedWait` item run-delivery lists for a standing wait, the operator's."""
+    return {"text": f"Waiting on {entry['data']['on']}", "kind": "namedWait", "who": "operator",
+            "since": entry["at"], "fields": {"entry": entry["id"], "on": entry["data"]["on"]}}
+
+
+class NamedWaitsTests(unittest.TestCase):
+    """`lead-wait-on`'s waits on the hub: a standing `wait.named` is a wait on its party, never one of the operator's
+    own needs, and a release wait outlives the close until the line reads On main."""
+
+    STORY = {"planned": [{"subject": "PH-7", "stage": "planned"}],
+             "queue": [{"subject": "PH-2", "stage": "queued"}], "lanes": [lane("lane-1", "handed")]}
+
+    def test_a_running_record_with_a_story_wait_on_finance_reads_waiting_on_finance_not_needs_you(self) -> None:
+        wait = named(4, "Finance", "merge", subject="PH-2")
+        drawn, found = read_record(self.STORY, [wait], needs_list(named_item(wait)))
+        self.assertEqual(found["needs"], [])
+        self.assertEqual(found["waits"], [{"party": "Finance", "since": wait["at"]}])
+        # The story's merge is held for Finance, so its queued candidate is not merging.
+        self.assertEqual((drawn["state"], drawn["waitingOn"], drawn["needs"]), ("Waiting", ["Finance"], []))
+        self.assertEqual(ps.attention([drawn]), {
+            "needs": [], "waiting": [{"party": "Finance", "rows": [1], "since": wait["at"]}]})
+
+    def test_a_delivery_wait_names_its_party_and_a_cleared_one_nobody(self) -> None:
+        wait = named(5, "Legal", "release")
+        drawn, _ = read_record({}, [wait])
+        self.assertEqual((drawn["state"], drawn["waitingOn"]), ("Waiting", ["Legal"]))
+        cleared = {"id": 6, "kind": "wait.cleared", "at": ago(hours=1), "answers": [5], "data": {"on": "Legal"}}
+        drawn, found = read_record({}, [wait, cleared])
+        self.assertEqual((drawn["state"], drawn["waitingOn"], found["waits"]), ("Idle", [], []))
+
+    def test_a_merge_wait_holds_only_its_own_story_s_candidate(self) -> None:
+        state = {"queue": [{"subject": "PH-2", "stage": "queued"}, {"subject": "PH-3", "stage": "checking"}]}
+        drawn, found = read_record(state, [named(4, "Finance", "merge", subject="PH-2")])
+        self.assertEqual((found["queued"], drawn["state"], drawn["waitingOn"]), (True, "Merging", ["Finance"]))
+        # An approval's merge wait naming no story holds every merge; one naming stories holds only theirs.
+        every = {**named(7, "Finance", "merge"), "data": {"on": "Finance", "text": "t", "holds": "merge",
+                                                          "approval": "approval-1"}}
+        self.assertFalse(read_record(state, [every])[1]["queued"])
+        some = {**every, "data": {**every["data"], "stories": ["PH-2"]}}
+        self.assertTrue(read_record(state, [some])[1]["queued"])
+        self.assertFalse(read_record({"queue": [{"subject": "PH-2", "stage": "queued"}]}, [some])[1]["queued"])
+
+    def test_a_closed_record_keeps_its_standing_release_waits_until_the_release_is_on_main(self) -> None:
+        journal = [named(4, "Finance", "release", at=ago(hours=9)), named(5, "Design", "merge", subject="PH-2"),
+                   {"id": 8, "kind": "delivery.closed", "at": ago(hours=2)}]
+        found = ps.record_facts({"lanes": [lane("lane-1", "waiting", "Legal")]}, journal, None, live=True)
+        self.assertEqual((found["waits"], found["releaseWaits"]),
+                         ([], [{"party": "Finance", "since": ago(hours=9)}]))
+        for release, state in ((None, "Closed"), (IN_QA, "In QA")):
+            with self.subTest(state=state):
+                drawn = ps.line(1, "Ready", found, release, NOW)
+                self.assertEqual((drawn["state"], drawn["waitingOn"], drawn["needs"]), (state, ["Finance"], []))
+                self.assertEqual(ps.attention([drawn])["waiting"],
+                                 [{"party": "Finance", "rows": [1], "since": ago(hours=9)}])
+        ended = ps.line(1, "Ready", {**found, "finishMet": False}, None, NOW)
+        self.assertEqual((ended["state"], ended["waitingOn"]), ("Ended", ["Finance"]))
+        drawn = ps.line(1, "Ready", found, ON_MAIN, NOW)
+        self.assertEqual((drawn["state"], drawn["waits"], drawn["waitingOn"]), ("On main", [], []))
+        self.assertEqual(ps.attention([drawn])["waiting"], [])
+
+    def test_release_waits_name_each_party_once_from_its_earliest_wait_and_never_an_unnamed_one(self) -> None:
+        journal = [named(4, "Finance", "release", at=ago(hours=2)), named(5, "Finance", "release", at=ago(hours=6)),
+                   named(6, "operator", "release"), named(7, "Legal", "release", at=ago(hours=4)),
+                   {"id": 8, "kind": "delivery.closed", "at": ago(hours=1)}]
+        self.assertEqual(ps.record_facts({}, journal, None, live=True)["releaseWaits"],
+                         [{"party": "Finance", "since": ago(hours=6)}, {"party": "Legal", "since": ago(hours=4)}])
+
+    def test_a_named_wait_on_the_operator_or_the_lead_stays_a_need(self) -> None:
+        """An approval's merge wait names the operator: the hub lists it as a need, since it names no party."""
+        wait = named(4, "operator", "merge")
+        wait["data"].update(approval="approval-1")
+        drawn, found = read_record(self.STORY, [wait], needs_list(named_item(wait)))
+        self.assertEqual(([need["kind"] for need in found["needs"]], found["waits"], drawn["state"]),
+                         (["namedWait"], [], "Needs you"))
+
+    def test_a_running_record_keeps_no_release_waits_apart_and_a_card_none(self) -> None:
+        found = ps.record_facts({}, [named(4, "Finance", "release")], None, live=True)
+        self.assertEqual(found["releaseWaits"], [])
+        self.assertEqual(ps.card_facts({"phase": "closed", "at": ago(hours=1)}, NOW)["releaseWaits"], [])
+
+    def test_a_need_keeps_its_journal_entry_when_it_names_a_whole_one(self) -> None:
+        asked = [{**QUESTION, "fields": {"entry": 12}}, {**QUESTION, "fields": {"entry": "12"}},
+                 {**QUESTION, "fields": {"entry": True}}, {**QUESTION, "fields": {"entry": 0}}, QUESTION]
+        needs = ps.record_facts({}, [], needs_list(*asked), live=True)["needs"]
+        self.assertEqual([need.get("entry") for need in needs], [12, None, None, None, None])
+        self.assertEqual(["entry" in need for need in needs], [True, False, False, False, False])
+        drawn = ps.line(1, "Ready", ps.record_facts({}, [], needs_list(asked[0]), live=True), None, NOW)
+        self.assertEqual(ps.attention([drawn])["needs"], [{
+            "rows": [1], "text": QUESTION["text"], "kind": "question", "since": QUESTION["since"],
+            "waitingOn": "operator", "entry": 12}])
+
+
+class FollowUpTests(unittest.TestCase):
+    """A closed member's follow-up, from the follow-up's own record: how many of its pull requests merged, of how many,
+    and its state, stopped when one stopped, merged once every one merged, else waiting."""
+
+    def record(self, *states: str, of: str = "PH-1") -> dict:
+        return {"meta": {"followUp": {"of": of, "base": "main", "prs": [
+            {"url": f"https://example.test/pr/{n}", "order": n, "state": state} for n, state in enumerate(states, 1)]}}}
+
+    def test_a_follow_up_of_two_pull_requests_one_merged_is_one_of_two_waiting(self) -> None:
+        self.assertEqual(ps.follow_up("PH-9", self.record("merged", "waiting"), "PH-1"),
+                         {"key": "PH-9", "merged": 1, "total": 2, "state": "waiting"})
+
+    def test_its_state_stopped_merged_or_waiting(self) -> None:
+        for states, state in ((("merged", "stopped"), "stopped"), (("merged", "merged"), "merged"),
+                              (("waiting",), "waiting"), (("stopped", "waiting"), "stopped")):
+            with self.subTest(states=states):
+                self.assertEqual(ps.follow_up("PH-9", self.record(*states), "PH-1")["state"], state)
+
+    def test_another_member_s_follow_up_or_a_record_it_cant_read_is_none(self) -> None:
+        self.assertIsNone(ps.follow_up("PH-9", self.record("waiting", of="PH-2"), "PH-1"))
+        for state in ({}, {"meta": {"followUp": {"of": "PH-1"}}}, {"meta": {"followUp": {"of": "PH-1", "prs": []}}},
+                      {"meta": {"followUp": {"of": "PH-1", "prs": ["x"]}}}, [], None,
+                      {"meta": {"followUp": {"of": "PH-1", "prs": [{"state": "lost"}]}}}):
+            with self.subTest(state=state):
+                self.assertIsNone(ps.follow_up("PH-9", state, "PH-1"))
+
+
 class MarksTests(unittest.TestCase):
     def marks(self, found: dict, release: dict | None = None) -> list[dict]:
         return ps.line(1, "Ready", found, release, NOW)["marks"]
@@ -502,7 +651,7 @@ class MarksTests(unittest.TestCase):
                          ("Idle", [{"kind": "page", "why": "unconfirmed"}]))
 
     def test_marks_keep_their_order_with_the_page_mark_last(self) -> None:
-        self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page"))
+        self.assertEqual(ps.MARKS, ("listener", "stale", "quiet", "page", "unfound", "unlisted"))
 
     def test_a_live_record_with_a_week_old_entry_and_no_wait_is_quiet_and_one_waiting_is_not(self) -> None:
         journal = [{"kind": "lane.assigned", "at": ago(hours=7)}]
@@ -528,7 +677,7 @@ class RecordFactsTests(unittest.TestCase):
                                  "listener": True, "lastEntry": ago(hours=2), "listAt": ago(minutes=2), "readAt": None,
                                  "stops": [2, 4], "queued": True, "review": False, "building": False,
                                  "waits": [{"party": "Finance", "since": ago(hours=2)}],
-                                 "integration": "integration-PH-1"})
+                                 "releaseWaits": [], "integration": "integration-PH-1"})
 
     def test_a_queue_holding_only_landed_or_stopped_candidates_is_not_merging(self) -> None:
         state = {"planned": [{"subject": "PH-1", "stage": "building"}],

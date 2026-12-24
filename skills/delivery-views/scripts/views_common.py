@@ -585,6 +585,27 @@ def runs_cache_path(state_directory: Path) -> Path:
     return state_directory / ".cache" / "delivery-views" / "runs.json"
 
 
+def _git_common(root: Path) -> Path | None:
+    try:
+        found = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
+                               capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return Path(found.stdout.strip()) if found.returncode == 0 and found.stdout.strip() else None
+
+
+def programs_folder(root: Path, binding: object) -> Path | None:
+    """Where program-view keeps the hubs, `<main checkout>/<work directory>/program`: the work directory is the
+    binding's workRoot's folder, `.orchestration` without one. None outside a git repository. The one resolution:
+    render.py, run-delivery's hub folder and the live server's program route all read it."""
+    common = _git_common(root)
+    if common is None:
+        return None
+    work_root = binding.get("workRoot") if isinstance(binding, dict) else None
+    work = str(PurePosixPath(work_root).parent) if isinstance(work_root, str) and work_root.strip() else ".orchestration"
+    return common.parent / work / "program"
+
+
 def theme_key(state_directory: Path) -> str:
     digest = hashlib.sha256(str(Path(state_directory).resolve()).encode("utf-8")).hexdigest()[:16]
     return f"delivery-views:{digest}:theme"
@@ -1100,7 +1121,7 @@ def validate_plan(value: object, *, planning: bool | None = None, for_display: b
     approval_ids: set[str] = set()
     for i, approval in enumerate(_bounded(plan.get("approvals", []), "approvals", PLAN_LIST)):
         at = f"approvals[{i}]"
-        _plan_object(approval, at, {"id", "text", "state", "who", "blocking"}, {"text", "state"})
+        _plan_object(approval, at, {"id", "text", "state", "who", "blocking", "gates", "stories"}, {"text", "state"})
         if "id" in approval:
             if _plan_id(approval["id"], f"{at}.id") in approval_ids:
                 raise ConfigError(f"{at}.id: repeats an approval id")
@@ -1112,6 +1133,17 @@ def validate_plan(value: object, *, planning: bool | None = None, for_display: b
             _text(approval["who"], f"{at}.who", PLAN_LABEL)
         if "blocking" in approval and not isinstance(approval["blocking"], bool):
             raise ConfigError(f"{at}.blocking: must be true or false")
+        # A merge-gating approval holds the merges of its `stories`, or of every story when it names none.
+        if "gates" in approval and approval["gates"] != "merge":
+            raise ConfigError(f"{at}.gates: must be merge")
+        if "stories" in approval:
+            if "gates" not in approval:
+                raise ConfigError(f"{at}.stories: names the stories an approval gates, so it needs gates")
+            named: set[str] = set()
+            for j, story in enumerate(_bounded(approval["stories"], f"{at}.stories", PLAN_LIST)):
+                if _plan_id(story, f"{at}.stories[{j}]") in named:
+                    raise ConfigError(f"{at}.stories[{j}]: repeats a story")
+                named.add(story)
     for i, text in enumerate(_bounded(plan.get("outOfScope", []), "outOfScope", PLAN_LIST)):
         _text(text, f"outOfScope[{i}]", PLAN_TEXT)
     if "planReview" in plan:

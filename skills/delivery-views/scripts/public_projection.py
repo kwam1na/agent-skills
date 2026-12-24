@@ -225,36 +225,53 @@ def validate_program(value: object, *, secret_values=()) -> None:
         raise ProjectionError('snapshot.structure') from error
 
 
+def card_page(line: dict) -> str | None:
+    """The hosted page a line read from a member's card names: the preview's while it is planning, the delivery's
+    after. A card's page is public, as the page itself is."""
+    found = line.get('found') or {}
+    return found.get('page') if found.get('source') == 'card' and isinstance(found.get('page'), str) else None
+
+
 def project_program(doc: dict, drawn: dict, hosted: dict, *, source_fingerprint: str, secret_values=()) -> dict:
     """A program hub's public cut from its document as the hub reads it (`render.refreshed_program`), what each line
     draws (`render.program_lines`), and `hosted`, {member key: its hosted delivery page}, holding only the members
-    whose hosted identity this publisher holds. A member from another repository opens the hosted page its row in the
+    whose hosted identity this publisher holds. A member read from its card opens the page its card names, which is
+    newer than its row's link; a member from another repository otherwise opens the hosted page its row in the
     program plan links. Where each member was found stays as its kind alone, and no local address reaches the cut: a
-    line opens a member's hosted page or nothing. Each line carries its health marks, and the program its closed count
-    and attention list: a document an earlier build wrote, without them, gives its closed count and an empty list."""
+    line opens a member's hosted page or nothing. Each line carries its health marks, and `listed: false` when no Epics
+    row names it, and the program its closed count, attention list, membership and release readiness: a document an
+    earlier build wrote, without them, gives its closed count, an empty list and neither of the others. Readiness holds
+    branch names, plan paths, build ids and an error's last line: free text, left out where it names a local address,
+    that passes the configured-secret check with the rest of the cut."""
     sheet = render._program_model().program_state
     lines = []
     for line in doc['lines']:
         stories = (drawn.get(str(line['row'])) or {}).get('stories') or []
         lines.append({'row': line['row'], 'key': line['key'], 'title': line['title'], 'scope': line['scope'],
                       'dependsOn': list(line['dependsOn']), 'cutFrom': line['cutFrom'], 'member': line['member'],
+                      **({'listed': False} if line.get('listed') is False else {}),
                       'source': line['found']['source'], 'state': line['state'],
                       'marks': [dict(mark) for mark in line.get('marks') or []],
                       'stops': line['stops'], 'release': line['release'], 'from': line['from'], 'dashed': line['dashed'],
                       'repository': line.get('repository'), 'group': line.get('group'),
                       'waitingOn': line.get('waitingOn'),
+                      **({'followUp': dict(line['followUp'])} if isinstance(line.get('followUp'), dict) else {}),
                       'stories': [{**{name: story[name] for name in ('subject', 'title', 'lane', 'landed', 'landedAt')},
                                    'handed': story.get('handed') is True} for story in stories],
-                      'href': (hosted.get(line['key']) or line.get('hosted')) if line['key'] else None})
+                      'href': (hosted.get(line['key']) or card_page(line) or line.get('hosted')) if line['key']
+                      else None})
     program = doc['program']
     value = copy.deepcopy({'schemaVersion': PROGRAM_SCHEMA['properties']['schemaVersion']['const'],
                            'sourceFingerprint': source_fingerprint,
                            'program': {name: program[name] for name in ('name', 'folder', 'default', 'state', 'headline', 'note')}
                            | {'updated': doc['updated'], 'repository': program.get('repository'),
                               'closed': program.get('closed') or sheet.closed_count(doc['lines']),
-                              'attention': program.get('attention') or {'needs': [], 'waiting': []}},
+                              'attention': program.get('attention') or {'needs': [], 'waiting': []},
+                              **({'membership': program['membership']} if 'membership' in program else {}),
+                              **({'ready': program['ready']} if 'ready' in program else {})},
                            'lines': lines, 'warnings': list(doc['warnings'])})
     _public_program_attention(value['program'], value['lines'])
+    _public_ready(value['program'])
     validate_program(value, secret_values=secret_values)
     return value
 
@@ -551,6 +568,16 @@ def _public_needs(needs):
     elif 'items' in needs and not _local_detail(items):
         safe['items'] = _attention_fields(items)
     return safe
+
+
+def _public_ready(program):
+    """A failed build's or suite's last line is free text: one naming a local address keeps its item, without the line."""
+    ready = program.get('ready')
+    if not isinstance(ready, dict):
+        return
+    for item in ready.get('items') or []:
+        if isinstance(item, dict) and _local_detail(item.get('why')):
+            item['why'] = None
 
 
 def _public_program_attention(program, lines):

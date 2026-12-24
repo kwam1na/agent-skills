@@ -1,7 +1,7 @@
 ---
 title: "Select checks by what reads a change, not only by what it touches"
 date: 2026-11-08
-last_updated: 2026-12-20
+last_updated: 2026-12-24
 category: best-practices
 module: orchestrate-work
 problem_type: best_practice
@@ -95,6 +95,12 @@ memory.
   `tool_commit`: a new finishing command committed with a raw `git` call, and no selection had run the
   pin, because no `readers` entry names `tests.test_run_delivery_tool_commits` for that script. Until
   one does, select the pin by hand for any change to how `run_delivery.py` runs git.
+- A test that polices wording is a reader of every file whose wording it polices. The core boundary test
+  forbids host-forge terms such as "pull request" in the orchestration text. One story added a section
+  saying "pull request" to the orchestration guide, and its 61 proposed checks didn't include
+  `tests.test_core_boundary`: the `skills/**/*.md` readers entry names the corpus pins but not that test.
+  The section landed and broke the base for every story after it, until a repair story reworded it. So
+  the boundary test has to sit on the readers entry for the text it reads.
 
 ## Examples
 

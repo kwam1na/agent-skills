@@ -239,9 +239,10 @@ Lane 2, tier 2, after EX-2 and EX-3. Test-first. Files: `src/api/visitor.py`.
 ## Plan Format for a Program
 
 A program is one plan delivered as several epics, each its own delivery. The
-program plan is the only place a program is recorded: no delivery records its
-program, and run-delivery's `program-view` builds the program hub from the plan
-alone, with each member's record or archive.
+program plan records the program, and each delivery claims the program it
+belongs to in its own record. run-delivery's `program-view` builds the program
+hub from the plan, with each member's record, archive or card, and reconciles
+the plan's Epics table with the deliveries that claim it.
 
 - A plan is a program plan when it has a `## Epics` section holding a table with
   the columns `#`, `Epic`, `Scope` and `Depends on`, and optionally `Cut from`
@@ -278,17 +279,60 @@ Membership:
 - A delivery is a member when the table names its key and its link names a plan
   file in the program plan's own folder, not a subfolder or another folder.
 - An epic from another repository is a member when its row names the
-  repository. Its state is read from the hosted page its row links, when that
-  page can be read, or from the copy the hub kept from its last read. Without
-  one it is plan-side: Planning when its key links its plan, by a path or its
-  file on a forge, else Proposed. Its
+  repository. It is found by its member card on that repository's remote: by
+  its key, else, while it is being planned, by the plan path its key's forge
+  link names, so link the plan's file, not a folder or a tracker page. Its state
+  is read from the page its card names, else from the hosted page its row links,
+  when that page can be read, or from the copy the hub kept from its last read.
+  Without one it is plan-side: Planning when its key links its plan, by a path
+  or its file on a forge, else Proposed. Its
   dependencies draw like any other line's.
+- A member's link moves by itself: once its card names a delivery page, the hub
+  follows that page and warns that the row's own link is older. The table is
+  never edited for it.
+- A member card is written where a program reads it: when the member's plan
+  belongs to a program plan in its repository, or when that repository's
+  `.agents/run-delivery.json` sets `program.cards`, as one whose deliveries are
+  members of another repository's program does.
+- A member closed anywhere reads Closed, or Ended with a finish line unmet,
+  from its card, though this machine holds no record or archive of it, and
+  over a record here that hasn't closed. Once read, the line of a member with
+  no record or archive here is kept: when its card can't be read later, the
+  hub keeps the line as last built and warns,
+  naming its archive's locator. A card names no machine, user or absolute
+  path: the closing machine maps the locator to its archive folder in its own
+  `agent-skills/archive-locators.json` under `$XDG_STATE_HOME`, else
+  `~/.local/state`, which never leaves it. A close whose map can't be written
+  says so and pushes its card with no archive, and a later close or card step
+  tries again.
 - A keyed row whose plan sits elsewhere and that names no repository is no
   member: the hub leaves it out and says so in a warning.
-- A member with no record or archive is Proposed while its plan file is
+- A row naming a key must link its plan. A row whose key links no plan, such as
+  a tracker's page, is still a member: a Proposed line marked `unfound`, "row N
+  names KEY but links no plan", naming the record that claims it. The fix is the
+  one link.
+- A delivery claims its program: `plan-open`, `lead-setup` and `lead-init`
+  write it into its record (`meta.program`, journalled as `program.claimed`), as
+  the program plan whose table links its plan, else the one program plan in its
+  plan's own folder, and its supervisor claims it for a record set up before.
+  The claim is evidence, never an edit: the table keeps each line's place,
+  title, dependencies and link.
+- A delivery that claims the program while no row names its key or links its
+  plan is drawn after the table's rows, marked `unlisted`, "not in the Epics
+  table", read from its record, archive or card. It is counted, never dropped:
+  add its row. A delivery claiming another program for a key a row names, or a
+  plan one links, leaves the row as it reads; the hub warns, naming both plans,
+  and its membership is incomplete until one of them changes. A program plan
+  moved or renamed leaves its deliveries claiming the old path: that is the same
+  problem, naming the plan no longer there.
+- A member with no record, archive or card is Proposed while its plan file is
   missing, Planning while it has one, and Ready once its review record,
-  `<plan>.review.json`, says every lens aligned. Once it has a record or an
-  archive, its state comes from that.
+  `<plan>.review.json`, says every lens aligned. Its preview, found by its plan
+  path, or its planning card makes it Planning though its plan file is still in
+  a lead's worktree. Once it has a record, an archive or a card past planning,
+  its state comes from that.
+- A keyed member found nowhere is Proposed and marked `unfound`, with why: what
+  the hub looked for and where. It means not seen yet, never not a member.
 - A key that two program plans in one folder both name belongs to neither, and
   a build of either plan is refused, naming both.
 - The program plan's folder name names its hub. Keep one program plan per
@@ -296,6 +340,16 @@ Membership:
   program plan the tree still holds.
 - The hub's name is the plan's front matter `title`, else its `# ` heading
   without a trailing ` - Plan`, else its folder name.
+- A member's named waits (`lead-wait-on`) show on the hub under their party,
+  not as the operator's own needs. A closed member keeps its release waits on
+  its line until it reads On main, and names its follow-up's progress there,
+  so a finish line that waits on a party or a follow-up reads from the hub.
+- A program plan's Finish line names its integration base as ready for
+  release. Only a `ready` reading of `program-ready --plan <program plan>`
+  that isn't stale meets it: the default branch merged into the base with no
+  conflict outside plan files, each `program.builds` and the full suite
+  passing at the merged tree, and neither branch moved since. Nothing else
+  reads a program's finish line.
 
 Each member's own plan keeps the delivery format above. Where the run-delivery
 tool is installed and the repository publishes a hosted view, `plan-view` on
@@ -322,6 +376,11 @@ Where the repository tracks plans, commit the saved plan under its rules before
 plan review or removing the checkout: an untracked plan goes with its checkout,
 and a tool that needs a clean checkout refuses it. Whether plans are tracked stays
 the repository's call.
+
+Where the configuration sets `plans.home`, save and edit a plan only on its home:
+the default branch under `default`; under `integration`, a delivery's own plan on
+its integration base and every other plan on the default branch. The other
+branch's copy is never edited; a sync brings it.
 
 Return the normalized scope, non-goals, finish line, dependencies, scenarios,
 posture, sensors, approval handoffs, and any unavailable optional operations.

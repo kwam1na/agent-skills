@@ -62,6 +62,10 @@ class ProgramHubDocsTests(unittest.TestCase):
             "`Scope` and `Depends on`, and optionally `Cut from` and `Group`",
             "A delivery is a member when the table names its key and its link names a plan file in the program "
             "plan's own folder, not a subfolder or another folder.",
+            "by its key, else, while it is being planned, by the plan path its key's forge link names, so link the "
+            "plan's file, not a folder or a tracker page.",
+            "A keyed member found nowhere is Proposed and marked `unfound`, with why: what the hub looked for and "
+            "where. It means not seen yet, never not a member.",
             "An epic that delivers from another repository names it in parentheses after its title, as `Title "
             "(repository)`",
             "An epic from another repository is a member when its row names the repository.",
@@ -75,6 +79,9 @@ class ProgramHubDocsTests(unittest.TestCase):
             "refused, naming both.",
             "When a plan follows a design input, such as a canvas, a mock or a style sheet, write the decisions it "
             "settles into the plan itself: its palette, where each colour is used, and its type",
+            "A program plan's Finish line names its integration base as ready for release. Only a `ready` reading of "
+            "`program-ready --plan <program plan>` that isn't stale meets it",
+            "Nothing else reads a program's finish line.",
         )
 
     def test_run_delivery_documents_program_view_and_its_decisions(self) -> None:
@@ -85,8 +92,18 @@ class ProgramHubDocsTests(unittest.TestCase):
             # The program session's wait, its wakes and its notifier.
             "| Any | `program-wait --plan P [--follow] [--poll S] [--timeout S]` |",
             "It wakes once for each item of the hub's attention it hasn't seen, by token `row@kind@since@level`: an "
-            "operator's item, a lead's item overdue at the operator's level, and each line's `listener` and `page` "
-            "marks.",
+            "operator's item, a lead's item overdue at the operator's level, and each line's `listener`, `page`, "
+            "`unfound` and `unlisted` marks.",
+            "| Any | `program-members --plan P` |",
+            # The program's readiness for release (decision 18).
+            "| Any | `program-ready --plan P [--base B]` |",
+            "`--base` defaults to the one integration branch every member that names one shares, and is refused, "
+            "naming them, when they differ.",
+            "any other conflict, or a member's own plan the base amended with its own `lead-plan` commit, lists its "
+            "files and ends the run there.",
+            "The hub's \"Ready for release\" line reads `ready`, `failing` with each conflict, build and the suite that "
+            "failed, `stale` once either remote head moves past the one checked, or `unchecked`.",
+            "writes nothing in the hub's folder and publishes nothing.",
             "It holds no lease and no delivery's stop. A host that can't keep a background command running runs it "
             "without `--follow`, as it does `lead-wait`.",
             "| Any | `program-wake --plan P` |",
@@ -128,12 +145,43 @@ class ProgramHubDocsTests(unittest.TestCase):
             '"program": { // optional: the program session\'s wait (program-wait)',
             # The comment runs over lines that each start with //, so each fragment is one line of it.
             "with a `program-digest/1` document on standard input, under 30 s:",
-            "key, what, since, waitingOn, token}]}, waitingOn `lead` or `operator`,",
-            "token the wake key, `row@kind@since@level`, as program-wait",
-            "compares: it says this line's attention changed, and isn't a",
-            "question's identity (two can share one; an escalation changes it). Its",
+            "key, what, since, waitingOn, token, entry?}]}, waitingOn `lead` or",
+            "`operator`. token is the wake key only, `row@kind@since@level`, as",
+            "program-wait compares: it says this line's attention changed, and",
+            "two items can share one. entry, on an item from a journal entry, is",
+            "that entry's id in the member's record: with the key, a question's",
+            "identity, which an escalation leaves as it was. Its",
             "exit and last line of output go into the wake; a failure is said,",
             "never retried, and the item comes again only if its level changes.")
+        self.assertPinned(
+            ROOT / "skills/run-delivery/references/config.md",
+            '"builds": [ // optional: what program-ready builds at the merged tree, in order,',
+            '{ "id": "web", "argv": ["npm", "run", "build"], "cwd": "web", "timeoutSeconds": 900 }')
+
+    def test_delivery_views_documents_the_readiness_line(self) -> None:
+        self.assertPinned(
+            DELIVERY_VIEWS,
+            "The program holds `ready`: whether its integration base is ready for release, as run-delivery's "
+            "`program-ready` last found it in the hub folder's `ready.json`.",
+            "The page draws it as one line that reads \"Ready for release\" in full in every state, with each failing "
+            "item under it; a bare \"Ready\" on the page always means a reviewed plan.")
+
+    def test_delivery_views_documents_named_waits_release_waits_and_follow_ups(self) -> None:
+        self.assertPinned(
+            DELIVERY_VIEWS,
+            "a standing named wait (`lead-wait-on`'s `wait.named` that no `wait.cleared` answers), from its entry's "
+            "time.",
+            "A named wait's `namedWait` item is never a need: the line waits on its party, so it reads Waiting on "
+            "Finance, not Needs you, and a candidate a standing merge wait holds isn't Merging.",
+            "A closed line keeps the parties its standing release waits name as `waitingOn` while it reads Closed, "
+            "Ended or In QA, and on the attention list's waiting rows, and drops them once it reads On main.",
+            "A closed member's line names its follow-up as `followUp`, `{key, merged, total, state}`",
+            "\"Closed · waiting on Finance\"",
+            "(\"follow-up PH-9: 1 of 2 merged\", with \", stopped\" once one stopped)")
+        self.assertPinned(
+            ROOT / "skills/plan-work/SKILL.md",
+            "A member's named waits (`lead-wait-on`) show on the hub under their party, not as the operator's own "
+            "needs. A closed member keeps its release waits on its line until it reads On main")
 
     def test_delivery_views_documents_the_hub_page(self) -> None:
         quiet_hours, stale_seconds = program_state.QUIET_SECONDS // 3600, program_state.STALE_SECONDS
@@ -143,7 +191,12 @@ class ProgramHubDocsTests(unittest.TestCase):
             "## The program hub",
             f"The page asks again every {poll_seconds()} seconds, and the server answers 304 while `program.json`, "
             "every member's record and the minute stand still.",
-            "A member led from another machine shows only once its record or archive reaches this checkout",
+            "The hub reads a member, first match wins, from its live record, its archive, its card, its plan preview, "
+            "then its plan.",
+            "A planning card is plan-side, Planning, and links its preview; a card that closed outranks a record that "
+            "hasn't.",
+            "from the first card naming a delivery page the link moves by itself",
+            "**unfound:** a keyed member the hub looked for and hasn't seen yet, on a Proposed line, with `why`",
             f"**quiet:** no journal entry for {quiet_hours} hours, and the line waits on nobody.",
             "**stale:** the hub's copy is over an hour behind: a live record whose list wasn't rewritten for over an "
             "hour, or a hosted copy last read over an hour ago. A member whose folder can no longer be read keeps the line "

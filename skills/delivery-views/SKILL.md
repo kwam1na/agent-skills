@@ -531,13 +531,16 @@ line stays a line. A row has four columns:
 - its mark, which picks the line to trace it alone on the map;
 - its number and title, with its key, the repository it delivers from and its
   health marks as faint words under them ("lead not listening", "stale since
-  14:02", "quiet 7 h");
+  14:02", "quiet 7 h"), and on a closed line its follow-up's progress
+  ("follow-up PH-9: 1 of 2 merged", with ", stopped" once one stopped);
 - its stories as ticks in its colour, as the map draws them, with one count
   under them: "3 of 5", "5 merged" once closed, or, for a line not started,
   what it comes after ("after 4, 9");
 - one phrase for its state, with nothing under it: "Needs you", "Waiting on
   Finance" or "Waiting on 2 people", "Merging", "In review", "Building", "Idle",
   "Closed", "In QA", "On main", "Ended", "Ready", "Planning" or "Not planned".
+  A closed line that doesn't read On main and whose release still waits on a
+  party says so after its state: "Closed · waiting on Finance".
 
 The whole row opens the delivery's live view, its plan preview, or the hosted
 page of a member from another repository.
@@ -551,11 +554,20 @@ record and the minute stand still. Each record and archive line is read afresh
 from its member's record on every draw. Where each member was found, its
 release and how the lines stack stay as `program-view` built them.
 
-The hub reads its members from this machine's records and archives only. A
-member led from another machine shows only once its record or archive reaches
-this checkout; until then its line shows what its plan says. A member from
-another repository is read from the copy `program-view` keeps of the hosted page
-its row links, and is plan-side without one.
+The hub reads a member, first match wins, from its live record, its archive,
+its card, its plan preview, then its plan. A member card (`member-card/1`,
+`references/member-card.schema.json`) is pushed to the member's own remote by
+its plan preview and its lead, so a member led from another machine, or planned
+in another repository, is seen before its record or archive reaches this
+checkout: its line reads the card's page when it can, else the card's own facts,
+and a running card over an hour old is stale. A planning card is plan-side,
+Planning, and links its preview; a card that closed outranks a record that
+hasn't. A member from another repository is found by its card's key, else, while
+planning, by the plan path its row's forge link names, before the hosted page its
+row links: from the first card naming a delivery page the link moves by itself,
+and the build warns that the row's own link is older. A preview is found by its
+plan's slug, else by its plan path, so a plan still in a lead's worktree reads
+Planning.
 
 A line has exactly one state, the first that holds:
 
@@ -590,9 +602,23 @@ operator can move a lead who isn't acting. Any other item for the lead or a
 lane, or one with no `who`, is not. A need says whom it waits on, `waitingOn`:
 the operator, or the lead. A list a stopped supervisor wrote gives no items. A party is what the
 record names: a lane `waiting` or `blocked` on someone who isn't one of the
-delivery's own stories or lanes, the lead or the operator, and a standing
-story hold whose `on` names one. A party is named once, with the earliest time
-it was named. The hub never infers a wait.
+delivery's own stories or lanes, the lead or the operator, a standing
+story hold whose `on` names one, and a standing named wait (`lead-wait-on`'s
+`wait.named` that no `wait.cleared` answers), from its entry's time. A party is
+named once, with the earliest time it was named. The hub never infers a wait.
+A named wait's `namedWait` item is never a need: the line waits on its party,
+so it reads Waiting on Finance, not Needs you, and a candidate a standing merge
+wait holds isn't Merging. A need keeps the journal entry it came from as
+`entry`, the member's own entry id, when its item names one.
+
+A closed line keeps the parties its standing release waits name as `waitingOn`
+while it reads Closed, Ended or In QA, and on the attention list's waiting
+rows, and drops them once it reads On main. No command clears a wait in an
+archive. A closed member's line names its follow-up as `followUp`, `{key,
+merged, total, state}`: the follow-up record under the work directory's
+`deliveries/*/` whose `meta.followUp.of` is the member's key, the one still
+under way, else the last by key, `stopped` once one of its pull requests
+stopped, `merged` once every one merged, else `waiting`.
 
 A running line also carries health marks, which never change its state or reach
 the attention list:
@@ -616,12 +642,42 @@ the attention list:
   read for over an hour (`unconfirmed`); then none of its copy's items are
   listed, and its state is read without them. A closed line carries this mark
   alone.
+- **unfound:** a keyed member the hub looked for and hasn't seen yet, on a
+  Proposed line, with `why`: what it looked for and where, worded "Not found:
+  not seen yet: no record, archive or preview here, no card on origin, and no
+  plan at …". A row that names its key but links no plan is one too, "row N
+  names KEY but links no plan", with the delivery that claims it. It never
+  means the row is no member.
+- **unlisted:** a line no Epics row names, drawn after the table's lines from a
+  delivery that claims the program (`listed: false`), with `why`, worded "Not
+  in the Epics table: KEY's record claims … but no Epics row names KEY". It
+  sits beside the line's other marks, whatever its state.
 
 The program's state is the first that holds: Needs you (a line needs you),
 Underway (a line is running), Releasing (a line is Closed or In QA), Drafting
 (no lines, or a line not started), then Complete. A line is running while its
 record hasn't closed. The program's headline, and the note a stale line adds
 under it, stay in the document for older readers.
+
+The program holds `membership`: how its build reconciled the Epics table with
+the deliveries that claim it, as counts of its listed, unlisted, unfound and
+stale member lines, the reads that failed (`problems`), and the earliest time
+its running lines' evidence was heard (`oldest`). It is `complete` only with no
+unlisted, unfound or stale line and no problem. A delivery whose record claims
+another program, or a program plan no longer there, while a row names its key
+or links its plan, is a problem: the row reads as it did, and the membership
+isn't settled until one of them changes.
+
+The program holds `ready`: whether its integration base is ready for release,
+as run-delivery's `program-ready` last found it in the hub folder's
+`ready.json`. Its `state` is `ready` when nothing failed, `failing` with an
+item for each conflicting file, each build that failed with its error's last
+line, and the suite with its last line, `stale` once either remote head differs
+from the one checked, and `unchecked` with no check. It names the `base`, the
+`default` branch, how many commits the base is `behind`, when the check ran
+(`at`), and the plan files it `resolved` to their home. The page draws it as
+one line that reads "Ready for release" in full in every state, with each
+failing item under it; a bare "Ready" on the page always means a reviewed plan.
 
 The program also holds `closed`, `[closed lines, lines]`, and its attention
 list, `attention`: `needs`, every operator item of a running line in line order

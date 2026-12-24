@@ -179,6 +179,16 @@ checks may need no file at all.
                                               // that a rule matches, lead-setup notes, and doctor's story files row
                                               // warns of, each alsoTouches path the story neither names nor its lane
                                               // owns. Neither refuses; without the key nothing is reached
+  "plans": { "folder": "docs/plans",          // optional: where a program's plans live (folder, default docs/plans)
+             "home": "default" },             // and the one branch they are edited on: `default`, the default
+                                              // branch, or `integration`, where a delivery's own plan is edited on
+                                              // its integration base and every other plan on the default branch.
+                                              // lead-push and a lane's handoff refuse a change under the folder on
+                                              // a base that isn't its home, but for the delivery's own lead-plan and
+                                              // lead-add-lane commits and a byte-for-byte copy of the default
+                                              // branch's plan; lead-sync --merge takes each conflicted plan from its
+                                              // home's side. Save and edit a plan only on its home; a sync brings the
+                                              // other branch's copy. Without the key there is no rule
   "format": {                                 // optional: formatting through the delivery ("Formatting" below)
     "check": "format",                        // the binding check that is formatting: one of selection.guards
     "fix": ["node_modules/.bin/prettier", "--write", "--ignore-unknown", "{files}"],
@@ -226,16 +236,25 @@ checks may need no file at all.
                                               // longer is its `listenerDeaf` item
   },
   "program": {                                // optional: the program session's wait (program-wait)
+    "cards": true,                            // write member cards though no program plan here claims the plan: set
+                                              // where deliveries are members of another repository's program
     "notify": ["./scripts/notify-operator"]   // an argv run once a wake that holds new items, from the main checkout,
                                               // with a `program-digest/1` document on standard input, under 30 s:
                                               // {spec, program, hub (the hosted hub's link, or null), items: [{row,
-                                              // key, what, since, waitingOn, token}]}, waitingOn `lead` or `operator`,
-                                              // token the wake key, `row@kind@since@level`, as program-wait
-                                              // compares: it says this line's attention changed, and isn't a
-                                              // question's identity (two can share one; an escalation changes it). Its
+                                              // key, what, since, waitingOn, token, entry?}]}, waitingOn `lead` or
+                                              // `operator`. token is the wake key only, `row@kind@since@level`, as
+                                              // program-wait compares: it says this line's attention changed, and
+                                              // two items can share one. entry, on an item from a journal entry, is
+                                              // that entry's id in the member's record: with the key, a question's
+                                              // identity, which an escalation leaves as it was. Its
                                               // exit and last line of output go into the wake; a failure is said,
                                               // never retried, and the item comes again only if its level changes.
                                               // Without it nothing runs; no messaging adapter ships with run-delivery
+    "builds": [                               // optional: what program-ready builds at the merged tree, in order,
+                                              // before the binding's fullHealth. A build that fails is named with its
+                                              // error's last line, and the suite still runs
+      { "id": "web", "argv": ["npm", "run", "build"], "cwd": "web", "timeoutSeconds": 900 }
+    ]                                         // cwd optional, relative to the checkout's top
   },
   "collab": {                                 // optional: co-authoring ("Co-authored plans" below)
     "pollSeconds": 5,                         // how often plan-watch fetches the plan's branch; at least 2
@@ -534,7 +553,11 @@ as `failures` and `more`.
                                               // note ("Declined", "not filed" or "surviving mutant", in any case),
                                               // and has lead-accept print the last round's notes
   "approvals": [                              // drafted by lead-setup --approvals-section; optional
-    { "id": "approval-1", "text": "The Product Owner signs off the copy", "state": "waiting", "blocking": true }
+    { "id": "approval-1", "text": "The Product Owner signs off the copy", "state": "waiting", "blocking": true },
+    { "id": "approval-2", "text": "Legal clears the terms", "state": "waiting", "who": "Legal",
+      "gates": "merge", "stories": ["FX-2"] }    // holds FX-2's merge while waiting; no stories: every merge;
+                                              // needs an id; lead-init and lead-plan approval journal its wait,
+                                              // and doctor's approvals row checks the two agree
   ],
   "outOfScope": ["A per-delivery base branch"], // drafted by lead-setup --out-of-scope-section; optional
   "authority": {                              // the operator's grant to lanes; absent: lanes don't push
@@ -585,6 +608,10 @@ nothing and says so. `lead-setup --force` keeps `planReview`, `approvals` and `o
 are blocking work" until `run_delivery.py lead-plan approval <id> --state done` marks it done. An approval that isn't
 blocking stays in the chapter's "Approvals ahead" fold. `lead-plan approval` commits the delivery file in the lead's
 clean checkout, as `lead-plan change` does, and never pushes; an approval without an `id` is changed by hand.
+`"gates": "merge"` makes an approval hold merges while it waits: the merges of the stories its `stories` names, or
+of every story when it names none (`stories` needs `gates`). The plan chapter says it gates merges and lists the
+stories it holds. `lead-plan approval <id> --gates merge [--stories KEY ...]` sets both and refuses a story the
+delivery lacks.
 
 ### The headline and the outcome
 
@@ -618,6 +645,9 @@ The command is called with one of:
   a long pipeline went green.
 - `get --url URL` prints `{"url", "state": "open"|"merged"|"closed", "draft", "head", "source", "destination"}`. It
   refuses a URL that isn't one of the repository's PRs. `head` may be abbreviated, to 7 characters at least.
+  `followup run` reads an `--after` pull request of another repository through it alone, with
+  `FLOW_FORGE_REPOSITORY` set to the repository its address names (the first two parts of its path) and the same
+  token, so that repository must be one the token can read.
 - `ready --url URL` marks a draft ready and prints `{"url", "draft": false}`. `lead-accept` calls it, before the queue
   may take the candidate, when the delivery's `authority` grants `readyPullRequests`, retrying a transient failure for
   up to 120 seconds. A refusal, or a transient failure past those 120 seconds, leaves the hand-off pending.
@@ -660,9 +690,11 @@ your own should do the same. Among run-delivery's commands a PR-review wait retr
 `pr-review --wait`, and `find`, `get` and `reviews` in `pr-review-current --wait`, from 5 seconds doubling to at most
 60, until the wait's deadline, where the refusal carries the last transient message. `lead-accept`'s `ready` and
 `lead-sync --to-integration`'s `retarget`, writes that are safe to repeat, are retried the same way for at most 120
-seconds. run-delivery never retries `open` or `merge`. `pr-review-current` exits 75 for a last call that failed
-transiently, with or without `--wait`, and 4 when its wait ended before every required review arrived or with the pipeline
-still pending, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
+seconds, and so is each `get` of `followup run`. run-delivery never retries `open` or `merge`, except that `followup
+run`, after a `merge` that exited 75, reads the pull request again: one that reads merged is done, and one still open
+is waited on and merged again at its head, which an adapter answers without merging twice. `pr-review-current` exits 75 for a
+last call that failed transiently, with or without `--wait`, and 4 when its wait ended before every required review
+arrived or with the pipeline still pending, so the merge queue can tell either from a refusal, which exits 2. Every call without `--wait`, and every
 other command, refuse at once. The merge queue tries the binding's `candidate`, `ready`,
 `reviewGate` and `merge` steps again on exit 75 the same way, for the binding's `forgeRetrySeconds` (300 by default),
 then puts the candidate back to the queue as `forge_unavailable` and leaves the base alone. So a `reviewGate`'s `timeoutSeconds` must exceed `review.pr`'s `waitSeconds` by at least 120,
@@ -684,7 +716,7 @@ a tenth is, so a merge goes first; waiting callers go by class, then by arrival.
 - `FLOW_FORGE_WAIT_SECONDS` (60 by default) bounds an adapter's wait for admission; held past it, the adapter exits 75
   naming the account and when the budget opens, so a wait or the merge queue tries it again as any transient failure.
 - `FLOW_FORGE_PRIORITY` names a class other than the subcommand's. `pr-review-current` passes `merge`, since a merge
-  waits on it.
+  waits on it, and so does `followup run` for its gates and its merges.
 - An adapter of your own (`forge.argv`) takes the budget by importing `forge_budget.py` and calling
   `Budget(host, token).acquire(class, deadline)` before each call and `report(status=..., headers=...)` after it, or
   `report(limited=True)` when it can tell only that the forge rate-limited it.

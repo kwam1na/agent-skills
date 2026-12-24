@@ -174,6 +174,7 @@ instant is its `occurredAt` when it has one, and its `at` otherwise.
   | `blocker.resolved` | `deferral.breached` |
   | `lease.released` | `lease.granted` |
   | `story.unheld` | `story.held` |
+  | `wait.cleared` | `wait.named` |
   | `assignment.withdrawn` | `assignment.queued` |
   | `seat.admitted` | `seat.requested` |
   | `partition.resumed` | `partition.held` |
@@ -333,6 +334,8 @@ the lead and the lanes make them instead, as the commands print them.
 | `lease.released` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the lease is released. | the ticket, or the epic | Lease released |
 | `story.held` | On the ticket: the lead's reason, in the lead's words. | the ticket | Waiting |
 | `story.unheld` | On the ticket: the lead has cleared its reason, and the story is free to go on. | the ticket | Waiting |
+| `wait.named` | On the ticket whose merge it concerns, or the epic, naming a subject that isn't a ticket of this delivery: the party it names, and the lead's words. | the ticket, or the epic | Waiting |
+| `wait.cleared` | On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the named party has answered. | the ticket, or the epic | Waiting |
 | `assignment.queued` | On the ticket: the lane it will start on, and the story whose merge starts it. | the ticket | Waiting |
 | `assignment.withdrawn` | On the ticket: the story no longer starts by itself when its blocker merges. | the ticket | Waiting |
 | `release.started` | None: the release posts once it finishes. | nowhere | - |
@@ -343,6 +346,8 @@ the lead and the lanes make them instead, as the commands print them.
 | `hook.held` | None: a host hook held, or warned about, a lead's stop while no listener ran, and the entry shows in the record and the views. | nowhere | - |
 | `peer.merged` | None: the supervisor journals a merge by another delivery on the base that changed a file one of this delivery's open stories names, and the entry shows in the record and the views. | nowhere | - |
 | `target.settled` | None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views. | nowhere | - |
+| `program.claimed` | None: the delivery named its program plan with claim-program, as plan-open, lead-setup, lead-init or the supervisor's card step does, and the program's hub reconciles its Epics table with the claim; the entry shows in the record and the views. | nowhere | - |
+| `record.shared` | None: the lead shared the running record with lead-share, its seat first with every scope; another machine joins with collab join, and the entry shows in the record and the views. | nowhere | - |
 | `seat.requested` | None: a checkout joined a shared record's catch-up as a new seat; Needs you names it to the delivery holder, who admits it, and the entry shows in the record and the views. | nowhere | - |
 | `seat.admitted` | None: the delivery holder admitted a seat to the shared record, and the entry shows in the record and the views. | nowhere | - |
 | `seat.labeled` | None: a seat's label is display only, and the entry shows in the record and the views. | nowhere | - |
@@ -363,6 +368,10 @@ the lead and the lanes make them instead, as the commands print them.
 | `message.received` | None: a message wakes the lead, who records what it decided; the entry shows in the record and the views. | nowhere | - |
 | `message.sent` | None: a reply goes to the messaging channel, and the entry shows in the record and the views. | nowhere | - |
 | `delivery.closed` | On the epic: the close-out summary; the epic moves to its final state. | the epic | Delivery closed |
+| `followup.opened` | None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step. | nowhere | - |
+| `followup.reviewed` | None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step. | nowhere | - |
+| `followup.merged` | None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step. | nowhere | - |
+| `followup.stopped` | None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step. | nowhere | - |
 
 The lead posts the updates in this table, including every cross-lane
 decision. Lanes post on their own tickets at the points the lane brief names.
@@ -476,6 +485,40 @@ decision. Lanes post on their own tickets at the points the lane brief names.
   120 characters: the program hub lists the story under that party, and the
   delivery views keep their words for the hold. A hold without `on` waits on
   no named party.
+- For a party outside the delivery that a started story or the delivery
+  itself waits on, record a named wait: `wait.named` with `on`, `text` and
+  `holds`, `merge` with the story as its subject, or `release` with none,
+  answered by `wait.cleared`. A merge wait leaves the story `queued` and the
+  merge queue takes the rest (on a row the queue has already taken, it holds
+  the merge only once the row is back in `queued`, and the command says so); a release wait holds no merge, and the close
+  warns of it and keeps it. Neither pauses or reassigns a lane. Each standing
+  wait is a `namedWait` item in "Needs you", the operator's, holding the
+  close for a merge wait only. `merge_held(journal)` gives the set of
+  subjects a standing merge wait holds; when an approval's wait names no
+  story, it gives every subject the journal names, and
+  `merge_holds_every(journal)` says every queued row is held, journal entry
+  or not.
+- A delivery that belongs to a program claims it in its record, journalled as
+  `program.claimed`. Each supervisor pass's card step rebuilds the program's
+  hub when it is over a minute old and behind the delivery's last entry, and
+  when the hub reads this delivery's own line as `unlisted` or `unfound`, or
+  draws no line for its claim, "Needs you" has a `programMembership` item for
+  the lead, naming the program plan and why. It holds nothing, and clears when
+  the line reads with neither mark.
+- An approval that gates merges (`gates: merge`, with the `stories` it holds
+  or none for every merge) has its own wait while it is waiting: `wait.named`
+  with `holds: merge`, its `approval` id and its `stories`, on its `who` or
+  else on `approval <id>`. `lead-init` journals one for each such approval,
+  and `lead-plan approval` journals the wait or its clear in the command that
+  commits the delivery file, after rebuilding `plan.json`. Only the approval
+  clears its wait: `lead-wait-on --clear` refuses it, naming
+  `lead-plan approval ID --state done`. `approvals_current(journal,
+  directory)` says whether the record's approvals, as the `plan.json` in
+  `directory` holds them, and their waits agree, through
+  `approval_mismatches(journal, approvals, stories)`, which doctor's
+  `approvals` row reads too; anything it
+  can't read is False. Run again, `lead-plan approval` journals only what the
+  record lacks, which repairs a wait whose journal write failed.
 - A wait reaches "Needs you" only when someone must act: what it waits on is
   stopped, blocked on the lead, or in "Needs you" itself, whose item then says
   how many pieces wait on it; or nothing holds a planned story any more and its
@@ -948,6 +991,25 @@ Where the lead closes by hand, take these steps before journaling
 supervisor, which archives the record once nothing holds the close, the rounds
 land in the live record after the archive, and the lead's post of each round on
 the epic is their durable trace.
+
+### Follow-up change requests after a close
+
+Work after a delivery closed, such as a round of refinements the operator asks
+for, goes through run-delivery's `followup` rather than scripts of its own. It
+takes existing change requests of this repository into a served base and gives
+each a story's gates. `followup start KEY --of EPIC --base B --strategy
+merge|squash`, naming each change request's address in merge order, opens a
+small record of the follow-up's own, keyed by its tracker item, beside the lanes
+and never in the closed delivery's record. `followup run KEY` then waits on each
+change request in turn for its pipeline and every required review at its head,
+waits again when it is pushed to, and merges it through the forge at that head.
+It journals `followup.opened`, `followup.reviewed`, `followup.merged` and
+`followup.stopped` as it goes. A blocking verdict, a failed pipeline or a merge
+the forge refuses stops that change request, and the ones after it keep
+waiting. It never pushes to a change request's branch, and it merges only this
+repository's. When another repository's change request must land first, follow
+that one up from its own repository, and name it here with `--after`.
+run-delivery's commands table gives each flag.
 
 ### Reviewing an integration base for the default branch
 

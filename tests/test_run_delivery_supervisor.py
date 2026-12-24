@@ -3457,6 +3457,46 @@ class ParkedByTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.parked(queue, lanes, needs), [])
 
+    def test_each_standing_wait_is_one_operator_item_holding_the_close_for_a_merge_wait_only(self) -> None:
+        journal = [{"id": 3, "at": "2026-12-01T10:00:00Z", "kind": "wait.named", "subject": "FX-4",
+                    "data": {"on": "Finance", "text": "the budget", "holds": "merge"}},
+                   {"id": 4, "at": "2026-12-01T11:00:00Z", "kind": "wait.named", "subject": None,
+                    "data": {"on": "Legal", "text": "the terms", "holds": "release"}},
+                   {"id": 5, "at": "2026-12-01T12:00:00Z", "kind": "wait.named", "subject": "FX-5",
+                    "data": {"on": "Ops", "text": "a window", "holds": "merge"}},
+                   {"id": 6, "at": "2026-12-01T13:00:00Z", "kind": "wait.cleared", "subject": "FX-5",
+                    "data": {"on": "Ops"}, "answers": [5]}]
+        items = self.tool.named_wait_needs({"state": {"queue": []}, "journal": journal})
+        self.assertEqual([(item["kind"], item["who"], item["holding"], item.get("subject"), item["since"],
+                           item["fields"]) for item in items],
+                         [("namedWait", "operator", True, "FX-4", "2026-12-01T10:00:00Z",
+                           {"entry": 3, "on": "Finance", "holds": "merge", "detail": "the budget"}),
+                          ("namedWait", "operator", False, None, "2026-12-01T11:00:00Z",
+                           {"entry": 4, "on": "Legal", "holds": "release", "detail": "the terms"})])
+        self.assertTrue(items[0]["clears"].endswith("lead-wait-on --clear 3"), items[0]["clears"])
+
+    def test_a_delivery_whose_only_queued_row_a_merge_wait_holds_is_parked(self) -> None:
+        item = {"holding": True, "who": "operator", "text": "Waiting on Finance before FX-4's merge: the budget",
+                "kind": "namedWait"}
+        idle = [{"id": "lane-1", "state": "idle"}]
+        wait = {"id": 3, "kind": "wait.named", "subject": "FX-4", "data": {"on": "Finance", "text": "t", "holds": "merge"}}
+        queued = [{"subject": "FX-2", "stage": "merged"}, {"subject": "FX-4", "stage": "queued"}]
+
+        def parked(journal: list[dict]) -> list[str]:
+            doc = {"state": {"queue": queued, "planned": [], "lanes": idle, "meta": {}}, "journal": journal}
+            return self.tool.parked_by(doc, [item])
+        self.assertEqual(parked([wait]), [item["text"]])
+        # With no wait the same row is in flight, and so it is once the wait clears or when it holds only the release.
+        self.assertEqual(parked([]), [])
+        self.assertEqual(parked([wait, {"id": 4, "kind": "wait.cleared", "subject": "FX-4", "data": {"on": "Finance"},
+                                        "answers": [3]}]), [])
+        self.assertEqual(parked([{**wait, "data": {**wait["data"], "holds": "release"}, "subject": None}]), [])
+        # An approval's wait naming no story holds the row though the journal never names it.
+        self.assertEqual(parked([{**wait, "subject": None, "data": {**wait["data"], "approval": "a1"}}]), [item["text"]])
+        # A held row the queue has already taken is under way whatever the wait says.
+        queued[1]["stage"] = "checking"
+        self.assertEqual(parked([wait]), [])
+
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class SpentLaneCloseTests(unittest.TestCase):
@@ -9935,6 +9975,27 @@ def program_writer_trial():
         assert panel.question()["receipt"]["status"] == "Confirmed"
 
 
+def program_home_trial():
+    """Run inside the installed fixture's terminal, with the installed membership producer: `read` prints the
+    program default's revision and whether it is blocked; `answer REVISION` answers that revision, then prints the
+    outcome and the default saved."""
+    import sys
+    sys.path.insert(0, sys.argv[1])
+    import program_controls as pc
+    change = pc.Change("shop", "default", "quality")
+    view = change.read()
+    if sys.argv[2] == "read":
+        print("revision", view["revision"], "blocked", view["unavailable"])
+        return
+    change.original = sys.argv[3]
+    try:
+        change.answer(1, sys.argv[3], "session", "default")
+        print("answered")
+    except pc.decisions.Refused as error:
+        print("refused", error)
+    print("default", pc.Change("shop", "default", "quality").read()["default"])
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ProgramPauseTests(unittest.TestCase):
     run_quietly = True
@@ -10113,6 +10174,54 @@ class ProgramPauseTests(unittest.TestCase):
         inspect_both("100% reached")
         self.assertIn("exhausted", shop.dispatch("FX-3", reply="budget", ok=False))
         self.assertEqual(["start"], [call["action"] for call in shop.received()])
+
+    def test_a_plan_changed_only_on_its_home_makes_an_answer_to_the_old_revision_stale(self):
+        """With `plans.home` set, a planning member's revision is its plan's last commit on the home: a content-only
+        line appended to docs/plan.md and pushed from another clone, the working tree unchanged, makes the default's
+        old revision stale, and nothing is saved; the new revision is then answered."""
+        from tests.test_run_delivery import StrategyDelivery
+        from types import SimpleNamespace
+
+        def setup(fx):
+            path = setup_delivery(fx)
+            host = SimpleNamespace(case=self, fx=fx, root=fx.main, scripts=fx.tool.parent)
+            writer_id = StrategyDelivery.terminal(host, "program_controls.py", "shop", "identify").split("writerId ")[1].strip()
+            (fx.main / "docs/program.md").write_text(
+                "# Shop\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                "| 1 | [FX-1](plan.md): Test | One | none |\n")
+            registration = dict(writerId=writer_id, plan="docs/program.md", members={"FX-1": "docs/plan.md"},
+                                actions=["inspect", "default"])
+            (fx.main / ".agents/program-controls.json").write_text(json.dumps({"shop": registration}))
+            config = fx.main / ".agents/run-delivery.json"
+            config.write_text(json.dumps({**json.loads(config.read_text()), "plans": {"home": "default"}}, indent=2)
+                              + "\n")
+            return path
+
+        shop = StrategyDelivery(self, setup=setup, autonomy="guided")
+        fx = shop.fx
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=shop.root)
+        sh("git", "remote", "set-head", "origin", "main", cwd=shop.root)
+        script = fx.tmp / "home.py"
+        script.write_text(inspect.getsource(program_home_trial) + "\nprogram_home_trial()\n")
+        shop.terminal("program_controls.py", "shop", "enroll")
+        read = shop.terminal(str(script), str(shop.scripts), "read").split()
+        self.assertEqual(read[read.index("blocked") + 1], "None", read)
+        old = read[read.index("revision") + 1]
+        other = fx.tmp / "home-pusher"
+        sh("git", "clone", "-q", "--branch", "main", fx.origin, other)
+        quieten(other)
+        with (other / "docs/plan.md").open("a") as plan:
+            plan.write("One more line.\n")
+        commit(other, "Edit docs/plan.md on main")
+        sh("git", "push", "-q", "origin", "main", cwd=other)
+        answered = shop.terminal(str(script), str(shop.scripts), "answer", old)
+        self.assertIn("refused This decision changed.", answered)
+        self.assertIn("default None", answered)
+        read = shop.terminal(str(script), str(shop.scripts), "read").split()
+        new = read[read.index("revision") + 1]
+        self.assertNotEqual(new, old)
+        answered = shop.terminal(str(script), str(shop.scripts), "answer", new)
+        self.assertEqual((answered.count("answered"), answered.count("default quality")), (1, 1), answered)
 
     def test_only_the_enrolled_member_writer_can_pause_peer_dispatch(self):
         from tests.test_run_delivery import StrategyDelivery

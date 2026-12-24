@@ -74,7 +74,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import review_projection  # noqa: E402
 import views_common  # noqa: E402
-from views_common import ConfigError, RunUnavailable  # noqa: E402
+from views_common import ConfigError, RunUnavailable, programs_folder  # noqa: E402
 
 # Delivery views ship over core, which owns the native observation grammar.
 _state_spec = importlib.util.spec_from_file_location(
@@ -2115,17 +2115,19 @@ def live_servers(given: str | None) -> dict[str, str]:
 
 
 def program_lines(doc: dict, servers: dict[str, str]) -> dict[str, dict]:
-    """What the hub draws for each line beyond program.json: its stories, from its record, archive or hosted copy, and
-    where it opens: the live server showing it (its live view, or its plan preview), when one serves it, else the
-    hosted page a member from another repository links."""
+    """What the hub draws for each line beyond program.json: its stories, from its record, archive or hosted copy, or a
+    card's copy of its page, and where it opens: the live server showing it (its live view, or its plan preview), when
+    one serves it, else the page its card names, which is newer than its row's link, else the hosted page a member from
+    another repository links."""
     lines = {}
     for line in doc["lines"]:
         found = line["found"]
         path = found.get("path")
-        delivered = found["source"] in ("record", "archive", "hosted")
+        carded = found["source"] == "card"
+        delivered = found["source"] in ("record", "archive", "hosted") or carded and found.get("phase") != "planning"
         live = servers.get(str(Path(path).resolve())) if isinstance(path, str) and found["source"] in (
             "record", "preview") else None
-        page = line.get("hosted")
+        page = (found.get("page") if carded else None) or line.get("hosted")
         lines[str(line["row"])] = {"stories": member_stories(Path(path)) if delivered and isinstance(path, str) else [],
                                    "live": f"http://{live}/" if live else page,
                                    "opens": ("live" if found["source"] == "record" else "preview") if live
@@ -2215,13 +2217,34 @@ def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operato
 PROGRAM_DOCUMENT = "program.json"
 
 
+def program_facts(found: dict, now: datetime) -> dict | None:
+    """The state sheet's facts for a delivered line from what its folder holds now: a record's, an archive's or a
+    hosted copy's files, or for a card the copy of its page when one was read, else the card itself (`card.json`).
+    None when they can't be read."""
+    sheet = _program_model().program_state
+    path = Path(found["path"]) if isinstance(found.get("path"), str) else None
+    if found["source"] != "card":
+        return sheet.folder_facts(path, live=found["source"] == "record", copied=found["source"] == "hosted", now=now)
+    if path is None:
+        return None
+    if (path / "state.json").is_file():
+        return sheet.folder_facts(path, live=False, copied=True, now=now)
+    text = _bounded_text(path / PROGRAM_CARD_FILE, PROGRAM_RECORD_BYTES)
+    try:
+        card = json.loads(text) if text is not None else None
+    except (ValueError, RecursionError):
+        card = None
+    return sheet.card_facts(card, now) if _is_object(card) else None
+
+
 def refreshed_program(doc: dict, now: datetime) -> dict:
     """The hub's document with each record, archive and hosted line read again: its state, health marks, stops and
     the parties it waits on from what its folder holds now, and the program's state, headline, note, closed count and
     attention list from the lines. Where each member was found, its release from its ship pull requests (its state,
     branch and whether one is open) and how the lines stack stay as program-view built them; a hosted copy is as fresh
-    as program-view last read it. A line whose folder can't be read now keeps the line program-view built, with the
-    `stale` mark unless it closed. What an earlier build wrote beside a state (its flags and asks) goes."""
+    as program-view last read it, and a card line from the copy of its page or its card kept beside the hub. A line
+    whose folder can't be read now keeps the line program-view built, with the `stale` mark unless it closed. What an
+    earlier build wrote beside a state (its flags and asks) goes."""
     model = _program_model()
     sheet = model.program_state
     lines, read = [], []
@@ -2229,49 +2252,33 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
         line = {name: value for name, value in line.items() if name not in ("flags", "asks")}
         found = line["found"]
         release = line["release"] if _is_object(line["release"]) else None
-        if found["source"] not in ("record", "archive", "hosted"):
-            # A plan-side line keeps the stale mark program-view gave it for a record it couldn't read.
-            marks = [dict(mark) for mark in line.get("marks") or [] if mark.get("kind") == "stale"]
+        if not model.delivered(found):
+            # A plan-side line keeps the stale mark program-view gave it for a record it couldn't read, the unfound
+            # mark of a member it hasn't seen yet, and the unlisted mark of a line no Epics row names.
+            marks = [dict(mark) for mark in line.get("marks") or []
+                     if mark.get("kind") in ("stale", "unfound", "unlisted")]
             lines.append({**line, "marks": marks})
             plan_side = sheet.line(line["row"], line["state"], None, release, now)
             read.append({**plan_side, "marks": [dict(mark) for mark in marks]})
             continue
-        live = found["source"] == "record"
-        copied = found["source"] == "hosted"
-        facts = sheet.folder_facts(Path(found["path"]), live=live, copied=copied, now=now)
+        facts = program_facts(found, now)
         if facts is None:  # its folder can't be read now: the line stays as program-view built it
             kept, drawn = model.kept_line(line, doc["program"].get("attention"), doc["updated"], row=line["row"])
-            lines.append({**line, **kept})
+            lines.append({**line, **kept, "marks": model.keep_unlisted(line, kept["marks"])})
             read.append(drawn)
             continue
         drawn = sheet.line(line["row"], line["state"], facts, release, now)
-        lines.append({**line, **model.sheet_line(drawn, True)})
+        again = model.sheet_line(drawn, True)
+        lines.append({**line, **again, "marks": model.keep_unlisted(line, again["marks"])})
         read.append(drawn)
-    program = {**doc["program"], **sheet.program_state(read), **model.attention(read)}
+    # Its membership is counted again from the lines read again; what failed to read, and its oldest evidence, stay.
+    program = model.recounted({**doc["program"], **sheet.program_state(read), **model.attention(read)}, lines)
     return model.validate({**doc, "program": program, "lines": lines})
 
 
-def _git_common(root: Path) -> Path | None:
-    try:
-        found = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,
-                               capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return Path(found.stdout.strip()) if found.returncode == 0 and found.stdout.strip() else None
-
-
-def programs_folder(root: Path, binding: object) -> Path | None:
-    """Where program-view keeps the hubs, `<main checkout>/<work directory>/program`: the work directory is the
-    binding's workRoot's folder, `.orchestration` without one. None outside a git repository."""
-    common = _git_common(root)
-    if common is None:
-        return None
-    work_root = binding.get("workRoot") if _is_object(binding) else None
-    work = str(PurePosixPath(work_root).parent) if isinstance(work_root, str) and work_root.strip() else ".orchestration"
-    return common.parent / work / "program"
-
-
 PROGRAM_MEMBER_FILES = ("state.json", "journal.jsonl", "needs-you.json")
+# A member card the hub read, kept beside the copy of its page.
+PROGRAM_CARD_FILE = "card.json"
 
 
 def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) -> str:
@@ -2287,9 +2294,10 @@ def hub_stamp(path: Path, doc: dict | None, servers: str | None, now: datetime) 
     parts: list = [seen(path), servers or "", int(now.timestamp() // 60)]
     for line in (doc or {}).get("lines") or []:
         found = line.get("found") if _is_object(line) else None
-        if _is_object(found) and found.get("source") in ("record", "archive", "hosted") \
+        if _is_object(found) and found.get("source") in ("record", "archive", "hosted", "card") \
                 and isinstance(found.get("path"), str):
-            parts.extend(seen(Path(found["path"]) / name) for name in PROGRAM_MEMBER_FILES)
+            parts.extend(seen(Path(found["path"]) / name) for name in (
+                *PROGRAM_MEMBER_FILES, *((PROGRAM_CARD_FILE,) if found["source"] == "card" else ())))
     return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()[:32]
 
 

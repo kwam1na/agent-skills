@@ -8,9 +8,11 @@ never replaced, so whatever follows it keeps following it.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import fcntl
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -335,7 +337,20 @@ class PlanPreviewTests(unittest.TestCase):
 
     def test_a_program_plan_previews_as_any_plan_does_and_builds_no_program(self) -> None:
         self.write("docs/plans/hub/plan.md", PROGRAM.format(slug="hub-program"), "hub: the program plan")
-        self.view("docs/plans/hub/plan.md")
+        # With no publishing credential the preview rebuilds the program's hub here alone, in the background, as any
+        # workflow that kicks the hub does; it is waited out so nothing it writes reaches another test.
+        done, out = self.fx.flow("plan-view", "--plan", "docs/plans/hub/plan.md", cwd=self.fx.main)
+        self.assertEqual(done, 0, out)
+        said = "program hub: rebuilding docs/plans/hub/plan.md's hub here; its output goes to "
+        first, second = out.splitlines()
+        self.assertEqual((first, second[:len(said)]), (UNPUBLISHED, said))
+        log = Path(second[len(said):])
+        roots, deadline = {str(self.fx.tmp), str(self.fx.tmp.resolve())}, time.monotonic() + 120
+        while any("program-view" in line and any(root in line for root in roots)
+                  for line in sh("ps", "-Ao", "command").stdout.splitlines()):
+            self.assertLess(time.monotonic(), deadline, "the hub's rebuild ends")
+            time.sleep(0.2)
+        self.assertTrue((log.parent / "program.json").exists(), log.read_text())
         plan, state, facts = self.built("hub-program")
         self.views.validate_plan(plan)
         # Today's output: no Stories section, so the other layout, with no units drawn from the Epics table.
@@ -343,7 +358,6 @@ class PlanPreviewTests(unittest.TestCase):
         self.assertEqual(plan["outcome"], {"summary": PREFIX + "A hub of epics",
                                            "text": "Every epic in one place."})
         self.assertEqual(facts["plan"], "docs/plans/hub/plan.md")
-        self.assertFalse((self.fx.main / ".orchestration/program").exists())
 
     def test_a_long_title_and_lists_past_the_caps_are_cut_and_said(self) -> None:
         title = "T" * 700
@@ -834,6 +848,32 @@ class HostedMemberTests(unittest.TestCase):
             self.assertEqual(asked, [])
 
 
+class HubFolderResolutionTests(unittest.TestCase):
+    """`hub_folder` and delivery-views' `programs_folder` are one resolution: the hub of a program plan sits under the
+    binding's work directory's `program/`, whatever the delivery file says, and under the configured one only outside
+    git."""
+
+    def test_hub_folder_agrees_with_programs_folder_for_each_binding(self) -> None:
+        flow = HostedMemberTests.load()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        main = Path(temporary.name).resolve() / "main"
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        quieten(main)
+        views = flow.plan_validator(types.SimpleNamespace(release=ROOT))
+        for binding, work in (({"workRoot": ".worktrees/x"}, ".worktrees"), ({}, ".orchestration")):
+            with self.subTest(binding=binding):
+                c = types.SimpleNamespace(main=main, root=main, work=".elsewhere", binding=binding, release=ROOT)
+                folder = flow.hub_folder(c, "docs/plans/hub/plan.md")
+                self.assertEqual(folder, views.programs_folder(main, binding) / "hub")
+                self.assertEqual(folder, main / work / "program" / "hub")
+        # Outside git there is no main checkout to ask: the configured work directory, as before.
+        apart = Path(temporary.name).resolve() / "apart"
+        apart.mkdir()
+        c = types.SimpleNamespace(main=apart, root=apart, work=".elsewhere", binding={}, release=ROOT)
+        self.assertEqual(flow.hub_folder(c, "docs/plans/hub/plan.md"), apart / ".elsewhere" / "program" / "hub")
+
+
 class HostedReadTests(unittest.TestCase):
     """`hosted_read` against a real server on this machine: it follows no redirect, takes a 200 alone, and reads no more
     than its bound; `program_hosted` says each as a page it couldn't read."""
@@ -889,6 +929,385 @@ class HostedReadTests(unittest.TestCase):
                 self.assertEqual(warning, f"PH-9's hosted page couldn't be read ({said}), so its line stays plan-side")
 
 
+class ProgramForgeTimeoutTests(unittest.TestCase):
+    """The program's forge snapshot runs within its binding's `timeoutSeconds`, or 60, and one that runs out keeps the
+    last forge.json: in process, with the binding and `run` stood in for."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.flow = HostedMemberTests.load()
+
+    def snapshot(self, spec: dict, answer) -> tuple[list[dict], dict | None, str | None, Path]:
+        """Take the snapshot of a program beside a forge.json holding `{"kept": true}`, with `answer` standing in for
+        `run`; what `run` was asked, what it returned and the forge.json."""
+        argv = [sys.executable, "-B", "tools/fake_snapshot.py", "--kind", "bitbucket", "--state-dir", "s"]
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        program = Path(temporary.name) / "program.json"
+        forge = program.with_name(self.flow.PROGRAM_FORGE_FILE)
+        forge.write_text('{"kept": true}\n')
+        asked: list[dict] = []
+
+        def run(command, **kw):
+            asked.append({"argv": command, **kw})
+            return answer(command, **kw)
+        c = types.SimpleNamespace(root=Path(temporary.name), release=ROOT)
+        with unittest.mock.patch.object(self.flow, "binding_state", return_value={"forgeSnapshot": {"argv": argv, **spec}}), \
+                unittest.mock.patch.object(self.flow, "run", run):
+            found, warning = self.flow.program_forge_snapshot(c, program)
+        return asked, found, warning, forge
+
+    def test_the_snapshot_runs_within_the_bindings_timeout_or_sixty_seconds(self) -> None:
+        answered = lambda command, **kw: subprocess.CompletedProcess(command, 0, '{"items": []}\n', "")
+        for spec, seconds in (({"timeoutSeconds": 7}, 7), ({"timeoutSeconds": 120}, 120), ({}, 60)):
+            with self.subTest(spec=spec):
+                asked, found, warning, forge = self.snapshot(spec, answered)
+                self.assertEqual([call["timeout"] for call in asked], [seconds])
+                self.assertEqual((found, warning), ({"items": []}, None))
+                self.assertEqual(json.loads(forge.read_text()), {"items": []})
+
+    def test_a_snapshot_that_times_out_keeps_the_last_forge_json(self) -> None:
+        def slow(command, **kw):
+            raise subprocess.TimeoutExpired(command, kw["timeout"])
+        asked, found, warning, forge = self.snapshot({"timeoutSeconds": 7}, slow)
+        self.assertEqual([call["timeout"] for call in asked], [7])
+        self.assertEqual(warning, "the program's forge snapshot timed out after 7s; kept the last forge.json")
+        self.assertEqual(found, {"kept": True})
+        self.assertEqual(forge.read_text(), '{"kept": true}\n')
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class MemberCardTests(unittest.TestCase):
+    """Member cards, in process: where a member repository's remote is, where a member's delivery is found once it has
+    a card or a preview elsewhere, and how a card is pushed to its own ref on a real bare remote."""
+
+    AT = "2026-12-03T12:00:00Z"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.flow = HostedMemberTests.load()
+
+    def card(self, **change) -> dict:
+        return {"spec": "member-card/1", "key": "PH-1", "plan": "docs/plans/hub/PH-1.md", "program": None,
+                "slug": "hub-one", "phase": "running", "page": None, "at": self.AT, "stops": [0, 2],
+                "integration": None, **change}
+
+    def git(self, folder: Path, *argv: str) -> str:
+        return subprocess.run(["git", *argv], cwd=folder, check=True, text=True, capture_output=True).stdout.strip()
+
+    def test_a_member_repositorys_remote_is_the_hubs_with_its_owner_and_name_in_the_same_scheme(self) -> None:
+        for hub in ("https://github.com/acme/admin.git", "file:///tmp/forge/acme/admin.git",
+                    "git@github.com:acme/admin.git", "https://github.com/acme/admin"):
+            suffix = ".git" if hub.endswith(".git") else ""
+            head = hub[:hub.index("acme/")]
+            for repository, owner in (("billing", "acme"), ("other/billing", "other")):
+                with self.subTest(hub=hub, repository=repository):
+                    self.assertEqual(self.flow.card_remote(hub, repository),
+                                     (f"{head}{owner}/billing{suffix}", owner, "billing"))
+        self.assertIsNone(self.flow.card_remote("admin", "billing"))
+
+    def test_a_member_is_found_by_its_record_its_card_or_its_preview_by_plan_path(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        main = Path(temporary.name)
+        record = main / "record"
+        record.mkdir()
+        (record / "state.json").write_text("{}\n")
+        c = types.SimpleNamespace(main=main, work=".orchestration", release=ROOT, root=main)
+        running = {"source": "card", "phase": "running", "page": None, "path": "/hub/members/PH-1"}
+        closed = {**running, "phase": "closed"}
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=record), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=None):
+            # A running record and a running card: the record, which is live.
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md", card=lambda: running),
+                             {"source": "record", "path": str(record)})
+            # A card that closed outranks a record that hasn't: a close is final.
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md", card=lambda: closed),
+                             closed)
+            (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": self.AT}) + "\n")
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md", card=lambda: closed),
+                             {"source": "record", "path": str(record)})
+        preview = main / ".orchestration/plan-preview/hub-one"
+        preview.mkdir(parents=True)
+        (preview / "preview.json").write_text(json.dumps({"slug": "hub-one", "plan": "docs/plans/hub/PH-1.md"}))
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=None), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=None):
+            # No record or archive here: the card, else the preview its plan path names, though the plan isn't here.
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md", card=lambda: running),
+                             running)
+            self.assertEqual(self.flow.program_found(c, main, "PH-1", "docs/plans/hub/PH-1.md"),
+                             {"source": "preview", "path": str(preview)})
+            self.assertEqual(self.flow.program_found(c, main, "PH-2", "docs/plans/hub/PH-2.md"), {"source": "plan"})
+
+    def test_a_plan_claims_the_program_that_links_it_else_the_one_program_plan_in_its_folder(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        main = Path(temporary.name)
+        program_text = "# P\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n{rows}\n"
+        files = {"docs/plans/hub/plan.md": program_text.format(rows="| 1 | [PH-1](PH-1.md): One | a | none |"),
+                 "docs/plans/hub/PH-1.md": "# One\n", "docs/plans/hub/PH-2.md": "# Two, which no row names\n",
+                 "docs/plans/pair/one.md": program_text.format(rows="| 1 | Unnamed | a | none |"),
+                 "docs/plans/pair/two.md": program_text.format(rows="| 1 | Unnamed | a | none |"),
+                 "docs/plans/pair/PH-3.md": "# Three\n", "docs/plans/alone/PH-4.md": "# Four\n"}
+        for name, text in files.items():
+            (main / name).parent.mkdir(parents=True, exist_ok=True)
+            (main / name).write_text(text)
+        c = types.SimpleNamespace(main=main, work=".orchestration", release=ROOT, root=main)
+        for plan, expected in (("docs/plans/hub/PH-1.md", "docs/plans/hub/plan.md"),
+                               ("docs/plans/hub/PH-2.md", "docs/plans/hub/plan.md"),
+                               ("docs/plans/pair/PH-3.md", None), ("docs/plans/alone/PH-4.md", None)):
+            with self.subTest(plan=plan):
+                self.assertEqual(self.flow.program_claim(c, plan), expected)
+
+    def member(self) -> tuple[types.SimpleNamespace, Path]:
+        """A member delivery PH-1 in process: its record, started by the state tool, its flow log, and its program's
+        hub folder; (its config, the hub folder)."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        state, hub = root / "state", root / "hub"
+        hub.mkdir()
+        subprocess.run([sys.executable, "-B", str(ROOT / "skills/orchestrate-work/scripts/delivery_state.py"), "--dir",
+                        str(state), "init", "--headline", "One"], check=True, capture_output=True)
+        c = types.SimpleNamespace(main=root, root=root, release=ROOT, state=state, flow_log=root / "flow-log",
+                                  delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"))
+        self.patch("hub_folder", lambda c, program: hub)
+        return c, hub
+
+    def patch(self, name: str, value) -> None:
+        patcher = unittest.mock.patch.object(self.flow, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_card_step_rebuilds_a_hub_behind_its_member_and_none_that_is_fresh_or_ahead(self) -> None:
+        program = "docs/plans/hub/plan.md"
+        started = self.flow.time.time()
+        stamp = lambda seconds: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started - seconds))
+        for case, written, rebuilds in (
+                ("older than 60s and than the last entry", {"updated": stamp(120)}, True),
+                # Behind an entry 5 seconds old, but only 30 seconds old itself: the 60 seconds alone hold it back.
+                ("fresh", {"updated": stamp(30), "entry": 5}, False),
+                ("older than 60s, later than the last entry", {"updated": stamp(61)}, False),
+                ("absent", None, True), ("not JSON", "{not json", True),
+                # A rebuild started here since the last entry, which found nothing new, isn't started again.
+                ("behind, but a rebuild started after the last entry", {"updated": stamp(120), "log": 80}, False),
+                ("behind, and the last rebuild started before the last entry", {"updated": stamp(120), "log": 100},
+                 True),
+                ("absent, a rebuild started after the last entry", {"log": 80}, False)):
+            with self.subTest(case):
+                c, hub = self.member()
+                built = []
+                self.patch("hub_build_local", lambda c, program: built.append(program) or "rebuilt")
+                # The member's last entry is 90 seconds old, unless the case says otherwise.
+                entry = written.get("entry", 90) if isinstance(written, dict) else 90
+                (c.state / "journal.jsonl").write_text(json.dumps({"kind": "note", "at": stamp(entry)}) + "\n")
+                if isinstance(written, dict) and "log" in written:
+                    log = hub / self.flow.HUB_LOG
+                    log.write_text("program-view: unchanged\n")
+                    os.utime(log, (started - written["log"], started - written["log"]))
+                if isinstance(written, dict):
+                    written = {key: value for key, value in written.items() if key not in ("log", "entry")} or None
+                if written is not None:
+                    (hub / "program.json").write_text(written if isinstance(written, str) else json.dumps(written))
+                self.assertEqual(self.flow.hub_rebuild(c, program), "rebuilt" if rebuilds else None)
+                self.assertEqual(built, [program] if rebuilds else [])
+
+    def test_the_card_step_claims_for_a_record_set_up_before_claims_and_keeps_the_membership_item(self) -> None:
+        program = "docs/plans/hub/plan.md"
+        c, hub = self.member()
+        self.patch("program_claim", lambda c, plan: program)
+        self.assertEqual(self.flow.record_claim(c), f"claimed {program} as this delivery's program")
+        self.assertIsNone(self.flow.record_claim(c))
+        claimed = [json.loads(line) for line in (c.state / "journal.jsonl").read_text().splitlines()
+                   if json.loads(line)["kind"] == "program.claimed"]
+        self.assertEqual([entry["data"] for entry in claimed], [{"program": program}])
+        self.assertEqual(json.loads((c.state / "state.json").read_text())["meta"]["program"], program)
+        item = c.flow_log / "PH-1.program-membership.json"
+        def hub_with(*lines: dict) -> None:
+            (hub / "program.json").write_text(json.dumps({"lines": list(lines)}))
+        unlisted = {"kind": "unlisted", "why": f"PH-1's record claims {program} but no Epics row names PH-1"}
+        hub_with({"row": 3, "key": "PH-1", "marks": [unlisted]})
+        self.flow.membership_item(c, program)
+        self.assertEqual(json.loads(item.read_text()), {"program": program, "why": unlisted["why"]})
+        hub_with({"row": 1, "key": "PH-1", "marks": []})
+        self.flow.membership_item(c, program)
+        self.assertFalse(item.exists())
+        hub_with({"row": 1, "key": "PH-1", "marks": []},
+                 {"row": 2, "key": "PH-2", "marks": [{"kind": "unfound", "why": "row 2 names PH-2 but links no plan"}]})
+        self.flow.membership_item(c, program)
+        self.assertFalse(item.exists())
+        hub_with({"row": 2, "key": "PH-2", "marks": []})
+        self.flow.membership_item(c, program)
+        self.assertEqual(json.loads(item.read_text())["why"],
+                         f"the hub has no line for PH-1, though this delivery claims {program}")
+
+    def repositories(self) -> tuple[Path, Path, Path]:
+        """A bare remote and a clone of it, in a temporary folder: (folder, remote, clone)."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        bare, clone = root / "acme/admin.git", root / "admin"
+        for folder, argv in ((bare, ("init", "-q", "--bare")), (clone, ("init", "-q"))):
+            folder.mkdir(parents=True)
+            self.git(folder, *argv)
+            quieten(folder)
+        self.git(clone, "remote", "add", "origin", bare.as_uri())
+        return root, bare, clone
+
+    def test_a_deliverys_card_says_its_page_and_phase_and_once_closed_when_and_where(self) -> None:
+        root, _, clone = self.repositories()
+        (clone / "docs/plans/hub").mkdir(parents=True)
+        (clone / "docs/plans/hub/PH-1.md").write_text("---\nreviewSlug: hub-one\n---\n# One\n")
+        record = root / "record"
+        record.mkdir()
+        (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}],
+                                                       "planned": [{"subject": "PH-11", "stage": "settled"},
+                                                                   {"subject": "PH-12", "stage": "building"}]}))
+        (record / "hosted-identity.json").write_text(json.dumps({"origin": "https://views.example",
+                                                                 "publicId": "a" * 64}))
+        c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), root=clone, main=clone,
+                                  state=record, release=ROOT, flow_raw={})
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=record), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=None), \
+                unittest.mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(root / "state")}):
+            card = self.flow.member_card(c)
+            self.assertEqual({name: card[name] for name in ("key", "plan", "slug", "phase", "page", "stops")},
+                             {"key": "PH-1", "plan": "docs/plans/hub/PH-1.md", "slug": "hub-one", "phase": "running",
+                              "page": "https://views.example/d/" + "a" * 64, "stops": [1, 2]})
+            self.assertNotIn("closedAt", card)
+            (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": self.AT}) + "\n")
+            closed = self.flow.member_card(c)
+            # The card names its archive by a locator only this machine's map resolves.
+            mapped = json.loads((root / "state/agent-skills/archive-locators.json").read_text())
+            self.assertEqual((closed["phase"], closed["closedAt"], closed["finishMet"],
+                              mapped[closed["archive"]["locator"]]["path"]), ("closed", self.AT, True, str(record)))
+            (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": False}]}))
+            ended = self.flow.member_card(c)
+            self.assertEqual((ended["phase"], ended["finishMet"]), ("ended", False))
+            self.flow.program_model(c).validate_card(ended)
+            # The card names the program its record claims over the one its plan's folder holds, and none where a
+            # program elsewhere reads the repository's cards (`program.cards`).
+            (record / "state.json").write_text(json.dumps({"meta": {"program": "docs/plans/other/plan.md"}}))
+            with unittest.mock.patch.object(self.flow, "program_claim", return_value="docs/plans/hub/plan.md"):
+                self.assertEqual(self.flow.member_card(c)["program"], "docs/plans/other/plan.md")
+                self.assertIsNone(self.flow.member_card(types.SimpleNamespace(
+                    **{**vars(c), "flow_raw": {"program": {"cards": True}}}))["program"])
+        # Cards are written where a program reads them: a plan in a program plan here, or `program.cards`.
+        with unittest.mock.patch.object(self.flow, "program_plan_of", return_value=None):
+            self.assertFalse(self.flow.cards_wanted(c, c.plan))
+            self.assertTrue(self.flow.cards_wanted(types.SimpleNamespace(flow_raw={"program": {"cards": True}}), c.plan))
+        with unittest.mock.patch.object(self.flow, "program_plan_of", return_value="docs/plans/hub/plan.md"):
+            self.assertTrue(self.flow.cards_wanted(c, c.plan))
+
+    def test_plan_view_pushes_a_planning_card_naming_its_hosted_preview_once(self) -> None:
+        root, bare, clone = self.repositories()
+        folder = root / "preview"
+        folder.mkdir()
+        c = types.SimpleNamespace(root=clone, remote="origin", release=ROOT, main=clone, flow_raw={})
+        plan, page = Path("docs/plans/hub/PH-1.md"), "https://views.example/d/" + "b" * 64
+        stood = {"open_planning_record": None, "preview_live_config": None, "preview_hosted_on": True,
+                 "plan_at_head": ("---\nreviewSlug: hub-one\n---\n# One\n", "c" * 40, self.AT),
+                 "preview_folder": folder, "preview_store": (folder, None), "rebuild_preview": (folder, None),
+                 "start_preview_hosted": page, "cards_wanted": True, "program_plan_of": "docs/plans/hub/plan.md"}
+        with contextlib.ExitStack() as stack:
+            for name, value in stood.items():
+                stack.enter_context(unittest.mock.patch.object(self.flow, name, return_value=value))
+            said = self.flow.preview_lines(c, plan)
+            self.assertEqual(said, [f"plan preview (hosted): {page}",
+                                    "member card: refs/agent-skills/cards/plan/hub-one is planning"])
+            card = json.loads(self.git(bare, "show", "refs/agent-skills/cards/plan/hub-one:card.json"))
+            self.assertEqual({name: card[name] for name in ("key", "plan", "program", "slug", "phase", "page")},
+                             {"key": None, "plan": "docs/plans/hub/PH-1.md", "program": "docs/plans/hub/plan.md",
+                              "slug": "hub-one", "phase": "planning", "page": page})
+            # Nothing changed: nothing is pushed, and nothing is said of the card.
+            self.assertEqual(self.flow.preview_lines(c, plan), [f"plan preview (hosted): {page}"])
+
+    def test_the_hub_reads_a_cards_page_only_past_planning_and_never_a_card_that_isnt_one(self) -> None:
+        root, bare, clone = self.repositories()
+        hub = root / "hub"
+        c = types.SimpleNamespace(root=clone, remote="origin", release=ROOT)
+        refs = {"PH-1": "refs/agent-skills/cards/key/PH-1", "PH-2": "refs/agent-skills/cards/key/PH-2",
+                "PH-3": "refs/agent-skills/cards/key/PH-3"}
+        page = "https://views.example/d/" + "c" * 64
+        for key, phase in (("PH-1", "planning"), ("PH-2", "running"), ("PH-3", "sideways")):
+            card = self.card(key=key, phase=phase, page=page)
+            self.git(clone, "update-ref", refs[key], self.flow.card_commit(clone, card, None))
+        read = []
+
+        def hosted(folder, key, url, *, fetch=True):
+            read.append((key, url))
+            return None, None
+        with unittest.mock.patch.object(self.flow, "program_hosted", hosted):
+            planning, _ = self.flow.program_card(c, hub, "PH-1", None, None)
+            self.assertEqual(planning, {"source": "card", "phase": "planning", "page": page,
+                                        "path": str(hub / "members/PH-1")})
+            self.assertEqual(read, [])
+            running, _ = self.flow.program_card(c, hub, "PH-2", None, None)
+            self.assertEqual((running["phase"], read), ("running", [("PH-2", page)]))
+            refused, warning = self.flow.program_card(c, hub, "PH-3", None, None)
+        self.assertIsNone(refused)
+        self.assertTrue(warning.startswith("PH-3's card isn't one ($.phase"), warning)
+        self.assertFalse((hub / "members/PH-3/card.json").exists())
+
+    def test_a_card_line_is_read_from_its_pages_copy_when_there_is_one_and_else_from_the_card(self) -> None:
+        from tests.delivery_views_fixtures import render
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        folder = Path(temporary.name)
+        two_hours = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
+        (folder / "card.json").write_text(json.dumps(self.card(at=two_hours, stops=[1, 2])))
+        found = {"source": "card", "phase": "running", "page": None, "path": str(folder)}
+        model = self.flow.program_model(types.SimpleNamespace(release=ROOT))
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for reader in (lambda: self.flow.program_facts(model, found), lambda: render.program_facts(found, now)):
+            facts = reader()
+            self.assertEqual((facts["stops"], facts["needs"], facts["readAt"]), ([1, 2], [], two_hours))
+            self.assertEqual(model.program_state.line(1, "Ready", facts, None, now)["marks"][0]["kind"], "stale")
+        # The page's copy, once read, is what the line reads: here, a question for the operator.
+        (folder / "state.json").write_text("{}\n")
+        (folder / "hosted-current.json").write_text(json.dumps({"sourceConfirmedAt": int(time.time() * 1000)}))
+        (folder / "needs-you.json").write_text(json.dumps({"spec": "delivery-needs-you/1", "running": True,
+                                                           "items": [{"text": "Answer it.", "who": "operator",
+                                                                      "kind": "question"}]}))
+        for reader in (lambda: self.flow.program_facts(model, found), lambda: render.program_facts(found, now)):
+            self.assertEqual([need["text"] for need in reader()["needs"]], ["Answer it."])
+
+    def test_a_card_is_pushed_to_its_own_ref_once_and_built_on_the_remotes_tip_when_it_moved(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        bare, mine, theirs = root / "acme/admin.git", root / "mine", root / "theirs"
+        for folder, argv in ((bare, ("init", "-q", "--bare")), (mine, ("init", "-q")), (theirs, ("init", "-q"))):
+            folder.mkdir(parents=True)
+            self.git(folder, *argv)
+            quieten(folder)
+        for folder in (mine, theirs):
+            self.git(folder, "remote", "add", "origin", bare.as_uri())
+        c = types.SimpleNamespace(root=mine, remote="origin", release=ROOT)
+        kept, ref = root / "flow/PH-1.card.json", "refs/agent-skills/cards/key/PH-1"
+        self.assertEqual(self.flow.publish_card(c, self.card(), kept), f"member card: {ref} is running")
+        first = self.git(bare, "rev-parse", ref)
+        self.assertEqual(json.loads(self.git(bare, "show", f"{ref}:card.json")), self.card())
+        # The same card written later pushes nothing.
+        self.assertIsNone(self.flow.publish_card(c, self.card(at="2026-12-03T13:00:00Z"), kept))
+        self.assertEqual(self.git(bare, "rev-parse", ref), first)
+        # Another machine moves the ref: the next push is refused once, then built on the remote's tip.
+        other = types.SimpleNamespace(root=theirs, remote="origin", release=ROOT)
+        self.git(theirs, "fetch", "-q", "origin", f"+{ref}:{ref}")
+        self.assertIsNotNone(self.flow.publish_card(other, self.card(stops=[1, 2]), root / "flow/theirs.json"))
+        moved = self.git(bare, "rev-parse", ref)
+        self.assertEqual(self.flow.publish_card(c, self.card(stops=[2, 2]), kept), f"member card: {ref} is running")
+        self.assertEqual(self.git(bare, "rev-parse", f"{ref}^"), moved)
+        self.assertEqual(json.loads(self.git(bare, "show", f"{ref}:card.json"))["stops"], [2, 2])
+        # A remote that can't be reached is said, and nothing fails.
+        self.git(mine, "remote", "set-url", "origin", (root / "gone.git").as_uri())
+        said = self.flow.publish_card(c, self.card(stops=[1, 1]), kept)
+        self.assertTrue(said.startswith("member card: not pushed: "), said)
+        # A card that isn't one is never pushed.
+        said = self.flow.publish_card(c, self.card(phase="sideways"), kept)
+        self.assertTrue(said.startswith("member card: not pushed: ProgramError"), said)
+
+
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
 class ProgramViewTests(unittest.TestCase):
     """`program-view --plan`: the hub's document from a program plan and what the repository holds for each member.
@@ -930,6 +1349,8 @@ class ProgramViewTests(unittest.TestCase):
         cls.answer_file.write_text(json.dumps({"schemaVersion": "work-snapshot/1", "items": [], "ships": [],
                                           "defaultBranch": "main"}) + "\n")
         commit(fx.main, "hub: the program and its members")
+        # A git before 2.48 makes no origin/HEAD on fetch, and a plans.home read names the default branch by it.
+        sh("git", "remote", "set-head", "origin", "main", cwd=fx.main)
         cls.record = fx.main / "lanes/PH-1/.orchestration/state"
         cls.records = {"PH-7": fx.main.resolve() / ".orchestration/deliveries/PH-7/.orchestration/state",
                        "PH-8": fx.main.resolve() / "records/PH-8"}
@@ -981,6 +1402,206 @@ class ProgramViewTests(unittest.TestCase):
 
     def document(self) -> dict:
         return json.loads((self.fx.main.resolve() / ".orchestration/program/hub/program.json").read_text())
+
+    def card_ref(self, key: str, **given) -> tuple[str, str]:
+        """A running member card for `key` on the fixture's origin, removed from it and the main checkout once the test
+        ends: (its ref, its commit)."""
+        ref = f"refs/agent-skills/cards/key/{key}"
+        value = {"spec": "member-card/1", "key": key, "plan": f"docs/plans/hub/{key}.md", "program": None,
+                 "slug": key.lower(), "phase": "running", "page": None, "stops": [0, 1],
+                 "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **given}
+        commit = HostedMemberTests.load().card_commit(self.fx.origin, value, None)
+        sh("git", "-C", self.fx.origin, "update-ref", ref, commit)
+        self.addCleanup(lambda: [subprocess.run(["git", "-C", where, "update-ref", "-d", ref], capture_output=True)
+                                 for where in (self.fx.origin, self.fx.main)])
+        return ref, commit
+
+    def test_a_record_claiming_the_program_with_no_row_naming_it_is_drawn_unlisted_from_where_it_is(self) -> None:
+        """A record in a lead checkout, one where its delivery file's stateDirectory says, an archive and a card, each
+        claiming the program while no Epics row names its key: the hub draws each after the table's lines, unlisted,
+        read from where it is, its membership is incomplete, and program-members lists it as unlisted."""
+        main = self.fx.main.resolve()
+        hub = main / ".orchestration/program/hub"
+        for key, source, folder, delivery in (
+                ("PH-20", "record", main / "lanes/PH-20/.orchestration/state", None),
+                ("PH-21", "record", main / "records/PH-21", {"stateDirectory": "records/PH-21",
+                                                             "plan": "docs/plans/hub/PH-21.md"}),
+                ("PH-25", "archive", self.fx.tmp / "archive/PH-25/latest/state", None),
+                ("PH-26", "card", hub / "members/PH-26", None)):
+            path = main / ".agents/deliveries" / f"{key}.json"
+            with self.subTest(key=key):
+                try:
+                    if source == "card":
+                        self.card_ref(key, program=self.PLAN)
+                    else:
+                        folder.mkdir(parents=True)
+                        meta = {"program": self.PLAN, **({} if delivery else {"planFile": f"docs/plans/hub/{key}.md"})}
+                        (folder / "state.json").write_text(json.dumps({"meta": meta}) + "\n")
+                    if delivery:
+                        path.write_text(json.dumps(delivery) + "\n")
+                    self.program_view()
+                    doc = self.document()
+                    self.model.validate(doc)
+                    line = next(line for line in doc["lines"] if line["key"] == key)
+                    # A record never wrote its "Needs you" list, so the hub's copy of it is stale, as PH-7's is.
+                    self.assertEqual((line["listed"], line["found"], [mark["kind"] for mark in line["marks"]]), (
+                        False, {"source": "card", "phase": "running", "page": None, "path": str(folder)}
+                        if source == "card" else {"source": source, "path": str(folder)},
+                        ["stale", "unlisted"] if source == "record" else ["unlisted"]))
+                    self.assertGreater(line["row"], 9)
+                    self.assertEqual(doc["program"]["membership"]["unlisted"], 1)
+                    self.assertFalse(doc["program"]["membership"]["complete"])
+                    read = self.model.current_members(self.fx.main, self.PLAN)
+                    member = next(member for member in read["members"] if member["key"] == key)
+                    self.assertEqual((read["complete"], member["source"], member["marks"][-1]),
+                                     (False, source, {"kind": "unlisted", "why": line["marks"][-1]["why"]}))
+                    self.assertIn(f"{key}'s {source} claims", member["marks"][-1]["why"])
+                finally:
+                    shutil.rmtree(folder.parents[1] if source == "archive" else folder if delivery or source == "card"
+                                  else main / "lanes" / key, ignore_errors=True)
+                    path.unlink(missing_ok=True)
+
+    def test_members_whose_rows_link_no_plan_claim_their_program_and_one_pass_draws_and_tells_it(self) -> None:
+        """A program whose Epics rows name two keys and link no plan, as the hub of 2026-12-17 did: the record plan-open
+        opened before the program plan was written, which lead-setup of its plan finds, and the one lead-setup and
+        lead-init keep in the lead checkout each claim the program before any supervisor pass, and one card step of the
+        set-up member, its rebuild run to completion, draws both as members not seen yet, naming their records, puts
+        each on the lead's attention, and gives the set-up member a programMembership item."""
+        fx = Fixture(self.generation, self.receipt)
+        self.addCleanup(fx.close)
+        credit = fx.main / "docs/plans/credit"
+        credit.mkdir(parents=True)
+        program = "docs/plans/credit/plan.md"
+        # Each plan has stories, as lead-setup drafts a delivery from them.
+        (credit / "open.md").write_text(REHEARSAL_PLAN.replace("reviewSlug: customer-credit", "reviewSlug: credit-open"))
+        (credit / "setup.md").write_text(REHEARSAL_PLAN)
+        commit(fx.main, "credit: two plans")
+        fx.env.update(RUN_DELIVERY_LOCAL="1", RUN_DELIVERY_SUPERVISOR="off")
+        code, out = fx.flow("plan-open", "--plan", "docs/plans/credit/open.md", "--key", "SHOP-1", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        opened = Path(re.search(r"planning record of SHOP-1 at (\S+):", out).group(1))
+        self.assertNotIn("program", json.loads((opened / "state.json").read_text())["meta"])
+        (fx.main / program).write_text(
+            "# Credit\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+            "| 1 | [SHOP-1](https://tracker.example/browse/SHOP-1): Opened | a | none |\n"
+            "| 2 | [SHOP-10](https://tracker.example/browse/SHOP-10): Set up | b | none |\n")
+        commit(fx.main, "credit: a program whose rows link no plan")
+        code, out = fx.flow("lead-setup", "SHOP-1", "--plan", "docs/plans/credit/open.md", "--base", "feature/FX-1",
+                            "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"claimed {program} as this delivery's program", out)
+        code, out = fx.flow("lead-setup", "SHOP-10", "--plan", "docs/plans/credit/setup.md", "--base", "feature/FX-1",
+                            "--no-authority", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        commit(fx.main, "credit setup")
+        code, out = fx.flow("--delivery", "SHOP-10", "lead-init", "--no-supervisor", cwd=fx.main)
+        self.assertEqual(code, 0, out)
+        lead = fx.main / "lanes/SHOP-10/.orchestration/state"
+        for folder in (opened, lead):
+            with self.subTest(record=str(folder)):
+                self.assertEqual(json.loads((folder / "state.json").read_text())["meta"]["program"], program)
+                claims = [entry for entry in map(json.loads, (folder / "journal.jsonl").read_text().splitlines())
+                          if entry["kind"] == "program.claimed"]
+                self.assertEqual([entry["data"] for entry in claims], [{"program": program}])
+        # One supervisor pass of the set-up member: its card step in process, the hub's rebuild run to completion.
+        probe = ("import json, subprocess, sys, types; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                 "import run_delivery as f; "
+                 "f.subprocess = types.SimpleNamespace(**{n: getattr(subprocess, n) for n in dir(subprocess)}); "
+                 "f.subprocess.Popen = lambda argv, **kw: subprocess.run(argv, **{k: v for k, v in kw.items() "
+                 "if k != 'start_new_session'}); "
+                 "f.CFG = c = f.Config(Path.cwd(), 'SHOP-10'); f.card_step(c); "
+                 "print(json.dumps(f.needs_you(c, f.record_of(c))))")
+        done = sh(sys.executable, "-B", "-c", probe, fx.tool.parent, cwd=fx.main, env=fx.env)
+        needs = json.loads(done.stdout.splitlines()[-1])
+        doc = json.loads((fx.main.resolve() / ".orchestration/program/credit/program.json").read_text())
+        unfound = {line["key"]: line["marks"] for line in doc["lines"]}
+        self.assertEqual(unfound, {key: [{"kind": "unfound", "why": f"row {row} names {key} but links no plan; "
+                                                                    f"{key}'s record claims it for this program"}]
+                                   for row, key in ((1, "SHOP-1"), (2, "SHOP-10"))})
+        self.assertFalse(doc["program"]["membership"]["complete"])
+        tokens = HostedMemberTests.load().attention_tokens(doc)
+        self.assertEqual(sorted(token for token in tokens if "@unfound@" in token), ["1@unfound@@mark", "2@unfound@@mark"])
+        [item] = [item for item in needs if item["kind"] == "programMembership"]
+        self.assertEqual((item["text"], item["who"]),
+                         (f"{program}'s hub can't place this delivery: {unfound['SHOP-10'][0]['why']}", "lead"))
+
+    def test_current_members_reads_the_program_afresh_and_leaves_the_hub_as_it_is(self) -> None:
+        self.program_view()
+        hub = self.fx.main.resolve() / ".orchestration/program/hub"
+        before = {path: path.read_bytes() for path in sorted(hub.rglob("*")) if path.is_file()}
+        state = self.record / "state.json"
+        kept_state, journal = state.read_bytes(), self.record / "journal.jsonl"
+        kept_journal = journal.read_bytes()
+        self.addCleanup(state.write_bytes, kept_state)
+        self.addCleanup(journal.write_bytes, kept_journal)
+        head = sh("git", "rev-parse", "HEAD", cwd=self.fx.main).stdout.strip()
+        state.write_text(json.dumps({**json.loads(kept_state), "meta": {"baseHead": head}}))
+        # PH-2's archive names the head it released, PH-3's preview the commit it shows, and PH-26, which no row names,
+        # claims the program by its card.
+        released, shown = "d" * 40, "c" * 40
+        archived, preview = self.archives["PH-2"] / "state.json", self.previews["PH-3"] / "preview.json"
+        for path, change in ((archived, {"meta": {"releasedHead": released}}), (preview, {"commit": shown})):
+            self.addCleanup(path.write_bytes, path.read_bytes())
+            path.write_text(json.dumps({**json.loads(path.read_text()), **change}))
+        _, carded = self.card_ref("PH-26", program=self.PLAN)
+        first = self.model.current_members(self.fx.main, self.PLAN)
+        members = {member["key"]: member for member in first["members"]}
+        self.assertEqual({key: (members[key]["source"], members[key]["stage"]) for key in ("PH-1", "PH-2", "PH-3", "PH-4")},
+                         {"PH-1": ("record", "running"), "PH-2": ("archive", "closed"),
+                          "PH-3": ("preview", "planning"), "PH-4": ("plan", "planning")})
+        # Each member's revision is that of the source it was read from.
+        planned = sh("git", "log", "-1", "--format=%H", "--", "docs/plans/hub/PH-4-ready.md", cwd=self.fx.main).stdout
+        self.assertEqual({key: members[key]["revision"] for key in ("PH-1", "PH-2", "PH-3", "PH-4", "PH-26")},
+                         {"PH-1": f"{head}/entry:1", "PH-2": f"{released}/entry:1", "PH-3": shown,
+                          "PH-4": planned.strip(), "PH-26": carded})
+        self.assertEqual((members["PH-4"]["plan"], members["PH-4"]["slug"], members["PH-4"]["marks"]),
+                         ("docs/plans/hub/PH-4-ready.md", "hub-ready", []))
+        self.assertEqual(members["PH-7"]["marks"], [{"kind": "stale", "why": "evidence that can't be read"}])
+        self.assertEqual((first["complete"], first["problems"]), (False, []))
+        # One journal entry later, the base head unchanged, the record's revision moves.
+        journal.write_text(kept_journal.decode() + json.dumps({"kind": "lane.assigned", "at": "2026-12-03T12:00:00Z"})
+                           + "\n")
+        again = {member["key"]: member for member in self.model.current_members(self.fx.main, self.PLAN)["members"]}
+        self.assertEqual(again["PH-1"]["revision"], f"{head}/entry:2")
+        self.assertEqual({path: path.read_bytes() for path in sorted(hub.rglob("*")) if path.is_file()}, before)
+        # A read that can't be made says why, with no member, and raises nothing.
+        for root, plan in ((self.fx.tmp / "nowhere", self.PLAN), (self.fx.main, "docs/plans/hub/missing.md")):
+            with self.subTest(root=root.name, plan=plan):
+                failed = self.model.current_members(root, plan)
+                self.assertEqual((failed["complete"], failed["members"], len(failed["problems"])), (False, [], 1))
+                self.assertTrue(failed["problems"][0]["cause"])
+
+    def test_a_claim_on_a_program_plan_no_longer_there_is_a_problem_and_each_slug_follows_one_rule(self) -> None:
+        """PH-1's record claims a program plan moved away since, as a renamed program's deliveries do until they claim
+        again; PH-4's plan has a review slug the operator desk can't pin, so its member slug is its plan path's."""
+        state, ready = self.record / "state.json", self.fx.main / "docs/plans/hub/PH-4-ready.md"
+        kept_state, kept_ready = state.read_bytes(), ready.read_bytes()
+        self.addCleanup(state.write_bytes, kept_state)
+        self.addCleanup(ready.write_bytes, kept_ready)
+        gone = "docs/plans/hub/gone.md"
+        state.write_text(json.dumps({**json.loads(kept_state),
+                                     "meta": {"program": gone, "planFile": "docs/plans/hub/PH-1-live.md"}}))
+        ready.write_text(MEMBER.format(slug="4-ready", title="Ready"))
+        read = self.model.current_members(self.fx.main, self.PLAN)
+        said = f"row 1 names PH-1, but PH-1's record claims {gone}, a program plan that is no longer there"
+        self.assertEqual((read["complete"], [problem for problem in read["problems"] if problem.get("key") == "PH-1"]),
+                         (False, [{"key": "PH-1", "plan": "docs/plans/hub/PH-1-live.md", "cause": said}]))
+        slugs = {member["key"]: member["slug"] for member in read["members"]}
+        digest = hashlib.sha256(b'"docs/plans/hub/PH-4-ready.md"').hexdigest()[:20]
+        self.assertEqual((slugs["PH-1"], slugs["PH-3"], slugs["PH-4"]), ("hub-live", "hub-previewed", f"plan-{digest}"))
+        self.assertEqual(slugs["PH-4"], self.model.member_slug("docs/plans/hub/PH-4-ready.md", "4-ready"))
+        # A claim on another program plan that is still there is a problem naming both plans.
+        other = "docs/plans/other/plan.md"
+        (self.fx.main / other).parent.mkdir()
+        self.addCleanup(shutil.rmtree, (self.fx.main / other).parent, True)
+        (self.fx.main / other).write_text("# Other\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n"
+                                          "| --- | --- | --- | --- |\n| 1 | Unnamed | a | none |\n")
+        state.write_text(json.dumps({**json.loads(kept_state),
+                                     "meta": {"program": other, "planFile": "docs/plans/hub/PH-1-live.md"}}))
+        read = self.model.current_members(self.fx.main, self.PLAN)
+        said = f"row 1 names PH-1, but PH-1's record claims it for {other}, not {self.PLAN}"
+        self.assertEqual([problem for problem in read["problems"] if problem.get("key") == "PH-1"],
+                         [{"key": "PH-1", "plan": "docs/plans/hub/PH-1-live.md", "cause": said}])
 
     def test_the_hubs_cut_links_only_the_members_this_publisher_holds_and_no_local_path(self) -> None:
         """`program-cut`, the hub's watcher's collect: the program as its members are now, projected for the hosted
@@ -1040,17 +1661,25 @@ class ProgramViewTests(unittest.TestCase):
         self.assertIn("program-view: warning: row 6 names PH-6 with a plan outside docs/plans/hub/ and names no "
                       "repository, so it is no member of this program: give its repository after its title, as "
                       "`Title (repository)`", out)
-        self.assertEqual(doc["program"], {
+        membership = doc["program"]["membership"]
+        self.assertEqual({name: value for name, value in doc["program"].items() if name != "membership"}, {
             "name": "A hub of epics", "plan": self.PLAN, "folder": "hub", "default": "main",
             "repository": REPOSITORY_NAME, "state": "Needs you",
             "headline": "Line 8 needs you: Answer PH-8's question.",
             "note": "Line 7 is out of date: nothing new from it for over an hour.", "closed": [1, 8],
             "attention": {"needs": [{"rows": [8], "text": "Answer PH-8's question.", "kind": "question", "since": None,
                                      "waitingOn": "operator"}],
-                          "waiting": []}})
+                          "waiting": []},
+            "ready": {"state": "unchecked", "base": None, "default": None, "behind": None, "at": None, "items": [],
+                      "resolved": []}})
         self.assertIn("program-view: Needs you: Line 8 needs you: Answer PH-8's question.\n", out)
         lines = {line["row"]: line for line in doc["lines"]}
         self.assertEqual(sorted(lines), [1, 2, 3, 4, 5, 7, 8, 9])
+        # No record here claims the program, so its membership is the table's: PH-7's copy is stale, and the members
+        # with neither a plan file nor anything delivered are not seen yet.
+        self.assertEqual({name: value for name, value in membership.items() if name != "oldest"},
+                         {"complete": False, "listed": 7, "unlisted": 0, "unfound": 0, "stale": 1, "problems": []})
+        self.assertIsInstance(membership["oldest"], str)
         self.assertNotIn("PH-9", [line["key"] for line in doc["lines"]])
         # The live record wins over the archive; the archive over the preview.
         self.assertEqual(lines[1]["found"], {"source": "record", "path": str(self.record.resolve())})
@@ -1384,11 +2013,590 @@ class ProgramViewTests(unittest.TestCase):
                 lines = {line["row"]: line for line in self.document()["lines"]}
                 self.assertEqual((lines[9]["state"], lines[9]["release"]), ("Closed", None))
 
+    def test_the_hub_reads_cards_on_its_own_remote_and_a_member_repositorys_and_a_preview_by_its_plan_path(self):
+        """A program of four: PH-21's plan is in a lead's worktree, with its preview in the main checkout; PH-22 runs on
+        another machine, known by its card on the hub's own remote; PH-23 is planned in another repository, whose card
+        the hub fetches from that repository's remote, derived from its own, and matches by the plan its row's forge
+        link names; PH-24 is planned here under the same slug. One program-view reads them all."""
+        flow, fx = HostedMemberTests.load(), self.fx
+        page = lambda mark: "https://127.0.0.1:9/d/" + mark * 64  # refused at once: the card's own facts stand
+        folder = fx.main / "docs/plans/cards"
+        folder.mkdir()
+        hub = fx.main.resolve() / ".orchestration/program/cards"
+        preview = fx.main / ".orchestration/plan-preview/cards-local"
+        # The member repository's owner is the one its row's forge link names, not the hub's: its remote is the hub's
+        # with that owner and name, in the same scheme.
+        partner = f"partner-{fx.tmp.name}"
+        billing = fx.tmp.parent / partner / "billing.git"
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.addCleanup(shutil.rmtree, hub, True)
+        self.addCleanup(shutil.rmtree, preview, True)
+        self.addCleanup(shutil.rmtree, billing.parent, True)
+        (folder / "plan.md").write_text(
+            "# Cards\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+            "| 1 | [PH-21](PH-21-local.md): Planned in a lead's worktree | a | none |\n"
+            "| 2 | [PH-22](PH-22-carded.md): Running on another machine | b | none |\n"
+            f"| 3 | [PH-23](https://github.com/{partner}/billing/blob/main/docs/plans/billing.md): Billing | c | "
+            "none |\n"
+            "| 4 | [PH-24](PH-24-same.md): Planned here under the same slug | d | none |\n")
+        preview.mkdir(parents=True)
+        (preview / "preview.json").write_text(json.dumps({"slug": "cards-local", "plan": "docs/plans/cards/PH-21-local.md"}))
+        billing.parent.mkdir()
+        sh("git", "init", "-q", "--bare", billing)
+        quieten(billing)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+        def card(remote: Path, ref: str, **given) -> str:
+            value = {"spec": "member-card/1", "program": None, "slug": "same-slug", "at": stamp, **given}
+            commit = flow.card_commit(remote, value, None)
+            sh("git", "-C", remote, "update-ref", ref, commit)
+            return commit
+        card(fx.origin, "refs/agent-skills/cards/key/PH-22", key="PH-22", plan="docs/plans/cards/PH-22-carded.md",
+             slug="cards-carded", phase="running", page=page("a"), stops=[1, 3])
+        own = card(fx.origin, "refs/agent-skills/cards/plan/same-slug", key=None,
+                   plan="docs/plans/cards/PH-24-same.md", phase="planning", page=page("b"))
+        card(billing, "refs/agent-skills/cards/plan/same-slug", key=None, plan="docs/plans/billing.md",
+             phase="planning", page=page("c"))
+        self.addCleanup(lambda: [sh("git", "-C", fx.origin, "update-ref", "-d", ref) for ref in (
+            "refs/agent-skills/cards/key/PH-22", "refs/agent-skills/cards/plan/same-slug")])
+        self.program_view("docs/plans/cards/plan.md")
+        lines = {line["row"]: line for line in json.loads((hub / "program.json").read_text())["lines"]}
+        self.assertEqual({row: (line["state"], line["found"].get("source"), line["found"].get("page"))
+                          for row, line in lines.items()}, {
+            1: ("Planning", "preview", None), 2: ("Idle", "card", page("a")), 3: ("Planning", "card", page("c")),
+            4: ("Planning", "card", page("b"))})
+        self.assertEqual((lines[1]["found"]["path"], lines[2]["stops"]), (str(preview.resolve()), [1, 3]))
+        self.assertEqual(json.loads((hub / "members/PH-22/card.json").read_text())["key"], "PH-22")
+        # The member repository's cards were fetched beside the hub's own, never over them.
+        owner = partner
+        self.assertEqual(sh("git", "-C", fx.main, "rev-parse", "refs/agent-skills/cards/plan/same-slug").stdout.strip(), own)
+        self.assertTrue(sh("git", "-C", fx.main, "rev-parse",
+                           f"refs/agent-skills-peers/cards/{owner}/billing/plan/same-slug").stdout.strip())
+        # A card the own member writes next builds on its own ref's tip.
+        c = types.SimpleNamespace(root=fx.main, remote="origin", release=ROOT)
+        said = flow.publish_card(c, {"spec": "member-card/1", "key": None, "plan": "docs/plans/cards/PH-24-same.md",
+                                     "program": None, "slug": "same-slug", "phase": "planning", "page": page("d"),
+                                     "at": stamp}, fx.tmp / "kept-card.json")
+        self.assertEqual(said, "member card: refs/agent-skills/cards/plan/same-slug is planning")
+        self.assertEqual(sh("git", "-C", fx.origin, "rev-parse", "refs/agent-skills/cards/plan/same-slug^").stdout.strip(), own)
+        # A card deleted on the member repository's remote goes from the hub's peers refs too: it reads no longer.
+        sh("git", "-C", billing, "update-ref", "-d", "refs/agent-skills/cards/plan/same-slug")
+        self.program_view("docs/plans/cards/plan.md")
+        self.assertNotEqual(subprocess.run(["git", "-C", fx.main, "rev-parse", "--verify", "--quiet",
+                                            f"refs/agent-skills-peers/cards/{owner}/billing/plan/same-slug"],
+                                           capture_output=True).returncode, 0)
+        row = {line["row"]: line for line in json.loads((hub / "program.json").read_text())["lines"]}[3]
+        self.assertEqual((row["state"], row["found"]["source"]), ("Planning", "plan"))
+
+    def test_a_member_closed_on_another_machine_reads_closed_from_its_card_and_stays_once_its_card_goes(self):
+        """A program of two, closed on another machine: a second clone of the origin, with its own work folder, archive
+        folder and HOME, closes PH-31 and PH-32 through `hub_after` with cards on. This clone holds no record or archive
+        of PH-31, and a record of PH-32 still running: the hub reads both Closed, then PH-31 Ended for a close with a
+        finish line unmet. Each card the origin holds names no machine, home or absolute path: its archive by a locator
+        only that clone's own map resolves. Once PH-31's card is deleted on the origin, the hub keeps its line, naming
+        the locator."""
+        flow, fx = HostedMemberTests.load(), self.fx
+        folder = fx.main / "docs/plans/far"
+        hub = fx.main.resolve() / ".orchestration/program/far"
+        far = fx.tmp / "far-machine"
+        running = fx.main.resolve() / ".orchestration/deliveries/PH-32/.orchestration/state"
+        for path in (folder, hub, far, running.parents[1]):
+            self.addCleanup(shutil.rmtree, path, True)
+        folder.mkdir()
+        (folder / "plan.md").write_text(
+            "# Far\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+            "| 1 | [PH-31](PH-31-far.md): Closed elsewhere | a | none |\n"
+            "| 2 | [PH-32](PH-32-handed.md): Handed on, then closed elsewhere | b | none |\n")
+        running.mkdir(parents=True)
+        (running / "state.json").write_text("{}\n")
+        (running / "journal.jsonl").write_text(json.dumps({"kind": "lane.assigned", "at": "2026-12-01T00:00:00Z"}) + "\n")
+        sh("git", "clone", "-q", fx.origin, far / "clone")
+        quieten(far / "clone")
+        for key, name in (("PH-31", "far"), ("PH-32", "handed")):
+            plan = far / "clone/docs/plans/far" / f"{key}-{name}.md"
+            plan.parent.mkdir(parents=True, exist_ok=True)
+            plan.write_text(MEMBER.format(slug=f"far-{name}", title=key))
+            archive = far / "archive" / key / "latest/state"
+            archive.mkdir(parents=True)
+            (archive / "state.json").write_text("{}\n")
+        self.addCleanup(lambda: [sh("git", "-C", fx.origin, "update-ref", "-d", f"refs/agent-skills/cards/key/{key}")
+                                 for key in ("PH-32",)])
+
+        def close(key: str, name: str, met: bool = True) -> None:
+            archive = far / "archive" / key / "latest/state"
+            (archive / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": met}]}))
+            (archive / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
+            c = types.SimpleNamespace(delivery=key, plan=Path(f"docs/plans/far/{key}-{name}.md"), root=far / "clone",
+                                      main=far / "clone", state=far / "work" / key, release=ROOT, remote="origin",
+                                      flow_raw={"program": {"cards": True}}, flow_log=far / "work/logs")
+            with unittest.mock.patch.object(flow, "cfg", return_value=c), \
+                    unittest.mock.patch.object(flow, "program_record", return_value=None), \
+                    unittest.mock.patch.object(flow, "program_archive", return_value=archive), \
+                    unittest.mock.patch.object(flow, "program_plan_of", return_value=None), \
+                    unittest.mock.patch.object(flow, "kick_hub", return_value=None), \
+                    unittest.mock.patch.object(flow, "hubs_registered", return_value=False), \
+                    unittest.mock.patch.object(flow.socket, "gethostname", return_value="far-machine"), \
+                    unittest.mock.patch.dict(os.environ, {"HOME": str(far / "home"),
+                                                          "XDG_STATE_HOME": str(far / "state")}), \
+                    unittest.mock.patch("sys.stdout", io.StringIO()) as said:
+                flow.hub_after(types.SimpleNamespace(command="lead-close"))
+            self.assertIn(f"refs/agent-skills/cards/key/{key} is {'closed' if met else 'ended'}", said.getvalue())
+            card = json.loads(sh("git", "-C", fx.origin, "show",
+                                 f"refs/agent-skills/cards/key/{key}:card.json").stdout)
+            published = json.dumps(card)
+            for private in ("far-machine", socket.gethostname(), str(far), str(Path.home()), str(fx.tmp)):
+                self.assertNotIn(private, published)
+
+            def strings(value):
+                if isinstance(value, dict):
+                    return [text for item in value.values() for text in strings(item)]
+                return [text for item in value for text in strings(item)] if isinstance(value, list) else [value]
+            self.assertEqual([text for text in strings(card) if isinstance(text, str) and (
+                text.startswith(("/", "~", "\\")) or re.match(r"^[A-Za-z]:[\\/]", text))], [])
+            # Only this clone's own map, outside any card, resolves the locator to the archive.
+            mapped = json.loads((far / "state/agent-skills/archive-locators.json").read_text())
+            self.assertEqual(mapped[card["archive"]["locator"]]["path"], str(archive))
+            locators[key] = card["archive"]["locator"]
+
+        locators: dict[str, str] = {}
+
+        def lines() -> tuple[dict, dict]:
+            self.program_view("docs/plans/far/plan.md")
+            doc = json.loads((hub / "program.json").read_text())
+            return {line["key"]: line for line in doc["lines"]}, doc
+        close("PH-31", "far")
+        close("PH-32", "handed")
+        drawn, _ = lines()
+        self.assertEqual({key: (line["state"], line["found"]["source"], line["marks"]) for key, line in drawn.items()},
+                         {"PH-31": ("Closed", "card", []), "PH-32": ("Closed", "card", [])})
+        first = locators["PH-31"]
+        close("PH-31", "far", met=False)
+        self.assertEqual(locators["PH-31"], first)  # a second close of one archive names it by the same locator
+        drawn, _ = lines()
+        self.assertEqual(drawn["PH-31"]["state"], "Ended")
+        # PH-31's card is deleted on the origin: the hub keeps the line it last built, and names its archive's locator.
+        sh("git", "-C", fx.origin, "update-ref", "-d", "refs/agent-skills/cards/key/PH-31")
+        drawn, doc = lines()
+        self.assertEqual((drawn["PH-31"]["state"], drawn["PH-31"]["found"]["source"]), ("Ended", "card"))
+        self.assertIn(f"row 1: PH-31's card can't be read now, so its line is kept as last built; its archive is "
+                      f"locator {first}, which the machine it closed on maps to its folder", doc["warnings"])
+
+    def test_with_plans_home_set_the_hub_reads_its_plans_from_their_home_and_without_it_from_the_tree(self) -> None:
+        """With `plans.home`, the program plan, its folder's other plans and each member's plan and review record are
+        read from `origin/main`'s tip, under `integration` a member's from its integration branch's tip; without it,
+        from the working tree."""
+        fx, main = self.fx, self.fx.main
+        tip = sh("git", "rev-parse", "origin/main", cwd=main).stdout.strip()
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=main)
+        self.addCleanup(sh, "git", "update-ref", "refs/remotes/origin/main", tip, cwd=main)
+        self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{tip}:main", cwd=main)
+        config, plan = main / ".agents/run-delivery.json", main / self.PLAN
+        review, sibling = main / "docs/plans/hub/PH-4-ready.review.json", main / "docs/plans/hub/other.md"
+        kept = {path: path.read_bytes() for path in (config, plan, review)}
+        self.addCleanup(lambda: [path.write_bytes(data) for path, data in kept.items()])
+        self.addCleanup(sibling.unlink, missing_ok=True)
+        # The working tree differs from origin/main's: row 4's title, PH-4's review record gone, and a second program
+        # plan naming PH-4, which refuses any build that reads it.
+        plan.write_text(kept[plan].decode().replace("[PH-4](PH-4-ready.md): Ready |", "[PH-4](PH-4-ready.md): Here |"))
+        review.unlink()
+        sibling.write_text(PROGRAM.format(slug="other").replace("# A hub of epics", "# Another hub"))
+        settings = json.loads(kept[config])
+
+        def lines(home: str | None) -> dict[int, dict]:
+            config.write_text(json.dumps({**settings, **({"plans": {"home": home}} if home else {})}, indent=2) + "\n")
+            self.program_view()
+            return {line["row"]: line for line in self.document()["lines"]}
+        drawn = lines("default")
+        self.assertEqual((drawn[4]["title"], drawn[4]["reviewAligned"]), ("Ready", True))
+        self.assertTrue(drawn[1]["planFile"])
+        self.assertFalse(drawn[1]["reviewAligned"])
+        # Under integration, PH-1's plan and review record are read from the branch its record names, which alone
+        # holds an aligned review, not from integration-PH-1; PH-4, with no integration branch, from origin/main.
+        self.pushed("lifecycle-PH-1", {"docs/plans/hub/PH-1-live.review.json": json.dumps({
+            "schemaVersion": "plan-review-evidence/1", "outcome": "unanimous-alignment"}) + "\n"})
+        state = self.record / "state.json"
+        self.addCleanup(state.write_bytes, state.read_bytes())
+        state.write_text(json.dumps({**json.loads(state.read_text()),
+                                     "meta": {"integration": {"base": "lifecycle-PH-1"}}}))
+        drawn = lines("integration")
+        self.assertEqual((drawn[1]["planFile"], drawn[1]["reviewAligned"], drawn[4]["title"],
+                          drawn[4]["reviewAligned"]), (True, True, "Ready", True))
+        # Without the key, the working tree, as before: the second program plan there refuses the build.
+        config.write_text(kept[config].decode())
+        out = self.program_view(code=2)
+        self.assertIn("PH-1 is also a member of docs/plans/hub/other.md", out)
+        sibling.unlink()
+        drawn = {line["row"]: line for line in (self.program_view(), self.document())[1]["lines"]}
+        self.assertEqual((drawn[4]["title"], drawn[4]["reviewAligned"]), ("Here", False))
+
+    def test_with_plans_home_set_a_members_slug_and_plan_revision_are_read_where_the_hub_read_its_plan(self) -> None:
+        """A member's slug and plan-only revision come from the source the hub read its plan from: PH-4's review slug
+        changed on origin/main alone is what current_members reports, with origin/main's commit; under `integration`,
+        from its integration branch's tip; and a plan that source lacks makes the membership incomplete."""
+        main, config = self.fx.main, self.fx.main / ".agents/run-delivery.json"
+        tip = sh("git", "rev-parse", "origin/main", cwd=main).stdout.strip()
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=main)
+        self.addCleanup(sh, "git", "update-ref", "refs/remotes/origin/main", tip, cwd=main)
+        self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{tip}:main", cwd=main)
+        settings = json.loads(config.read_bytes())
+        self.addCleanup(config.write_bytes, config.read_bytes())
+        ready = "docs/plans/hub/PH-4-ready.md"
+
+        def ph4(home: str) -> tuple:
+            config.write_text(json.dumps({**settings, "plans": {"home": home}}, indent=2) + "\n")
+            read = self.model.current_members(main, self.PLAN)
+            member = next(member for member in read["members"] if member["key"] == "PH-4")
+            return member["slug"], member["revision"], [problem for problem in read["problems"]
+                                                         if problem.get("key") == "PH-4"]
+
+        def complete(home: str) -> tuple:
+            """program-members' own completeness, with the hub's membership taken as complete: this fixture's is
+            not, for reasons of its own, so only a plan the member's source lacks can make it incomplete here."""
+            config.write_text(json.dumps({**settings, "plans": {"home": home}}, indent=2) + "\n")
+            flow = HostedMemberTests.load()
+            real = flow.build_program_view
+
+            def build(*args, **kwargs):
+                doc, where, wrote = real(*args, **kwargs)
+                doc["program"]["membership"].update(complete=True, problems=[])
+                return doc, where, wrote
+            with unittest.mock.patch.object(flow, "build_program_view", build), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                flow.program_members_command(types.SimpleNamespace(plan=str(main / self.PLAN)))
+            built = json.loads(out.getvalue())
+            return built["complete"], [problem["key"] for problem in built["problems"]]
+        planned = sh("git", "log", "-1", "--format=%H", "--", ready, cwd=main).stdout.strip()
+        self.assertEqual(ph4("default"), ("hub-ready", planned, []))
+        self.pushed("main", {ready: MEMBER.format(slug="hub-new", title="Ready") + "One more line.\n"})
+        self.program_view()
+        home = sh("git", "rev-parse", "origin/main", cwd=main).stdout.strip()
+        self.assertEqual(ph4("default"), ("hub-new", home, []))
+        self.assertEqual((main / ready).read_text(), MEMBER.format(slug="hub-ready", title="Ready"))
+        # Under integration, PH-4's plan is read from the home's tip while the remote has no integration-PH-4, and
+        # from integration-PH-4 once it has.
+        self.assertEqual(ph4("integration"), ("hub-new", home, []))
+        self.pushed("integration-PH-4", {ready: MEMBER.format(slug="hub-branch", title="Ready")})
+        # The commit pushed, read in the clone that pushed it: main sees the branch only once ph4 fetches.
+        branch = sh("git", "rev-parse", "HEAD", cwd=self.fx.tmp / "pusher").stdout.strip()
+        self.assertEqual(ph4("integration"), ("hub-branch", branch, []))
+        # A branch that lacks the plan can't give its slug or revision: the membership is incomplete, saying where.
+        other = self.fx.tmp / "pusher"
+        sh("git", "rm", "-q", ready, cwd=other)
+        commit(other, "integration-PH-4: without its plan")
+        sh("git", "push", "-q", "--force", "origin", "HEAD:refs/heads/integration-PH-4", cwd=other)
+        slug, revision, problems = ph4("integration")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(f"origin/integration-PH-4:{ready} can't be read", problems[0]["cause"])
+        # program-members' own completeness: complete with every member's plan on the home, and incomplete, naming
+        # PH-4, once its plan is gone from there.
+        self.assertEqual(complete("default"), (True, []))
+        sh("git", "fetch", "-q", "origin", cwd=other)
+        sh("git", "checkout", "-q", "--detach", "origin/main", cwd=other)
+        sh("git", "rm", "-q", ready, cwd=other)
+        commit(other, "main: without PH-4's plan")
+        sh("git", "push", "-q", "origin", "HEAD:main", cwd=other)
+        self.assertEqual(complete("default"), (False, ["PH-4"]))
+
+    def pushed(self, branch: str, files: dict[str, str]) -> None:
+        """Push `files`, on origin/main's tip, to origin's `branch` from another clone, and put origin and the main
+        checkout's view of it back once the test ends."""
+        other, main = self.fx.tmp / "pusher", self.fx.main
+        sh("git", "fetch", "-q", "origin", cwd=other)
+        sh("git", "checkout", "-q", "--detach", "origin/main", cwd=other)
+        for name, text in files.items():
+            (other / name).parent.mkdir(parents=True, exist_ok=True)
+            (other / name).write_text(text)
+        commit(other, f"{branch}: its own plans")
+        before = sh("git", "rev-parse", "--verify", "--quiet", f"origin/{branch}", cwd=other, check=False).stdout.strip()
+        sh("git", "push", "-q", "--force", "origin", f"HEAD:refs/heads/{branch}", cwd=other)
+        if before:
+            self.addCleanup(sh, "git", "update-ref", f"refs/remotes/origin/{branch}", before, cwd=main)
+            self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{before}:refs/heads/{branch}", cwd=main)
+        else:
+            self.addCleanup(subprocess.run, ["git", "update-ref", "-d", f"refs/remotes/origin/{branch}"], cwd=main,
+                            capture_output=True)
+            self.addCleanup(sh, "git", "push", "-q", "origin", "--delete", branch, cwd=main)
+
+    def test_with_plans_home_set_a_hub_is_judged_held_by_its_plan_at_the_home_though_the_tree_lacks_it(self) -> None:
+        """The plan holding a hub is read from the home: gone from the working tree but still on origin/main, it still
+        holds its hub, and another program plan of the same folder name is refused."""
+        table = ("# Homed {n}\n\n## Epics\n\n| # | Epic | Scope | Depends on |\n| --- | --- | --- | --- |\n"
+                 "| 1 | Unnamed | s | none |\n")
+        first, second = "docs/first/homed/plan.md", "docs/second/homed/plan.md"
+        self.pushed("main", {first: table.format(n=1), second: table.format(n=2)})
+        config = self.fx.main / ".agents/run-delivery.json"
+        self.addCleanup(config.write_bytes, config.read_bytes())
+        config.write_text(json.dumps({**json.loads(config.read_text()), "plans": {"home": "default"}}, indent=2) + "\n")
+        for plan, n in ((first, 1), (second, 2)):
+            (self.fx.main / plan).parent.mkdir(parents=True)
+            (self.fx.main / plan).write_text(table.format(n=n))
+        self.addCleanup(shutil.rmtree, self.fx.main / "docs/second")
+        self.addCleanup(shutil.rmtree, self.fx.main.resolve() / ".orchestration/program/homed", ignore_errors=True)
+        self.program_view(first)
+        shutil.rmtree(self.fx.main / "docs/first")
+        self.assertIn(f"is the hub of {first}, and {second} would take its place", self.program_view(second, code=2))
+
+    def test_with_plans_home_set_and_the_remotes_head_unknown_program_view_is_refused(self) -> None:
+        """A home names the remote's default branch; with origin/HEAD unset here it is refused, never read from the
+        binding's base."""
+        main, config = self.fx.main, self.fx.main / ".agents/run-delivery.json"
+        head = sh("git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", cwd=main, check=False).stdout.strip()
+        # A newer git's fetch makes origin/HEAD again unless told not to, as a remote added by hand may be.
+        sh("git", "config", "remote.origin.followRemoteHEAD", "never", cwd=main)
+        self.addCleanup(sh, "git", "config", "--unset", "remote.origin.followRemoteHEAD", cwd=main)
+        if head:
+            sh("git", "symbolic-ref", "--delete", "refs/remotes/origin/HEAD", cwd=main)
+            self.addCleanup(sh, "git", "symbolic-ref", "refs/remotes/origin/HEAD", head, cwd=main)
+        self.addCleanup(config.write_bytes, config.read_bytes())
+        config.write_text(json.dumps({**json.loads(config.read_text()), "plans": {"home": "default"}}, indent=2) + "\n")
+        self.assertIn("plans.home is default, but origin's default branch isn't known here; run git remote set-head "
+                      "origin --auto", self.program_view(code=2))
+
+    def test_program_view_prints_the_local_hubs_address_or_the_command_that_starts_its_server(self) -> None:
+        out = self.program_view()
+        self.assertIn("program-view: no live server runs for this repository; start one, and the hub is at "
+                      "/program/hub/ there: python3 -B ", out)
+        self.assertIn("render_state.py live --dir .orchestration/state --binding .agents/orchestration.json "
+                      "--if-absent\n", out)
+        empty = self.fx.tmp / "hub-server"
+        empty.mkdir(exist_ok=True)
+        server = subprocess.Popen([sys.executable, "-B", str(self.fx.release / "skills/orchestrate-work/scripts/"
+                                   "render_state.py"), "live", "--dir", str(empty), "--repo", str(self.fx.main)],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(lambda: server.poll() is None and (os.killpg(server.pid, signal.SIGTERM), server.wait(10)))
+        address = json.loads(server.stdout.readline())["live"]
+        self.assertIn(f"program-view: local hub: http://{address}/program/hub/\n", self.program_view())
+
+    def test_the_local_hub_named_is_a_standing_servers_before_a_previews(self) -> None:
+        flow = HostedMemberTests.load()
+        c, plan = flow.program_config(str(self.fx.main / self.PLAN))
+        entries = [{"host": "127.0.0.1", "port": 1, "preview": True, "liveRuns": True},
+                   {"host": "127.0.0.1", "port": 2, "liveRuns": False}, {"host": "127.0.0.1", "port": 3, "liveRuns": True}]
+        served = types.SimpleNamespace(verified_entries=lambda common: entries, _common_directory=lambda main: main,
+                                 _address=lambda host, port: f"{host}:{port}")
+        with unittest.mock.patch.dict(sys.modules, {"render_state": served}), \
+                unittest.mock.patch.object(sys, "path", list(sys.path)):
+            self.assertEqual(flow.program_local_hub(c, plan), "local hub: http://127.0.0.1:3/program/hub/")
+
     def test_a_plan_with_no_epics_table_is_refused(self) -> None:
         out = self.program_view("docs/plans/hub/PH-4-ready.md", code=2)
         self.assertIn("has no Epics table, so it is no program plan", out)
         out = self.program_view("docs/plans/hub/missing.md", code=2)
         self.assertIn("no program plan at", out)
+
+    def ready_push(self, branch: str, *commits: dict[str, str], onto: str = "main",
+                   subject: str | None = None) -> None:
+        """Push to origin's `branch` one commit per mapping of files, on origin's `onto` as it is now, from another
+        clone, and put origin and the main checkout's view of `branch` back once the test ends."""
+        other, main = self.fx.tmp / "pusher", self.fx.main
+        sh("git", "fetch", "-q", "origin", cwd=other)
+        before = sh("git", "rev-parse", "--verify", "--quiet", f"origin/{branch}", cwd=other, check=False).stdout.strip()
+        sh("git", "checkout", "-q", "--detach", f"origin/{onto}", cwd=other)
+        for n, files in enumerate(commits):
+            for name, text in files.items():
+                (other / name).parent.mkdir(parents=True, exist_ok=True)
+                (other / name).write_text(text)
+            commit(other, subject or f"{branch}: change {n + 1}")
+        sh("git", "push", "-q", "--force", "origin", f"HEAD:refs/heads/{branch}", cwd=other)
+        if before:
+            self.addCleanup(sh, "git", "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
+                            cwd=main)
+            self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{before}:refs/heads/{branch}", cwd=other)
+
+    def ready_setup(self, builds: list[dict], health: list[str], home: str | None = None,
+                    prepare: list[list[str]] | None = None) -> Path:
+        """Declare `program.builds` and the binding's `fullHealth` for this test, and `plans.home` and the binding's
+        prepare steps when given; returns the file each build and the suite append a line to when they run."""
+        main, ran = self.fx.main, self.fx.tmp / f"ran-{self.id().rsplit('.', 1)[-1]}.log"
+        config, binding = main / ".agents/run-delivery.json", main / ".agents/orchestration.json"
+        for path in (config, binding):
+            self.addCleanup(path.write_bytes, path.read_bytes())
+        hub = main.resolve() / ".orchestration/program/hub"
+        self.addCleanup(lambda: [(hub / name).unlink(missing_ok=True) for name in ("ready.json",)])
+        self.addCleanup(shutil.rmtree, hub / "ready-logs", ignore_errors=True)
+        if home:  # the hub reads its plans from origin/main's tip, so it must hold them
+            tip = sh("git", "rev-parse", "origin/main", cwd=main).stdout.strip()
+            sh("git", "push", "-q", "origin", "HEAD:main", cwd=main)
+            self.addCleanup(sh, "git", "update-ref", "refs/remotes/origin/main", tip, cwd=main)
+            self.addCleanup(sh, "git", "push", "-q", "--force", "origin", f"{tip}:main", cwd=main)
+        settings = json.loads(config.read_text())
+        builds = [{**build, "timeoutSeconds": 60} for build in builds]
+        config.write_text(json.dumps({**settings, "program": {"builds": builds},
+                                      **({"plans": {"home": home}} if home else {})}, indent=2) + "\n")
+        binding.write_text(json.dumps({**json.loads(binding.read_text()), "fullHealth": health,
+                                       **({"prepare": prepare} if prepare else {})}, indent=2) + "\n")
+        return ran
+
+    def ready(self, *argv: str, code: int) -> tuple[str, dict, dict]:
+        """program-ready on the hub's plan: what it printed, its ready.json and the hub's program.ready."""
+        done, out = self.fx.flow("program-ready", "--plan", self.PLAN, *argv, cwd=self.fx.main)
+        self.assertEqual(done, code, out)
+        record = json.loads((self.fx.main.resolve() / ".orchestration/program/hub/ready.json").read_text())
+        return out, record, self.document()["program"]["ready"]
+
+    def test_program_ready_on_a_base_behind_with_a_conflict_lists_it_and_runs_no_build_or_suite(self) -> None:
+        ran = self.fx.tmp / "ran-behind.log"
+        self.ready_setup([{"id": "compile", "argv": ["sh", "-c", f"echo build >> {ran}"]}], ["sh", "-c", f"echo suite >> {ran}"])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        self.ready_push("main", {"src/a.txt": "main\n"}, {"src/b.txt": "b\n"})
+        out, record, ready = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual((record["spec"], record["base"], record["default"], record["behind"], record["conflicts"],
+                          record["builds"], record["suite"]),
+                         ("program-ready/1", "integration-PH-1", "main", 2, ["src/a.txt"], [], None))
+        self.assertFalse(ran.exists())
+        self.assertEqual((ready["state"], ready["base"], ready["behind"], ready["items"]),
+                         ("failing", "integration-PH-1", 2, [{"kind": "conflict", "name": "src/a.txt", "why": None}]))
+        self.assertIn("integration-PH-1 is 2 commits behind main", out)
+        self.assertEqual(list((self.fx.main.resolve() / ".orchestration/program-ready").glob("*")), [])
+
+    def test_program_ready_names_a_failing_build_with_its_last_line_and_still_runs_the_suite(self) -> None:
+        ran = self.fx.tmp / "ran-build.log"
+        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", f"echo fine in $(basename $PWD) >> {ran}"], "cwd": "src"},
+                          {"id": "broken", "argv": ["sh", "-c", "echo first; echo 'error: it broke' >&2; exit 1"]}],
+                         ["sh", "-c", f"echo suite >> {ran}"])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        self.ready_push("main", {"src/b.txt": "b\n"})
+        out, record, ready = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual(ran.read_text(), "fine in src\nsuite\n")
+        self.assertEqual([(build["id"], build["exit"]) for build in record["builds"]], [("fine", 0), ("broken", 1)])
+        self.assertEqual(record["suite"]["exit"], 0)
+        self.assertEqual((ready["state"], ready["items"]),
+                         ("failing", [{"kind": "build", "name": "broken", "why": "error: it broke"}]))
+        log = self.fx.main.resolve() / ".orchestration/program/hub" / record["builds"][1]["log"]
+        self.assertEqual(log.read_text(), "first\nerror: it broke\n")
+        self.assertIn("error: it broke", record["builds"][1]["tail"])
+
+    def test_program_ready_names_the_suite_when_every_build_passes_and_it_fails(self) -> None:
+        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", "exit 0"]}], ["sh", "-c", "echo 'suite: 3 failed'; exit 1"])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        _, record, ready = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual(record["suite"]["exit"], 1)
+        self.assertEqual((ready["state"], ready["items"]),
+                         ("failing", [{"kind": "suite", "name": "fullHealth", "why": "suite: 3 failed"}]))
+
+    def test_a_ready_base_reads_stale_once_either_remote_head_moves(self) -> None:
+        self.ready_setup([{"id": "fine", "argv": ["sh", "-c", "exit 0"]}], ["sh", "-c", "exit 0"])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        out, record, ready = self.ready("--base", "integration-PH-1", code=0)
+        self.assertEqual((ready["state"], ready["items"], record["conflicts"]), ("ready", [], []))
+        self.assertIn("program-ready: ready for release", out)
+        for branch in ("main", "integration-PH-1"):
+            self.ready_push(branch, {f"src/{branch}.txt": "moved\n"}, onto=branch)
+            self.program_view()
+            self.assertEqual(self.document()["program"]["ready"]["state"], "stale")
+            self.ready("--base", "integration-PH-1", code=0)
+
+    def plan_conflict(self, home: str) -> str:
+        """program-ready with PH-4's plan, and PH-1's own plan, edited on both the base, by an ordinary commit, and the
+        default branch, under `plans.home: home`: both resolve to their home's side and are listed, and the run goes
+        on. Returns what the build read of each plan at the merged tree."""
+        ran = self.fx.tmp / f"ran-plans-{home}.log"
+        ready, own = "docs/plans/hub/PH-4-ready.md", "docs/plans/hub/PH-1-live.md"
+        self.ready_setup([{"id": "read", "argv": ["sh", "-c", f"cat {ready} {own} >> {ran}"]}], ["sh", "-c", "exit 0"],
+                         home=home)
+        self.ready_push("integration-PH-1", {ready: "# Ready, on the base\n", own: "# Live, on the base\n"})
+        self.ready_push("main", {ready: "# Ready, at home\n", own: "# Live, at home\n"})
+        _, record, drawn = self.ready("--base", "integration-PH-1", code=0)
+        self.assertEqual((record["conflicts"], record["resolved"], drawn["state"], drawn["resolved"]),
+                         ([], [own, ready], "ready", [own, ready]))
+        return ran.read_text()
+
+    def test_program_ready_resolves_plan_conflicts_to_the_default_branch_under_a_default_home(self) -> None:
+        self.assertEqual(self.plan_conflict("default"), "# Ready, at home\n# Live, at home\n")
+
+    def test_program_ready_resolves_plan_conflicts_to_the_base_under_an_integration_home(self) -> None:
+        self.assertEqual(self.plan_conflict("integration"), "# Ready, on the base\n# Live, on the base\n")
+
+    def test_a_failing_prepare_step_ends_the_run_as_a_build_and_a_later_run_clears_its_log(self) -> None:
+        ran = self.fx.tmp / "ran-prepare.log"
+        self.ready_setup([{"id": "compile", "argv": ["sh", "-c", f"echo build >> {ran}"]}],
+                         ["sh", "-c", f"echo suite >> {ran}"], prepare=[["sh", "-c", "echo 'prep: no venv'; exit 3"]])
+        self.ready_push("integration-PH-1", {"src/a.txt": "base\n"})
+        _, record, drawn = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual(([(build["id"], build["exit"]) for build in record["builds"]], record["suite"]),
+                         ([("prepare", 3)], None))
+        self.assertEqual(drawn["items"], [{"kind": "build", "name": "prepare", "why": "prep: no venv"}])
+        self.assertFalse(ran.exists())
+        logs = self.fx.main.resolve() / ".orchestration/program/hub/ready-logs"
+        self.assertEqual((logs / "prepare.log").read_text(), "prep: no venv\n")
+        binding = self.fx.main / ".agents/orchestration.json"
+        binding.write_text(json.dumps({**json.loads(binding.read_text()), "prepare": []}, indent=2) + "\n")
+        _, _, drawn = self.ready("--base", "integration-PH-1", code=0)
+        self.assertEqual((drawn["state"], logs.exists()), ("ready", False))
+
+    def test_program_ready_with_no_base_given_checks_the_one_every_member_shares(self) -> None:
+        main, other = self.fx.main, self.fx.tmp / "pusher"
+        head = sh("git", "rev-parse", "origin/integration-PH-2", cwd=main).stdout.strip()
+        sh("git", "push", "-q", "origin", "--delete", "integration-PH-2", cwd=main)
+        sh("git", "update-ref", "-d", "refs/remotes/origin/integration-PH-2", cwd=main)
+        self.addCleanup(sh, "git", "fetch", "-q", "origin", "+refs/heads/integration-PH-2:refs/remotes/origin/integration-PH-2",
+                        cwd=main)
+        self.addCleanup(sh, "git", "push", "-q", "origin", f"{head}:refs/heads/integration-PH-2", cwd=other)
+        self.ready_setup([], ["sh", "-c", "exit 0"])
+        _, record, _ = self.ready(code=0)
+        self.assertEqual(record["base"], "integration-PH-1")
+
+    def test_program_builds_are_refused_unless_each_has_an_id_of_its_own_an_argv_and_a_timeout(self) -> None:
+        read = HostedMemberTests.load().read_program_builds
+        build = {"id": "web", "argv": ["make"], "timeoutSeconds": 60}
+        self.assertEqual(read({"builds": [build, {**build, "id": "api", "cwd": "api"}]}, "x"),
+                         ([build, {**build, "id": "api", "cwd": "api"}], []))
+        self.assertEqual(read(None, "x"), ([], []))
+        self.assertEqual(read({"builds": [build, build]}, "x"), ([], ["x program.builds names web twice"]))
+        for bad in ({**build, "timeoutSeconds": "60"}, {**build, "timeoutSeconds": 0}, {**build, "argv": []},
+                    {**build, "id": "a b"}, {**build, "cwd": "../up"}, {**build, "cwd": "/abs"}, {**build, "other": 1},
+                    {k: v for k, v in build.items() if k != "timeoutSeconds"}):
+            with self.subTest(bad=bad):
+                self.assertEqual(read({"builds": [bad]}, "x")[0], [])
+                self.assertIn("program.builds must be a list of", read({"builds": [bad]}, "x")[1][0])
+
+    def test_program_ready_lists_a_members_own_plan_its_base_amended_as_a_conflict(self) -> None:
+        ran = self.fx.tmp / "ran-amended.log"
+        self.ready_setup([{"id": "compile", "argv": ["sh", "-c", f"echo build >> {ran}"]}],
+                         ["sh", "-c", f"echo suite >> {ran}"], home="default")
+        plan, other = "docs/plans/hub/PH-1-live.md", "docs/plans/hub/PH-2-archived.md"
+        self.ready_push("integration-PH-1", {plan: "# Live, amended\n"}, subject="PH-1: plan change amend the plan")
+        # PH-2's own amendment on PH-1's base is no member's of that base: its plan goes to its home's side.
+        self.ready_push("integration-PH-1", {other: "# Archived, amended\n"}, onto="integration-PH-1",
+                        subject="PH-2: plan change amend the plan")
+        self.ready_push("main", {plan: "# Live, at home\n", other: "# Archived, at home\n"})
+        _, record, ready = self.ready("--base", "integration-PH-1", code=1)
+        self.assertEqual((record["conflicts"], record["resolved"], record["builds"], record["suite"]),
+                         ([plan], [other], [], None))
+        self.assertEqual(ready["items"], [{"kind": "conflict", "name": plan, "why": None}])
+        self.assertFalse(ran.exists())
+
+    def test_a_program_ready_checkout_its_run_left_is_removed_as_a_suite_checkout_is(self) -> None:
+        flow = HostedMemberTests.load()
+        c, _ = flow.program_config(str(self.fx.main / self.PLAN))
+        folder = flow.ready_folder(c)
+        self.assertEqual(folder, self.fx.main.resolve() / ".orchestration/program-ready")
+        head = sh("git", "rev-parse", "HEAD", cwd=self.fx.main).stdout.strip()
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        made = {}
+        for name, pid in (("left", ended.pid), ("running", os.getpid())):
+            (folder / f"hub-{name}").mkdir(parents=True)
+            self.addCleanup(shutil.rmtree, folder / f"hub-{name}", ignore_errors=True)
+            made[name] = folder / f"hub-{name}" / "checkout"
+            sh("git", "worktree", "add", "--detach", "-q", str(made[name]), head, cwd=self.fx.main)
+            self.addCleanup(subprocess.run, ["git", "worktree", "remove", "--force", str(made[name])], cwd=self.fx.main,
+                            capture_output=True)
+            (folder / f"hub-{name}" / flow.SUITE_OWNER).write_text(json.dumps({"pid": pid, "commit": head}))
+        removed, kept = flow.clear_suite_checkouts(c)
+        self.assertEqual(removed, [f"removed the program-ready checkout of {head[:12]} that a run left at {made['left']}"])
+        self.assertFalse(made["left"].parent.exists())
+        self.assertIn(f"its run (pid {os.getpid()}) is still going", kept[str(made["running"])])
+        self.assertTrue(made["running"].exists())
+
+    def test_program_ready_with_no_base_given_is_refused_naming_the_members_branches(self) -> None:
+        self.ready_setup([], ["sh", "-c", "exit 0"])
+        done, out = self.fx.flow("program-ready", "--plan", self.PLAN, cwd=self.fx.main)
+        self.assertEqual(done, 2, out)
+        self.assertIn("integration-PH-1", out)
+        self.assertIn("integration-PH-2", out)
+        self.assertIn("--base", out)
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
@@ -3656,6 +4864,107 @@ class RehearsalInputsTests(unittest.TestCase):
                     self.assertEqual(result["roles"][0]["floor"], "advanced" if name == "credit" else "standard")
                     for key in ("approvals", "eligible"):
                         self.assertEqual({k: v[key] for k, v in result["decisions"].items()}, expected[key])
+
+
+class ArchiveLocatorTests(unittest.TestCase):
+    """`archive_locator`: the private map from a closed card's locator to its archive folder, in-process, with its state
+    home in a temporary folder."""
+
+    def setUp(self) -> None:
+        self.flow = HostedMemberTests.load()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
+        patcher = unittest.mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "state")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def mapped(self) -> dict:
+        return json.loads((self.tmp / "state/agent-skills/archive-locators.json").read_text())
+
+    def test_concurrent_closes_each_keep_their_mapping(self) -> None:
+        """Twelve archives closed across four threads, each held after choosing its locator until the others have
+        chosen theirs or a moment passes: every locator is in the map, naming its own folder."""
+        folders = [self.tmp / "archive" / f"PH-{n}" for n in range(12)]
+        meet, now = threading.Barrier(4), self.flow.now
+
+        def held():
+            with contextlib.suppress(threading.BrokenBarrierError):
+                meet.wait(timeout=0.2)
+            return now()
+
+        got: dict[Path, str | None] = {}
+
+        def close(mine: list[Path]) -> None:
+            for folder in mine:
+                got[folder] = self.flow.archive_locator(folder.name, folder)
+        with unittest.mock.patch.object(self.flow, "now", held):
+            threads = [threading.Thread(target=close, args=(folders[n::4],)) for n in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        mapped = self.mapped()
+        self.assertEqual(len(set(got.values())), 12)
+        self.assertEqual({got[folder]: mapped[got[folder]]["path"] for folder in folders},
+                         {got[folder]: str(folder) for folder in folders})
+        # A second close of one archive names it by the same locator, and records nothing new.
+        self.assertEqual(self.flow.archive_locator("PH-0", folders[0]), got[folders[0]])
+        self.assertEqual(len(self.mapped()), 12)
+
+    def test_a_map_that_cant_be_written_or_read_gives_no_locator_and_is_left_alone(self) -> None:
+        (self.tmp / "state").write_text("a file, not a folder\n")
+        with unittest.mock.patch("sys.stderr", io.StringIO()) as said:
+            self.assertIsNone(self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1"))
+        self.assertIn("PH-1's archive locator wasn't recorded", said.getvalue())
+        self.assertNotIn(str(self.tmp), said.getvalue())
+        # A map that isn't one is never replaced by a map of one.
+        (self.tmp / "state").unlink()
+        where = self.tmp / "state/agent-skills/archive-locators.json"
+        where.parent.mkdir(parents=True)
+        for corrupt in ("not json\n", "[]\n"):
+            where.write_text(corrupt)
+            with unittest.mock.patch("sys.stderr", io.StringIO()):
+                self.assertIsNone(self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1"))
+            self.assertEqual(where.read_text(), corrupt)
+
+    def test_with_no_state_home_set_the_map_is_under_home(self) -> None:
+        with unittest.mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home")}):
+            os.environ.pop("XDG_STATE_HOME")
+            locator = self.flow.archive_locator("PH-1", self.tmp / "archive/PH-1")
+        mapped = json.loads((self.tmp / "home/.local/state/agent-skills/archive-locators.json").read_text())
+        self.assertEqual(mapped[locator]["path"], str(self.tmp / "archive/PH-1"))
+
+    def test_a_close_whose_map_cant_be_written_gives_a_valid_card_with_no_archive(self) -> None:
+        record = self.tmp / "record"
+        record.mkdir()
+        (record / "state.json").write_text(json.dumps({"finish": [{"id": "a", "met": True}]}))
+        (record / "journal.jsonl").write_text(json.dumps({"kind": "delivery.closed", "at": "2026-12-01T00:00:00Z"}))
+        (self.tmp / "state").write_text("a file, not a folder\n")
+        c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), root=self.tmp, main=self.tmp,
+                                  state=record, release=ROOT, flow_raw={})
+        with unittest.mock.patch.object(self.flow, "program_record", return_value=None), \
+                unittest.mock.patch.object(self.flow, "program_archive", return_value=record), \
+                unittest.mock.patch.object(self.flow, "card_program", return_value=None), \
+                unittest.mock.patch("sys.stderr", io.StringIO()):
+            card = self.flow.member_card(c)
+        self.assertEqual((card["phase"], "archive" in card), ("closed", False))
+        self.assertEqual(self.flow.program_model(c).validate_card(card), card)
+
+    def test_a_closed_card_pushed_with_no_archive_is_pushed_again_once_it_has_one(self) -> None:
+        c = types.SimpleNamespace(delivery="PH-1", plan=Path("docs/plans/hub/PH-1.md"), flow_log=self.tmp)
+        closed = {"key": "PH-1", "phase": "closed", "page": None, "program": None, "at": "2026-12-03T12:00:00Z"}
+        (self.tmp / "PH-1.card.json").write_text(json.dumps(closed))
+        pushed = []
+        with unittest.mock.patch.object(self.flow, "cards_wanted", lambda c, plan: True), \
+                unittest.mock.patch.object(self.flow, "publish_card",
+                                           lambda c, card, kept: pushed.append(card) or "member card: closed"):
+            with unittest.mock.patch.object(self.flow, "member_card", return_value=closed):
+                self.assertEqual(self.flow.card_step(c), "card unchanged")
+            located = {**closed, "archive": {"locator": "0f1e2d3c4b5a6978"}}
+            with unittest.mock.patch.object(self.flow, "member_card", return_value=located):
+                self.assertEqual(self.flow.card_step(c), "member card: closed")
+        self.assertEqual(pushed, [located])
 
 
 if __name__ == "__main__":

@@ -3,10 +3,13 @@
 // with when it was last heard; a Complete hub is terminal and reads as retained, never stale.
 import { API_VERSION, ID, PROGRAM_RENDERER, STALE_MS, parse, programProjection } from "./protocol";
 
-/** A running line's health mark: the lead isn't listening, the hub's copy is behind, or the line has gone quiet. */
+/** A line's health mark: the lead isn't listening, the hub's copy is behind, the line has gone quiet, its hosted page
+ * has fallen behind, on a plan-side line the member hasn't been seen yet (`unfound`, with why), or no Epics row names
+ * the line, drawn from a delivery that claims the program (`unlisted`, with why). */
 export interface ProgramMark {
-  kind: "listener" | "stale" | "quiet";
+  kind: "listener" | "stale" | "quiet" | "page" | "unfound" | "unlisted";
   since?: string;
+  why?: string;
 }
 export interface ProgramLine {
   row: number;
@@ -16,15 +19,51 @@ export interface ProgramLine {
   /** Its one state. A cut an older watcher published may say Running, and carry flags beside it. */
   state: string;
   marks?: ProgramMark[];
+  /** False on a line no Epics row names, drawn after the table's lines; absent otherwise. */
+  listed?: false;
   flags?: string[];
+  /** On a closed line that doesn't read On main, the parties its standing release waits name. */
   waitingOn?: string[] | null;
+  /** A closed line's follow-up, as the follow-up's own record says; absent otherwise. */
+  followUp?: ProgramFollowUp;
   href: string | null;
   stories: unknown[];
   [field: string]: unknown;
 }
+/** A closed member's follow-up: its key, how many of its pull requests merged of how many, and its state. */
+export interface ProgramFollowUp {
+  key: string;
+  merged: number;
+  total: number;
+  state: "waiting" | "merged" | "stopped";
+}
+/** The program's membership as its build reconciled the Epics table with the deliveries that claim it. */
+export interface ProgramMembership {
+  complete: boolean;
+  listed: number;
+  unlisted: number;
+  unfound: number;
+  stale: number;
+  problems: { key?: string; plan?: string; cause: string }[];
+  oldest: string | null;
+}
+/** Whether the program's integration base is ready for release, as its last check found it: ready with nothing failing,
+ * failing with what failed (a conflicting file, a build and its error's last line, or the full suite and its last
+ * line), stale when the check is older than either remote head, unchecked before any check ran (every field null or
+ * empty). `resolved` names the plan files the check resolved to their home's side. */
+export interface ProgramReady {
+  state: "ready" | "failing" | "stale" | "unchecked";
+  base: string | null;
+  default: string | null;
+  behind: number | null;
+  at: string | null;
+  items: { kind: "conflict" | "build" | "suite"; name: string; why: string | null }[];
+  resolved: string[];
+}
 /** What needs the operator: their decisions in line order, then one row per named party, longest wait first. */
 export interface ProgramAttention {
-  needs: { rows: number[]; text: string; kind: string | null; since: string | null }[];
+  /** `entry`: the journal entry a need came from in its member's record, when it names one. */
+  needs: { rows: number[]; text: string; kind: string | null; since: string | null; entry?: number }[];
   waiting: { party: string; rows: number[]; since: string | null }[];
 }
 export interface ProgramCut {
@@ -32,7 +71,11 @@ export interface ProgramCut {
   sourceFingerprint: string;
   program: { name: string; folder: string; default: string; state: string; headline: string; note: string | null; updated: string;
     /** [closed lines, lines], and the attention list: absent from a cut an older watcher published. */
-    closed?: [number, number]; attention?: ProgramAttention };
+    closed?: [number, number]; attention?: ProgramAttention;
+    /** Absent from a cut an older watcher published. */
+    membership?: ProgramMembership;
+    /** Absent from a cut an older watcher published. */
+    ready?: ProgramReady };
   lines: ProgramLine[];
   warnings: string[];
 }

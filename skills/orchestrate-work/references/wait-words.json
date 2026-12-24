@@ -217,7 +217,9 @@
           "scopeRequest": "{peer} asks for {scope}",
           "question": "Question {entry} for the operator[ on {subject:ticket}]",
           "unansweredMessage": "A message from {sender}[ about question {question}]",
-          "hostedStopped": "The hosted page stopped updating"
+          "hostedStopped": "The hosted page stopped updating",
+          "namedWait": "Waiting on {on}[ before merging {subject:ticket}]",
+          "programMembership": "{program}'s hub can't place this delivery"
         },
         "otherwise": "Something needs {whom}"
       },
@@ -269,7 +271,9 @@
           "scopeRequest": "[{reason}]",
           "question": "{detail} The lead recommends: {recommendation}",
           "unansweredMessage": "[{detail}]",
-          "hostedStopped": "{detail}."
+          "hostedStopped": "{detail}.",
+          "namedWait": "{detail}.",
+          "programMembership": "{detail}."
         },
         "otherwise": ""
       },
@@ -321,7 +325,9 @@
           "scopeRequest": "Clears when the holder of {scope} passes it on or keeps it.",
           "question": "Clears when its answer is recorded.",
           "unansweredMessage": "Clears when the lead replies, answers a question with it, or records a decision because of it.",
-          "hostedStopped": "Clears when the hosted publisher reads current again."
+          "hostedStopped": "Clears when the hosted publisher reads current again.",
+          "namedWait": "Clears when the lead records that {on} has answered.",
+          "programMembership": "Clears when this delivery's line on the hub reads as a member of the Epics table, seen."
         },
         "otherwise": ""
       },

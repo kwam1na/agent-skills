@@ -884,6 +884,13 @@
           "maxLength": 300
         }
       }
+    },
+    "waitHolds": {
+      "description": "What a named wait holds: a story's merge, or the delivery's release.",
+      "enum": [
+        "merge",
+        "release"
+      ]
     }
   },
   "kinds": {
@@ -2249,6 +2256,10 @@
         },
         "why": {
           "type": "prose"
+        },
+        "plansResolved": {
+          "type": "paths",
+          "optional": true
         }
       },
       "because": {
@@ -3397,6 +3408,10 @@
         "into": {
           "type": "name",
           "optional": true
+        },
+        "supersedes": {
+          "type": "names",
+          "optional": true
         }
       },
       "because": {
@@ -3528,6 +3543,80 @@
         "heading": "Waiting"
       },
       "instruction": "On the ticket: the lead has cleared its reason, and the story is free to go on.",
+      "messaging": null
+    },
+    "wait.named": {
+      "altitude": "headline",
+      "tone": "decision",
+      "label": "Waiting",
+      "data": {
+        "on": {
+          "type": "name"
+        },
+        "text": {
+          "type": "prose"
+        },
+        "holds": {
+          "type": "waitHolds"
+        },
+        "approval": {
+          "type": "name",
+          "optional": true
+        },
+        "stories": {
+          "type": "names",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": {
+          "by": "holds",
+          "cases": {
+            "merge": "Waiting on {on} before merging[ {subject:ticket}]"
+          },
+          "otherwise": "Waiting on {on} before the release"
+        },
+        "line": "{text}"
+      },
+      "explain": "The lead records a wait on a named party: a started story's merge, or the delivery's release, holds until the wait clears.",
+      "tracker": {
+        "posts": "ticket-or-epic",
+        "heading": "Waiting"
+      },
+      "instruction": "On the ticket whose merge it concerns, or the epic, naming a subject that isn't a ticket of this delivery: the party it names, and the lead's words.",
+      "messaging": null
+    },
+    "wait.cleared": {
+      "altitude": "headline",
+      "tone": "note",
+      "label": "Wait cleared",
+      "data": {
+        "on": {
+          "type": "name"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [
+        "wait.named"
+      ],
+      "opensThread": false,
+      "words": {
+        "head": "No longer waiting on {on}[ for {subject:ticket}]",
+        "line": ""
+      },
+      "explain": "A named wait has cleared, and what it held is free to go on.",
+      "tracker": {
+        "posts": "ticket-or-epic",
+        "heading": "Waiting"
+      },
+      "instruction": "On the same ticket, or the epic, naming a subject that isn't a ticket of this delivery: the named party has answered.",
       "messaging": null
     },
     "assignment.queued": {
@@ -3861,6 +3950,58 @@
       "explain": "The deliveries merging into the integration target have been quiet for a while after a merge, so a review round or full run there can start.",
       "tracker": null,
       "instruction": "None: the supervisor journals that the deliveries merging into the integration target went quiet once a merge landed there, and the entry shows in the record and the views.",
+      "messaging": null
+    },
+    "program.claimed": {
+      "altitude": "bookkeeping",
+      "tone": "decision",
+      "label": "Claimed",
+      "data": {
+        "program": {
+          "type": "path"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "The delivery claimed {program}",
+        "line": "Its program's hub reconciles its Epics table with this claim"
+      },
+      "explain": "The delivery named the program plan it belongs to, so the program's hub finds it whether or not an Epics row names it.",
+      "tracker": null,
+      "instruction": "None: the delivery named its program plan with claim-program, as plan-open, lead-setup, lead-init or the supervisor's card step does, and the program's hub reconciles its Epics table with the claim; the entry shows in the record and the views.",
+      "messaging": null
+    },
+    "record.shared": {
+      "altitude": "bookkeeping",
+      "tone": "decision",
+      "label": "Shared",
+      "data": {
+        "seat": {
+          "type": "seat"
+        },
+        "label": {
+          "type": "name"
+        },
+        "through": {
+          "type": "count"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "{label} shared the delivery",
+        "line": "Its first {through} entries are seat {seat}'s"
+      },
+      "explain": "The lead shared a running delivery's record, so other machines can join it; everything recorded before stays as it was.",
+      "tracker": null,
+      "instruction": "None: the lead shared the running record with lead-share, its seat first with every scope; another machine joins with collab join, and the entry shows in the record and the views.",
       "messaging": null
     },
     "seat.requested": {
@@ -4513,6 +4654,126 @@
         "posts": "home",
         "amends": "home"
       }
+    },
+    "followup.opened": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Follow-up opened",
+      "data": {
+        "of": {
+          "type": "name"
+        },
+        "base": {
+          "type": "name"
+        },
+        "prs": {
+          "type": "count"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A follow-up of {of} opened",
+        "line": "{prs:count:pull request} to merge into {base}, in order"
+      },
+      "explain": "`followup start` opened a follow-up's record: pull requests after a closed delivery, merged in order through a story's gates.",
+      "tracker": null,
+      "instruction": "None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step.",
+      "messaging": null
+    },
+    "followup.reviewed": {
+      "altitude": "story",
+      "tone": "note",
+      "label": "Follow-up pull request read",
+      "data": {
+        "url": {
+          "type": "changeRequest"
+        },
+        "head": {
+          "type": "commit"
+        },
+        "movedFrom": {
+          "type": "commit",
+          "optional": true
+        },
+        "verdict": {
+          "type": "statement",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A follow-up's pull request was read",
+        "line": "{url} at {head:commit}[, pushed to since {movedFrom:commit}, so waited on again][: {verdict}]"
+      },
+      "explain": "`followup run` read a pull request's pipeline and required reviews at its head, or found it pushed to and waited again.",
+      "tracker": null,
+      "instruction": "None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step.",
+      "messaging": null
+    },
+    "followup.merged": {
+      "altitude": "headline",
+      "tone": "landed",
+      "label": "Follow-up pull request merged",
+      "data": {
+        "url": {
+          "type": "changeRequest"
+        },
+        "head": {
+          "type": "commit",
+          "optional": true
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A follow-up's pull request merged",
+        "line": "{url}[ at {head:commit}]"
+      },
+      "explain": "`followup run` merged a pull request at the head its gates passed at, or read it merged already.",
+      "tracker": null,
+      "instruction": "None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step.",
+      "messaging": null
+    },
+    "followup.stopped": {
+      "altitude": "headline",
+      "tone": "problem",
+      "label": "Follow-up pull request stopped",
+      "data": {
+        "url": {
+          "type": "changeRequest"
+        },
+        "head": {
+          "type": "commit",
+          "optional": true
+        },
+        "why": {
+          "type": "prose"
+        }
+      },
+      "because": {
+        "required": false
+      },
+      "answers": [],
+      "opensThread": false,
+      "words": {
+        "head": "A follow-up's pull request stopped",
+        "line": "{url}[ at {head:commit}]: {why}"
+      },
+      "explain": "`followup run` stopped a pull request with the forge's or the reviewer's words. The ones after it keep waiting.",
+      "tracker": null,
+      "instruction": "None: a follow-up's record has no tracker parent; the follow-up's own item is updated by whoever runs it, and the record and the views show each step.",
+      "messaging": null
     }
   }
 }

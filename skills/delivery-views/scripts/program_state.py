@@ -29,7 +29,9 @@ STATES = CLOSED_STATES + RUNNING_STATES + PLAN_STATES
 LEGACY_STATES = ("Running",)
 LEGACY_FLAGS = ("Needs you", "Waiting", "Quiet", "Out of date")
 # A line's health marks, in the order it carries them. A mark never changes the state or reaches the attention list.
-MARKS = ("listener", "stale", "quiet", "page")
+# `unfound` is a plan-side line's: a member the hub looked for and hasn't seen yet, with why. `unlisted` is a line's
+# that no Epics row names, drawn from a delivery that claims the program, with why, whatever its state.
+MARKS = ("listener", "stale", "quiet", "page", "unfound", "unlisted")
 PROGRAM_STATES = ("Needs you", "Underway", "Releasing", "Drafting", "Complete")
 QUIET_SECONDS = 6 * 3600
 STALE_SECONDS = 3600
@@ -41,6 +43,8 @@ UNNAMED = ("lead", "operator", "user", "you")
 # The words of the one need a closed line still adds: its open ship pull request is the operator's to merge.
 SHIP_NEED = "Merge its ship pull request"
 SHIP_KIND = "shipPullRequest"
+NAMED_KIND = "namedWait"
+FOLLOW_UP_STATES = ("waiting", "merged", "stopped")
 # The most rows each half of the program's attention list holds; the page does the capping below that.
 MAX_ATTENTION = 200
 
@@ -127,8 +131,12 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
     you" list and each lead's item overdue at the operator's level (`needs`, each {text, kind, since, waitingOn},
     `waitingOn` the operator or the lead) and whether the lead's not-listening item is there (`listener`), its
     last journal entry, when its list was last written (`listAt`), its stops (stories done of planned), whether a
-    candidate is merging (`queued`), in review (`review`) or being built (`building`), the parties it waits on
-    (`waits`, each {party, since}), and its integration branch. A record that closed needs and waits on nothing."""
+    candidate is merging (`queued`, never one a standing merge wait holds), in review (`review`) or being built
+    (`building`), the parties it waits on (`waits`, each {party, since}), and its integration branch. A need keeps its
+    journal entry's id (`entry`) when its item names a whole one. A `namedWait` item on a named party is no need: its
+    party is a wait; one on the operator or the lead stays a need.
+    A record that closed needs and waits on nothing, but keeps its standing release waits (`releaseWaits`), which
+    outlive the close until its release reads On main."""
     state = state if isinstance(state, dict) else {}
     entries = [entry for entry in journal if isinstance(entry, dict)]
     closed = any(entry.get("kind") == "delivery.closed" for entry in entries)
@@ -140,8 +148,9 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
                  if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()]
     asked = [{"text": need_words(item), "kind": item["kind"] if isinstance(item.get("kind"), str) else None,
               "since": item["since"] if isinstance(item.get("since"), str) else None,
-              "waitingOn": "operator" if item.get("who") == "operator" else "lead"}
-             for item in items if item.get("who") == "operator" or escalated(item)]
+              "waitingOn": "operator" if item.get("who") == "operator" else "lead",
+              **({"entry": entry} if (entry := need_entry(item)) is not None else {})}
+             for item in items if (item.get("who") == "operator" or escalated(item)) and not named_party(item)]
     planned = [entry for entry in state.get("planned") or [] if isinstance(entry, dict)]
     queue = [entry for entry in state.get("queue") or [] if isinstance(entry, dict)]
     lanes = [lane for lane in state.get("lanes") or [] if isinstance(lane, dict)]
@@ -151,7 +160,10 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
         entry.get("subject") for entry in queue if entry.get("stage") != "stopped"}
     done = {entry.get("subject") for entry in planned if entry.get("stage") == "settled"} | {
         entry.get("subject") for entry in queue if entry.get("stage") == "merged"}
-    queued = any(entry.get("stage") in IN_FLIGHT and not entry.get("pending") for entry in queue)
+    standing = standing_waits(entries)
+    held, every = merge_holds(standing)
+    queued = not every and any(entry.get("stage") in IN_FLIGHT and not entry.get("pending")
+                               and entry.get("subject") not in held for entry in queue)
     review = any(lane.get("state") == "reviewing" for lane in lanes) or any(
         entry.get("stage") == "review" for entry in planned) or any(
         entry.get("pending") and entry.get("stage") != "merged" for entry in queue)
@@ -164,14 +176,104 @@ def record_facts(state: dict, journal: Iterable[dict], needs: dict | None, *, li
             "readAt": read, "stops": [len(done & total), len(total)], "queued": queued, "review": review,
             "building": building, "waits": [] if closed else named_waits(
                 state, entries, {entry.get("subject") for entry in planned} | {entry.get("subject") for entry in queue}),
+            "releaseWaits": release_waits(standing) if closed else [],
             "integration": integration if isinstance(integration, str) and integration else None}
+
+
+def named_party(item: dict) -> bool:
+    """Whether a "Needs you" item is a named wait on a party the hub lists as a wait: a `namedWait` whose `on` is no
+    one `named_waits` leaves out, so a wait on the operator or the lead stays a need."""
+    fields = item.get("fields") if isinstance(item.get("fields"), dict) else {}
+    party = _said(fields.get("on"))
+    return item.get("kind") == NAMED_KIND and party is not None and party.lower() not in UNNAMED
+
+
+def need_entry(item: dict) -> int | None:
+    """The journal entry a "Needs you" item came from, when its fields name a whole one: with the delivery's key, a
+    question's identity."""
+    fields = item.get("fields")
+    entry = fields.get("entry") if isinstance(fields, dict) else None
+    return entry if type(entry) is int and entry > 0 else None
+
+
+def standing_waits(journal: list[dict]) -> list[dict]:
+    """The named waits still standing, in journal order: each `wait.named` no `wait.cleared` answers."""
+    cleared = {answered for entry in journal if entry.get("kind") == "wait.cleared"
+               for answered in entry.get("answers") or [] if isinstance(entry.get("answers"), list)}
+    return [entry for entry in journal if entry.get("kind") == "wait.named" and entry.get("id") not in cleared
+            and isinstance(entry.get("data"), dict)]
+
+
+def merge_holds(standing: list[dict]) -> tuple[set, bool]:
+    """The stories standing merge waits hold, and whether one holds every merge: an approval's naming no story."""
+    held: set = set()
+    every = False
+    for entry in standing:
+        data = entry["data"]
+        if data.get("holds") != "merge":
+            continue
+        stories = data.get("stories") or []
+        if "approval" in data and isinstance(stories, list):
+            held.update(story for story in stories if isinstance(story, str))
+            every = every or not stories
+        elif isinstance(entry.get("subject"), str):
+            held.add(entry["subject"])
+    return held, every
+
+
+def release_waits(standing: list[dict]) -> list[dict]:
+    """The parties standing release waits name, each {party, since} once with its earliest `since`, longest first."""
+    found: dict[str, str | None] = {}
+    for entry in standing:
+        party = _said(entry["data"].get("on"))
+        if entry["data"].get("holds") != "release" or party is None or party.lower() in UNNAMED:
+            continue
+        since = entry.get("at") if isinstance(entry.get("at"), str) else None
+        found[party] = _earlier(found[party], since) if party in found else since
+    order = list(found)
+    return [{"party": party, "since": found[party]}
+            for party in sorted(found, key=lambda party: (_since_key(found[party]), order.index(party)))]
+
+
+def follow_up(key: str, state: object, member: str) -> dict | None:
+    """`key`'s follow-up record read for `member`, {key, merged, total, state}: how many of its pull requests merged, of
+    how many, and its state, stopped when one stopped, merged when every one merged, else waiting. None when its
+    `meta.followUp` isn't `member`'s, or names no pull request it can read."""
+    follow = ((state.get("meta") or {}) if isinstance(state, dict) else {}).get("followUp")
+    prs = follow.get("prs") if isinstance(follow, dict) and follow.get("of") == member else None
+    if not isinstance(prs, list) or not prs or not all(
+            isinstance(pr, dict) and pr.get("state") in FOLLOW_UP_STATES for pr in prs):
+        return None
+    states = [pr["state"] for pr in prs]
+    merged = states.count("merged")
+    return {"key": key, "merged": merged, "total": len(prs),
+            "state": "stopped" if "stopped" in states else "merged" if merged == len(prs) else "waiting"}
+
+
+def card_facts(card: dict, now: datetime.datetime) -> dict:
+    """`record_facts` from a member card (`member-card/1`) alone, for a member whose page can't be read: closed when its
+    phase is closed or ended, every finish line met when closed, its stops and integration branch as it says, and no
+    needs or waits. Its `at` is when it was last heard from, so a running card older than an hour draws `stale`; an `at`
+    after `now` reads as `now`."""
+    phase = card.get("phase")
+    at = parse_time(card.get("at"))
+    heard = (min(at, now).strftime("%Y-%m-%dT%H:%M:%SZ") if at is not None else None)
+    stops = card.get("stops")
+    stops = (list(stops) if isinstance(stops, list) and len(stops) == 2 and all(
+        type(n) is int and n >= 0 for n in stops) and stops[0] <= stops[1] else [0, 0])
+    integration = card.get("integration")
+    return {"live": False, "closed": phase in ("closed", "ended"), "finishMet": phase == "closed", "needs": [],
+            "listener": False, "lastEntry": heard, "listAt": heard, "readAt": heard, "stops": stops, "queued": False,
+            "review": False, "building": False, "waits": [], "releaseWaits": [],
+            "integration": integration if isinstance(integration, str) and integration else None, "page": None}
 
 
 def named_waits(state: dict, journal: list[dict], subjects: set) -> list[dict]:
     """The parties the delivery waits on, each {party, since} once with its earliest `since`, longest wait first: whom
-    a lane `waiting` or `blocked` names (`waitingOn`, from the lane's `since`), and whom a standing story hold names
-    (`story.held`'s `on`, from its entry's time). Never one of the delivery's own stories or lanes, the lead, the
-    operator (whose wait is a Needs you item), or nobody: a wait is only what the record says."""
+    a lane `waiting` or `blocked` names (`waitingOn`, from the lane's `since`), whom a standing story hold names
+    (`story.held`'s `on`, from its entry's time), and whom a standing named wait names (`wait.named`'s `on`, from its
+    entry's time). Never one of the delivery's own stories or lanes, the lead, the operator (whose wait is a Needs
+    you item), or nobody: a wait is only what the record says."""
     lanes = [lane for lane in state.get("lanes") or [] if isinstance(lane, dict)]
     own = {subject for subject in subjects if isinstance(subject, str)} | {
         lane["id"] for lane in lanes if isinstance(lane.get("id"), str)}
@@ -193,7 +295,7 @@ def named_waits(state: dict, journal: list[dict], subjects: set) -> list[dict]:
             held[subject] = entry
         elif entry.get("kind") in ("story.unheld", "lane.assigned"):
             held.pop(subject, None)
-    for entry in held.values():
+    for entry in [*held.values(), *standing_waits(journal)]:
         data = entry.get("data") if isinstance(entry.get("data"), dict) else {}
         add(data.get("on"), entry.get("at"))
     order = list(found)
@@ -383,10 +485,11 @@ def line_marks(state: str, facts: dict | None, now: datetime.datetime) -> list[d
 def line(row: int, plan_state: str, facts: dict | None, release: dict | None, now: datetime.datetime) -> dict:
     """One line as the program sheet reads it: its state and marks, its stops, the operator's needs, the parties it
     waits on (`waits`, and their names in that order as `waitingOn`) and its release. A closed line keeps none of
-    its record's needs or waits."""
+    its record's needs, and waits only on its standing release waits' parties, until it reads On main."""
     state = line_state(plan_state, facts, release)
     running = state in RUNNING_STATES
-    waits = [dict(wait) for wait in (facts or {}).get("waits") or []] if running else []
+    waits = [dict(wait) for wait in (facts or {}).get("waits" if running else "releaseWaits") or []] if (
+        state in RUNNING_STATES + CLOSED_STATES and state != "On main") else []
     return {"row": row, "state": state, "marks": line_marks(state, facts, now),
             "stops": list((facts or {}).get("stops") or [0, 0]),
             "needs": [dict(need) for need in (facts or {}).get("needs") or []] if running else [],
@@ -447,11 +550,55 @@ def closed_count(lines: list[dict]) -> list[int]:
     return [sum(1 for entry in lines if entry["state"] in CLOSED_STATES), len(lines)]
 
 
+READY_STATES = ("ready", "failing", "stale", "unchecked")
+READY_ITEMS = 200
+READY_WORDS = 600
+
+
+def _ready_words(value: object) -> str | None:
+    """A failure's last line as the hub keeps it: one line, at most READY_WORDS characters, or None."""
+    said = " ".join(str(value).split()) if isinstance(value, str) else ""
+    return said[-READY_WORDS:] or None
+
+
+def readiness(record: object, head: Callable[[str], str | None]) -> dict:
+    """The program's `ready`, from program-ready's `program-ready/1` record and `head(branch)`, the remote's head of a
+    branch now (None when it has none): `ready` when nothing failed, `failing` naming each conflict, build and the
+    suite that failed, `stale` once either head differs from the one the record names, and `unchecked` with no record
+    or one that can't be read."""
+    unchecked = {"state": "unchecked", "base": None, "default": None, "behind": None, "at": None, "items": [],
+                 "resolved": []}
+    if not isinstance(record, dict) or record.get("spec") != "program-ready/1":
+        return unchecked
+    base, default = record.get("base"), record.get("default")
+    if not all(isinstance(name, str) and name for name in (base, default, record.get("baseHead"),
+                                                           record.get("defaultHead"))):
+        return unchecked
+    items = [{"kind": "conflict", "name": str(path)[:READY_WORDS], "why": None}
+             for path in record.get("conflicts") or [] if isinstance(path, str) and path]
+    for build in record.get("builds") or []:
+        if isinstance(build, dict) and build.get("exit") != 0:
+            items.append({"kind": "build", "name": str(build.get("id"))[:READY_WORDS],
+                          "why": _ready_words((build.get("tail") or [None])[-1])})
+    suite = record.get("suite")
+    if isinstance(suite, dict) and suite.get("exit") != 0:
+        items.append({"kind": "suite", "name": "fullHealth", "why": _ready_words((suite.get("tail") or [None])[-1])})
+    stale = head(base) != record["baseHead"] or head(default) != record["defaultHead"]
+    behind = record.get("behind")
+    at = record.get("at")
+    return {"state": "stale" if stale else "failing" if items else "ready", "base": base[:255], "default": default[:255],
+            "behind": behind if type(behind) is int and behind >= 0 else None,
+            "at": at if isinstance(at, str) and parse_time(at) else None, "items": items[:READY_ITEMS],
+            "resolved": [path[:READY_WORDS] for path in record.get("resolved") or [] if isinstance(path, str)
+                         and path][:READY_ITEMS]}
+
+
 def attention(lines: list[dict]) -> dict:
     """What needs the operator, from the lines in table order. `needs`: every operator item of a running line, and each
-    lead's item overdue at the operator's level, each {rows, text, kind, since, waitingOn}, in line order, and a closed line's open ship pull request, which only the operator
-    merges. `waiting`: one row per named party across the lines, {party, rows, since} with its earliest `since`,
-    longest wait first. Each holds at most MAX_ATTENTION rows."""
+    lead's item overdue at the operator's level, each {rows, text, kind, since, waitingOn} and its journal `entry`
+    when it names one, in line order, and a closed line's open ship pull request, which only the operator merges.
+    `waiting`: one row per named party across the lines, a closed line's release waits among them, {party, rows,
+    since} with its earliest `since`, longest wait first. Each holds at most MAX_ATTENTION rows."""
     needs = []
     waiting: dict[str, dict] = {}
     for entry in lines:
@@ -459,9 +606,9 @@ def attention(lines: list[dict]) -> dict:
             if (entry.get("release") or {}).get("waiting"):
                 needs.append({"rows": [entry["row"]], "text": SHIP_NEED, "kind": SHIP_KIND, "since": None,
                               "waitingOn": "operator"})
-            continue
         needs.extend({"rows": [entry["row"]], "text": need["text"], "kind": need.get("kind"),
-                      "since": need.get("since"), "waitingOn": need.get("waitingOn") or "operator"}
+                      "since": need.get("since"), "waitingOn": need.get("waitingOn") or "operator",
+                      **({"entry": need["entry"]} if type(need.get("entry")) is int else {})}
                      for need in entry.get("needs") or [])
         for wait in entry.get("waits") or []:
             row = waiting.setdefault(wait["party"], {"party": wait["party"], "rows": [], "since": wait.get("since")})

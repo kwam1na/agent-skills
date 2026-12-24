@@ -7,13 +7,16 @@ remote and clones through ``tests/collab_remotes.py`` and observe a peer only by
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -68,6 +71,22 @@ def _load(name: str):
     try:
         spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
         module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.dont_write_bytecode = previous
+
+
+def loaded_run_delivery(case: unittest.TestCase) -> types.ModuleType:
+    """run_delivery.py, loaded in this process under its own name, and unloaded when the case ends."""
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec = importlib.util.spec_from_file_location("run_delivery_archived_mark",
+                                                      PRODUCT_ROOT / "skills/run-delivery/scripts/run_delivery.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        case.addCleanup(sys.modules.pop, spec.name, None)
         spec.loader.exec_module(module)
         return module
     finally:
@@ -734,7 +753,8 @@ NOT_JOURNAL_IDS = {"version", "queue[].order", "queue[].reportedRounds", "laneRe
                    "queue[].checks[].found.totals.failed", "queue[].checks[].found.totals.skipped",
                    "queue[].checks[].found.more", "queue[].checks[].found.failures[].moreCases",
                    "queue[].checks[].found.failures[].where.line", "queue[].checks[].preExisting.count",
-                   "queue[].checks[].limitSeconds", "queue[].checks[].baseRerun.limitSeconds"}
+                   "queue[].checks[].limitSeconds", "queue[].checks[].baseRerun.limitSeconds",
+                   "meta.followUp.prs[].order"}
 
 
 def integer_paths(schema: dict) -> set[str]:
@@ -767,7 +787,7 @@ class IntegerFieldTests(unittest.TestCase):
     def test_the_walk_finds_exactly_d4s_two_lists_and_a_planted_integer_behind_a_ref_turns_it_red(self) -> None:
         schema = state_tool.load_schema("delivery-state/1")
         self.assertEqual(integer_paths(schema), JOURNAL_IDS | NOT_JOURNAL_IDS)
-        self.assertEqual(len(JOURNAL_IDS | NOT_JOURNAL_IDS), 27)
+        self.assertEqual(len(JOURNAL_IDS | NOT_JOURNAL_IDS), 28)
         planted = json.loads(json.dumps(schema))
         planted["$defs"]["planted"] = {"type": "object", "properties": {"count": {"type": "integer"}}}
         planted["properties"]["lanes"]["items"]["properties"]["planted"] = {"$ref": "#/$defs/planted"}
@@ -957,6 +977,72 @@ class RefusalTests(SharedFixture):
                                   "--why", "A fixture.")
             self.assertEqual((code, said["code"]), (1, "collab.seat_missing"))
 
+    def test_the_archived_mark_lasts_for_that_one_mark_in_the_process_that_made_it(self) -> None:
+        self.open()
+        closed = state_tool.append_journal(self.a.directory, kind="delivery.closed", data={})
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "record"
+            shutil.copytree(self.a.directory, copy)
+
+            def marked(entry: int) -> tuple[int, dict]:
+                out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
+                with contextlib.redirect_stdout(out):
+                    code = state_tool.main(["--dir", str(copy), "close-finished", "--entry", str(entry), "--archived"])
+                return code, json.loads(out.buffer.getvalue())
+
+            def seatless_patch() -> None:
+                version = json.loads((copy / state_tool.STATE_FILE).read_text(encoding="utf-8"))["version"]
+                with self.assertRaises(state_tool.StateError) as refused:
+                    state_tool.patch(copy, writer="lead", version=version, changes={"meta": {"headline": "Late."}})
+                self.assertEqual(refused.exception.code, "collab.seat_missing")
+
+            # A refused mark resets the flag too: that is why the reset sits in a `finally`.
+            before = files(copy)
+            code, said = marked(closed["id"] + 1000)
+            self.assertEqual((code, said["code"]), (1, "close_unknown"))
+            seatless_patch()
+            self.assertEqual(files(copy), before)
+            code, said = marked(closed["id"])
+            self.assertEqual(code, 0, said)
+            self.assertEqual(said["state"]["meta"]["closing"]["finished"]["entry"], closed["id"])
+            # On the same thread, the next seatless write to a shared record is refused: the flag was reset. A
+            # journal write is refused anyway, since its entry needs a seat to originate from; a patch is held only by
+            # the seat check the flag lifts.
+            before = files(copy)
+            with self.assertRaises(state_tool.StateError) as refused:
+                state_tool.append_journal(copy, kind="decision.recorded", data={"text": "Late.", "why": "A fixture."})
+            self.assertEqual(refused.exception.code, "collab.seat_missing")
+            seatless_patch()
+            self.assertEqual(files(copy), before)
+
+    def test_finish_close_marks_a_shared_records_archived_copy_outside_any_checkout(self) -> None:
+        """The real finish_close, from run_delivery loaded here, on a shared record whose archive is a temporary folder
+        no checkout holds, so the copy has no seat: only its --archived lets the copy take the finished mark."""
+        self.open()
+        closed = state_tool.append_journal(self.a.directory, kind="delivery.closed", data={})
+        rd = loaded_run_delivery(self)
+        rd.CFG = types.SimpleNamespace(release=PRODUCT_ROOT, state=self.a.directory,
+                                       shelf=types.SimpleNamespace(json=lambda path: None))
+        real = rd.run
+        with tempfile.TemporaryDirectory() as folder:
+            dropped, archive = Path(folder) / "dropped", Path(folder) / "archive"
+            for each in (dropped, archive):
+                shutil.copytree(self.a.directory, each / self.a.directory.name)
+            # With the flag dropped from its call, the copy's mark is refused for want of a seat, and the copy is as
+            # it was.
+            before = files(dropped / self.a.directory.name)
+            with mock.patch.object(rd, "run", lambda argv, *rest, **kw: real(
+                    [part for part in argv if part != "--archived"], *rest, **kw)):
+                with self.assertRaises(rd.Stop) as refused:
+                    rd.finish_close(rd.CFG, closed, dropped)
+            self.assertIn("collab.seat_missing", str(refused.exception))
+            self.assertEqual(files(dropped / self.a.directory.name), before)
+            self.assertEqual(rd.finish_close(rd.CFG, closed, archive),
+                             ["marked the close finished in the record and its archive"])
+            copy = json.loads((archive / self.a.directory.name / state_tool.STATE_FILE).read_text(encoding="utf-8"))
+            self.assertEqual(copy["meta"]["closing"]["finished"]["entry"], closed["id"])
+        self.assertEqual(self.a.state()["meta"]["closing"]["finished"]["entry"], closed["id"])
+
     def cli(self, directory: Path, environment: dict, *arguments: str) -> tuple[int, dict]:
         ran = subprocess.run([sys.executable, "-B", str(TOOL), "--dir", str(directory), *arguments],
                              capture_output=True, text=True, env=environment)
@@ -1000,6 +1086,128 @@ class RefusalTests(SharedFixture):
         with self.assertRaises(state_tool.StateError) as refused:
             self.a.patch({"meta": {"collab": {"seats": {self.a.seat(): {"label": "Renamed"}}}}})
         self.assertEqual(refused.exception.code, "field_not_owned")
+
+
+class ShareInPlaceTests(SharedFixture):
+    """A running record shared where it stands: it gains its first seat's origins and changes nothing else."""
+
+    cli = RefusalTests.cli
+
+    def running(self, machine: Machine | None = None) -> Path:
+        """``machine``'s unshared running record, a's by default, with a lane, a queue row, a planned story, entries
+        after its start and a hosted identity, as a delivery set up the ordinary way has them."""
+        machine = machine or self.a
+        directory = machine.directory
+        state_tool.init(directory, "Running")
+        state_tool.append_journal(directory, kind="record.started", data={"base": self.base})
+        state_tool.patch(directory, writer="lead", version=state_tool.read_state(directory)["version"],
+                         changes={"lanes": [LANE], "queue": [queue_element("APP-1")],
+                                  "planned": [planned_element("APP-2")]})
+        machine.decide("Before the share, Kofi’s call — décidé.")
+        (directory / "hosted-identity.json").write_text('{"publicId": "kept"}\n', encoding="utf-8")
+        return directory
+
+    def test_sharing_stamps_each_entry_with_the_first_seats_origin_and_leaves_every_other_byte(self) -> None:
+        directory = self.running()
+        lines = (directory / state_tool.JOURNAL_FILE).read_text(encoding="utf-8").splitlines()
+        before = self.a.state()
+        values = state_tool.partition_paths(before)
+        identity = (directory / "hosted-identity.json").read_bytes()
+        collab.share_record(directory, key=KEY)
+        seat = self.a.seat()
+        journal = self.a.journal()
+        # Each line is its earlier bytes with the origin added, in the writer's own serialization; a non-ASCII word
+        # in the fixture's decision shows the escaping is kept too.
+        new = (directory / state_tool.JOURNAL_FILE).read_text(encoding="utf-8").splitlines()
+        self.assertTrue(any("\\u" in line for line in lines))
+        for number, (old, line) in enumerate(zip(lines, new), start=1):
+            origin = {"seat": seat, "seq": number, "seen": {}}
+            self.assertEqual(line, json.dumps({**json.loads(old), "origin": origin}, ensure_ascii=True,
+                                              sort_keys=True, separators=(",", ":")))
+        self.assertEqual([(entry["kind"], entry["origin"]["seq"]) for entry in journal[len(lines):]],
+                         [("record.shared", len(lines) + 1), ("seat.admitted", len(lines) + 2)])
+        self.assertEqual(journal[len(lines)]["data"], {"seat": seat, "label": "A", "through": len(lines)})
+        # Only meta.collab is new; the version and updatedAt move with any write.
+        after = self.a.state()
+        self.assertEqual(after["meta"]["collab"], {"key": KEY, "peers": {},
+                                                   "seats": {seat: {"label": "A", "admitted": True, "approver": True}}})
+        for state in (before, after):
+            state.pop("version")
+            state["meta"] = {name: value for name, value in state["meta"].items() if name not in ("collab", "updatedAt")}
+        self.assertEqual(after, before)
+        self.assertEqual((directory / "hosted-identity.json").read_bytes(), identity)
+        origins = state_tool.read_field_origins(directory)
+        self.assertEqual({path: origins[path] for path in values},
+                         {path: {"seat": seat, "seq": len(lines)} for path in values})
+        _, text = collab.build_partition(directory)
+        self.assertEqual([json.loads(line)["origin"]["seq"] for line in text.splitlines()],
+                         list(range(1, len(journal) + 1)))
+        self.assertEqual(state_tool.journal_errors(journal), [])
+        # It holds every scope, and a second machine joins it as it would a record opened shared.
+        for scope in ("delivery", "queue", "lane:lane-1"):
+            self.assertEqual(state_tool.holder(journal, scope), seat)
+        self.a.push()
+        self.join(self.b)
+        self.give("lane:lane-1", self.b)
+        self.exchange(self.a, self.b)
+        self.assertConverged(self.a, self.b)
+        self.assertEqual(self.b.state()["queue"][0]["subject"], "APP-1")
+        before = self.a.surfaces(self.remote)
+        with self.assertRaises(state_tool.StateError) as refused:
+            collab.share_record(directory, key=KEY)
+        self.assertEqual(refused.exception.code, "collab.record_shared")
+        self.assertIn(KEY, str(refused.exception))
+        self.assertEqual(self.a.surfaces(self.remote), before)
+
+    def test_a_record_mid_base_move_or_mid_close_is_refused_and_left_byte_for_byte(self) -> None:
+        directory = self.running()
+        common = Path(git(self.a.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        pending = common / "run-delivery" / f"base-move-{KEY}.json"
+        pending.parent.mkdir(parents=True)
+        pending.write_text(json.dumps({"schemaVersion": "delivery-base-move/1",
+                                       "recordDirectory": str(directory.resolve()), "phase": "merging"}),
+                           encoding="utf-8")
+        before = files(directory)
+        with self.assertRaises(state_tool.StateError) as refused:
+            collab.share_record(directory, key=KEY)
+        self.assertEqual(refused.exception.code, "collab.share_busy")
+        self.assertIn(str(pending), str(refused.exception))
+        self.assertEqual(files(directory), before)
+        self.assertIsNone(self.a.seat())
+        # An intent that can't be read may be this record's: refused the same way.
+        pending.write_text("{not json", encoding="utf-8")
+        with self.assertRaises(state_tool.StateError) as refused:
+            collab.share_record(directory, key=KEY)
+        self.assertEqual(refused.exception.code, "collab.share_busy")
+        self.assertIn("can't be read", str(refused.exception))
+        self.assertEqual(files(directory), before)
+        # Another record's pending move holds nothing here.
+        pending.write_text(json.dumps({"recordDirectory": str(self.b.directory.resolve())}), encoding="utf-8")
+        collab.share_record(directory, key=KEY)
+        self.assertIsNotNone(self.a.seat())
+        closing = self.running(self.b)
+        state_tool.append_journal(closing, kind="delivery.closed", data={})
+        before = files(closing)
+        with self.assertRaises(state_tool.StateError) as refused:
+            collab.share_record(closing, key=KEY)
+        self.assertEqual(refused.exception.code, "collab.share_busy")
+        self.assertIn("close is in progress", str(refused.exception))
+        self.assertEqual(files(closing), before)
+        self.assertIsNone(self.b.seat())
+
+    def test_the_state_tools_share_shares_and_a_record_never_started_is_refused(self) -> None:
+        unstarted = self.a.directory
+        state_tool.init(unstarted, "Unstarted")
+        before = files(unstarted)
+        code, said = self.cli(unstarted, dict(os.environ), "share", "--key", KEY)
+        self.assertEqual((code, said["code"]), (1, "collab.record_unstarted"), said)
+        self.assertEqual(files(unstarted), before)
+        state_tool.append_journal(unstarted, kind="record.started", data={"base": self.base})
+        code, said = self.cli(unstarted, dict(os.environ), "share", "--key", KEY, "--label", "Ama")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(said["state"]["meta"]["collab"]["seats"][self.a.seat()]["label"], "Ama")
+        self.assertEqual([entry["kind"] for entry in self.a.journal()], ["record.started", "record.shared",
+                                                                         "seat.admitted"])
 
 
 class RecoveryTests(SharedFixture):

@@ -634,6 +634,57 @@
     return box;
   }
 
+  // The plan files a readiness line names before "and N more".
+  var RESOLVED = 5;
+  var READY_SAID = { ready: "yes", failing: "no", stale: "out of date", unchecked: "not checked yet" };
+  /** What failed, as a readiness item says it: a conflicting file, a build and its error's last line, or the suite. */
+  function readyItemOf(item) {
+    var why = typeof item.why === "string" && item.why ? ": " + item.why : "";
+    if (item.kind === "conflict") { return "conflict in " + item.name; }
+    if (item.kind === "build") { return "build " + item.name + " failed" + why; }
+    return "the full suite failed" + why;
+  }
+  /**
+   * Whether the program's integration base is ready for release, under the attention list: "Ready for release: yes",
+   * "no" with each failing item under it, "out of date, checked <when>" or "not checked yet", always in full, never a
+   * bare "Ready". It names the base it checked and how far behind the default branch it is, and the plan files the
+   * check resolved to their home's side. A document without readiness draws nothing.
+   */
+  function drawReadiness(doc) {
+    var said = doc.program.ready;
+    if (!isObject(said) || !Object.prototype.hasOwnProperty.call(READY_SAID, said.state)) { return null; }
+    var box = el("section", "program-ready program-ready-" + said.state);
+    box.setAttribute("aria-label", "Ready for release");
+    box.setAttribute("data-state", said.state);
+    var at = typeof said.at === "string" && said.at ? when(said.at) : null;
+    var head = READY_SAID[said.state] + (said.state === "stale" && at ? ", checked " + at : "");
+    var line = add(el("p", "program-ready-line"), el("span", "program-ready-said", "Ready for release: " + head));
+    if (said.state !== "unchecked" && typeof said.base === "string" && said.base) {
+      var behind = typeof said.behind === "number" && said.behind > 0 ? Math.floor(said.behind) : 0;
+      var onto = typeof said["default"] === "string" && said["default"] ? said["default"] : "the default branch";
+      var base = behind ? said.base + " is " + plural(behind, "commit", "commits") + " behind " + onto
+        : said.base + ", merged with " + onto;
+      line.appendChild(el("span", "program-ready-base", base + (said.state !== "stale" && at ? " · checked " + at : "")));
+    }
+    box.appendChild(line);
+    var items = list(said.items).filter(function (item) { return isObject(item) && typeof item.name === "string"; });
+    if (items.length) {
+      var listed = el("ul", "program-ready-items");
+      items.forEach(function (item) {
+        var row = el("li", "program-ready-item", readyItemOf(item));
+        row.setAttribute("data-kind", String(item.kind));
+        listed.appendChild(row);
+      });
+      box.appendChild(listed);
+    }
+    var resolved = list(said.resolved).filter(function (path) { return typeof path === "string" && path; });
+    if (resolved.length) {
+      box.appendChild(el("p", "program-ready-resolved", "Plan files resolved to their home's side: " +
+        resolved.slice(0, RESOLVED).join(", ") + (resolved.length > RESOLVED ? " and " + (resolved.length - RESOLVED) + " more" : "")));
+    }
+    return box;
+  }
+
   /** The repository a line delivers from: its own, for a member from another repository, else the program's. */
   function repositoryOf(doc, line) {
     return typeof line.repository === "string" && line.repository ? line.repository
@@ -677,17 +728,39 @@
     return { words: line.state === "Proposed" ? "Not planned" : line.state, tone: "off" };
   }
   /**
+   * A closed line's phrase while its release still waits on a party, "Closed · waiting on Finance", with the wait tone;
+   * null for any other line, which phraseOf words.
+   */
+  function releaseWaitOf(line) {
+    var whom = list(line.waitingOn).filter(function (who) { return typeof who === "string" && who; });
+    if (CLOSED_STATES.indexOf(line.state) < 0 || line.state === "On main" || !whom.length) { return null; }
+    return { words: line.state + " · waiting on " + (whom.length > 1 ? whom.length + " people" : whom[0]), tone: "wait" };
+  }
+  /** A closed line's follow-up in words, "follow-up PH-9: 1 of 2 merged", ", stopped" when one stopped; else null. */
+  function followUpOf(line) {
+    var follow = line.followUp;
+    if (CLOSED_STATES.indexOf(line.state) < 0 || !isObject(follow) || typeof follow.key !== "string") { return null; }
+    return "follow-up " + follow.key + ": " + follow.merged + " of " + follow.total + " merged" +
+      (follow.state === "stopped" ? ", stopped" : "");
+  }
+  /**
    * A line's health marks as faint words after its key: "lead not listening", "stale since 14:02", "quiet 7 h", "page
    * out of date since 14:02". A closed line says only its page mark, while its final cut isn't published.
    */
   function healthOf(line) {
     var marks = list(line.marks).filter(isObject);
     if (!running(line)) {
-      if (CLOSED_STATES.indexOf(line.state) < 0) { return []; }
-      marks = marks.filter(function (mark) { return mark.kind === "page"; });
+      // A closed line carries only its page mark; a plan-side one only unfound, a member not seen yet. A line no Epics
+      // row names says so whatever its state.
+      var kept = CLOSED_STATES.indexOf(line.state) >= 0 ? "page" : "unfound";
+      marks = marks.filter(function (mark) { return mark.kind === kept || mark.kind === "unlisted"; });
     }
     return marks.map(function (mark) {
       if (mark.kind === "page") { var out = clockOf(mark.since); return out ? "page out of date since " + out : "page out of date"; }
+      if (mark.kind === "unfound") { return typeof mark.why === "string" && mark.why ? "Not found: " + mark.why : "Not found"; }
+      if (mark.kind === "unlisted") {
+        return typeof mark.why === "string" && mark.why ? "Not in the Epics table: " + mark.why : "Not in the Epics table";
+      }
       if (mark.kind === "listener") { return "lead not listening"; }
       if (mark.kind === "stale") { var at = clockOf(mark.since); return at ? "stale since " + at : "stale"; }
       if (mark.kind === "quiet") {
@@ -798,6 +871,7 @@
     row.setAttribute("data-row", String(line.row));
     row.setAttribute("data-state", line.state);
     row.style.setProperty("--line", lineColour(line));
+    if (line.listed === false) { row.classList.add("mark-unlisted"); }
     var pick = el("button", "line-pick");
     pick.type = "button";
     pick.setAttribute("data-key", page.key("pick", line.key || "row-" + line.row));
@@ -821,8 +895,10 @@
     var repository = repositoryOf(doc, line);
     var who = add(el("span", line.key ? "line-key" : "line-key line-note", [line.key || "No key yet"].concat(repository ? [repository] : []).join(" · ")));
     healthOf(line).forEach(function (words) { who.appendChild(el("span", "line-health", words)); });
+    var follow = followUpOf(line);
+    if (follow) { who.appendChild(el("span", "mark-follow-up", follow)); }
     var name = add(el("div", "line-name-cell"), add(el("span", "line-name"), el("span", "line-number", String(line.row)), "  ", title), who);
-    var phrase = phraseOf(line);
+    var phrase = releaseWaitOf(line) || phraseOf(line);
     add(row, pick, name, storiesOf(line), add(el("div", "line-facts " + phrase.tone), el("span", "line-state", phrase.words)));
     return row;
   }
@@ -859,6 +935,7 @@
       el("h1", "title program-name", titled.name),
       titled.tagline ? el("p", "program-tagline", titled.tagline) : null,
       drawAttention(doc, progress));
+    add(inner, drawReadiness(doc));
     var held = add(el("div", "program-map-holder"), drawMap(doc), tip);
     add(inner, held);
     add(top, inner);
@@ -896,7 +973,7 @@
     if (!doc) { return parts; }
     return parts.concat(doc.lines.filter(function (line) { return linkOf(line); }).map(function (line) {
       return { id: "line:" + line.row, group: "Deliveries", lead: String(line.row).padStart(2, "0"), title: nameOf(line),
-        detail: phraseOf(line).words, keywords: [line.key || "", String(line.row)],
+        detail: (releaseWaitOf(line) || phraseOf(line)).words, keywords: [line.key || "", String(line.row)],
         href: linkOf(line) };
     }));
   });
