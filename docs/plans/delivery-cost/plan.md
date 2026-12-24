@@ -216,13 +216,13 @@ more slots than fit a row, and how long a wait is before it turns the wait colou
 
 ## Decisions
 
-The operator accepted these on 2026-12-24.
+The operator accepted these on 2026-12-24, and on the same day set the budget in decision 1 above its target.
 
-1. **The suite's target.** 3,000s wall on Olorin, idle, with the unit and serial limits unchanged. That is about a
-   quarter less than the last run and leaves 900s under today's budget. The baseline in epic 1 may show it is too
-   loose or out of reach, so the operator confirms the number then. On success `wallSeconds` comes down to it. The
-   alternative is the old 1,740s, which the last program missed by a factor of two and which needs about 6,900
-   unit-seconds in all.
+1. **The suite's target and budget.** 3,000s wall on Olorin, idle, with the unit and serial limits unchanged. That is
+   about a quarter less than the last run. The baseline in epic 1 may show it is too loose or out of reach, so the
+   operator confirms both numbers then. On success `wallSeconds` comes down from 3,900s to the target plus a headroom
+   of at least 10% of it, 3,300s for a 3,000s target. The alternative is the old 1,740s, which the last program missed
+   by a factor of two and which needs about 6,900 unit-seconds in all.
 2. **Two machines.** In waves 1 and 2, one epic on each machine, so neither slows the other's checks. Timed suite runs
    and the budget stay on Olorin, the 10-core reference; the other machine has 16 cores. The second machine's times
    are kept as its own and never compared with the budget.
@@ -261,8 +261,9 @@ merges second takes the first's schema change at its integration step.
 The program is complete when all six epics are on main, a release carrying them is applied here, and:
 
 - the full suite passes on the release commit on Olorin with nothing else running, inside the confirmed target, with
-  no limit raised, and runs every test id the epic 1 baseline ran, with no new skip, apart from a listed set of
-  removed or renamed ids, each naming the test that now holds its assertion or the behaviour that was removed;
+  `wallSeconds` lowered to the confirmed budget above it, with no limit raised, and runs every test id the epic 1
+  baseline ran, with no new skip, apart from a listed set of removed or renamed ids, each naming the test that now
+  holds its assertion or the behaviour that was removed;
 - a second full suite passes there while another occupies the machine, apart from the units
   `tests/suite-budget.json` lists as `serial` at `145d96fb`. Its time isn't held to the budget;
 - an idle delivery's watcher averages under 2% of a core over ten minutes, on a record of at least 900 journal
