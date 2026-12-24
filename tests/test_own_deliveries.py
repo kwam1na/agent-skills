@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shutil
@@ -94,6 +95,26 @@ def _reader(binding: dict, path: str, check: str) -> dict:
     if len(found) != 1:
         raise AssertionError(f"{len(found)} readers entries name {path} and bring {check}, not one")
     return found[0]
+
+
+def _files_named(source: str) -> set[str]:
+    """Every repository file a test's source names: a string that is a file's path, whole or joined with ``/``, and
+    the files a ``(... / "folder").glob("pattern")`` matches. Prose that only mentions a path inside it names none."""
+    def joined(node: ast.AST) -> str:
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return "/".join(part for part in (joined(node.left), joined(node.right)) if part)
+        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
+    named = set()
+    for node in ast.walk(ast.parse(source)):
+        path = joined(node)
+        if path and "\n" not in path and not path.startswith("/") and (ROOT / path).is_file():
+            named.add(Path(path).as_posix())
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("glob", "rglob")
+                and joined(node.func.value) and node.args and joined(node.args[0])):
+            found = getattr(ROOT / joined(node.func.value), node.func.attr)(joined(node.args[0]))
+            named.update(path.relative_to(ROOT).as_posix() for path in found if path.is_file())
+    return named
 
 
 def _section(heading: str, following: str) -> str:
@@ -729,6 +750,71 @@ class StandingBinding(unittest.TestCase):
             with self.subTest(changed=changed):
                 checks, _ = tool.resolve_selection([], binding, lambda: changed)
                 self.assertEqual("tests.test_needs_kinds_docs" in [entry["id"] for entry in checks], brought)
+
+    def test_a_changed_file_the_core_boundary_test_reads_brings_it(self) -> None:
+        # It polices the core skills' text. A guide section that said "pull request" once landed without it and broke
+        # the base. Its own source and `core_outputs` say what it reads, so a file added to either fails here by name.
+        from tests.test_core_boundary import CORE_RUNTIME_PATHS, CORE_SKILL_PATHS, core_outputs
+        tool = _generation_module("own_delivery_state", STATE_TOOL)
+        binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        source = (ROOT / "tests/test_core_boundary.py").read_text(encoding="utf-8")
+        outputs = core_outputs(ROOT)
+        config = "skills/run-delivery/references/config.md"
+
+        def unread(text: str, core: list[str] = outputs) -> list[str]:
+            """The files the test would read, were its source `text`, whose change doesn't propose it."""
+            return [path for path in sorted(_files_named(text) | set(core))
+                    if "tests.test_core_boundary" not in
+                    [check["id"] for check in tool.resolve_selection([], binding, lambda: [path])[0]]]
+
+        named = _files_named(source)
+        scenarios = {f"tests/scenarios/core/{name}.json"
+                     for name in ("compound", "diagnose", "execute", "obtain-review", "plan", "review")}
+        self.assertEqual({path for path in named if path.startswith("tests/scenarios/")}, scenarios)
+        self.assertLessEqual({*CORE_RUNTIME_PATHS, *CORE_SKILL_PATHS, config, "catalog.json", "provenance.lock.json",
+                              *(path.relative_to(ROOT).as_posix() for path in (ROOT / "profiles").glob("*.json"))}, named)
+        self.assertEqual(unread(source), [], "read by tests/test_core_boundary.py with no reader entry")
+        # Each way the test could come to read another file is caught while the entry leaves that file out.
+        for before, after in (("CORE_RUNTIME_PATHS = (", 'CORE_RUNTIME_PATHS = (\n    "agent_skills/fs.py",'),
+                              ("CORE_SKILL_PATHS = (", 'CORE_SKILL_PATHS = (\n    "agent_skills/fs.py",'),
+                              ('"tests/scenarios/core/compound.json",', '"tests/scenarios/core/compound.json", "agent_skills/fs.py",'),
+                              (f'(ROOT / "{config}")', '(ROOT / "agent_skills/fs.py")'),
+                              (f'(ROOT / "{config}")', '(ROOT / "agent_skills" / "fs.py")'),
+                              ('(root / "profiles").glob("*.json")', '(root / "agent_skills").glob("fs.p*")')):
+            with self.subTest(after=after):
+                self.assertEqual(source.count(before), 1, before)
+                self.assertEqual(unread(source.replace(before, after)), ["agent_skills/fs.py"])
+        self.assertEqual(unread(source, [*outputs, "skills/run-delivery/SKILL.md"]), ["skills/run-delivery/SKILL.md"])
+        for changed in (["README.md"], ["docs/own-deliveries.md", "skills/run-delivery/scripts/run_delivery.py"],
+                        ["skills/delivery-views/scripts/render.py", "agent_skills/fs.py"]):
+            with self.subTest(changed=changed):
+                checks, _ = tool.resolve_selection([], binding, lambda: changed)
+                self.assertNotIn("tests.test_core_boundary", [check["id"] for check in checks])
+        section = _section("Checks", "Later deliveries")
+        self.assertIn("brings `tests.test_core_boundary`, which holds the core skills' text and modules to words that name "
+                      "no provider, forge or tracker.", section)
+
+    def test_a_changed_tool_or_its_configuration_page_brings_the_tool_commit_check(self) -> None:
+        from tests import test_run_delivery_tool_commits as commits
+        tool = _generation_module("own_delivery_state", STATE_TOOL)
+        binding = json.loads((ROOT / ".agents/orchestration.json").read_text(encoding="utf-8"))
+        read = [commits.TOOL_SOURCE.relative_to(ROOT).as_posix(), "skills/run-delivery/references/config.md"]
+        # It also names a binding, but the one in the base-move fixture it builds, never this repository's.
+        fixture = {".agents/orchestration.json"}
+        self.assertEqual(_files_named(Path(commits.__file__).read_text(encoding="utf-8")), {*read, *fixture})
+        self.assertEqual(_reader(binding, read[0], "tests.test_run_delivery_tool_commits"),
+                         {"paths": read, "checks": ["tests.test_run_delivery_tool_commits"]})
+        for changed, brought in (*(([path], True) for path in read),
+                                 (["README.md", "skills/run-delivery/SKILL.md"], False),
+                                 (["skills/orchestrate-work/scripts/merge_queue.py"], False)):
+            with self.subTest(changed=changed):
+                checks, added = tool.resolve_selection([], binding, lambda: changed)
+                self.assertEqual("tests.test_run_delivery_tool_commits" in [check["id"] for check in checks], brought)
+                if brought:
+                    self.assertIn({"id": "tests.test_run_delivery_tool_commits", "why": f"reads {changed[0]}"}, added)
+        self.assertIn("A change to `skills/run-delivery/scripts/run_delivery.py` or to "
+                      "`skills/run-delivery/references/config.md` brings `tests.test_run_delivery_tool_commits`,",
+                      _section("Checks", "Later deliveries"))
 
     def test_the_delivery_s_setup_brings_the_fresh_clone_check(self) -> None:
         # A lead's gate whose argv only resolved in a prepared checkout broke the setup check on the base; lead-push now
