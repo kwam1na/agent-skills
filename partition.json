@@ -83676,10 +83676,10 @@
       "origin": {
         "seat": "s-8858c5832b25",
         "seen": {},
-        "seq": 1813
+        "seq": 1814
       },
       "path": "queue[subject=V26-4263]/stage",
-      "value": "checked"
+      "value": "merging"
     },
     {
       "origin": {
