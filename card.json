@@ -1,0 +1,15 @@
+{
+  "spec": "member-card/1",
+  "key": "V26-4422",
+  "plan": "docs/plans/delivery-cost/check-selection.md",
+  "program": "docs/plans/delivery-cost/plan.md",
+  "slug": "delivery-cost-check-selection",
+  "phase": "running",
+  "page": "https://deliveries.v26technologies.com/d/06bf54ff965778787dd339a973306b5d8b8f8f6fcacffa9f17a452fe13b0178d",
+  "at": "2026-12-24T22:55:09.347457Z",
+  "stops": [
+    0,
+    3
+  ],
+  "integration": "integrate/code-readers"
+}
