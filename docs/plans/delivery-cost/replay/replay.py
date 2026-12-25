@@ -199,7 +199,8 @@ def document(answer: dict, faults: dict, results: dict) -> str:
               f"(a) brings {wide['checks']['a']}, step (b) {wide['checks']['b']} and step (c) {wide['checks']['c']}. The "
               "target of 30 is missed, and the 61 couldn't be reproduced. The lead accepts the number as measured. Over the "
               "story's own binding, the reader entry V26-4418 adds for `test_run_delivery_tool_commits` makes it "
-              f"{wide['checks']['b'] + 1}.", "",
+              f"{wide['checks']['b'] + 1}. Over the whole binding `integrate/code-readers` held on 2026-12-25 it is 40, because "
+              "that binding's core boundary entry applies too. Neither is the rule's own number.", "",
               f"Over all {len(stories)} stories the adopted rule proposes "
               f"{sum(h['checks']['b'] for h in stories.values())} checks where today's proposes "
               f"{sum(h['checks']['today'] for h in stories.values())}, which is "

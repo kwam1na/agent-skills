@@ -40,7 +40,7 @@ Checks proposed for each story over the binding its base held, with every prereq
 | V26-4384 | 8 (3) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 7 (1) | 1.5, 2.4 |
 | All | 594 (385) | 545 (317) | 558 (336) | 529 (292) | 546 (319) | 414 (176) |  |
 
-**The halving.** V26-4245's merged diff brings 51 checks today, not the 61 its lane recorded: that proposal was made at an earlier head, and this machine's archives don't hold it. Step (a) brings 43, step (b) 38 and step (c) 26. The target of 30 is missed, and the 61 couldn't be reproduced. The lead accepts the number as measured. Over the story's own binding, the reader entry V26-4418 adds for `test_run_delivery_tool_commits` makes it 39.
+**The halving.** V26-4245's merged diff brings 51 checks today, not the 61 its lane recorded: that proposal was made at an earlier head, and this machine's archives don't hold it. Step (a) brings 43, step (b) 38 and step (c) 26. The target of 30 is missed, and the 61 couldn't be reproduced. The lead accepts the number as measured. Over the story's own binding, the reader entry V26-4418 adds for `test_run_delivery_tool_commits` makes it 39. Over the whole binding `integrate/code-readers` held on 2026-12-25 it is 40, because that binding's core boundary entry applies too. Neither is the rule's own number.
 
 Over all 23 stories the adopted rule proposes 546 checks where today's proposes 594, which is 8% fewer.
 

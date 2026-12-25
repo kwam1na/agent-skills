@@ -178,8 +178,8 @@ python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py \
 
 `lead-accept` refuses a candidate with neither `--checks` nor `--full-suite`, and prints a
 proposed `--checks`: the catalogue ids of the test modules the diff changes, then the
-checks the hand-off named. A line under it names what `select` adds to that proposal for
-the diff: each guard, and each reader's check with the path it reads. When that can't be
+modules whose code reads what it changes, then the checks the hand-off named. A line
+under it names what `select` adds to that proposal for the diff: each guard, and each reader's check with the path it reads. When that can't be
 said, the line gives the reason, and the proposal still prints. `--checks` records the selection at the handed head, through
 the state tool's own validation. `--full-suite` accepts it on the fallback, the whole
 suite, as the lead's recorded decision. A lane names the catalogue ids it ran with
@@ -192,7 +192,8 @@ python3 -B .agent-skills/current/skills/run-delivery/scripts/run_delivery.py che
 ```
 
 It runs nothing. It names each check the story's diff brings, as `select` would choose
-them, with why: a changed module, an entry the story adds, a guard, a reader's check
+them, with why: a changed module, a module whose code reads what the diff changes, with
+the kind of reference and its line, an entry the story adds, a guard, a reader's check
 with the path it reads, or a prerequisite with the check that needs it. Each line says
 whether the lane keeps a pass of it at `HEAD`'s tree, and the last line is the `check`
 command that runs the rest. `review-prepare` prints the same proposal for its candidate
@@ -200,6 +201,11 @@ and sets each lens checkout up for the proposed checks by running their root
 prerequisites there, such as `hosted.install`. The hand-off names each proposed check
 with no pass at the handed head's tree, and `lead-accept` prints that again, from the
 lane's records, into its `handoff.checked` notes.
+
+A mention in a docstring, a comment or an unrelated string brings nothing, and a name
+more than 25 test modules hold is listed with its count instead.
+`skills/run-delivery/references/config.md` says what counts, under "The checks a diff
+brings".
 
 Each entry runs its module through `scripts/run-tests.py --workers 4`, as the full
 suite does, except `tests.test_registry`, which holds no unittest case and runs as
