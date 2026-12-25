@@ -408,6 +408,10 @@
         {
           "id": "v26-4447-4",
           "text": "A call the lead made on a decision kept for the operator opens by default, is marked in the wait colour, and is named in the line under the title."
+        },
+        {
+          "id": "v26-4447-5",
+          "text": "Routine tool-recorded decisions do not appear on the plan chapter."
         }
       ],
       "after": [
