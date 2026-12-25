@@ -463,6 +463,45 @@ def settled_lock(fx: Fixture, seconds: float = 10) -> dict:
         time.sleep(0.02)
 
 
+def lock_address(fx: Fixture, seconds: float = 30) -> str:
+    """The live view's address, once the supervisor's lock records one. Guards against reading the lock too early:
+    `write_lock` truncates and then writes on every change, and a supervisor writes its lock before it has a view, so
+    a read can find the file empty or the address still null. Retries within the bound, and past it fails naming what
+    the lock held, so a supervisor that never records an address still fails."""
+    deadline = time.monotonic() + seconds
+    while True:
+        lock = lock_of(fx)
+        if lock.get("address"):
+            return lock["address"]
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{fx.tmp / 'flow-log/FX-1.supervisor.lock'} recorded no address within {seconds}s: "
+                                 f"{lock}")
+        time.sleep(0.02)
+
+
+class LockAddressTests(unittest.TestCase):
+    """`lock_address` against lock files the case writes: an empty lock, or one whose address is still null, is waited
+    on and fails past the bound naming what it held; a recorded address is returned."""
+
+    def test_it_waits_for_a_recorded_address_and_fails_naming_the_lock_without_one(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="lock-address-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fx = types.SimpleNamespace(tmp=folder)
+        lock = folder / "flow-log/FX-1.supervisor.lock"
+        lock.parent.mkdir()
+        for held in ("", json.dumps({"pid": 1, "address": None})):
+            with self.subTest(held=held):
+                lock.write_text(held)
+                with self.assertRaises(AssertionError) as caught:
+                    lock_address(fx, 0.1)
+                self.assertIn(f"{lock} recorded no address within 0.1s", str(caught.exception))
+        lock.write_text(json.dumps({"pid": 1, "address": None}))
+        timer = threading.Timer(0.3, lock.write_text, [json.dumps({"pid": 1, "address": "http://127.0.0.1:1/"})])
+        timer.start()
+        self.addCleanup(timer.cancel)
+        self.assertEqual(lock_address(fx, 10), "http://127.0.0.1:1/")
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -1867,6 +1906,7 @@ class SupervisorNodeTests(unittest.TestCase):
         good = node_environment(fx, running(fx), "22.6.0")
         code, out = fx.flow("lead-run", "--resume", cwd=fx.main, env=good)
         self.assertEqual(code, 0, out)
+        lock_address(fx)
         first = settled_lock(fx)
         stub = fx.tmp / "stubs/node-22.6.0-python-None/node"
         self.assertEqual(first["node"], {"path": str(stub), "version": "22.6.0"})
@@ -1893,7 +1933,8 @@ class SupervisorNodeTests(unittest.TestCase):
         for pid in children.values():
             wait_for(lambda: not alive(pid), f"orphan {pid} to stop", 30)
         self.assertEqual(live_of(fx)["pid"], view)
-        self.assertEqual(lock_of(fx)["address"], first["address"])
+        # The resumed supervisor rewrites its lock as it starts each child, so a single read can land on it empty.
+        self.assertEqual(lock_address(fx), first["address"])
 
     def test_it_keeps_the_machine_awake_and_starts_again_on_a_generation_applied_while_it_runs(self) -> None:
         fx = self.fixture()
