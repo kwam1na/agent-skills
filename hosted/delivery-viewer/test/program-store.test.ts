@@ -115,8 +115,13 @@ describe('hosted program store', () => {
 describe('hosted program page blocks', () => {
   it('hands program.js the blocks the local page embeds: each line found as its kind, its hosted page as its link', async () => {
     const { blocks } = await import('../src/program-viewer');
-    const value = cut();
+    const value = cut() as Loose;
+    const runs = [{ story: 'PH-1-1', kind: 'check', total: 5, done: 3, failed: 1, check: 'tests.test_pay' }];
+    value.lines[0].runs = runs;
     const { doc, lines, view } = blocks(value as never) as Loose;
+    // A line's lane runs go with its block, not the document, and a line with none has no such field.
+    expect(lines['1'].runs).toEqual(runs);
+    expect([doc.lines.some((line: Loose) => 'runs' in line), Object.entries(lines).filter(([, line]) => 'runs' in (line as Loose)).length]).toEqual([false, 1]);
     expect(doc.schemaVersion).toBe('delivery-program/1');
     expect(doc.program.name).toBe('Admin data layer');
     expect(doc.lines.map((line: Loose) => [line.row, line.found, 'href' in line, 'stories' in line, 'source' in line]))

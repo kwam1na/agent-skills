@@ -1145,6 +1145,10 @@ test("a line names each lane's run going on it, with its count when its file is 
   expect(page).not.toContain("41712");
   const [stale] = await open(page, { now: "2026-12-06T12:00:00Z" });
   expect(said(stale.app, 1).map(([words]) => words)).toEqual([count + " · running when last updated", "PH-1-2 running the gates · running when last updated"]);
+  // A run waiting for the machine says so, from its file.
+  held.files = { "lane-runs/PH-1-1.json": runFile({ results: [], done: 0, check: null, waiting: { check: "tests.test_pay", slots: 2, since: "2026-12-03T11:58:00Z" }, advancedAt: "2026-12-03T11:59:00Z" }) };
+  const [waits] = await open(renderProgram(doc, { records: { 1: held } }));
+  expect(said(waits.app, 1)[0]).toEqual(["PH-1-1 checking before hand-off · 0 of 5 · waiting for room on the machine for tests.test_pay", false]);
   // Once the run ends the line says nothing of it, though its file stays.
   held.journal.push({ id: 22, at: "2026-12-03T11:59:30Z", kind: "lane.run.finished", lane: "lane-1", subject: "PH-1-1", answers: [20], data: {} });
   const [ended] = await open(renderProgram(doc, { records: { 1: held } }));

@@ -1264,6 +1264,18 @@ class AcrossViewTests(unittest.TestCase):
             # So does the live server, whose read is the same record.
             self.assertEqual(render_state.LiveView(directory, None).read()["across"], shown["across"])
 
+    def test_the_live_server_s_read_carries_each_lane_s_line_and_the_built_in_views_document_none(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "state"
+            directory.mkdir()
+            (directory / "state.json").write_text(json.dumps(FIXED_STATE, indent=2) + "\n", encoding="utf-8")
+            entry = lambda number, kind, data, lane="lane-7": {"id": number, "at": f"2026-10-30T11:0{number}:00Z", "kind": kind, "lane": lane, "subject": "APP-1", "data": data}
+            entries = [entry(1, "lane.assigned", {"title": "One"}), entry(2, "lane.run.started", {"run": "r1", "kind": "check", "head": "a" * 40, "total": 2}),
+                       entry(3, "followup.filed", {"finding": "f1", "followup": "APP-9", "title": "Later"})]
+            (directory / "journal.jsonl").write_text("".join(json.dumps(each) + "\n" for each in entries), encoding="utf-8")
+            self.assertEqual(render_state.LiveView(directory, None).read()["laneLines"], {"lane-7": {"story": "APP-1", "entry": 2}})
+            self.assertNotIn("laneLines", render_state.with_story(render_state.show(directory), directory))
+
     def test_a_record_with_no_siblings_renders_as_before(self) -> None:
         document = {"state": FIXED_STATE, "journal": FIXED_JOURNAL}
         self.assertIsNone(render_state.across(document))

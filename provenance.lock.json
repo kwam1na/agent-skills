@@ -674,7 +674,7 @@
         },
         {
           "path": "skills/orchestrate-work/scripts/render_state.py",
-          "sha256": "52c761e98edeeed4c715ec243a332f6aa33e9a03e104aa5bc0d5af6025c0605f"
+          "sha256": "a243da97a0eec70430d397ed095c50064f0589ce86dde8a71b87ecd1985cadd5"
         }
       ],
       "owner": "delivery-agent/user-delegated",

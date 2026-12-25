@@ -185,6 +185,51 @@ test("a closed delivery draws as before: its lanes' rows and its stories' sectio
   expect(await shown([...GOING, ends(320, "E1", 2, { result: "failed", results: runFile().results })], null)).toEqual(without);
 });
 
+test("a run whose file says it finished, with its closing entry still to come, reads as ended with its own result", async () => {
+  const finished = (over) => openPage(drawn(GOING, { E1: runFile({ done: 5, check: null, finishedAt: minute(355), ...over }) }, { updatedAt: minute(300) }), { now: minute(360), steps: [pick] });
+  const [, failed] = await finished({});
+  expect(one(failed, "#detail .d-lane-run-said")).toBe("Its checks failed at 9f3c2b1 · 3 checks done · 5 minutes ago");
+  expect([failed.app.querySelector(".doing.run"), failed.app.querySelector("#detail .ck-run-time")]).toEqual([null, null]);
+  const [, passed] = await finished({ results: runFile().results.filter((each) => each.result === "passed") });
+  expect(one(passed, "#detail .d-lane-run-said")).toBe("Its checks passed at 9f3c2b1 · 2 checks done · 5 minutes ago");
+});
+
+test("a failed check that names none of its tests says how many failed", async () => {
+  const [, shot] = await openPage(drawn(GOING, { E1: runFile({ results: [{ check: "tests.test_pay", result: "failed", seconds: 3, more: 3 }] }) },
+    { updatedAt: minute(300) }), { now: minute(351), steps: [pick] });
+  expect(one(shot, "#detail .d-lane-run-failed")).toBe("tests.test_pay failed3 failing tests");
+});
+
+test("a run another lane started isn't the row of the lane that has the story now, and a handed-off story's row says its hand-off", async () => {
+  const moved = laneDelivery(journal([...GOING, [320, "lane.assigned", "E1", { lane: "lane-4" }]]), { updatedAt: minute(330) });
+  moved.state.lanes[0].id = "lane-4";
+  const [taken] = await openPage(pageWithRuns(moved, {}, { config: CONFIG }), { now: minute(330) });
+  expect(row(taken)).toEqual(["Lane 4 picked up E1: Work E1", "Updated 10m ago"]);
+  const handed = laneDelivery(journal([TOOK, [310, "review.round", "E1", { lane: "lane-3" }], [320, "candidate.handed", "E1", { lane: "lane-3" }]]), { updatedAt: minute(330) });
+  handed.state.queue = [{ subject: "E1", title: "Work E1", lane: "lane-3", stage: "queued", order: 1, head: headOf("E1") }];
+  handed.state.planned = [];
+  handed.state.lanes[0].state = "handed";
+  const [shot] = await openPage(pageWithRuns(handed, {}, { config: CONFIG }), { now: minute(330) });
+  expect(row(shot)[0]).toMatch(/^E1 · handed off at [0-9a-f]{7} after review round 1$/);
+});
+
+test("a new entry about a lane's story marks its row as changed, with nothing else of the lane's moved", async () => {
+  const entries = journal([TOOK, starts(300, "E1")]);
+  const docs = [1, 2, 2].map((count, index) => { const doc = laneDelivery(entries.slice(0, count), { updatedAt: minute(301) }); doc.state.version = index + 1; return told(doc); });
+  const shots = await openPage(pageWithRuns(docs[0], {}, { config: CONFIG }), { now: minute(302), store: { read: "pending" }, motion: {}, steps: [{ push: docs[1] }, { push: docs[2] }] });
+  expect(shots.slice(0, 3).map((shot) => shot.app.querySelector(".person").classList.contains("changed"))).toEqual([false, true, false]);
+});
+
+test("the hosted publisher's last confirmation is an update too: a lane's run goes on by it, and stops at it once it is old", async () => {
+  const html = drawn(GOING, { E1: runFile() }, { updatedAt: minute(300) });
+  const hosted = (confirmed) => ({ run: (window) => { window.deliveryStateStore = { confirmedAt: () => confirmed && Date.parse(confirmed) }; } });
+  const clocks = async (confirmed) => (await openPage(html, { now: minute(600), steps: [pick, hosted(confirmed), tick] })).at(-1);
+  for (const [confirmed, clock, words] of [[null, "50m 00s", " · running when last updated"], [minute(420), "2h 00m 00s", " · running when last updated"], [minute(599), "5h 00m 00s", ""]]) {
+    const shot = await clocks(confirmed);
+    expect([one(shot, "#detail .d-lane-run .ck-run-time b"), row(shot)[0]]).toEqual([clock, LONG + words]);
+  }
+});
+
 test("a page told that something moved reads the run's count again, and the run's end takes its count away", async () => {
   const html = page(GOING, { updatedAt: minute(300) });
   const held = (over) => { const { run, total, done, results, preparing, check, advancedAt } = runFile(over); return { E1: { run, total, done, results, preparing, check, advancedAt } }; };

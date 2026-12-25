@@ -675,6 +675,17 @@ class MarksTests(unittest.TestCase):
         self.assertEqual([read([start])[name] for name in ("state", "marks")], ["Building", []])
         # One that hasn't got further for over six hours is quiet, since it last did.
         self.assertEqual(read([start], advancedAt=ago(hours=7))["marks"], [{"kind": "quiet", "since": ago(hours=7)}])
+        # Only a failed check is counted failed, not one skipped for it.
+        results = [{"check": name, "result": name} for name in ("passed", "failed", "skipped")]
+        folder = member_folder(self, {}, [start])
+        (folder / "lane-runs").mkdir()
+        (folder / "lane-runs" / "PH-1.json").write_text(json.dumps({**file, "done": 3, "results": results}))
+        self.assertEqual(ps.runs_going(folder, [start]), [{"story": "PH-1", "kind": "check", "total": 5, "done": 3, "failed": 1}])
+        # Once the delivery closed, a run nothing answered is no news of it.
+        closed = member_folder(self, {}, [start, {"id": 2, "kind": "delivery.closed", "at": ago(hours=7), "data": {}}])
+        (folder / "lane-runs").rename(closed / "lane-runs")
+        found = ps.folder_facts(closed, live=True, now=NOW)
+        self.assertEqual((found["closed"], found["building"], "advancedAt" in found), (True, False, False))
         # A file of another run, of another version, of a run that ended or of one its entry ended says nothing.
         for name, journal, changes, since in (("another run", [start], {"run": "r0"}, 8), ("version", [start], {"version": "lane-run/2"}, 8),
                                               ("ended", [start], {"finishedAt": ago(minutes=1)}, 8), ("answered", [start, end], {}, 7)):

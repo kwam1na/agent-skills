@@ -1474,6 +1474,21 @@ class LaneRunBlockTests(unittest.TestCase):
         self.assertIsNone(render.read_lane_runs_block(self.state, self.started()), "a link")
         self.assertIsNone(render.read_lane_runs_block(self.state / "x", self.started(story="../state/lane-runs/elsewhere")), "a path for a story")
 
+    def test_what_a_run_s_file_may_hold_is_bounded_as_the_hosted_schemas_bound_it(self) -> None:
+        self.write(results=[{"check": f"c{n}", "result": "passed", "partial": n == 0} for n in range(401)], advancedAt="soon")
+        block = render.read_lane_runs_block(self.state, self.started())["E1"]
+        self.assertEqual((len(block["results"]), block["results"][:2], "advancedAt" in block),
+                         (400, [{"check": "c0", "result": "passed", "partial": True}, {"check": "c1", "result": "passed"}], False))
+        self.write(padding="x" * render.program_state.LANE_RUN_LIMIT_BYTES)
+        self.assertIsNone(render.read_lane_runs_block(self.state, self.started()))
+        entries = [{**self.started(story=f"E{n}")["journal"][0], "id": n + 1} for n in range(21)]
+        journal = self.state / "journal.jsonl"
+        journal.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+        self.assertEqual([run["story"] for run in render.member_runs(self.state)], [f"E{n}" for n in range(20)])
+        with journal.open("a") as file:
+            file.write(json.dumps({"id": 22, "kind": "delivery.closed", "data": {}}) + "\n")
+        self.assertEqual(render.member_runs(self.state), [])
+
 
 class MachineBlockTests(unittest.TestCase):
     """The machine the line map draws: the ledger, read through orchestrate-work's own reading of it and cut to what the

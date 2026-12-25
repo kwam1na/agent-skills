@@ -921,7 +921,7 @@ def with_story(shown: dict, directory: Path) -> dict:
         plan = read if isinstance(read, dict) else None
     except (OSError, ValueError):
         pass
-    shown = with_lane_lines(with_across(with_peer_waits(with_waits(shown), directory)))
+    shown = with_across(with_peer_waits(with_waits(shown), directory))
     try:
         return {**shown, "story": narrator.narrate(shown["journal"], state=shown["state"], plan=plan)}
     except (ValueError, KeyError, TypeError):
@@ -2595,7 +2595,9 @@ class LiveView:
     def read(self) -> dict | None:
         """The record, or None while it cannot be read: half-written, unreadable, or not yet there."""
         try:
-            return with_story(show(self.directory), self.directory)
+            # An open page takes each lane's line from here. A drawn line map works out its own, and the built-in views
+            # say none, so the document they are given has no `laneLines`.
+            return with_lane_lines(with_story(show(self.directory), self.directory))
         except (StateError, OSError, ValueError):
             return None
 
