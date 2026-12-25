@@ -5,7 +5,8 @@ date: 2026-12-25
 topic: reuse-results
 reviewSlug: delivery-cost-reuse-results
 execution: code
-status: draft
+status: approved
+approved: 2026-12-25
 ---
 
 # Reuse a check result while it still holds - Plan
@@ -174,7 +175,7 @@ story carries its own part.
 ## Finish line
 
 1. In this repository's own delivery, a listed check's pass is carried over a base move that touched none of its files, and one
-   whose files a move touched runs again. The journal shows both. The lead shows it once R2 is on the base, with R3 in the
+   whose files a move touched runs again. The journal shows both. The lead shows it once V26-4455 is on the base, with V26-4456 in the
    queue, and makes both moves on the integration base if none comes by itself.
 2. A listed check that needs a file its list leaves out fails, whether the file is opened by the test, by a child process in
    any language, or asked of Git, and the failure says it ran with only its listed files.
@@ -195,8 +196,8 @@ story carries its own part.
 | Tier | Lane | Items, in order | Owns |
 | --- | --- | --- | --- |
 | 1 | 1 | V26-3812 | `skills/orchestrate-work/scripts/merge_queue.py`, `skills/orchestrate-work/scripts/delivery_state.py`, `skills/orchestrate-work/references/schemas.json`, `skills/orchestrate-work/references/orchestration-guide.md`, `skills/orchestrate-work/SKILL.md`, `tests/test_merge_queue.py` |
-| 1 | 2 | V26-3610, R1 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `AGENTS.md`, `tests/test_run_delivery.py` |
-| 2 | 1 | R2, R3 | `.agents/orchestration.json`, `tests/test_own_deliveries.py`, `tests/test_run_delivery.py`, `docs/own-deliveries.md`, `docs/solutions/` |
+| 1 | 2 | V26-3610, V26-4454 | `skills/run-delivery/scripts/run_delivery.py`, `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md`, `AGENTS.md`, `tests/test_run_delivery.py` |
+| 2 | 1 | V26-4455, V26-4456 | `.agents/orchestration.json`, `tests/test_own_deliveries.py`, `tests/test_run_delivery.py`, `docs/own-deliveries.md`, `docs/solutions/` |
 
 `provenance.lock.json` is refreshed by whichever lane changes a listed file.
 
@@ -261,7 +262,7 @@ Done when:
   delivery;
 - a corpus pin holds the release rule's sentence.
 
-### R1. Ask for a whole run of each listed check before the default branch
+### V26-4454. Ask for a whole run of each listed check before the default branch
 
 Lane 2, tier 1, after V26-3610 and V26-3812. Test-first. Files: `skills/run-delivery/scripts/run_delivery.py`,
 `skills/run-delivery/SKILL.md`, `skills/run-delivery/references/config.md` and `tests/test_run_delivery.py`.
@@ -283,9 +284,9 @@ Done when:
 - a head moved by one more commit asks again, and one with the same tree doesn't;
 - a delivery whose binding lists nothing is asked for nothing new.
 
-### R2. List the files of this repository's slowest check
+### V26-4455. List the files of this repository's slowest check
 
-Lane 1, tier 2, after R1. Test-first. Files: `.agents/orchestration.json`, `tests/test_own_deliveries.py`,
+Lane 1, tier 2, after V26-4454. Test-first. Files: `.agents/orchestration.json`, `tests/test_own_deliveries.py`,
 `tests/test_run_delivery.py` and `docs/own-deliveries.md`.
 
 Decision 9, for `tests.test_run_delivery`.
@@ -297,9 +298,9 @@ Done when:
 - `docs/own-deliveries.md` says how to extend a list, and what a failure for a missing file looks like;
 - `tests.test_own_deliveries` prints a listed pattern that matches no tracked file and doesn't fail for it.
 
-### R3. List the other slow checks, and name the hosted checks' missing readers
+### V26-4456. List the other slow checks, and name the hosted checks' missing readers
 
-Lane 1, tier 2, after R2. Test-first. Files: `.agents/orchestration.json`, `tests/test_own_deliveries.py`,
+Lane 1, tier 2, after V26-4455. Test-first. Files: `.agents/orchestration.json`, `tests/test_own_deliveries.py`,
 `docs/own-deliveries.md` and `docs/solutions/`.
 
 Decision 9, for the rest, and the hosted readers.
@@ -308,7 +309,7 @@ Done when:
 
 - each check that usually takes over 100 seconds has a list, or a reason in `docs/own-deliveries.md`, and finish line 4
   holds for each list;
-- each check marked `inFullHealth`, R2's included, is shown to run in a full suite's log;
+- each check marked `inFullHealth`, V26-4455's included, is shown to run in a full suite's log;
 - finish line 6 holds.
 
 ## Shared resources
@@ -316,7 +317,7 @@ Done when:
 - **With epic 5, in the same wave.** Both edit `run-checks` in `merge_queue.py` (V26-4300) and `run_delivery.py` (V26-4415
   and V26-4446). Whichever integrates second takes the first's lines.
 - **The hosted checks** hold the browser and their ports under the check lease, one lane at a time.
-- **R2 needs the release holding V26-3812 and R1** committed on the integration base before its lane branches, because this
+- **V26-4455 needs the release holding V26-3812 and V26-4454** committed on the integration base before its lane branches, because this
   repository delivers with its installed generation, whose schema refuses a binding with `files`.
 
 ## Record shape and release
@@ -329,8 +330,8 @@ goes out as a candidate, applied here first. An installed generation older than 
 ## Sensors
 
 - V26-3812: `tests.test_merge_queue`, `tests.test_core_boundary` and the corpus tests that read skill prose.
-- V26-3610 and R1: `tests.test_run_delivery`.
-- R2 and R3: `tests.test_own_deliveries`, each listed check sealed and whole, and for R3 the hosted checks.
+- V26-3610 and V26-4454: `tests.test_run_delivery`.
+- V26-4455 and V26-4456: `tests.test_own_deliveries`, each listed check sealed and whole, and for V26-4456 the hosted checks.
 - Every story: `scripts/validate-registry.py` and `scripts/update-provenance.py --check`.
 - The integration candidate: the full suite.
 
@@ -338,7 +339,7 @@ goes out as a candidate, applied here first. An installed generation older than 
 
 1. The operator approves this plan once its lenses align, and with it the changed epic 4 in the program plan.
 2. The operator approves the release rule's wording in `AGENTS.md` before V26-3610 merges.
-3. The operator approves publishing the wave's candidate, which R2 needs.
+3. The operator approves publishing the wave's candidate, which V26-4455 needs.
 
 ## Risks
 
