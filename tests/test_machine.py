@@ -139,7 +139,7 @@ class ClaimNamesTests(LedgerCase):
             told.append((claim.admitted, claim.record["state"]))
             holder.release()
 
-        with self.ledger.acquire("run", "later", slots=1, enqueued=enqueued) as claim:
+        with self.ledger.acquire("run", "later", slots=1, wait_seconds=20, enqueued=enqueued) as claim:
             self.assertTrue(claim.admitted)
         self.assertEqual(told, [(False, "waiting")])
         with self.assertRaises(RuntimeError):
