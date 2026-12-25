@@ -288,6 +288,10 @@
         {
           "id": "v26-4270-6",
           "text": "A machine-only change publishes within 60 seconds and at most once in 30, and a journal entry inside that window publishes at once."
+        },
+        {
+          "id": "v26-4270-7",
+          "text": "The line map's lane rows stand in lane-number order, then lanes with no number in the record's order, and each row's name starts with its lane number. The merge order still shows in the main line's ticks, and each lane keeps its colour"
         }
       ]
     },
