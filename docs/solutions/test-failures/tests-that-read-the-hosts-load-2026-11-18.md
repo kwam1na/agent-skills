@@ -69,7 +69,7 @@ change.
 - A queue base rerun at a different load can blame a candidate for the machine. Compare the load in both logs before
   accepting the verdict.
 
-## Waits beside a test on a busy machine
+### Waits beside a test on a busy machine
 
 The steady-tests delivery ran each flaky row beside a full suite at `--workers 6`, with the one-minute load at 10 to
 30. The rows that failed there were waiting for the wrong thing or acting at the wrong time, not running out of time. A
