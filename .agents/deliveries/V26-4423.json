@@ -435,6 +435,10 @@
         {
           "id": "v26-4460-2",
           "text": "A landing on any other target doesn't read On main."
+        },
+        {
+          "id": "v26-4460-3",
+          "text": "A landing recorded after the supervisor stopped, and each later close, bring the archive's `latest` copy up to date."
         }
       ],
       "after": [
