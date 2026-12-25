@@ -1,0 +1,15 @@
+{
+  "spec": "member-card/1",
+  "key": "V26-4420",
+  "plan": "docs/plans/delivery-cost/steady-tests.md",
+  "program": "docs/plans/delivery-cost/plan.md",
+  "slug": "delivery-cost-steady-tests",
+  "phase": "running",
+  "page": "https://deliveries.v26technologies.com/d/25492eb4235c749a7bb56fa1e0f9d3339624076f8d197f4fda18f479a8f37c69",
+  "at": "2026-12-25T02:34:33.797149Z",
+  "stops": [
+    0,
+    18
+  ],
+  "integration": "integrate/steady-tests"
+}
