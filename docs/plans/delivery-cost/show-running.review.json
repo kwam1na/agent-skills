@@ -1,0 +1,172 @@
+{
+  "schemaVersion": "plan-review-evidence/1",
+  "writtenBy": "run-delivery plan-review",
+  "plan": "docs/plans/delivery-cost/show-running.md",
+  "planSha256": "7f2f7530ea0f3b5cb57b556a6e8a2b22a79c2260695fa2252c2e9cd5f3d67ad6",
+  "planCommit": "195c7edd5ac7ac9a4e45b0c9e0b40092c54a0aba",
+  "outcome": "unanimous-alignment",
+  "requiredLenses": [
+    "lens.outcome-correctness",
+    "lens.adversarial-testing"
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "candidate": "815aff46a556403384066e2e2587a66e858773dc",
+      "outcome": "unresolved",
+      "startedAt": "2026-12-24T22:59:15.985961Z",
+      "finishedAt": "2026-12-24T23:05:29.849928Z",
+      "open": [
+        "outcome-correctness-r1-1",
+        "outcome-correctness-r1-2",
+        "outcome-correctness-r1-3",
+        "outcome-correctness-r1-4",
+        "outcome-correctness-r1-5",
+        "adversarial-testing-r1-1",
+        "adversarial-testing-r1-2",
+        "adversarial-testing-r1-3",
+        "adversarial-testing-r1-4",
+        "adversarial-testing-r1-5",
+        "adversarial-testing-r1-6",
+        "adversarial-testing-r1-7",
+        "adversarial-testing-r1-8"
+      ]
+    },
+    {
+      "round": 2,
+      "candidate": "195c7edd5ac7ac9a4e45b0c9e0b40092c54a0aba",
+      "outcome": "aligned",
+      "startedAt": "2026-12-24T23:06:26.619042Z",
+      "finishedAt": "2026-12-24T23:07:49.656075Z",
+      "open": []
+    }
+  ],
+  "reviews": [
+    {
+      "lens": "lens.outcome-correctness",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.outcome-correctness",
+        "subjectRef": "delivery-cost-show-running.plan",
+        "candidateRef": "195c7edd5ac7ac9a4e45b0c9e0b40092c54a0aba",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "outcome-correctness-r1-1",
+            "state": "fixed",
+            "resolution": "Decision 3 now judges a lane from the later of its row and its last run's `lane.run.finished`, and counts a dead run with no finish entry up to its last `advancedAt` (docs/plans/delivery-cost/show-running.md:77-79). V26-4415 tests a two-hour run that ended a minute ago, and the one item due once the limit has passed (docs/plans/delivery-cost/show-running.md:213-214)."
+          },
+          {
+            "id": "outcome-correctness-r1-2",
+            "state": "fixed",
+            "resolution": "Decision 1's file now holds the run's kind and head, the process's pid and start time, and each finished check's result and failing test ids (docs/plans/delivery-cost/show-running.md:60-64). V26-4300 requires the closing entry of a killed run to hold its ten results, the failed one among them (docs/plans/delivery-cost/show-running.md:188-189)."
+          },
+          {
+            "id": "outcome-correctness-r1-3",
+            "state": "fixed",
+            "resolution": "Decision 12 defines the last update as the latest of four times, a run's `advancedAt` among them, and the 90-minute rule reads that time (docs/plans/delivery-cost/show-running.md:121-124). My condition switched the rule off while the list is current; this reaches the same result, because a current list has a recent `at`. V26-4414 and V26-4299 test the long run with and without a list (docs/plans/delivery-cost/show-running.md:235, docs/plans/delivery-cost/show-running.md:265-267)."
+          },
+          {
+            "id": "outcome-correctness-r1-4",
+            "state": "fixed",
+            "resolution": "Decision 6 has the live view and the hosted watcher watch `lane-runs/` (docs/plans/delivery-cost/show-running.md:96-98). V26-4299 now lists `hosted.py` and tests a change to a progress file alone (docs/plans/delivery-cost/show-running.md:247, docs/plans/delivery-cost/show-running.md:261-262). It publishes within 60 seconds and at most once in 30, which adds an upper bound my condition lacked."
+          },
+          {
+            "id": "outcome-correctness-r1-5",
+            "state": "fixed",
+            "resolution": "Finish line 4 now covers swap, the machine's name on the local pages, figures over a reported limit, and nothing called over with no live wait (docs/plans/delivery-cost/show-running.md:149-152). V26-3685 tests the name and the no-lease case (docs/plans/delivery-cost/show-running.md:285-286)."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree 778974d948871f6f8a1b98338b5549a1e1a7d859. Start check: HEAD was 195c7edd5ac7ac9a4e45b0c9e0b40092c54a0aba, its tree matched and `git status --porcelain` was empty. End check: the tree matched and the status was empty again.",
+          "Delta: `git diff --stat 815aff46a556403384066e2e2587a66e858773dc..HEAD` shows one changed file, `docs/plans/delivery-cost/show-running.md`. I read the revised plan whole and compared it with round 1's text.",
+          "Re-check of carried findings: all five P1 findings are fixed, as `resolvedFindings` says. outcome-correctness-r1-3 was adopted in different words, and outcome-correctness-r1-4 with an added upper bound; both meet their approval conditions.",
+          "Round 1's P2 and P3 notes were also taken up: the swap reading's process, the release order for adopters, the missing test modules, the peer seat's run, the override-only ledger and each caller's own quiet limit.",
+          "Checked against the code: `wait-words.json` holds the `laneQuiet` headline, detail and clearing words that V26-4415 changes (skills/orchestrate-work/references/wait-words.json:196, skills/orchestrate-work/references/wait-words.json:250, skills/orchestrate-work/references/wait-words.json:304), and the test modules newly named that I looked up exist.",
+          "P3 note: decision 4 needs the unanswered check and the append under one hold of the record's lock, and the journal's writer is in `delivery_state.py`, which V26-4300's own file list leaves out. The same lane owns that file (docs/plans/delivery-cost/show-running.md:165), so nothing blocks the work.",
+          "P3 note: finish line 1 promises a count without qualification, while decision 1 says a page on another machine draws the run without one. Finish line 1 could say \"on the machine that runs it\". V26-4299 already tests the other seat's page (docs/plans/delivery-cost/show-running.md:268).",
+          "No tests, mutants or heavy commands were run: the brief names none for a plan review. These conclusions come from reading.",
+          "Model class: Claude Opus (claude-opus-5-6). Realization basis: host-convention. Host: a native subagent, with no progress or permission signals exposed to this lens.",
+          "Approval conditions: no finding is raised this round, so there are none."
+        ]
+      },
+      "resultSha256": "8cb8c1fda85546fe108181cc298f02fa043b49f1aeac1eb41bafe4b2a48512f9"
+    },
+    {
+      "lens": "lens.adversarial-testing",
+      "round": 2,
+      "findings": [],
+      "result": {
+        "schemaVersion": "review-lens-result/1",
+        "lensId": "lens.adversarial-testing",
+        "subjectRef": "delivery-cost-show-running.plan",
+        "candidateRef": "195c7edd5ac7ac9a4e45b0c9e0b40092c54a0aba",
+        "round": 2,
+        "outcome": "aligned",
+        "findings": [],
+        "resolvedFindings": [
+          {
+            "id": "adversarial-testing-r1-1",
+            "state": "fixed",
+            "resolution": "Adopted. Decision 3 judges a lane whose run ended from the later of its row and `lane.run.finished` (docs/plans/delivery-cost/show-running.md:77-79), and V26-4415 pins both sides of that end (docs/plans/delivery-cost/show-running.md:213-214). Using the run only while its process lives now fails the first half of that row."
+          },
+          {
+            "id": "adversarial-testing-r1-2",
+            "state": "fixed",
+            "resolution": "Adopted. The start entry names its seat and a peer's page draws the entry without a count (docs/plans/delivery-cost/show-running.md:58-59). Only the starting seat matches the process or closes the run (docs/plans/delivery-cost/show-running.md:80-81 and docs/plans/delivery-cost/show-running.md:86-87). Two-seat rows cover the closing (docs/plans/delivery-cost/show-running.md:190), the quiet item with its allow side (docs/plans/delivery-cost/show-running.md:221) and the drawing (docs/plans/delivery-cost/show-running.md:268)."
+          },
+          {
+            "id": "adversarial-testing-r1-3",
+            "state": "fixed",
+            "resolution": "Adopted, with a wider rule: the last update is the latest of `meta.updatedAt`, the supervisor list's `at`, a run's `advancedAt` and the hosted confirmation, and the 90-minute rule reads it (docs/plans/delivery-cost/show-running.md:120-126). Leaving the 90-minute tests on `meta.updatedAt` now fails the V26-4414 row on a two-hour-old record (docs/plans/delivery-cost/show-running.md:235) and the V26-4299 row with and without a supervisor's list, which also pins the stale side (docs/plans/delivery-cost/show-running.md:265-267)."
+          },
+          {
+            "id": "adversarial-testing-r1-4",
+            "state": "fixed",
+            "resolution": "Adopted. The source scan is replaced by one fixture of every running time under two reader clocks (docs/plans/delivery-cost/show-running.md:236-238), including the hub's quiet age, and the later stories add their own clocks to it (docs/plans/delivery-cost/show-running.md:240). A clock left on the reader's time fails it however it is spelled."
+          },
+          {
+            "id": "adversarial-testing-r1-5",
+            "state": "fixed",
+            "resolution": "Adopted. The hosted run row (docs/plans/delivery-cost/show-running.md:263-264) and the hosted machine row (docs/plans/delivery-cost/show-running.md:308-309) each pair presence with absence on one fixture. Publishing has a lower and an upper bound (docs/plans/delivery-cost/show-running.md:261-262 and docs/plans/delivery-cost/show-running.md:310-311), and the planted list includes the repository and pid (docs/plans/delivery-cost/show-running.md:153-154)."
+          },
+          {
+            "id": "adversarial-testing-r1-6",
+            "state": "fixed",
+            "resolution": "Adopted. `wait-words.json` and `tests/test_waits.py` are in lane 1's and V26-4415's files (docs/plans/delivery-cost/show-running.md:165 and docs/plans/delivery-cost/show-running.md:205-206), `tests.test_waits` is a sensor (docs/plans/delivery-cost/show-running.md:330), and the rows check the drawn words and keep today's words for a lane that ran nothing (docs/plans/delivery-cost/show-running.md:215-216 and docs/plans/delivery-cost/show-running.md:222)."
+          },
+          {
+            "id": "adversarial-testing-r1-7",
+            "state": "fixed",
+            "resolution": "Adopted. The rows pin 61, 99 and 101 minutes for a 50-minute check, both sides of the limit for a check with no usual time (docs/plans/delivery-cost/show-running.md:217-218), and a run that stops while preparing (docs/plans/delivery-cost/show-running.md:219)."
+          },
+          {
+            "id": "adversarial-testing-r1-8",
+            "state": "fixed",
+            "resolution": "Adopted. The five modules are in the lanes' files (docs/plans/delivery-cost/show-running.md:165-166) and are sensors of the stories that change what they test (docs/plans/delivery-cost/show-running.md:328-335)."
+          }
+        ],
+        "evidence": [
+          "Reviewed tree SHA 778974d948871f6f8a1b98338b5549a1e1a7d859. Start and end identity checks succeeded: `git rev-parse HEAD^{tree}` equalled it and `git status --porcelain` was empty both times.",
+          "Delta derived with `git diff 815aff46a556403384066e2e2587a66e858773dc..195c7edd5ac7ac9a4e45b0c9e0b40092c54a0aba`: it changes only the plan. The whole revised plan was read as well.",
+          "Re-check of carried findings: adversarial-testing-r1-1 to r1-8 are all fixed. `resolvedFindings` gives the lines for each.",
+          "Model class: Claude Opus 5.6 (claude-opus-5-6). Realization basis: host-convention. Host: a native subagent, with no progress or permission signals exposed; no run-event command was supplied, so no run events were emitted.",
+          "Method: no tests were run and no mutants were planted, as the brief sets for a plan review. The mutations considered are reasoned from the done-when rows and the source, kept to the code the plan changes and its callers.",
+          "Round 1's four P2 notes were adopted: an entry dated earlier than the one before it (docs/plans/delivery-cost/show-running.md:256-257), the exact list of flagged kinds (docs/plans/delivery-cost/show-running.md:191), older records and claims (docs/plans/delivery-cost/show-running.md:269 and docs/plans/delivery-cost/show-running.md:287) and two racing closers (docs/plans/delivery-cost/show-running.md:188-189).",
+          "P2 note: decision 3 says that closing a killed run with `stopped: true` moves nothing further (docs/plans/delivery-cost/show-running.md:78-79), but V26-4415's row names only a process that is gone (docs/plans/delivery-cost/show-running.md:220). Reading a stopped entry's time as the run's end would pass. Extending the row to \"before and after it is closed\" covers it.",
+          "P2 note: the hosted publisher's last confirmation is a new source for the last update (docs/plans/delivery-cost/show-running.md:122-123), and no row uses it. Leaving it out would pass. The supervisor list's `at` gives the hosted page the same answer in the usual case, so the effect is small.",
+          "P2 note: `_quiet_token` is built from the lane's row alone (skills/orchestrate-work/scripts/delivery_state.py:7616-7619). A run that stops, advances and stops again under one row keeps the token, so a wait that spans both stops wouldn't report the second. The wait's default timeout is shorter than its quiet limit (skills/orchestrate-work/scripts/delivery_state.py:7545-7550), so this needs changed settings.",
+          "Approval conditions: this lens raises no finding this round, so none is outstanding, and it aligns."
+        ]
+      },
+      "resultSha256": "2082c58beb652601a0475dd09cecc8d69e02646121851f7d61e6672242156deb"
+    }
+  ],
+  "residualRisks": [
+    "2 review rounds; findings open after each round: 13, 0."
+  ]
+}
