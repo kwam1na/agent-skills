@@ -75,7 +75,7 @@ test("each state before the line says where the story is, with the dot for movin
 test("the lane's words show only while the lane is on that story, and the review line only before hand-off", async () => {
   // The lane moved on to another story: its words are that story's, not this one's.
   const moved = record([started(1), reduced(1, "approve"), { at: "2026-11-17T10:06:00Z", kind: "lane.assigned", subject: "WORK-2",
-                                                             data: { title: "Next" } }]);
+                                                             data: { title: "Next" } }], { focusAt: "2026-11-17T10:07:00Z" });
   moved.state.planned.push({ subject: "WORK-2", title: "Next", lane: "lane-1", stage: "building" });
   expect((await stateOf(moved)).lines).toEqual(["Reviewed, getting ready to hand off", "Approved on the first round · nothing raised"]);
   // A round started and then ended by the story being assigned again, with no round reduced, isn't in review.
