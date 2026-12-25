@@ -7784,13 +7784,13 @@ def mapped_readers(tool, entry: dict, where: str, sources: list[str], tests: dic
     matches for the source and that holds, as a whole word, the name of a definition whose text differs. Returns ({its
     check: Caller}, what the proposal says: text no definition holds, a name too many checks' tests hold, a check
     outside `known`, or the entry unread)."""
-    unread = lambda why: ({}, [f"{where} wasn't read for {', '.join(sources)}: {why}, so it brings no test"])
+    notes: list[str] = []
+    unread = lambda why: ({}, [*notes, f"{where} wasn't read for {', '.join(sources)}: {why}, so it brings no test"])
     sides = [(path, side.get(path, "")) for path in sources for side in (before, after)]
     matched = text_matches([(tool.caller_pattern(entry["definition"]), text, True) for _, text in sides])
     if isinstance(matched, str):
         return unread(matched)
     held = [declared_definitions(text, matches) for (_, text), matches in zip(sides, matched)]
-    notes: list[str] = []
     hits: list[tuple[str, str, dict[str, int]]] = []  # a source, a test, and the changed names it holds, each where
     for index, path in enumerate(sources):
         old, new = held[2 * index], held[2 * index + 1]
@@ -8997,7 +8997,8 @@ def story_proposal(c, key: str, head: str, root: Path | None = None) -> dict:
     latest, partial = tree_records(kept_records(root / c.work / "review" / key), tree)
     checks = [check for check in resolved or [] if isinstance(check, dict)]
     return {"key": key, "base": base, "head": head, "tree": tree, "problem": problem, "catalogue": resolved is not None,
-            "overMatched": over, "notes": notes, "checks": checks, "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
+            "overMatched": over, "notes": notes, "checks": checks,
+            "why": {check["id"]: why.get(check["id"], "selected") for check in checks},
             "records": {check["id"]: latest[check["id"]] for check in checks if check["id"] in latest},
             "partial": {check["id"]: partial[check["id"]] for check in checks if check["id"] in partial}}
 

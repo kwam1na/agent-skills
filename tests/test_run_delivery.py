@@ -23212,6 +23212,16 @@ class StoryProposalTests(unittest.TestCase):
         head = self.cart_change("export function clear", "export async function clear")
         self.assertEqual(set(self.mapped(head)[0]), {"web.clear.spec", "web.prose.spec"})
 
+    def test_a_pattern_that_begins_with_blank_lines_takes_none_from_the_definition_above(self) -> None:
+        self.mapped_base({**self.MAPPING, "definition": r"^\s*(?:export )?function (\w+)"},
+                         files={"web/cart.ts": "function total() {}\n\n\nfunction clear() {}\n"})
+        self.assertEqual(set(self.mapped(self.cart_change("\n\n\n", "\n\n"))[0]), {"web.total.spec", "web.prose.spec"})
+
+    def test_a_test_the_story_adds_reads_what_it_changes(self) -> None:
+        self.mapped_base(checks=["web.new.spec"])
+        self.change("web/new.spec.ts", self.SPECS["total"])
+        self.assertEqual(set(self.mapped(self.cart_change("items.length", "1"))[0]), {"web.new.spec"})
+
     def test_two_definitions_on_one_line_are_told_apart(self) -> None:
         self.mapped_base(files={"web/cart.ts": "function total() { return 1; } function clear() { return 2; }\n"})
         self.assertEqual(set(self.mapped(self.cart_change("return 1", "return 3"))[0]), {"web.total.spec", "web.prose.spec"})
@@ -23277,7 +23287,8 @@ class StoryProposalTests(unittest.TestCase):
         whole = {"sources": ["web/**"], "tests": ["web/**/*.spec.ts"], "reference": "{path}",
                  "definition": r"^(?:export )?function (\w+)", "check": "web.all"}
         self.mapped_base(self.MAPPING, whole, specs={"total": self.SPECS["total"],
-                                                     "path": "// web/cart.ts\nfunction total() {}\n"},
+                                                     "path": "// web/cart.ts\nfunction total() {}\n",
+                                                     "other": "// web/path.spec.ts\ntotal\n"},
                          checks=["web.total.spec", "web.all"])
         head = self.cart_change("items.length", "items.length + 1")
         self.assertEqual({name: why.rpartition("by ")[2] for name, why in self.mapped(head)[0].items()},
@@ -23320,6 +23331,11 @@ class StoryProposalTests(unittest.TestCase):
                 self.assertEqual(set(why), {"web.whole"}, "the entry after it is still read")
                 self.assertEqual(notes, ["selection.callers/0 wasn't read for web/cart.ts: its patterns didn't finish in "
                                          "1 s, so it brings no test"])
+                both = self.cart_change("'./rates'", "'./prices'")
+                with mock.patch.object(self.tool, "CALLERS_SECONDS", 1):
+                    outside = [note for note in self.mapped(both)[1] if "outside every definition" in note]
+                self.assertEqual([note.split()[6] for note in outside], ["selection.callers/0"] * (member == "reference")
+                                 + ["selection.callers/1"], outside)
 
     def test_an_integration_side_reads_a_mapping_and_says_what_it_leaves_out(self) -> None:
         self.mapped_base(checks=["web.total.spec"])
