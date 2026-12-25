@@ -1,0 +1,117 @@
+[
+  {
+    "story": "V26-4245",
+    "commit": "1f5e8682",
+    "why": "The 61-check story, and the first known miss: tests.test_core_boundary."
+  },
+  {
+    "story": "V26-4326",
+    "commit": "0bc041c4",
+    "why": "The second known miss: tests.test_run_delivery_tool_commits."
+  },
+  {
+    "story": "V26-3527",
+    "commit": "3704205a",
+    "why": "A recorded failure of a check today's caller rule proposes."
+  },
+  {
+    "story": "V26-3741",
+    "commit": "2fdf4bd4",
+    "why": "A recorded failure of a check today's caller rule proposes."
+  },
+  {
+    "story": "V26-3616",
+    "commit": "d04a6f53",
+    "why": "A recorded failure of a check today's caller rule proposes; it failed on the base too."
+  },
+  {
+    "story": "V26-4240",
+    "commit": "628c0e6c",
+    "why": "The slowest proposal surveyed, and the most over-matched names (12)."
+  },
+  {
+    "story": "V26-4345",
+    "commit": "3a9082f0",
+    "why": "The widest caller proposal surveyed."
+  },
+  {
+    "story": "V26-4113",
+    "commit": "fcbcffa5",
+    "why": "Readers that import a changed name."
+  },
+  {
+    "story": "V26-4164",
+    "commit": "2037809f",
+    "why": "Commands through several wrappers, and one patch-only reader."
+  },
+  {
+    "story": "V26-4213",
+    "commit": "e3359b6b",
+    "why": "Commands from a passed value, and patch.multiple."
+  },
+  {
+    "story": "V26-4189",
+    "commit": "63c05dcd",
+    "why": "Command-only readers of one changed command."
+  },
+  {
+    "story": "V26-4169",
+    "commit": "130f2c75",
+    "why": "Readers of direct callers only."
+  },
+  {
+    "story": "V26-4231",
+    "commit": "0ba910de",
+    "why": "A command whose handler is only a direct caller."
+  },
+  {
+    "story": "V26-4356",
+    "commit": "ce1d2f4a",
+    "why": "Programs held in strings."
+  },
+  {
+    "story": "V26-4096",
+    "commit": "fe2b1c5e",
+    "why": "A program held in a string, and a common word as a name."
+  },
+  {
+    "story": "V26-3821",
+    "commit": "9d74d463",
+    "why": "A program held in a string."
+  },
+  {
+    "story": "V26-4179",
+    "commit": "c92f8bae",
+    "why": "The same program, reached through a direct caller."
+  },
+  {
+    "story": "V26-4165",
+    "commit": "242f8583",
+    "why": "Readers of a direct caller only."
+  },
+  {
+    "story": "V26-4412",
+    "commit": "69dbf79e",
+    "why": "An attribute-only reader."
+  },
+  {
+    "story": "V26-3861",
+    "commit": "cf2f7c8c",
+    "why": "Attribute readers, and a passed patch target."
+  },
+  {
+    "story": "V26-4008",
+    "commit": "a40a8bf2",
+    "why": "Readers through another module's attribute."
+  },
+  {
+    "story": "V26-4190",
+    "commit": "4b4bb7b7",
+    "why": "A module that reads the source as text."
+  },
+  {
+    "story": "V26-4384",
+    "commit": "7332c29b",
+    "why": "A local variable with a changed name."
+  }
+]
