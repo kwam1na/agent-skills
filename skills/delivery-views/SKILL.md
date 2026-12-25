@@ -1639,7 +1639,7 @@ hosted page draws it with the same `line-map.js`, so the two views tell the same
 delivery, but for the machine and the suite's progress, which are the lead's
 machine's own and stay local. Of a lane's run it carries, as `laneRuns`, the counts, check
 ids, results, failing test ids and times, and no process id, log or path: a failing id
-that holds a local path is counted, not named. Only a cut made while a run goes has
+that names a place on the machine is counted instead. Only a cut made while a run goes has
 `laneRuns`, and a hub's line `runs`. A service deployed before the release that
 carries them refuses such a cut with `invalid_projection`, so redeploy it first.
 The one rule on the record's prose is that no credential is published. The uploader

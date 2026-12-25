@@ -145,6 +145,9 @@ test("a run started on another seat is drawn from its entry, without a count, an
     expect(row(shot)).toEqual(["Checking before hand-off", "started 10m ago"]);
     expect([one(shot, "#detail .d-lane-run .ck-run-name"), one(shot, "#detail .d-lane-run .ck-run-time b")]).toEqual(["Checking before hand-off", "10m 00s"]);
     expect(shot.app.querySelector("#detail .d-lane-run .now-run-bar")).toBeNull();
+    // Nor is a block the page still holds from the run before, when the next run's entry arrives first.
+    const [held] = await openPage(withLaneRuns(html, { E1: runFile() }), { now: minute(310) });
+    expect(row(held)[0]).toBe("Checking before hand-off");
   }
 });
 
