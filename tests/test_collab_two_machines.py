@@ -6,12 +6,17 @@ directory. Nothing here pushes, fetches or ingests a partition: every write trav
 sync loops, with `collab.pollSeconds` at 2, and reaches the other machine's record within 10 seconds. After each step
 both records compose to the same state and hold the same journal origins in an order consistent with causality.
 A peer's record is read from its files, never asked to ingest.
+
+Each step is also measured in passes of the two sync loops, which a shim in every sync loop's process logs: the passes
+each loop began after the step's last entry, and the seconds. A step that misses the reach bound fails the row once the
+delivery has run to its end, so one run measures every step.
 """
 
 from __future__ import annotations
 
 import ast
 import contextlib
+import datetime
 import fcntl
 import importlib.util
 import json
@@ -46,6 +51,28 @@ def fixture(host, port=None, timeout=None, context=None):
 http.client.HTTPSConnection = fixture
 """
 
+# In a sync loop's process, each pass the loop begins, logged with its record folder and the wall-clock time: the
+# first when the process starts, and one each time the loop's own poll sleep returns.
+PASSES_SHIM = """
+def passes():
+    import json, os, sys, time
+    log = os.environ.get("COLLAB_PASS_LOG")
+    if not log or sys.argv[:1] == [] or not sys.argv[0].endswith("collab.py") or sys.argv[1:2] != ["serve"]:
+        return
+    folder = os.path.realpath(sys.argv[sys.argv.index("--dir") + 1])
+    def mark():
+        with open(log, "a") as out:
+            out.write(json.dumps({"dir": folder, "at": time.time()}) + "\\n")
+    real = time.sleep
+    def sleep(seconds):
+        real(seconds)
+        if sys._getframe(1).f_code.co_name == "serve":
+            mark()
+    time.sleep = sleep
+    mark()
+passes()
+"""
+
 # b's own publishing credential, so a request to the hosted origin says which machine sent it.
 B_TOKEN = "SYNTHETIC_PUBLISHER_CANARY_" + "b" * 30
 
@@ -56,6 +83,30 @@ RUN_QUIETLY = True  # two supervisors, each with its live view and sync loop, an
 
 # A write on one machine shows on the other within this many seconds: two ticks of the sync loop and one push.
 REACH_SECONDS = 10
+# What each step may take in passes, fixed before it was measured (decision 6 of the steady-tests plan): a sync loop
+# pushes and ingests once a pass, so an entry needs one pass of its writer's loop and one of its peer's, and a step may
+# take this many passes of each loop after its last entry. A poll that did nothing counts as a pass.
+PASSES_PER_LOOP = 2
+# The answers each convergence step waits for: entries the other machine's supervisor writes, not the sync loop, whose
+# time to write is recorded apart. Every step the row measures is listed here.
+ANSWERS = {
+    "after the admission": (),
+    "after the grant": ("scope.transferred",),
+    "after the section's transfer": (),
+    "after the feedback": (),
+    "after both endorsements": (),
+    "after lead-init": (),
+    "after the lanes split": (),
+    "after a's queue merged b's candidate": ("candidate.merged",),
+    "after b's queue merged a's candidate": ("candidate.merged",),
+    "after delivery moved to b": (),
+    "after the hand-back": (),
+    "after the close": ("delivery.closed",),
+}
+# How long a step may take at all before the row fails by its name: a backstop, never the verdict on the step.
+BACKSTOP_SECONDS = 120
+# The environment variable naming a file each step's measurement is appended to, one JSON line a step.
+MEASUREMENTS = "TWO_MACHINES_MEASUREMENTS"
 # The fields a record keeps for its own machine only, which the two machines never compare (D6's `local` rows).
 LOCAL_META = ("updatedAt", "writerGeneration", "closing")
 
@@ -105,6 +156,11 @@ def tracker_publisher(generation: Path):
     finally:
         sys.dont_write_bytecode = previous
     return module
+
+
+def stamp(at: str) -> float:
+    """A journal entry's `at`, which the record writes in UTC, as wall-clock seconds."""
+    return datetime.datetime.strptime(at, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc).timestamp()
 
 
 def origins(folder: Path) -> list[tuple[str, int]]:
@@ -229,9 +285,13 @@ class TwoMachinesTests(PlanningRecordCase):
         self.origin.server.RequestHandlerClass = Seen
         shim = fx.tmp / "shim"
         shim.mkdir()
-        (shim / "sitecustomize.py").write_text(SHIM.format(port=self.origin.server.server_port))
+        (shim / "sitecustomize.py").write_text(SHIM.format(port=self.origin.server.server_port) + PASSES_SHIM)
+        self.passes_log = fx.tmp / "passes.jsonl"
+        # The steps that missed the reach bound, which fail the row at its end, and every step's measurement.
+        self.misses, self.measured = [], []
         self.env = {**fx.env, "RUN_DELIVERY_SUPERVISOR": "on", "FIXTURE_PUBLISH_TOKEN": publisher_fixtures.TOKEN,
-                    "PYTHONPATH": str(shim), "FAKE_TRACKER_STORE": str(self.tracker), "FAKE_TRACKER_TOKEN": "good",
+                    "PYTHONPATH": str(shim), "COLLAB_PASS_LOG": str(self.passes_log),
+                    "FAKE_TRACKER_STORE": str(self.tracker), "FAKE_TRACKER_TOKEN": "good",
                     "FAKE_TRACKER_WORKFLOW": json.dumps(WORKFLOW)}
         fx.env = {**self.env, "RUN_DELIVERY_SUPERVISOR": "off"}
         self.b_repo = fx.tmp / "b"
@@ -271,30 +331,103 @@ class TwoMachinesTests(PlanningRecordCase):
                     pass
 
     def converged(self, what: str, since: float) -> None:
-        """Within the reach bound of `since`, the moment the step's last command ended, both records hold the same
-        origins, causally ordered, and the same shared state."""
-        deadline = since + REACH_SECONDS
+        """Both records come to hold the same origins, causally ordered, and the same shared state, within the
+        backstop of `since`, the moment the step's last command ended. The step is measured; past the reach bound of
+        `since`, it is a miss, which fails the row at its end."""
+        late = None
         while True:
             same = sorted(origins(self.a)) == sorted(origins(self.b)) and shared_state(self.a) == shared_state(self.b)
             if same and causal(self.a) and causal(self.b):
-                return
-            if time.monotonic() >= deadline:
-                self.fail(f"{what}: the two records didn't converge within {REACH_SECONDS}s: "
-                          f"a {sorted(set(origins(self.a)) ^ set(origins(self.b)))} differ, states equal: "
-                          f"{shared_state(self.a) == shared_state(self.b)}")
+                done = time.time()
+                break
+            if late is None and time.monotonic() >= since + REACH_SECONDS:
+                late = (f"a {sorted(set(origins(self.a)) ^ set(origins(self.b)))} differ, states equal: "
+                        f"{shared_state(self.a) == shared_state(self.b)}")
+            if time.monotonic() >= since + BACKSTOP_SECONDS:
+                self.fail(f"{what}: the two records didn't converge within the {BACKSTOP_SECONDS}s backstop: {late}")
             time.sleep(0.25)
+        begun = self.wall(since)
+        written = self.written()
+        after = [{"kind": entry["kind"], "by": name, "seconds": round(at - begun, 2)}
+                 for at, name, entry in written if at > begun]
+        row = self.measure(what, "converged", begun, done, written[-1][0] if written else begun, written=after,
+                           answers=[item for item in after if item["kind"] in ANSWERS[what]])
+        if late is not None:
+            self.missed(f"{what}: the two records didn't converge within {REACH_SECONDS}s: {late}", row)
 
     def reaches(self, folder: Path, kind: str, what: str, **data) -> dict:
-        """The entry of `kind` (matching `data`) that reaches `folder` within the reach bound."""
-        deadline = time.monotonic() + REACH_SECONDS
+        """The entry of `kind` (matching `data`) that reaches `folder` within the backstop. The reach is measured from
+        now; past the reach bound, it is a miss, which fails the row at its end."""
+        called, late = time.monotonic(), False
         while True:
             found = [entry for entry in journal(folder) if entry["kind"] == kind
                      and all(entry["data"].get(name) == value for name, value in data.items())]
             if found:
-                return found[-1]
-            if time.monotonic() >= deadline:
-                self.fail(f"{what}: no {kind} reached {folder} within {REACH_SECONDS}s")
+                done = time.time()
+                break
+            late = late or time.monotonic() >= called + REACH_SECONDS
+            if time.monotonic() >= called + BACKSTOP_SECONDS:
+                self.fail(f"{what}: no {kind} reached {folder} within the {BACKSTOP_SECONDS}s backstop")
             time.sleep(0.25)
+        begun = self.wall(called)
+        written = [at for at, _, entry in self.written() if entry["origin"] == found[-1]["origin"]]
+        row = self.measure(what, "reached", begun, done, written[0] if written else begun)
+        if late:
+            self.missed(f"{what}: no {kind} reached {folder} within {REACH_SECONDS}s", row)
+        return found[-1]
+
+    # -- measuring the steps --------------------------------------------------------------------------------------
+
+    def wall(self, moment: float) -> float:
+        """The wall-clock time of the monotonic `moment`: journal entries and the pass log are stamped in it."""
+        return time.time() - (time.monotonic() - moment)
+
+    def written(self) -> list[tuple[float, str, dict]]:
+        """Each entry a machine wrote itself, read from its own journal: when, which machine, and the entry, oldest
+        first."""
+        found = []
+        for name, folder in (("a", self.a), ("b", self.b)):
+            seat = self.tool_seat(folder)
+            found += [(stamp(entry["at"]), name, entry) for entry in journal(folder)
+                      if (entry.get("origin") or {}).get("seat") == seat]
+        return sorted(found, key=lambda item: item[0])
+
+    def passes(self, after: float, through: float) -> dict | None:
+        """How many passes each machine's sync loop began after `after` and by `through`, from the shim's log; None
+        where the log holds none of that machine's passes at all."""
+        log = getattr(self, "passes_log", None)
+        # The last piece after the final newline is a line a loop may still be writing.
+        lines = log.read_text().split("\n")[:-1] if log is not None and log.is_file() else []
+        marks = [json.loads(line) for line in lines if line.strip()]
+        counted = {}
+        for name, folder in (("a", self.a), ("b", self.b)):
+            own = [mark["at"] for mark in marks if mark["dir"] == os.path.realpath(folder)]
+            counted[name] = sum(after < at <= through for at in own) if own else None
+        return counted
+
+    def measure(self, step: str, kind: str, begun: float, done: float, last: float, **more) -> dict:
+        """One step's measurement, kept and appended to the file MEASUREMENTS names: the seconds from `begun` to
+        `done`, the moment it was seen to hold, and from `last`, the step's last entry, with the passes each loop began
+        after that entry and by `done`."""
+        row = {"step": step, "kind": kind, "seconds": round(done - begun, 2), "fromLastEntry": round(done - last, 2),
+               "passes": self.passes(last, done), "allowed": PASSES_PER_LOOP, "load": round(os.getloadavg()[0], 1),
+               **more}
+        self.measured.append(row)
+        if os.environ.get(MEASUREMENTS):
+            with open(os.environ[MEASUREMENTS], "a") as out:
+                out.write(json.dumps({"test": self.id(), **row}) + "\n")
+        return row
+
+    def missed(self, message: str, row: dict) -> None:
+        self.misses.append(f"{message} (took {row['seconds']}s, {row['fromLastEntry']}s after its last entry, "
+                           f"passes {row['passes']})")
+
+    def judged(self) -> None:
+        """The row's verdict on its steps, once the delivery has run to its end: every step reached the other machine
+        within the reach bound, and the shim logged both sync loops' passes."""
+        self.assertFalse(self.misses, "\n".join(self.misses))
+        self.assertTrue(self.measured, "no step was measured")
+        self.assertNotIn(None, self.passes(0, time.time()).values(), "the shim logged no pass of a machine's sync loop")
 
     def edit(self, where: Path, old: str, new: str) -> None:
         path = where / "docs/plan.md"
@@ -476,6 +609,7 @@ class TwoMachinesTests(PlanningRecordCase):
         # The plan's branch and both seats' chains only ever moved forward on the remote.
         for ref in ("refs/heads/lead/FX-1", f"refs/agent-skills/{KEY}/{seat_a}", f"refs/agent-skills/{KEY}/{seat_b}"):
             assert_fast_forwards_only(fx.origin, ref)
+        self.judged()
 
     def base_build(self, root: Path) -> Path:
         """A stamped build of the merged delivery base, as the lead builds it in its own checkout at `root`."""
@@ -571,7 +705,8 @@ class TwoMachinesTests(PlanningRecordCase):
 
     def merged(self, key: str) -> tuple[str, float]:
         """`key`'s candidate merges on the base within the queue's own time, and the merge reaches the other machine
-        within the reach bound of the moment the merging seat's own record held it: that seat, and that moment."""
+        within the backstop of the moment the merging seat's own record held it: that seat, and that moment. The reach
+        is measured from that moment; past the reach bound, it is a miss, which fails the row at its end."""
         def merges(folder: Path) -> list[dict]:
             return [entry for entry in journal(folder) if entry["kind"] == "candidate.merged" and entry.get("subject") == key]
 
@@ -587,10 +722,16 @@ class TwoMachinesTests(PlanningRecordCase):
             time.sleep(0.25)
         (folder, entry), at = own[0], time.monotonic()
         peer = self.b if folder == self.a else self.a
+        late = False
         while not any(found["origin"] == entry["origin"] for found in merges(peer)):
-            if time.monotonic() >= at + REACH_SECONDS:
-                self.fail(f"{key}'s merge didn't reach {peer} within {REACH_SECONDS}s of its seat's record")
+            late = late or time.monotonic() >= at + REACH_SECONDS
+            if time.monotonic() >= at + BACKSTOP_SECONDS:
+                self.fail(f"{key}'s merge didn't reach {peer} within the {BACKSTOP_SECONDS}s backstop of its seat's record")
             time.sleep(0.25)
+        row = self.measure(f"{key}'s merge reaches {'a' if peer == self.a else 'b'}", "merged", self.wall(at), time.time(),
+                           stamp(entry["at"]))
+        if late:
+            self.missed(f"{key}'s merge didn't reach {peer} within {REACH_SECONDS}s of its seat's record", row)
         return entry["origin"]["seat"], at
 
     def lane_on(self, root: Path, key: str, lane: str) -> Path:
@@ -705,15 +846,21 @@ class PrivateDecisionWriterTests(partitions.SharedFixture):
 
 
 class ReachBoundTests(unittest.TestCase):
-    """`TwoMachinesTests`' reach bound over two record folders a timer writes: no fixture, no supervisor."""
+    """`TwoMachinesTests`' reach bound and its measurement over two record folders a timer writes: no fixture, no
+    supervisor. Each guards a step's verdict: a reach past the bound is a miss, which fails the row at its end, a step
+    that never converges fails at the backstop, and its passes count from its last entry."""
 
     SEAT_A, SEAT_B = "s-aaaaaaaaaaaa", "s-bbbbbbbbbbbb"
 
     def setUp(self) -> None:
         self.enterContext(mock.patch(f"{__name__}.REACH_SECONDS", 0.5))
+        self.enterContext(mock.patch(f"{__name__}.BACKSTOP_SECONDS", 2))
+        self.enterContext(mock.patch.dict(os.environ, {MEASUREMENTS: ""}))
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.case = TwoMachinesTests("test_a_delivery_two_machines_share_from_its_first_draft")
         self.case.a, self.case.b = tmp / "a", tmp / "b"
+        self.case.passes_log = tmp / "passes.jsonl"
+        self.case.misses, self.case.measured = [], []
         for folder in (self.case.a, self.case.b):
             folder.mkdir()
             (folder / "state.json").write_text(json.dumps({"meta": {}}))
@@ -728,8 +875,14 @@ class ReachBoundTests(unittest.TestCase):
         timer.start()
         self.addCleanup(timer.cancel)
 
-    def merge(self, seat: str) -> dict:
-        return {"id": 1, "kind": "candidate.merged", "subject": "FX-3", "data": {}, "origin": {"seat": seat, "seq": 1}}
+    def merge(self, seat: str, at: float | None = None) -> dict:
+        written = datetime.datetime.fromtimestamp(time.time() if at is None else at, datetime.timezone.utc)
+        return {"id": 1, "at": written.strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "kind": "candidate.merged", "subject": "FX-3",
+                "data": {}, "origin": {"seat": seat, "seq": 1}}
+
+    def passed(self, folder: Path, *ats: float) -> None:
+        with open(self.case.passes_log, "a") as out:
+            out.writelines(json.dumps({"dir": os.path.realpath(folder), "at": at}) + "\n" for at in ats)
 
     def test_the_merge_reaches_the_peer_within_the_bound_of_the_merging_seat_s_own_record(self) -> None:
         self.write(self.case.a, [self.merge(self.SEAT_A)])
@@ -739,22 +892,70 @@ class ReachBoundTests(unittest.TestCase):
         self.assertEqual(seat, self.SEAT_A)
         # The moment returned is the merging seat's, taken before the peer's copy arrived 0.3s later.
         self.assertLess(at - called, 0.2)
-        # The peer's copy coming later than the bound fails, however soon the queue merged.
+        self.assertEqual(self.case.misses, [])
+        # The peer's copy coming later than the bound is a miss, however soon the queue merged.
         self.write(self.case.b, [])
-        self.later(1.5, self.case.b, [self.merge(self.SEAT_A)])
-        with self.assertRaisesRegex(AssertionError, "within 0.5s"):
+        self.later(1.0, self.case.b, [self.merge(self.SEAT_A)])
+        self.case.merged("FX-3")
+        self.assertEqual(len(self.case.misses), 1)
+        self.assertRegex(self.case.misses[0], "merge didn't reach .* within 0.5s of its seat's record")
+        # A copy that never comes fails at the backstop, by name.
+        self.write(self.case.b, [])
+        with self.assertRaisesRegex(AssertionError, "merge didn't reach .* within the 2s backstop"):
             self.case.merged("FX-3")
 
     def test_convergence_is_measured_from_the_step_s_last_command(self) -> None:
         self.write(self.case.a, [self.merge(self.SEAT_A)])
         self.later(0.3, self.case.b, [self.merge(self.SEAT_A)])
-        # 0.4s already spent since the command, and 0.3s more before b holds it: past the 0.5s bound.
-        with self.assertRaisesRegex(AssertionError, "didn't converge within 0.5s"):
-            self.case.converged("after the step", since=time.monotonic() - 0.4)
+        # 0.4s already spent since the command, and 0.3s more before b holds it: past the 0.5s bound, a miss.
+        self.case.converged("after the admission", since=time.monotonic() - 0.4)
+        self.assertEqual(len(self.case.misses), 1)
+        self.assertIn("after the admission: the two records didn't converge within 0.5s", self.case.misses[0])
         # Measured from the command just run, the same reach is inside it.
         self.write(self.case.b, [])
         self.later(0.3, self.case.b, [self.merge(self.SEAT_A)])
-        self.case.converged("after the step", since=time.monotonic())
+        self.case.converged("after the admission", since=time.monotonic())
+        self.assertEqual(len(self.case.misses), 1)
+        # The row's verdict, at its end, names the miss.
+        with self.assertRaisesRegex(AssertionError, "after the admission: the two records didn't converge"):
+            self.case.judged()
+
+    def test_a_step_that_never_converges_fails_at_the_backstop(self) -> None:
+        self.write(self.case.a, [self.merge(self.SEAT_A)])
+        with self.assertRaisesRegex(AssertionError, "after the grant: the two records didn't converge within the 2s "
+                                                    r"backstop: a \[\('s-aaaaaaaaaaaa', 1\)\] differ"):
+            self.case.converged("after the grant", since=time.monotonic())
+
+    def test_a_step_s_passes_count_from_its_last_entry(self) -> None:
+        self.enterContext(mock.patch(f"{__name__}.BACKSTOP_SECONDS", 30))
+        now = time.time()
+        # The merge was written 3s ago, and reaches b 0.3s from now. a's loop began a pass before it and two after;
+        # b's loop began one after.
+        self.write(self.case.a, [self.merge(self.SEAT_A, at=now - 3)])
+        self.later(0.3, self.case.b, [self.merge(self.SEAT_A, at=now - 3)])
+        self.passed(self.case.a, now - 4, now - 2.5, now - 0.5)
+        self.passed(self.case.b, now - 5, now - 1)
+        self.case.converged("after a's queue merged b's candidate", since=time.monotonic() - 3.5)
+        row = self.case.measured[-1]
+        self.assertEqual(row["passes"], {"a": 2, "b": 1})
+        self.assertEqual(row["allowed"], PASSES_PER_LOOP)
+        self.assertAlmostEqual(row["fromLastEntry"], 3.5, delta=0.5)
+        self.assertAlmostEqual(row["seconds"], 4, delta=0.5)
+        # The answer the step waits for is recorded apart, with the seconds it took to write after the command.
+        self.assertEqual([(item["kind"], item["by"]) for item in row["answers"]], [("candidate.merged", "a")])
+        self.assertAlmostEqual(row["answers"][0]["seconds"], 0.5, delta=0.1)
+        # Measured past the bound, the step is a miss that names its passes.
+        self.assertIn("passes {'a': 2, 'b': 1}", self.case.misses[0])
+        # A machine whose loop the shim never logged leaves the row with nothing to judge its passes by.
+        self.case.passes_log.write_text(json.dumps({"dir": os.path.realpath(self.case.a), "at": now}) + "\n")
+        self.case.misses = []
+        with self.assertRaisesRegex(AssertionError, "the shim logged no pass of a machine's sync loop"):
+            self.case.judged()
+
+    def test_every_step_the_row_measures_lists_its_answers(self) -> None:
+        source = Path(__file__).read_text()
+        steps = set(re.findall(r'self\.converged\("([^"]+)"', source)) - {"after the step"}
+        self.assertEqual(steps, set(ANSWERS))
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)
