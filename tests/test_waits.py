@@ -902,7 +902,11 @@ class NeedsYouRowTests(unittest.TestCase):
         table = json.loads(WORDS.read_text(encoding="utf-8"))["needsYou"]["templates"]
         for name in ("headline", "why", "clears"):
             self.assertEqual(kinds - set(table[name]["cases"]), set(), name)
-        self.assertEqual(kinds, set(table["headline"]["cases"]))
+        # A lane quiet by its run is worded by where the run stopped: each such case is in all three.
+        by_run = {"laneQuietChecking", "laneQuietPreparing", "laneQuietBetween"}
+        self.assertEqual(kinds | by_run, set(table["headline"]["cases"]))
+        for name in ("why", "clears"):
+            self.assertEqual(by_run - set(table[name]["cases"]), set(), name)
         self.assertEqual({pair[0]: pair[2] for pair in found if pair[2] and pair[0] == "drafts"}, {"drafts": "operator"})
         # The items about one story name it, so their rows draw its stop: the merge not accepted, and a blocker on a story.
         self.assertRegex(body, r'"kind": "unaccepted",\s*"who": "lead", "subject": item\["subject"\]')

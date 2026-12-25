@@ -755,6 +755,20 @@ def stop_supervisors(root: Path) -> None:
         if "render_state.py" in command and any(str(path) in command for path in (root, root.resolve())):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(pid, signal.SIGKILL)
+    # A record's hosted watcher leads a session of its own too: stop each one an owner file under this folder names, while
+    # its pid still runs a hosted watch of this folder. A worker's cleanup removes the record, which ends it; an
+    # interrupted worker leaves the record, and it would go on for good.
+    for record in locks_under(root, "hosted-owner.json"):
+        try:
+            pid = json.loads(record.read_text()).get("pid")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            continue
+        command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+        if "hosted.py watch" in command and any(f"{path}{os.sep}" in command for path in (root, root.resolve())):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(pid, signal.SIGKILL)
     # A post-merge fullHealth run leads a session of its own, so it outlives its supervisor: stop it while it holds its
     # lock, and only then.
     for lock in locks_under(root, ".full-health.lock"):
@@ -1636,9 +1650,21 @@ class StrategyDelivery:
         return json.loads(sh(sys.executable, "-I", "-B", self.scripts / "rehearse.py", *self.args, "--json",
                              cwd=self.root, env=self.fx.env).stdout)
 
-    def terminal(self, script, *args, ok=True, answer="approve"):
+    def terminal(self, script, *args, ok=True, answer="approve", within=120):
+        """Run a script on a terminal of its own, answer it, and return what it printed. The terminal is read until the
+        script has exited, since on macOS a process can't finish exiting while its output there is unread. One still
+        running after `within` seconds is killed with its process group, and the case fails with the output so far."""
         import select
         reader, writer = os.openpty()
+        output = bytearray()
+
+        def read() -> bool:
+            if not select.select([reader], [], [], 0.1)[0]:
+                return False
+            chunk = os.read(reader, 8192)  # empty at once, every time, once the script's exit has closed its terminal
+            output.extend(chunk)
+            return bool(chunk)
+
         try:
             launch = ("import fcntl,os,sys,termios; fcntl.ioctl(0,termios.TIOCSCTTY,0); "
                       "os.execv(sys.argv[1],sys.argv[1:])")
@@ -1646,17 +1672,23 @@ class StrategyDelivery:
                     str(self.scripts / script), *args]
             with subprocess.Popen(argv, cwd=self.root, env=self.fx.env, start_new_session=True,
                                   stdin=writer, stdout=writer, stderr=writer) as process:
-                os.write(reader, (answer + "\n").encode())
-                deadline, output = time.monotonic() + 30, bytearray()
-                while time.monotonic() < deadline:
-                    if select.select([reader], [], [], 0.1)[0]:
-                        chunk = os.read(reader, 8192)
-                        if not chunk:
+                try:
+                    os.write(reader, (answer + "\n").encode())
+                    deadline = time.monotonic() + within
+                    while time.monotonic() < deadline:
+                        ended = process.poll() is not None  # asked before the read, so its last words are read too
+                        if not read() and ended:
                             break
-                        output.extend(chunk)
-                    elif process.poll() is not None:
-                        break
-                self.case.assertEqual(process.wait(timeout=5), 0 if ok else 1, output.decode())
+                    if process.poll() is None:
+                        self.case.fail(f"{script} was still running after {within}s, so it was stopped; its output so "
+                                       f"far:\n{output.decode(errors='replace')}")
+                finally:
+                    if process.poll() is None:
+                        with contextlib.suppress(ProcessLookupError, PermissionError):
+                            os.killpg(process.pid, signal.SIGKILL)
+                        while process.poll() is None:  # read on, or it can't exit and leaving the `with` waits forever
+                            read()
+                self.case.assertEqual(process.returncode, 0 if ok else 1, output.decode())
                 return output.decode()
         finally:
             os.close(reader)
@@ -21979,6 +22011,87 @@ class RequeueSelectionTests(unittest.TestCase):
                                                              reuse=None, why=None))
         self.assertIn("--checks names only checks that run on every candidate through the binding's alwaysRun: "
                       "always", str(stop.exception))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class CaseCleanupTests(unittest.TestCase):
+    """What an interrupted worker stops: every process a case's folder records in a session of its own."""
+
+    def recorded(self, root: Path, script: str) -> subprocess.Popen:
+        """A process of its own session running `script watch`, recorded under `root` as its record's hosted watcher."""
+        state = root / Path(script).stem / "state"
+        state.mkdir(parents=True)
+        program = root / script
+        program.write_text("import time\nprint('up', flush=True)\ntime.sleep(60)\n")
+        proc = subprocess.Popen([sys.executable, "-B", str(program), "watch", "--state-dir", str(state)],
+                                stdout=subprocess.PIPE, text=True, start_new_session=True)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.assertEqual(proc.stdout.readline(), "up\n")
+        (state / "hosted-owner.json").write_text(json.dumps({"pid": proc.pid, "started": "now"}))
+        return proc
+
+    def test_a_hosted_watcher_a_case_left_running_is_stopped_and_nothing_else_its_record_names(self) -> None:
+        root = Path(tempfile.mkdtemp(prefix="run-delivery-case-cleanup-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        elsewhere = root / "other-case"
+        root = root / "case"
+        watcher, other = self.recorded(root, "hosted.py"), self.recorded(root, "server.py")
+        beside = self.recorded(elsewhere, "hosted.py")
+        # The case's record names another case's watcher, as a reused pid would: it isn't the case's to stop.
+        (root / "stale").mkdir()
+        (root / "stale/hosted-owner.json").write_text(json.dumps({"pid": beside.pid, "started": "now"}))
+        stop_supervisors(root)
+        self.assertEqual(watcher.wait(timeout=20), -signal.SIGKILL)
+        self.assertEqual((other.poll(), beside.poll()), (None, None))
+
+
+@unittest.skipIf(os.name == "nt", POSIX_ONLY)
+class TerminalHelperTests(unittest.TestCase):
+    """StrategyDelivery.terminal with a script that ends, and with one that doesn't."""
+
+    def host(self, name: str, source: str) -> types.SimpleNamespace:
+        root = Path(tempfile.mkdtemp(prefix="run-delivery-terminal-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / name).write_text(source)
+        return types.SimpleNamespace(case=self, root=root, scripts=root, fx=types.SimpleNamespace(env=dict(os.environ)))
+
+    def test_a_script_that_ends_returns_all_it_printed_without_waiting_out_the_bound(self) -> None:
+        host = self.host("quick.py", "import sys, time\nprint('answered', input())\ntime.sleep(0.5)\n"
+                                     "print('x' * 50000)\nprint('last words')\nsys.exit(int(sys.argv[1]))\n")
+        started = time.monotonic()
+        for status, ok in (("0", True), ("1", False)):
+            said = StrategyDelivery.terminal(host, "quick.py", status, ok=ok)
+            self.assertIn("answered approve", said)
+            self.assertEqual((said.count("x"), said.rstrip().endswith("last words")), (50000, True))
+        self.assertLess(time.monotonic() - started, 60, "it waited on after the script had ended")
+        with self.assertRaisesRegex(AssertionError, "last words"):
+            StrategyDelivery.terminal(host, "quick.py", "1")
+
+    def test_a_script_that_outlasts_its_bound_fails_promptly_with_its_output_and_leaves_no_process(self) -> None:
+        """It prints without a pause, so output is unread when it is killed, which on macOS keeps even a killed process
+        from exiting. Its child ignores the hangup the script's end sends, so only killing the group ends that one."""
+        host = self.host(
+            "slow.py",
+            "import os, subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import signal, time; '\n"
+            "                          'signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(600)'])\n"
+            "print(f'pids {os.getpid()} {child.pid} answered {input()}', flush=True)\n"
+            "while True:\n    print('still going', flush=True)\n")
+        started = time.monotonic()
+        with self.assertRaises(AssertionError) as failed:
+            StrategyDelivery.terminal(host, "slow.py", within=5)
+        self.assertLess(time.monotonic() - started, 30, "it didn't fail promptly")
+        said = str(failed.exception)
+        self.assertIn("slow.py was still running after 5s", said)
+        self.assertIn("still going", said)
+        found = re.search(r"pids (\d+) (\d+) answered approve", said)
+        self.assertIsNotNone(found, said[:2000])
+        deadline = time.monotonic() + 10
+        while (left := [pid for pid in map(int, found.groups()) if alive_pid(pid)]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(left, [], "it left a process running")
 
 
 @unittest.skipIf(os.name == "nt", POSIX_ONLY)

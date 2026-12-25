@@ -1517,6 +1517,12 @@ live while its pid is alive and its `updatedAt` is under 180 seconds old; a leas
 seconds old, is no listener. The supervisor, the live view and the lead commands read it through one function, so they
 never disagree.
 
+The lease's `limits` says what the running wait measures the machine by: `loadMultiple`, the load that wakes the lead as
+a multiple of the cores, `swapGrowthBytes`, and `swapBaselineBytes`, the swap in use it measures that growth from, left
+out where swap can't be read. They are the ones the wait was started with, and under `--follow` each restarted wait's
+replace them. The views' machine panel shows a limit beside its figure only from a live lease, and the figure alone
+without one.
+
 The lease also says who listens: `pidStarted` is the listener's own start time, `parent` the pid and start time of
 the process that started it, and `session` the host's session id when the host exports one. A listener whose starting
 process is gone, its pid ended or naming a process that started at another time, has nobody to tell: either form ends
@@ -1545,9 +1551,30 @@ its `since` is older than `attention.leadSeconds` (30 minutes by default; level 
 held runner, an unaccepted merge, a blocked or asking lane, a failed full health run, a story ready to start, a
 stranded assignment, a quiet lane, a deaf listener and a stopped hosted watcher. Progress and holds the lead chose, a
 running health or suite run, a pause, a park, a report, a stale snapshot, open feedback, and an item with no `since`
-never do, and overdue changes no item's holding, who or text. A lane at work whose row has stood still past
+never do, and overdue changes no item's holding, who or text. A lane at work that has stood still past
 `attention.laneQuietSeconds` (an hour) is a `laneQuiet` item, aging from when it turned quiet. Each limit is 0 to turn
 its rule off.
+
+A lane whose story has a run going (see "A lane's run as it goes") is judged quiet by the run, not by its row, in the
+wait's `quietLanes` and in "Needs you" alike, each by its own limit:
+
+- A run that advances is never quiet, however long it takes. It has stopped once its `advancedAt` is older than the
+  limit, or than twice the usual time of the check in hand when that is longer. The item then names the check and how
+  long it has stood, or says the run stopped while preparing or between checks, and it clears when the run advances or
+  ends: the row moving doesn't clear it.
+- A run waiting for machine slots isn't quiet. A long wait for a claim wakes the lead by itself. Nor is a run going on
+  after a later run of its story took the file: its copy under `displaced` no longer moves, so nothing says whether the
+  run advances.
+- A run moves its lane's clock. Once it has ended, the lane is judged from the later of its row and the run's
+  `lane.run.finished`. One whose process is gone, its pid ended or held by a process that started at another time, counts
+  to its last `advancedAt`, and so does one that ended with `stopped: true`: closing a killed run moves nothing further.
+- On a shared record only the seat that started a run can match its process. Another seat reports that lane neither
+  advancing nor quiet while the lane's latest run has no end in the record.
+- A lane with several runs going is quiet when all of them have stopped, and is named by the one that advanced last. A
+  lane that ran nothing since its row moved is judged by its row alone.
+
+An entry of `quietLanes` for a stopped run carries `run`: its `story` and `kind`, `stoppedAt` (`checking`, `preparing`
+or `between`), the `check` it stands on, `advancedAt`, and `limitSeconds`, the time it was given.
 
 The wait reads the running supervisor's `needs-you.json` each poll while it is fresh. Each item of an attention kind
 (`listenerDeaf`, `laneQuiet`, `hostedStopped`) and each overdue item is a token, its kind, source and level, `new` for
