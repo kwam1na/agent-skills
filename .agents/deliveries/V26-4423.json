@@ -412,6 +412,10 @@
         {
           "id": "v26-4447-5",
           "text": "Routine tool-recorded decisions do not appear on the plan chapter."
+        },
+        {
+          "id": "v26-4447-6",
+          "text": "Every case is pinned in the delivery views' page tests, with the Line Map tokens."
         }
       ],
       "after": [
