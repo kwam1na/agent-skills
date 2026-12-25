@@ -5,10 +5,13 @@ import { headOf, item, journal, minute, record } from "./plan-fixtures.mjs";
 import { line, program, renderProgram, NOW as HUB_CUT } from "./program-fixtures.mjs";
 import { pageWithRuns } from "./support.mjs";
 
-/** The deliveries' last write, and the two readers: three days after it, and four. */
+/**
+ * The deliveries' last write, and the pairs of readers that open each page, in hours after it: a day apart, and the same
+ * morning, since a past moment is said as a length of time only on its own day and as a date after that.
+ */
 export const CUT = minute(360);
-const after = (from, days) => new Date(Date.parse(from) + days * 86400000).toISOString();
-export const READERS = [3, 4];
+const after = (from, hours) => new Date(Date.parse(from) + hours * 3600000).toISOString();
+export const READERS = [[72, 96], [3, 5]];
 
 const KEY = "APP-10", HEAD = headOf("integration");
 const CONFIG = { spec: "delivery-views-config/1" };
@@ -23,12 +26,13 @@ export function suiteDelivery() {
     meta: { trackerParent: KEY, baseHead: headOf("base"), updatedAt: CUT, integration: { base: "integrate/app", target: "main", remote: "origin" } } });
 }
 
-/** One story in the merge queue's checks, one in an open review round, and the delivery itself still open. */
+/** One story in the merge queue's checks, one in an open review round, one being built, and the delivery still open. */
 export function landingDelivery() {
-  const entries = journal([[0, "lane.assigned", "B1"], [1, "lane.assigned", "C1", { lane: "lane-2" }], [200, "candidate.handed", "B1"],
+  const entries = journal([[0, "lane.assigned", "B1"], [1, "lane.assigned", "C1", { lane: "lane-2" }], [2, "lane.assigned", "E1", { lane: "lane-3" }], [200, "candidate.handed", "B1"],
     [235, "review.started", "C1", { lane: "lane-2", data: { round: 1, head: headOf("C1"), lenses: ["lens.outcome-correctness"], restart: false } }],
     [340, "check.started", "B1"]]);
-  const doc = record({ queue: [item("B1", "checking")], planned: [{ subject: "C1", title: "Work C1", lane: "lane-2", stage: "review" }], journal: entries,
+  const doc = record({ queue: [item("B1", "checking")], planned: [{ subject: "C1", title: "Work C1", lane: "lane-2", stage: "review" },
+    { subject: "E1", title: "Work E1", lane: "lane-3", stage: "building" }], journal: entries,
     meta: { trackerParent: KEY, baseHead: headOf("base"), updatedAt: CUT, checking: { next: [], now: { subject: "B1", title: "Work B1", startedAt: CHECK_START,
       // Past twelve checks the sheet draws them on the run line too, whose running capsule keeps a clock of its own.
       steps: [...Array.from({ length: 12 }, (_, index) => ({ label: `lib-${index + 1}`, state: "passed", startedAt: CHECK_START, finishedAt: minute(345) })),
@@ -49,12 +53,13 @@ export const PAGES = {
   hub: { cut: HUB_CUT, page: () => renderProgram(program([line(1, "Building", { stops: [1, 3], marks: [{ kind: "quiet" }] }),
     line(2, "Waiting", { stops: [0, 2], waitingOn: ["Finance"] })], { state: "Underway", headline: "Line 1 is running: 1 of 3 stops." })), open: [] },
 };
-export const readerOf = (name, days) => after(PAGES[name].cut, days);
+export const readerOf = (name, hours) => after(PAGES[name].cut, hours);
 
 const said = (selector) => (app) => app.querySelector(selector)?.textContent ?? null;
 /**
  * Every running time: the page it is on, when it began and how the page says it. `reads` returns the words that hold the
- * time, whose first length of time is the one held to the cut; `since` may be a function of the page's cut.
+ * time, whose first length of time is the one held to the cut. `show`, when given, is the step that brings the words up:
+ * a card on pointing at its mark, or another story's panel.
  */
 export const CLOCKS = [
   { name: "the suite's clock", page: "suite", since: SUITE_START, reads: said(".now-run .ck-run-time b") },
@@ -64,12 +69,16 @@ export const CLOCKS = [
     app.querySelector('[data-step="suite"]').getAttribute("aria-label") + " " + [...app.querySelectorAll(".mg-step-said")].map((node) => node.textContent).join(" "))?.[1] ?? null },
   { name: "the running check's clock", page: "landing", since: minute(345), reads: said(".checking .ck-run-time b") },
   { name: "the running check on the run line", page: "landing", since: minute(345), reads: said(".rl-time.running") },
+  { name: "the running check's card", page: "landing", since: minute(345), show: { hover: ".rl-seg.running" }, reads: said(".issue-card .ic-s") },
+  { name: "the checking story's stage", page: "landing", since: CHECK_START, show: { click: '[data-subject="B1"]' }, reads: said("#detail .d-stage-time") },
+  { name: "the built story's stage", page: "landing", since: minute(2), show: { click: '[data-subject="E1"]' }, reads: said("#detail .d-stage-time") },
   { name: "the queue's run", page: "landing", since: CHECK_START, reads: (app) => /running (.*) when last updated/.exec(said(".checking .ck-rest, .checking .ck-chosen summary, .checking .ck-s")(app))?.[1] ?? null },
   { name: "the open review round", page: "landing", since: REVIEW_START, reads: said(".run-since") },
   { name: "a lens still reading", page: "landing", since: REVIEW_START, reads: said(".run-reading") },
   { name: "the lane's review", page: "landing", since: REVIEW_START, reads: (app) => [...app.querySelectorAll(".person .st .on")].map((node) => node.textContent).find((words) => words.startsWith("for ")) ?? null },
   { name: "the story's time in the queue", page: "landing", since: minute(200), reads: said(".person .st .chip.queue + .on") },
   { name: "the delivery's open span", page: "landing", since: SPAN_START, reads: said(".kicker-time") },
+  { name: "the open span's card", page: "landing", since: SPAN_START, show: { hover: ".kicker-time" }, reads: said(".issue-card .when-took") },
   { name: "the hub's quiet age", page: "hub", since: new Date(Date.parse(HUB_CUT) - 7 * 3600000).toISOString(), reads: said('.program-line[data-row="1"] .line-health') },
   { name: "the hub's wait age", page: "hub", since: new Date(Date.parse(HUB_CUT) - 72 * 3600000).toISOString(), reads: said(".attention-age") },
 ];

@@ -531,8 +531,8 @@ its row is still listed. A cut published by an older watcher, with no attention
 list, draws its lines and no attention list.
 
 Waits and quiet times are measured to now while the hub is current. Once nothing
-was heard for 90 minutes, from its report or, hosted, its publisher's last
-confirmation, they stop at that last update and the report's age says it "may be
+was heard for 90 minutes, from its report, any member's list or journal or,
+hosted, its publisher's last confirmation, they stop at that last update and the report's age says it "may be
 out of date". A Complete program never goes out of date.
 
 The Lines list has a row per line in plan order, under a quiet label for each

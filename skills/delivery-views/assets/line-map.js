@@ -1142,7 +1142,8 @@
     return current.subject !== undefined && current.subject !== null && String(current.subject) === subjectOf(item) ? current.baseRerun : null;
   }
   var RERUN_WORDS = "Failed · rerunning on the main line";
-  function pieceWords(doc, item) { return rerunOf(doc, item) ? RERUN_WORDS : stageWords(item); }
+  function rerunWords() { return clockStopped ? RERUN_WORDS.replace("rerunning", "was rerunning") : RERUN_WORDS; }
+  function pieceWords(doc, item) { return rerunOf(doc, item) ? rerunWords() : stageWords(item); }
   /** A piece that hadn't landed when its delivery closed isn't in any stage any more. */
   function unlandedAtClose(doc, piece) { return Boolean(closedEntry(doc)) && !isLanded(piece); }
   // Each stage's mark, in the page's one grammar: circles for how far a piece has got, a hollow diamond for a hand-over
@@ -2247,7 +2248,7 @@
     } else {
       var waitsOnRerun = byId[current.subject] && rerunOf(doc, byId[current.subject]);
       // The piece by its ticket, then one word for what is happening to it.
-      var words = add(el("span", "ck-h-words"), waitsOnRerun ? (clockStopped ? RERUN_WORDS.replace("rerunning", "was rerunning") : RERUN_WORDS) : clockStopped ? "Was checking" : "Checking");
+      var words = add(el("span", "ck-h-words"), waitsOnRerun ? rerunWords() : clockStopped ? "Was checking" : "Checking");
       if (text(current.subject)) { add(words, " · ", issue(text(current.subject))); }
       add(box, add(el("div", "ck-h"), el("span", "ck-dot"), words));
       add(box, el("div", "ck-t", byId[current.subject] ? titleOf(doc, byId[current.subject]) : text(current.title) || text(current.subject)));
@@ -2596,7 +2597,7 @@
     shape(svg, "text", { class: "rl-tick", x: left, y: axis }, clock(current.startedAt));
     shape(svg, "text", { class: "rl-tick", x: right, y: axis, "text-anchor": waiting && !clockStopped ? "middle" : "end" }, clockStopped ? "last update" : "now");
     var failedCount = spans.filter(function (span) { return span.kind === "failed"; }).length;
-    svg.setAttribute("aria-label", "Check run from " + clock(current.startedAt) + " to now: " + timed.length + " started" +
+    svg.setAttribute("aria-label", "Check run from " + clock(current.startedAt) + (clockStopped ? " to the last update: " : " to now: ") + timed.length + " started" +
       (failedCount ? ", " + failedCount + " failed" : "") + (waiting ? ", " + waiting + " waiting" : ""));
     return svg;
   }
@@ -3147,7 +3148,7 @@
           tabindex: 0, role: "img", "data-step": INTEGRATION_STOPS[i], "data-key": page.key("step", INTEGRATION_STOPS[i]), "data-state": state, "aria-label": STEP_TITLES[i] + ": " + words });
         if (timed && INTEGRATION_STOPS[i] === "suite") { timedSuite(svg, step, state, lefts[i], trunkY, widths[i]); }
         // Only the step the bar is on reads "now".
-        look.wire(r, null, STEP_TITLES[i] + " · " + (i === current ? "now" : state === "filled" ? "done" : "later"), words);
+        look.wire(r, null, STEP_TITLES[i] + " · " + (i === current ? (clockStopped ? "when last updated" : "now") : state === "filled" ? "done" : "later"), words);
       });
       var running = rejoined ? null : suiteRunning(step), runFor = running ? suiteRunWords(running) : "";
       var sentence = rejoined ? "Rejoined " + step.target + "."
@@ -3577,6 +3578,7 @@
     if (pick) { showDetail(doc, pick, colours, nowSubject, shownHeight); }
   }
 
+  /** When a story reached its stage: { label, basis, at, going }, `going` while the stage is work still under way. */
   function stageTime(doc, item) {
     var stats = isObject(doc.stats) && isObject(doc.stats[item.subject]) ? doc.stats[item.subject] : {};
     var own = list(doc.journal).filter(function (entry) { return isObject(entry) && entry.subject === item.subject; });
@@ -3624,7 +3626,8 @@
       label = "Time"; basis = "No durable transition time recorded";
     } else { return null; }
     if (event && item.stage !== "review" && item.stage !== "settled") { at = eventTime(event); }
-    return { label: label, basis: basis, at: at };
+    var going = item.stage === "building" || item.stage === "checking" || (item.stage === "review" && !isObject(item.noChange));
+    return { label: label, basis: basis, at: at, going: going };
   }
 
   /**
@@ -3662,6 +3665,8 @@
     if (timing) {
       var relative = spoken(timing.at);
       var when = el("span", "d-stage-time", (item.stage === "merged" || item.stage === "settled" ? (relative ? " " + relative : " · time unknown")
+        // On a stopped page, work under way says how long it had run by the last update, as its run beside it does.
+        : clockStopped && timing.going && relative ? " · " + duration(Math.max(0, pageNow() - seconds(timing.at))) + " when last updated"
         : " · " + timing.label + (relative ? " " + relative : (timing.label === "Time" ? " unknown" : " · time unknown"))));
       var exact = timing.basis + ": " + (relative ? timing.at : "unknown");
       when.setAttribute("aria-label", exact);

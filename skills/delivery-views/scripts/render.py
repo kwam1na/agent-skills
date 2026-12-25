@@ -2186,8 +2186,10 @@ def program_crumb(state_directory: Path, root: Path, binding: object, servers: d
             "members": [{**member(index), "current": index == at} for index in range(len(lines))]}
 
 
-def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operator: str | None = None) -> str:
-    """The hub's page: the program's document and what each line draws, embedded, drawn by program.js."""
+def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operator: str | None = None,
+                   heard: str | None = None) -> str:
+    """The hub's page: the program's document, what each line draws and when any member was last heard from, embedded,
+    drawn by program.js."""
     view = {"title": doc["program"]["name"], "themeKey": theme_key}
     return "\n".join([
         "<!doctype html>",
@@ -2206,6 +2208,7 @@ def render_program(doc: dict, lines: dict[str, dict], *, theme_key: str, operato
         '<main id="app" class="program" data-source="embedded"></main>',
         f'<script type="application/json" id="delivery-program">{embed(doc)}</script>',
         f'<script type="application/json" id="program-lines">{embed(lines)}</script>',
+        f'<script type="application/json" id="program-heard">{embed(heard)}</script>',
         f'<script type="application/json" id="delivery-view">{embed(view)}</script>',
         f"<script>\n{_asset('page.js')}{_asset('program.js')}</script>",
         "</body>",
@@ -2237,14 +2240,15 @@ def program_facts(found: dict, now: datetime) -> dict | None:
     return sheet.card_facts(card, now) if _is_object(card) else None
 
 
-def refreshed_program(doc: dict, now: datetime) -> dict:
+def refreshed_program(doc: dict, now: datetime, heard: list | None = None) -> dict:
     """The hub's document with each record, archive and hosted line read again: its state, health marks, stops and
     the parties it waits on from what its folder holds now, and the program's state, headline, note, closed count and
     attention list from the lines. Where each member was found, its release from its ship pull requests (its state,
     branch and whether one is open) and how the lines stack stay as program-view built them; a hosted copy is as fresh
     as program-view last read it, and a card line from the copy of its page or its card kept beside the hub. A line
     whose folder can't be read now keeps the line program-view built, with the `stale` mark unless it closed. What an
-    earlier build wrote beside a state (its flags and asks) goes."""
+    earlier build wrote beside a state (its flags and asks) goes. `heard`, when given, gains the times each member read
+    was heard from: a live record's list, when a copy was last read, and its last journal entry."""
     model = _program_model()
     sheet = model.program_state
     lines, read = [], []
@@ -2267,6 +2271,8 @@ def refreshed_program(doc: dict, now: datetime) -> dict:
             lines.append({**line, **kept, "marks": model.keep_unlisted(line, kept["marks"])})
             read.append(drawn)
             continue
+        if heard is not None:
+            heard.extend((facts.get("listAt") if facts.get("live") else facts.get("readAt"), facts.get("lastEntry")))
         drawn = sheet.line(line["row"], line["state"], facts, release, now)
         again = model.sheet_line(drawn, True)
         lines.append({**line, **again, "marks": model.keep_unlisted(line, again["marks"])})
@@ -2343,10 +2349,12 @@ def program(arguments: argparse.Namespace) -> int:
     if doc is None:
         print(f"program: no program document at {path}", file=sys.stderr)
         return 1
-    doc = refreshed_program(doc, now)
+    heard: list = []
+    doc = refreshed_program(doc, now, heard)
     folder = path.resolve().parent
     sys.stdout.write(render_program(doc, program_lines(doc, live_servers(servers)), theme_key=views_common.theme_key(folder),
-                                    operator=checkout_operator(folder)))
+                                    operator=checkout_operator(folder),
+                                    heard=model.program_state.latest(heard)))
     return 0
 
 

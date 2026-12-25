@@ -66,7 +66,8 @@
   function readable(doc) {
     return isObject(doc) && doc.schemaVersion === "delivery-program/1" && isObject(doc.program) && Array.isArray(doc.lines) ? doc : null;
   }
-  var shown = { doc: readable(read("delivery-program")), lines: read("program-lines") || {} };
+  // `heard` is when the local hub last heard from any member, as it read their records for this page.
+  var shown = { doc: readable(read("delivery-program")), lines: read("program-lines") || {}, heard: read("program-heard") };
   if (!isObject(shown.lines)) { shown.lines = {}; }
 
   /** A line's colour is its row's lane colour, six of them repeating, so no line moving changes another's colour. The
@@ -423,14 +424,24 @@
   var STALE_MS = 90 * 60000;
   // Whether the hub was last drawn with its clocks stopped.
   var clockStopped = false;
-  /** When the hub last heard anything: its cut or, hosted, its publisher's last confirmation; NaN when nothing says. */
+  /**
+   * When the hub last heard anything: its cut, the latest any member was heard from or, hosted, its publisher's last
+   * confirmation; NaN when nothing says. The cut alone can be old on a current local hub, which draws every member's
+   * record afresh from a program document rebuilt only when one of them changes.
+   */
   function lastUpdate(doc) {
     var host = globalThis.deliveryProgramHosted;
     var confirmed = isObject(host) && typeof host.confirmedAt === "function" ? host.confirmedAt() : null;
-    var times = [Date.parse(doc.updated), typeof confirmed === "number" ? confirmed : NaN].filter(function (time) { return !isNaN(time); });
+    var times = [Date.parse(doc.updated), typeof shown.heard === "string" ? Date.parse(shown.heard) : NaN, typeof confirmed === "number" ? confirmed : NaN].filter(function (time) { return !isNaN(time); });
     return times.length ? Math.min(Date.now(), Math.max.apply(null, times)) : NaN;
   }
   function outOfDate(doc) { return doc.program.state !== "Complete" && Date.now() - lastUpdate(doc) > STALE_MS; }
+  /** Redraws a hub that has turned stale, or current again, since it was drawn; true when it did. */
+  function clockTurned() {
+    if (!shown.doc || outOfDate(shown.doc) === clockStopped) { return false; }
+    page.redraw(draw, "tick");
+    return true;
+  }
   function pageNow() { return shown.doc && outOfDate(shown.doc) ? lastUpdate(shown.doc) : Date.now(); }
 
   /** How long ago a time was, as the attention list says it: "12 min", "9 h", "4 d"; null without a time. */
@@ -1032,14 +1043,17 @@
       var found = /<script type="application\/json" id="delivery-program">([^<]*)<\/script>/.exec(text);
       var lines = /<script type="application\/json" id="program-lines">([^<]*)<\/script>/.exec(text);
       var read = (found ? found[1] : "") + "\n" + (lines ? lines[1] : "");
-      if (read === lastRead) { return; }
+      // A member heard from again, with nothing it says changed, moves only the hub's last update.
+      var heard = /<script type="application\/json" id="program-heard">([^<]*)<\/script>/.exec(text);
+      try { heard = heard ? JSON.parse(heard[1]) : null; } catch (error) { heard = null; }
+      if (read === lastRead) { shown.heard = heard; clockTurned(); return; }
       lastRead = read;
       var doc = null;
       try { doc = found ? readable(JSON.parse(found[1])) : null; } catch (error) { doc = null; }
       if (!doc) { return; }
       var drawn = {};
       try { drawn = lines ? JSON.parse(lines[1]) : {}; } catch (error) { drawn = {}; }
-      shown = { doc: doc, lines: isObject(drawn) ? drawn : {} };
+      shown = { doc: doc, lines: isObject(drawn) ? drawn : {}, heard: heard };
       app.setAttribute("data-source", "live");
       page.redraw(draw, "push");
     }).then(done, done);
@@ -1058,9 +1072,7 @@
   var store = globalThis.deliveryStateStore;
   // The hosted viewer may receive no new cut while its evidence ages.
   setInterval(function () {
-    // A hub that has turned stale, or current again, since it was drawn redraws its waits and quiet times too.
-    if (shown.doc && outOfDate(shown.doc) !== clockStopped) { page.redraw(draw, "tick"); }
-    else if (refreshCoverage) { refreshCoverage(); }
+    if (!clockTurned() && refreshCoverage) { refreshCoverage(); }
   }, 60000);
   if (store && typeof store.subscribe === "function") {
     try { store.subscribe(reread); } catch (error) { /* the page shows what it embeds */ }
